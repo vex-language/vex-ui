@@ -1,0 +1,20 @@
+    cd /tmp/app/ios
+    /bin/sh -c /tmp/app/build/ios/Build/Intermediates.noindex/Runner.build/Debug-iphonesimulator/Runner.build/Script-A10000000000000000000020.sh
+error: expected int, found string
+ --> lib/main.vx:2:18
+  |
+2 |     let x: int = "a"
+  |                  ^^^ parse it with int(...)
+
+error: unknown function 'foo'
+ --> /tmp/app/lib/screens/home.vx:3:5
+  |
+3 |     foo()
+  |     ^^^
+
+2 errors
+Command PhaseScriptExecution failed with a nonzero exit code
+/tmp/app/ios/Runner/main.m:12:5: error: use of undeclared identifier 'nope'
+   12 |     nope();
+      |     ^
+** BUILD FAILED **
