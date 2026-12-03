@@ -52,6 +52,25 @@ CI is off during the beta. The [CI workflow](.github/workflows/ci.yml) is starte
 
 A change to the core that may affect speed or allocations also runs `tools/bench.sh --json > results.jsonl` and `tools/bench-compare.sh results.jsonl`, which compares it with the stored baseline; [testing](docs/design/testing.md#baseline) says how to update it.
 
+### The editor extension
+
+A change to `editors/vscode/` also runs `tools/vscode-check.sh`, which needs Node.js and npm. It installs the locked dependencies with `npm ci`, lints and type checks the TypeScript, runs the unit tests (which use a fake command line tool in `test/fixtures/` in place of `packages/ui/tools/vex-ui`) and packages the extension into `editors/vscode/vex-ui-<version>.vsix`. It isn't part of `tools/check.sh`, which needs no Node. The package is never published from a branch.
+
+To try the extension, run `npm install` and `npm run compile` in `editors/vscode/`, then open an app project in an Extension Development Host, a window that loads the extension from the source folder:
+
+```sh
+code --extensionDevelopmentPath="$PWD/editors/vscode" path/to/my_app
+```
+
+Or install the package into a separate profile:
+
+```sh
+code --extensions-dir /tmp/vexui-ext --user-data-dir /tmp/vexui-user \
+    --install-extension editors/vscode/vex-ui-0.1.0.vsix
+```
+
+The Vex language extension must be installed in the same profile, since this one depends on it.
+
 ## Code style
 
 - Vex code is formatted with `vex fmt`.
