@@ -1,0 +1,175 @@
+import "vex:random"
+
+/// Returns a box with one keyed label per key.
+fn keyedBox(keys: [int]) -> View => TestBox {
+    ForEach(keys, id: fn(k) => k) { k in TestLabel("{k}") }
+}
+
+/// Returns the key of each child of [e], as an int.
+fn keysOf(children: [Element]) -> [int] {
+    var out: [int] = []
+    for c in children {
+        if let key = c.key, let k = key as? int {
+            out.push(k)
+        }
+    }
+    return out
+}
+
+/// Returns the position of [e] in [list], by identity.
+fn indexOf(list: [Element], e: Element) -> int? {
+    for i in 0..list.len {
+        if list[i] === e {
+            return i
+        }
+    }
+    return nil
+}
+
+/// Returns the length of a longest increasing subsequence of [xs], in
+/// quadratic time, as an independent check of [stayers].
+fn lisLength(xs: [int]) -> int {
+    var best: [int] = []
+    var longest = 0
+    for i in 0..xs.len {
+        var n = 1
+        for j in 0..i {
+            if xs[j] < xs[i] && best[j] + 1 > n {
+                n = best[j] + 1
+            }
+        }
+        best.push(n)
+        if n > longest {
+            longest = n
+        }
+    }
+    return longest
+}
+
+/// Applies the structural operations of [ops] on children of [parent] to
+/// [list] and returns the number of moves.
+fn apply(ops: [TreeOp], parent: Element, list: [Element]) -> int {
+    var moves = 0
+    fn place(e: Element, before: Element?) {
+        if let before, let at = indexOf(list, before) {
+            list.insert(e, at: at)
+        } else {
+            list.push(e)
+        }
+    }
+    for op in ops {
+        match op {
+            insert(e, p, b) => {
+                if let p, p === parent {
+                    place(e, b)
+                }
+            }
+            move(e, p, b) => {
+                if let p, p === parent, let at = indexOf(list, e) {
+                    list.remove(at: at)
+                    place(e, b)
+                    moves += 1
+                }
+            }
+            remove(e, p) => {
+                if let p, p === parent, let at = indexOf(list, e) {
+                    list.remove(at: at)
+                }
+            }
+            _ => {}
+        }
+    }
+    return moves
+}
+
+test "stayers keep a longest increasing subsequence" {
+    expect(stayers([]) == [])
+    expect(stayers([0, 1, 2]) == [true, true, true])
+    expect(stayers([2, 1, 0]).filter { it }.len == 1)
+    expect(stayers([-1, 0, -1, 1]) == [false, true, false, true])
+    expect(stayers([1, 2, 0, 3]) == [true, true, false, true])
+}
+
+test "appending a keyed child inserts it last" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2]))
+    r.ops = []
+    r.updateRoot(root, keyedBox([1, 2, 3]))
+    expect(r.ops.map { str(it) } == [
+        "update TestBox",
+        "update TestLabel#1",
+        "update TestLabel#2",
+        "create TestLabel#3",
+        "insert TestLabel#3 into TestBox before -",
+    ])
+}
+
+test "inserting a keyed child places it before its next sibling" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 3]))
+    r.ops = []
+    r.updateRoot(root, keyedBox([1, 2, 3]))
+    expect(str(r.ops[r.ops.len - 1]) == "insert TestLabel#2 into TestBox before TestLabel#3")
+}
+
+test "moving one child of many is one move" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([0, 1, 2, 3, 4, 5, 6, 7]))
+    r.ops = []
+    r.updateRoot(root, keyedBox([0, 1, 6, 2, 3, 4, 5, 7]))
+    let moves = r.ops.filter { "{it}".startsWith("move") }
+    expect(moves.map { str(it) } == ["move TestLabel#6 in TestBox before TestLabel#2"])
+}
+
+test "a duplicate key mounts a new element" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1]))
+    let one = root.children[0]
+    r.updateRoot(root, keyedBox([1, 1]))
+    expect(root.children[0] === one)
+    expect(root.children[1] !== one)
+    expect(keysOf(root.children) == [1, 1])
+}
+
+test "random reorders reach the target with the fewest moves" {
+    let rng = random.Random(seed: 42)
+    for round in 0..400 {
+        var old: [int] = []
+        for k in 0..rng.nextInt(0..16) {
+            old.push(k)
+        }
+        rng.shuffle(old)
+        var next: [int] = []
+        for k in old {
+            if rng.nextInt(0..5) > 0 {
+                next.push(k)
+            }
+        }
+        for k in 0..rng.nextInt(0..4) {
+            next.push(100 + k)
+        }
+        next = rng.shuffled(next)
+
+        let r = Reconciler()
+        let root = r.mountRoot(keyedBox(old))
+        let before = root.children.copy()
+        r.ops = []
+        r.updateRoot(root, keyedBox(next))
+
+        let list = before.copy()
+        let moves = apply(r.ops, root, list)
+        expect(keysOf(list) == next, "round {round}: {old} to {next}")
+        expect(list.len == root.children.len)
+        for i in 0..list.len {
+            expect(list[i] === root.children[i])
+        }
+        var kept: [int] = []
+        for k in next {
+            if let at = old.indexOf(k) {
+                kept.push(at)
+                expect(indexOf(before, root.children[next.indexOf(k) ?? 0]) == at)
+            }
+        }
+        expect(moves == kept.len - lisLength(kept), "round {round}: {old} to {next}")
+    }
+}

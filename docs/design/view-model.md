@@ -113,6 +113,7 @@ ProfileCard(user: user).id(user.id)     // a new element whenever the user chang
 
 - `ForEach(items, id:, row)` turns a list of items into keyed children: each child's key is `id(item)`, a `Hashable` value stored as V-198's type-erased hashable. When items move, their elements, with their state, move with them.
 - `.id(value)` gives a single view a key. Changing the value replaces the element, which is the way to reset a view's state on purpose.
+- `.id(value)` on a `Group` or `ForEach` keys each of its children by the pair of that value and the child's own key, or its index when it has none.
 - Keys are unique among siblings. A duplicate is a debug-build error naming both views and their `.vx` lines (U-219).
 
 ### Conditional and repeated children
