@@ -13,7 +13,7 @@ awk '
 function flush(name, type, doc) {
 	if (cases[name] == "") return
 	printf "%s\n", doc
-	printf "pub extern enum %s: %s {\n%s}\n", name, type, cases[name]
+	printf "internal extern enum %s: %s {\n%s}\n", name, type, cases[name]
 	emitted++
 }
 function add(name, label, number, doc) {
