@@ -1,0 +1,272 @@
+import ".." as ui
+import "vex:time"
+import "test/support"
+
+/// A labelled box that logs its appearance and disappearance to [log], with
+/// an inner label that does the same.
+struct Logged: ui.View {
+    name: string
+    log: [string]
+
+    fn body() -> ui.View => support.TestPanel {
+        support.TestText("{name}.inner")
+            .onAppear { log.push("appear {name}.inner") }
+            .onDisappear { log.push("disappear {name}.inner") }
+    }
+        .onAppear { log.push("appear {name}") }
+        .onDisappear { log.push("disappear {name}") }
+}
+
+/// A column that shows two [Logged] boxes while [shown].
+struct Pair: ui.View {
+    shown: ui.Binding<bool>
+    log: [string]
+
+    fn body() -> ui.View => ui.Column {
+        support.TestText("top")
+        if shown.value {
+            Logged(name: "a", log: log)
+            Logged(name: "b", log: log)
+        }
+    }
+}
+
+/// A view that runs a task waiting [ms] milliseconds while [shown], logging
+/// its steps and, in its defer, the value of [note].
+struct Loader: ui.View {
+    shown: ui.Binding<bool>
+    note: ui.Binding<string>
+    log: [string]
+    ms: int
+
+    fn body() -> ui.View {
+        if !shown.value {
+            return ui.EmptyView()
+        }
+        return support.TestText("loading")
+            .task {
+                defer { log.push("defer {note.value}") }
+                log.push("start")
+                await time.sleep(ms)
+                log.push("loaded")
+            }
+            .onDisappear { log.push("disappear") }
+    }
+}
+
+/// A view whose label logs each change of [value] to [log].
+struct Watcher: ui.View {
+    value: ui.Binding<int>
+    other: ui.Binding<int>
+    log: [string]
+    initial = false
+
+    fn body() -> ui.View =>
+        support.TestText("{value.value} {other.value}")
+        .onChange(of: value.value, initial: initial) { old, new in log.push("{old}->{new}") }
+}
+
+/// A view that writes [count] when it appears and shows it.
+struct AppearCounter: ui.View {
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => support.TestText("count {count.value}").onAppear { count.value += 1 }
+}
+
+/// A view whose task loads [id] and restarts when it changes.
+struct Fetcher: ui.View {
+    id: ui.Binding<int>
+    log: [string]
+
+    fn body() -> ui.View {
+        let n = id.value
+        return support.TestText("item").taskFor(n) {
+            defer { log.push("end {n}") }
+            log.push("load {n}")
+            await time.sleep(100)
+            log.push("got {n}")
+        }
+    }
+}
+
+test "appear runs after the first commit, parents before children" {
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Pair(shown: shown, log: log))
+    expect(h.frames == 1)
+    expect(log == ["appear a", "appear a.inner", "appear b", "appear b.inner"])
+}
+
+test "disappear runs after the commit that removes, children first" {
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Pair(shown: shown, log: log))
+    log.clear()
+    shown.value = false
+    expect(log.isEmpty, "nothing runs before the frame")
+    h.pump()
+    expect(log == ["disappear a.inner", "disappear a", "disappear b.inner", "disappear b"])
+}
+
+test "a view shown again appears again" {
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Pair(shown: shown, log: log))
+    shown.value = false
+    h.pump()
+    log.clear()
+    shown.value = true
+    h.pump()
+    expect(log == ["appear a", "appear a.inner", "appear b", "appear b.inner"])
+}
+
+test "an update runs no appear or disappear" {
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    let h = attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    log.clear()
+    note.value = "y"
+    h.pump()
+    expect(log.isEmpty)
+}
+
+test "shutting down runs disappear" {
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Pair(shown: shown, log: log))
+    log.clear()
+    h.shutdown()
+    expect(log == ["disappear a.inner", "disappear a", "disappear b.inner", "disappear b"])
+}
+
+test "a task starts on appear and runs to its end" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    expect(log == ["start"])
+    clock.advance(100)
+    expect(log == ["start", "loaded", "defer x"])
+}
+
+test "a task is cancelled when its view is removed" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    let h = attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    shown.value = false
+    h.pump()
+    clock.advance(100)
+    expect(!log.contains("loaded"), "the task stops at its await")
+    expect(log.filter { it.startsWith("defer") }.len == 1, "its defer runs once")
+}
+
+test "a cancelled task's defer runs on its next turn and still reads state" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    let h = attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    note.value = "y"
+    h.pump()
+    shown.value = false
+    h.pump()
+    clock.advance(100)
+    expect(log == ["start", "disappear", "defer y"], "cancelled at unmount, its defer runs when the loop next turns")
+}
+
+test "removing a view whose task finished is harmless" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    let h = attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    clock.advance(100)
+    shown.value = false
+    h.pump()
+    clock.advance(100)
+    expect(log == ["start", "loaded", "defer x", "disappear"])
+}
+
+test "onChange runs once per change, after the frame" {
+    let value = ui.State(1)
+    let other = ui.State(0)
+    let log: [string] = []
+    let h = attached(Watcher(value: value, other: other, log: log))
+    expect(log.isEmpty, "not on first appear")
+    value.value = 2
+    expect(log.isEmpty)
+    h.pump()
+    expect(log == ["1->2"])
+    other.value = 5
+    h.pump()
+    expect(log == ["1->2"], "a rebuild that keeps the value runs nothing")
+    value.value = 3
+    value.value = 4
+    h.pump()
+    expect(log == ["1->2", "2->4"], "writes in one frame are one change")
+}
+
+test "onChange with initial runs once on appear" {
+    let value = ui.State(1)
+    let other = ui.State(0)
+    let log: [string] = []
+    let h = attached(Watcher(value: value, other: other, log: log, initial: true))
+    expect(log == ["1->1"])
+    value.value = 2
+    h.pump()
+    expect(log == ["1->1", "1->2"])
+}
+
+test "an effect that writes state schedules the next frame" {
+    let count = ui.State(0)
+    let h = attached(AppearCounter(count: count))
+    expect(count.value == 1)
+    expect(h.requests == 1)
+    expect(h.printout().contains("\"count 0\""))
+    expect(h.pump())
+    expect(h.printout().contains("\"count 1\""))
+    expect(!h.pump(), "the effect ran once")
+}
+
+test "taskFor restarts its task when the value changes" {
+    let clock = time.testClock()
+    let id = ui.State(1)
+    let log: [string] = []
+    let h = attached(Fetcher(id: id, log: log))
+    expect(log == ["load 1"])
+    id.value = 2
+    h.pump()
+    expect(log == ["load 1", "load 2"], "the old task is cancelled and the new one runs at once")
+    clock.advance(100)
+    expect(log == ["load 1", "load 2", "end 1", "got 2", "end 2"])
+}
+
+/// Keyed rows whose removal writes [removed], which the header reads.
+struct Rows: ui.View {
+    items: ui.Binding<[string]>
+    removed: ui.Binding<int>
+
+    fn body() -> ui.View => ui.Column {
+        support.TestText("removed {removed.value}")
+        ui.ForEach(items.value, id: fn(s) => s) { s in
+            support.TestText(s).onDisappear { removed.value += 1 }
+        }
+    }
+}
+
+test "disappear writing state while siblings reorder rebuilds in the next frame" {
+    let items = ui.State(["a", "b", "c", "d"])
+    let removed = ui.State(0)
+    let h = attached(Rows(items: items, removed: removed))
+    items.value = ["d", "b", "e"]
+    h.pump()
+    expect(removed.value == 2)
+    expect(shown(h.window) == ["removed 0", "d", "b", "e"])
+    expect(h.pump())
+    expect(shown(h.window) == ["removed 2", "d", "b", "e"])
+    expect(!h.pump())
+}
