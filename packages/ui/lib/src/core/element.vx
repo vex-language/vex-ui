@@ -1,6 +1,6 @@
 import "../layout"
 import "../render"
-import "../state"
+import "../reactive"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
@@ -160,7 +160,7 @@ extension Reconciler {
             Element(view: view, typeId: view.runtimeType, parent: parent, depth: depth)
         }
         ops.push(.create(element))
-        state.tracking(element) {
+        reactive.tracking(element) {
             for next in flatten(childViews(element)) {
                 let c = mount(next, element)
                 element.children.push(c)
@@ -180,7 +180,7 @@ extension Reconciler {
         if !(view is Primitive) {
             element.carryState(old)
         }
-        state.tracking(element) { reconcileChildren(element, childViews(element)) }
+        reactive.tracking(element) { reconcileChildren(element, childViews(element)) }
     }
 
     /// Marks [element] and its subtree as gone, children first. The caller

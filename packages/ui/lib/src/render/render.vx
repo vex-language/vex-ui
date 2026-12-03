@@ -1,6 +1,6 @@
 import "../core"
 import "../layout"
-import "../state"
+import "../reactive"
 import "vex:math"
 
 /// A primitive that takes part in layout through a [Layout] of its own.

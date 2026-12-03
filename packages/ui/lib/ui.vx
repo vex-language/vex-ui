@@ -1,6 +1,6 @@
 /// Vex UI: views, state, layout and rendering to each platform's own
 /// native views.
 export "src/core"
-export "src/state"
+export "src/reactive"
 export "src/layout"
 export "src/render"

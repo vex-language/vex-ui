@@ -1,5 +1,5 @@
 import "../render"
-import "../state"
+import "../reactive"
 
 /// The view mounted when a backend attaches.
 var appRoot: View? = nil
@@ -23,8 +23,8 @@ fn attach(env: render.NativeEnvironment) {
         return
     }
     renderer?.unmount()
-    state.dirtyElements = []
-    state.frameRequested = false
+    reactive.dirtyElements = []
+    reactive.frameRequested = false
     let r = render.Renderer.make(env)
     renderer = r
     r.mount(root)

@@ -1,7 +1,7 @@
 import "../src/core"
 import "../src/layout" as lay
 import "../src/render"
-import "../src/state"
+import "../src/reactive"
 
 /// A text leaf for tests, shown by a label.
 struct TestText: core.Primitive, render.NativePrimitive {
@@ -67,7 +67,7 @@ struct Reminder: core.View {
 
 /// A composed view with a title and a count read through a binding.
 struct Tally: core.View {
-    count: state.Binding<int>
+    count: reactive.Binding<int>
 
     fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
@@ -78,7 +78,7 @@ struct Tally: core.View {
 /// A composed view that lists keyed rows inside a panel, between a header
 /// and a footer, with the rows inside a column of their own.
 struct PanelRows: core.View {
-    items: state.Binding<[string]>
+    items: reactive.Binding<[string]>
 
     fn body() -> core.View => TestPanel {
         TestLayout(lay.Column(alignment: .leading)) {
@@ -93,7 +93,7 @@ struct PanelRows: core.View {
 
 /// A composed view that lists keyed rows straight in the window.
 struct FlatRows: core.View {
-    items: state.Binding<[string]>
+    items: reactive.Binding<[string]>
 
     fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
         core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
@@ -103,7 +103,7 @@ struct FlatRows: core.View {
 /// A composed view that shows a row of two labels, and a panel, while
 /// [shown].
 struct Extras: core.View {
-    shown: state.Binding<bool>
+    shown: reactive.Binding<bool>
 
     fn body() -> core.View => TestLayout(lay.Column()) {
         TestText("top")
@@ -120,8 +120,8 @@ struct Extras: core.View {
 
 /// A composed view whose body copies [source] into [copy] while it runs.
 struct Echo: core.View {
-    source: state.Binding<int>
-    copy: state.Binding<int>
+    source: reactive.Binding<int>
+    copy: reactive.Binding<int>
 
     fn body() -> core.View {
         let v = source.value
@@ -134,7 +134,7 @@ struct Echo: core.View {
 
 /// A composed view that shows [value].
 struct Show: core.View {
-    value: state.Binding<int>
+    value: reactive.Binding<int>
 
     fn body() -> core.View => TestText("copy {value.value}")
 }
