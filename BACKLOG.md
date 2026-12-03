@@ -184,7 +184,7 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.
 
 - [ ] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505) ([design](docs/design/debug-banner.md)) (S)
-- [ ] **U-531** `Font.weight` and `Font.design` (standard, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
+- [ ] **U-531** `Font.weight` (nine weights) and `Font.design` (standard, serif, rounded, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 5 done when:** a settings screen, a form, a long list and a photo grid can be built with no native code, and all their tests pass on both platforms.
 
@@ -386,7 +386,7 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-604 Direct native calls | Phase 11 |
 | V-196 Generic methods in interface extensions, and sub-interface defaults | U-207, U-905 (modifiers that take any value) |
 | V-197 Deprecation | U-1302 |
-| The Vex version as a run-time constant (to be filed) | U-1014 (the banner's header) |
+| `runtime.version`, the Vex version at run time (approved in vex-lang) | U-1014 (the banner's header) |
 | V-198 Dynamic types: type ids, AnyHashable, `is` on generics | U-202, U-206 |
 | V-199 Derived field listing | U-203 (`State` fields kept across rebuilds) |
 | V-611 Local path dependencies | Examples and sample apps |

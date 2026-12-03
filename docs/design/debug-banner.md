@@ -1,6 +1,6 @@
 # Debug banner and the template's home screen
 
-Status: proposed (2026-12-03). U-1014, U-530, U-531, U-312. The public names below need approval.
+Status: approved (2026-12-03). U-1014, U-530, U-531, U-312. The public names below need approval.
 
 Two pieces of work that share their new primitives: a banner that debug builds show over every app, giving live numbers from the framework's own frame loop instead of a plain "debug" mark, and the counter screen that a new app starts with. Frames and their stages are the [render pipeline](render-pipeline.md)'s; the overlay's place in the window follows the [layout model](layout.md); colours resolve as in the [iOS layer](ios.md).
 
@@ -25,7 +25,7 @@ memory    12 MB
 
 Tapping the panel closes it again. Tapping `hide` removes the banner until the process ends.
 
-- **Header.** `ui` and the framework's [version] constant. The mockup asked for the Vex version, which no API gives yet (see Language features missing); once vex-lang exposes it the header reads `vex <version>` and the framework's version moves to a second line.
+- **Header.** `ui` and the framework's [version] constant, and nothing else. The mockup asked for the Vex version, which no API gives yet; vex-lang is adding `runtime.version` (see Language features missing), and the header shows it once it lands.
 - **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder.
 - **Look.** Text in the system monospaced font at 11 points, semibold for `DEBUG`, white on black at 75% opacity, so it reads the same over light and dark screens. The dot is the semantic success colour while frames run and the tertiary colour while the app is idle.
 - **Hiding.** The design asked for a long press. The event system has a `longPress` event kind but no public modifier yet; adding one is gesture API that belongs to U-902. **Proposal:** the panel's `hide` button, a tap, until U-902 adds `onLongPress`, after which a long press on the pill hides it too.
@@ -75,7 +75,7 @@ Alternatives for the name: `showDebugBanner` (reads as an action), `debugStats` 
   ```
 
   The window already offers its child exactly the safe area and centres it, and a stack offers each child its own offer, so the app's root is measured and placed exactly as without the banner. The banner comes last, so its native view is inserted after the app's and drawn over it. `Stack`, padding and `fill` have no native views, so the only native view the banner adds is the pill's (a container with a label inside): touches anywhere else reach the app. Paths in runtime error notes skip the wrapper, so "while building" still starts at the app's root.
-- **`app`.** `app()` moves from `src/core` to a new module `src/app` above `src/views`, since core can't import the views the banner is made of; core keeps the internal start-up it calls. `ui.vx` exports it, so the public name is unchanged.
+- **`app`.** `app()` stays in `src/core`, which imports `src/debug` for the wrapper; modules of one package may import each other, as `core` and `reactive` already do.
 
 ## Where the numbers come from
 
@@ -145,22 +145,23 @@ pub struct Font: Hashable {
     pub size: float = 16
     /// How thick the strokes are.
     pub weight: FontWeight = .regular
-    /// The family of the system font: standard, or monospaced, with every
-    /// character the same width.
+    /// The family of the system font: standard, serif, rounded, or
+    /// monospaced, with every character the same width.
     pub design: FontDesign = .standard
 }
 
-/// How thick a font's strokes are, from light to heavy.
-pub enum FontWeight { light, regular, medium, semibold, bold, heavy }
+/// How thick a font's strokes are, from the thinnest to the heaviest.
+pub enum FontWeight { ultraLight, thin, light, regular, medium, semibold, bold, heavy, black }
 
 /// The family of the system font a [Font] uses.
-pub enum FontDesign { standard, monospaced }
+pub enum FontDesign { standard, serif, rounded, monospaced }
 ```
 
-- Two properties in `ops.def`, both affecting layout, for `label`, `button` and `textField`: `fontWeight` (`int`, 300 to 800 as CSS numbers them, default 400) and `fontDesign` (`enum`, standard 0 or monospaced 1).
+- The complete sets now, since adding a case later breaks exhaustive matches in apps: the nine weights of the system font and its four designs.
+- Two properties in `ops.def`, both affecting layout, for `label`, `button` and `textField`: `fontWeight` (`int`, 100 to 900 in steps of 100 from `ultraLight` to `black`, default 400) and `fontDesign` (`int`: standard 0, serif 1, rounded 2, monospaced 3, default 0). Both are `int` so measuring controls needs no new [PlatformValue] case.
 - Measuring: `vxui_text_request` already carries `weight`; `design` takes a `uint8_t` in the padding after `line_limit`, so no existing field moves and the struct keeps its size. ABI 1.3 with the corner radius.
-- iOS: `systemFontOfSize:weight:` and `monospacedSystemFontOfSize:weight:`. Headless metrics don't change with either, so frames in snapshots stay whole numbers.
-- The cases cover what the banner and the template use plus the common neighbours; the full scale, italic, custom families and text styles stay with U-501.
+- iOS: `systemFontOfSize:weight:` for the nine weights, with the system font's descriptor changed to `UIFontDescriptorSystemDesignSerif`, `Rounded` or `Monospaced` for the designs. Android (U-402) maps the weights to 100 to 900 and each design to the closest family it has (`serif`, `sans-serif` for rounded where no rounded face is installed, `monospace`), so a design can look different there. Headless metrics don't change with either, so frames in snapshots stay whole numbers.
+- Italic, custom families and text styles stay with U-501.
 
 Nothing else is new. Background colours with alpha use `Color(red:green:blue:alpha:)`, which exists, so the banner needs no opacity modifier.
 
@@ -235,7 +236,7 @@ On the headless backend, in `test/src/debug/` and `test/testing/`:
 - tapping the pill opens the panel, tapping the panel closes it, `hide` removes it and it stays gone across frames;
 - formatting of times, rates and memory at the boundaries above;
 - banner frames add no samples: tapping it leaves `fps` and `renders` unchanged;
-- idle: after `settle()`, advancing the test clock by 10 seconds runs no frame (`backend.frames` and `backend.requests` unchanged) and leaves no task pending, with the banner on;
+- idle, with the banner on: after `settle()`, advancing the test clock by 10 seconds runs no frame (`backend.frames` and `backend.requests` unchanged), leaves no task pending and no timer for `vex_poll` to wait on (the host would make zero `vex_poll` calls), and the frames the banner ran while settling added no sample;
 - an app frame arms exactly one refresh, and a burst of app frames refreshes at most twice a second of test clock;
 - `cornerRadius`, `weight` and `design` print and diff like other properties, fold and promote as `background` does, and change measurement requests as expected;
 - the template's tests through `tools/template-check.sh`.
@@ -251,4 +252,4 @@ Then one screenshot of the template app on the simulator, with the banner closed
 
 ## Language features missing
 
-- **The Vex version at run time.** No constant gives the version of the toolchain a program was built with, so the header shows the framework's version. Needed: a constant such as `os.vexVersion` (or `runtime.version`), filled in by the compiler, as `os.isDebug` is. To be filed in `../VEX/BACKLOG.md`.
+- **The Vex version at run time.** No constant gives the version of the toolchain a program was built with, so the header shows only the framework's version. `runtime.version` is approved in vex-lang and coming; the header adds it then.
