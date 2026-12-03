@@ -1,6 +1,7 @@
 import "vex:math"
 import ".." as ui
 import "../src/layout"
+import "../src/render"
 
 /// A native view of the headless backend.
 pub struct HeadlessNode {
@@ -118,6 +119,25 @@ pub struct HeadlessBackend {
     /// Unmounts the app's views and releases this backend.
     pub fn shutdown() {
         vxui_shutdown()
+    }
+
+    /// Taps the native view [id] at its centre, through the same event path
+    /// a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it has no tap handler.
+    pub fn tap(id: int) {
+        let n = existing(id, op: "tap")
+        if !n.events.contains("tap") {
+            panic("{title(n)} has no tap handler")
+        }
+        let size = n.frame?.size ?? ui.Size(width: 0, height: 0)
+        send(NativeEvent(id: id, kind: render.EventKind.tap.rawValue, x: size.width / 2.0, y: size.height / 2.0), text: nil)
+    }
+
+    /// Delivers [event] to the core, with [text] when it carries one.
+    fn send(event: NativeEvent, text: string?) {
+        let len = if let text { text.toBytes().len } else { 0 }
+        vxui_headless_send_event(event, text, len)
     }
 
     /// Returns the live native view [id], or nil when there is none.
@@ -341,6 +361,16 @@ pub struct HeadlessBackend {
             lineCount: m.lineCount
         )
     }
+}
+
+/// Returns how messages name [n]: the view type that produced it, or its
+/// native kind, and its text when it has one.
+fn title(n: HeadlessNode) -> string {
+    var name = ui.viewTypeName(n.id) ?? n.kind
+    if let t = n.props["text"] {
+        name += " {t}"
+    }
+    return name
 }
 
 /// Returns [s] in double quotes, with its quotes and backslashes escaped.

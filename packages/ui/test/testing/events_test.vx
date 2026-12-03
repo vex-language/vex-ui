@@ -1,0 +1,169 @@
+import ".." as ui
+import "../src/core"
+import "../src/render"
+import "vex:time"
+import "test/support"
+
+/// A composed view whose label adds one to [count] when tapped.
+struct TapCounter: ui.View {
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => support.TestTap("Count: {count.value}", action: fn() { count.value += 1 })
+}
+
+/// A composed view whose label adds [step] to [count] when tapped, the step
+/// captured anew in each rebuild.
+struct Stepper: ui.View {
+    count: ui.Binding<int>
+    step: ui.Binding<int>
+
+    fn body() -> ui.View {
+        let by = step.value
+        return support.TestTap("Count: {count.value}", action: fn() { count.value += by })
+    }
+}
+
+/// A composed view whose label has a tap handler only while [enabled].
+struct Toggled: ui.View {
+    enabled: ui.Binding<bool>
+    taps: ui.Binding<int>
+
+    fn body() -> ui.View {
+        if enabled.value {
+            return support.TestTap("tap", action: fn() { taps.value += 1 })
+        }
+        return support.TestTap("tap")
+    }
+}
+
+/// A composed view whose label starts a task that waits [ms] milliseconds,
+/// logging its steps to [log], while [shown].
+struct Saver: ui.View {
+    shown: ui.Binding<bool>
+    log: [string]
+    ms: int
+
+    fn body() -> ui.View {
+        if !shown.value {
+            return ui.EmptyView()
+        }
+        return support.TestTap("Save", action: async fn() {
+            defer { log.push("done") }
+            log.push("start")
+            await time.sleep(ms)
+            log.push("saved")
+        })
+    }
+}
+
+/// Delivers an event of [kind] for the native view [id], as a backend does.
+fn deliver(id: int, kind: render.EventKind) {
+    vxui_headless_send_event(NativeEvent(id: id, kind: kind.rawValue), nil, 0)
+}
+
+test "a view with a handler switches its event on" {
+    let count = ui.State(0)
+    let h = attached(TapCounter(count: count))
+    let id = idOf("Count: 0", h.window)
+    expect(h.lastFrame.contains("event {id} tap on"))
+    expect(h.printout().contains("on=tap"))
+}
+
+test "a tap runs the handler and its writes land in one frame" {
+    let count = ui.State(0)
+    let h = attached(TapCounter(count: count))
+    let id = idOf("Count: 0", h.window)
+    h.tap(id)
+    expect(count.value == 1, "the handler ran during the event")
+    expect(h.frames == 1, "the frame runs later")
+    h.tap(id)
+    expect(count.value == 2)
+    expect(h.requests == 1, "one frame for both taps")
+    expect(h.pump())
+    expect(h.lastFrame == ["set {id} text \"Count: 2\""])
+}
+
+test "the handler of the current view runs, with no patch for a new closure" {
+    let count = ui.State(0)
+    let step = ui.State(1)
+    let h = attached(Stepper(count: count, step: step))
+    let id = idOf("Count: 0", h.window)
+    step.value = 5
+    expect(h.pump())
+    expect(h.frames == 1, "a new closure sends nothing")
+    h.tap(id)
+    expect(count.value == 5)
+}
+
+test "removing a handler switches its event off" {
+    let enabled = ui.State(true)
+    let taps = ui.State(0)
+    let h = attached(Toggled(enabled: enabled, taps: taps))
+    let id = idOf("tap", h.window)
+    enabled.value = false
+    h.pump()
+    expect(h.lastFrame == ["event {id} tap off"])
+    expect(!h.printout().contains("on=tap"))
+}
+
+test "an event the view no longer handles is dropped and counted" {
+    let enabled = ui.State(true)
+    let taps = ui.State(0)
+    let h = attached(Toggled(enabled: enabled, taps: taps))
+    let id = idOf("tap", h.window)
+    enabled.value = false
+    h.pump()
+    deliver(id, .tap)
+    expect(taps.value == 0)
+    expect(core.droppedEvents() == 1)
+    deliver(id, .textChange)
+    expect(core.droppedEvents() == 2)
+}
+
+test "an event for a destroyed view is dropped" {
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Saver(shown: shown, log: log, ms: 10))
+    let id = idOf("Save", h.window)
+    shown.value = false
+    h.pump()
+    deliver(id, .tap)
+    expect(log.isEmpty)
+    expect(core.droppedEvents() == 1)
+}
+
+test "a handler that waits runs on until its task finishes" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Saver(shown: shown, log: log, ms: 100))
+    h.tap(idOf("Save", h.window))
+    expect(log == ["start"], "the task runs at once up to its first await")
+    h.tap(idOf("Save", h.window))
+    expect(log == ["start", "start"], "each tap starts its own task")
+    clock.advance(100)
+    expect(log == ["start", "start", "saved", "done", "saved", "done"])
+}
+
+test "unmounting a view cancels its tasks" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Saver(shown: shown, log: log, ms: 100))
+    h.tap(idOf("Save", h.window))
+    shown.value = false
+    h.pump()
+    clock.advance(100)
+    expect(log == ["start", "done"], "the task stops at its await and runs its defer")
+}
+
+test "shutting down cancels every task" {
+    let clock = time.testClock()
+    let shown = ui.State(true)
+    let log: [string] = []
+    let h = attached(Saver(shown: shown, log: log, ms: 100))
+    h.tap(idOf("Save", h.window))
+    h.shutdown()
+    clock.advance(100)
+    expect(log == ["start", "done"])
+}

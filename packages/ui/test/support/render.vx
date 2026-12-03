@@ -29,6 +29,41 @@ internal struct TestText: core.Primitive, render.NativePrimitive {
     }
 }
 
+/// A text leaf for tests that runs [action] when tapped, while it has one.
+internal struct TestTap: core.Primitive, render.NativePrimitive, render.Handler {
+    internal text: string
+    internal action: (async fn())? = nil
+
+    get nativeKind -> render.NativeKind => .label
+
+    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.TextLayout(text: text, cache: cache)
+
+    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
+        var o: TestTap? = nil
+        if let old {
+            o = old as? TestTap
+        }
+        if o?.text == text {
+            return false
+        }
+        render.vxui_set_string(out, id, .text, text)
+        return true
+    }
+
+    fn events() -> [render.EventKind] {
+        if action != nil {
+            return [.tap]
+        }
+        return []
+    }
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        if let action {
+            element.start(action)
+        }
+    }
+}
+
 /// A container for tests, shown by a native view, that layers its children.
 internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
     internal children: [core.View] = []

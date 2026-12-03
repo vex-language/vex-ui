@@ -93,6 +93,11 @@ internal struct Renderer {
     restructured: [core.Element] = []
     /// Whether [window] must list its children again.
     windowRestructured = false
+    /// The events switched on for each native view, by its id.
+    switchedOn: [int: [EventKind]] = [:]
+    /// The number of events dropped because their view was gone or no longer
+    /// handled them.
+    internal private(set) droppedEvents = 0
 
     /// Returns a renderer for a window described by [env].
     internal static fn make(env: NativeEnvironment) -> Renderer {
@@ -135,6 +140,7 @@ internal struct Renderer {
         }
         reconciler.ops = []
         hosts = [:]
+        switchedOn = [:]
     }
 
     /// Records the element changes queued since the last frame and the frames
@@ -199,6 +205,7 @@ internal struct Renderer {
             hosts[id] = e
             vxui_create(buffer, id, n.nativeKind)
             n.patch(id, nil, buffer)
+            syncEvents(e)
             let node = layout.LayoutNode(layout: n.makeLayout(text), hasNativeView: true)
             node.nativeId = id
             e.node = node
@@ -217,6 +224,7 @@ internal struct Renderer {
             if n.patch(e.host, old, buffer) {
                 node.update(n.makeLayout(text))
             }
+            syncEvents(e)
         } else if let l = layoutOf(e.view) {
             node.update(l)
         }
@@ -261,6 +269,7 @@ internal struct Renderer {
         if e.host != 0 {
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)
+            switchedOn.remove(e.host)
             e.host = 0
         }
         for c in e.children {
