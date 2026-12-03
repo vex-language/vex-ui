@@ -235,13 +235,30 @@ fn duplicateKey(parent: Element, children: [Child]) -> string? {
             continue
         }
         if let i = seen[key] {
-            let a = children[i].view.runtimeType.name
-            let b = children[j].view.runtimeType.name
-            return "duplicate key {key} among the children of {parent.path()}: {a} (child {i + 1}) and {b} (child {j + 1}); keys must be unique among siblings, such as an item's id"
+            let a = describeChild(children[i])
+            let b = describeChild(children[j])
+            var site = ""
+            if let l = parent.view as? Located, let o = l.origin {
+                site = " ({o})"
+            }
+            return "duplicate key {key} among the children of {parent.path()}{site}: {a} (child {i + 1}) and {b} (child {j + 1}); keys must be unique among siblings, such as an item's id"
         }
         seen[key] = j
     }
     return nil
+}
+
+/// Returns how a message names [child]: its type, with the site of the
+/// [ForEach] that gave it, or else its own, when known.
+fn describeChild(child: Child) -> string {
+    let name = child.view.runtimeType.name
+    if let list = child.list {
+        return "{name} in ForEach at {list}"
+    }
+    if let l = child.view as? Located, let o = l.origin {
+        return "{name} at {o}"
+    }
+    return name
 }
 
 /// Returns whether [next] has the types and keys of [old], in the same order,

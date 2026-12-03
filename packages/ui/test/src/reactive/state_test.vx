@@ -533,7 +533,7 @@ test "another view's state in a State field is reported by both views" {
     let user = core.Element(view: taker, typeId: taker.runtimeType)
     // Release builds record no owner at mount, so the first claim records it.
     expect(giver.count.claim(root) == nil)
-    expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
+    expect(giver.count.claim(user) == "Taker holds state field 2 of Giver (created at test/src/reactive/state_test.vx:486:13) in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
     expect(giver.count.claim(root) == nil)
     expect(owns(root, giver.count))
 }
@@ -580,8 +580,8 @@ test "a state written during body is reported with the writer's path" {
         expect(false, "root is a Holder")
         return
     }
-    expect(h.title.writtenInBody(counter) == "state field 1 of Holder was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
-    expect(State(0).writtenInBody(counter) == "a State<int> was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect(h.title.writtenInBody(counter) == "state field 1 of Holder (created at test/src/reactive/state_test.vx:16:13) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect(State(0).writtenInBody(counter) == "a State<int> (created at test/src/reactive/state_test.vx:584:12) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
 }
 
 test "a state written during body rebuilds its readers in the next frame" {
