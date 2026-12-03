@@ -2,6 +2,7 @@
 /// for people, scripts and editors alike.
 import "src/devices"
 import "src/protocol"
+import "src/run"
 import "vex:os"
 
 /// The usage text printed for `help` and for usage errors.
@@ -11,6 +12,7 @@ const usage = """
       vex-ui devices [--json] [--watch]
       vex-ui devices boot <id> [--json]
       vex-ui emulators launch <avd> [--json]
+      vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
     """
 
 /// Prints [message] and the usage, and exits with status 2.
@@ -19,33 +21,67 @@ fn usageError(message: string) {
     os.exit(2)
 }
 
-async fn main() {
-    var words: [string] = []
-    var json = false
-    var watch = false
-    for a in os.args() {
+/// The command line's words and flags.
+struct Flags {
+    words: [string] = []
+    json = false
+    watch = false
+    oslog = false
+    verbose = false
+    device: string? = nil
+    mode = "debug"
+}
+
+/// Returns the words and flags of [args], exiting on a usage error.
+fn parse(args: [string]) -> Flags {
+    let f = Flags()
+    var i = 0
+    while i < args.len {
+        let a = args[i]
+        i += 1
+        if a == "--device" || a == "--mode" {
+            if i >= args.len {
+                usageError("{a} needs a value")
+            }
+            if a == "--device" {
+                f.device = args[i]
+            } else {
+                f.mode = args[i]
+            }
+            i += 1
+            continue
+        }
         match a {
-            "--json" => json = true
-            "--watch" => watch = true
-            "-h" => words = ["help"]
-            "--help" => words = ["help"]
+            "--json" => f.json = true
+            "--watch" => f.watch = true
+            "--oslog" => f.oslog = true
+            "--verbose" => f.verbose = true
+            "--release" => f.mode = "release"
+            "-h" => f.words = ["help"]
+            "--help" => f.words = ["help"]
             _ => {
                 if a.startsWith("-") {
                     usageError("unknown flag {a}")
                 }
-                words.push(a)
+                f.words.push(a)
             }
         }
     }
-    let out = protocol.Output(isJson: json)
-    try await dispatch(out, words, watch: watch) catch e {
+    return f
+}
+
+async fn main() {
+    let f = parse(os.args())
+    let out = protocol.Output(isJson: f.json)
+    try await dispatch(out, f) catch e {
         out.error(e.message)
         os.exit(1)
     }
 }
 
-/// Runs the command named by [words].
-async fn dispatch(out: protocol.Output, words: [string], watch: bool) throws {
+/// Runs the command [f] names.
+async fn dispatch(out: protocol.Output, f: Flags) throws {
+    let words = f.words
     let command = words.join(" ")
     if words.isEmpty || words[0] == "help" {
         os.stdout.writeln(usage)
@@ -53,7 +89,7 @@ async fn dispatch(out: protocol.Output, words: [string], watch: bool) throws {
         out.emit(protocol.header("version"))
         out.show("vex-ui {protocol.version} (protocol {protocol.protocol})")
     } else if command == "devices" {
-        if watch {
+        if f.watch {
             await devices.watch(out)
         } else {
             await devices.devices(out)
@@ -62,6 +98,16 @@ async fn dispatch(out: protocol.Output, words: [string], watch: bool) throws {
         try await devices.boot(out, words[2])
     } else if words.len == 3 && words[0] == "emulators" && words[1] == "launch" {
         try await devices.launch(out, words[2])
+    } else if words[0] == "run" && words.len <= 2 {
+        guard let device = f.device else {
+            usageError("run needs --device <id>; vex-ui devices lists them")
+            return
+        }
+        let opts = run.Options(device: device, mode: f.mode, program: if words.len == 2 { words[1] } else { "." },
+            oslog: f.oslog, verbose: f.verbose)
+        if !await run.run(out, opts) {
+            os.exit(1)
+        }
     } else {
         usageError("unknown command {command}")
     }

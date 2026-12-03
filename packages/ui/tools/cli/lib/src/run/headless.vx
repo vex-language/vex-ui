@@ -1,0 +1,72 @@
+import "../protocol"
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// Returns the package name in the `package.toml` of [dir], or nil.
+fn packageName(dir: string) -> string? {
+    let text = try fs.read("{dir}/package.toml") catch {
+        return nil
+    }
+    for line in text.lines() {
+        let kv = line.split("=", limit: 2)
+        if kv.len == 2 && kv[0].trim() == "name" {
+            return kv[1].trim().replace("\"", "")
+        }
+    }
+    return nil
+}
+
+/// Runs [program] on the headless backend: the view tests of an app's
+/// folder, or a `.vx` file with `vex run`.
+pub async fn runHeadless(s: Session, opts: Options, program: string) throws {
+    let vex = os.env("VEX") ?? "vex"
+    let isFile = program.endsWith(".vx")
+    var args = if isFile { [vex, "run", program] } else { [vex, "test"] }
+    if !isFile && opts.mode != "debug" {
+        args.push("--release")
+    }
+    let dir = if isFile { program.substring(0, program.lastIndexOf("/") ?? 0) } else { program }
+    let appId = if isFile { program.split("/").last ?? program } else { packageName(program) ?? program.split("/").last ?? program }
+    s.out.emit(protocol.event("building").text("device", "headless").text("configuration", opts.mode))
+    s.out.say("Running {appId} on the headless backend...")
+    // A program buffers its output on a pipe, so on macOS it gets a
+    // pseudo-terminal from script(1) and its lines arrive as printed.
+    if os.target == .macos {
+        var wrapped = ["script", "-q", "/dev/null"]
+        for a in args {
+            wrapped.push(a)
+        }
+        args = wrapped
+    }
+    let p = try process.start(args, dir: dir, stdin: .discard, stdout: .pipe, stderr: .pipe)
+    s.setState("child {p.pid}")
+    s.out.emit(protocol.event("launching").text("appId", appId))
+    s.markLaunched(appId, p.pid)
+    let reader = ErrorReader(dir: dir)
+    let onLine = fn(stream: string, line: string) {
+        // script(1) echoes the end of its empty input as ^D and two
+        // backspaces before the first line.
+        var text = line.replace("\u{8}", "")
+        if text.startsWith("^D") {
+            text = text.substring(2, text.len)
+        }
+        s.log(stream, text)
+        if let d = reader.feed(text) {
+            s.compileError(d, echo: false)
+        }
+    }
+    let a = pump(p.stdout, "stdout", onLine)
+    let b = pump(p.stderr, "stderr", onLine)
+    let status = await p.wait()
+    await a
+    await b
+    s.setState("")
+    if let sig = s.stopSignal() {
+        s.exited(Ending(signal: sig), stopped: true)
+    } else if let n = status.signal {
+        s.exited(Ending(signal: signalName(n)), stopped: false)
+    } else {
+        s.exited(Ending(code: status.code), stopped: false)
+    }
+}
