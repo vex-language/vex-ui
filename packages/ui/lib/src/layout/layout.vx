@@ -134,8 +134,8 @@ internal struct LayoutNode: LayoutChild {
     cachedProposals: [Proposal] = []
     /// The cached answers, in step with [cachedProposals].
     cachedAnswers: [Measured] = []
-    /// Whether each cached answer of a [Column] came from a plain arrangement, in step with [cachedProposals].
-    cachedPlain: [bool] = []
+    /// Whether each cached answer of a [Column] came from a plain arrangement, one bit per slot of [cachedProposals].
+    plainSlots = 0
     /// The cache slot replaced next once the cache is full.
     nextSlot = 0
     /// Whether the cache has dropped an answer since it was emptied, so that it no longer holds every proposal asked.
@@ -146,14 +146,8 @@ internal struct LayoutNode: LayoutChild {
     queued = false
     /// The number of ancestors above this node when it last settled, for placing settled nodes parents first.
     settledDepth = 0
-    /// Whether this node, while waiting in its engine's list, was measured from an empty cache below an ancestor measured for another node, so that [previousProposals] holds what it answered before the pass.
-    hasPrevious = false
-    /// The proposals this node answered before the pass, kept when [hasPrevious].
-    previousProposals: [Proposal] = []
-    /// The answers to [previousProposals].
-    previousAnswers: [Measured] = []
-    /// Whether the cache had dropped an answer before the pass, kept when [hasPrevious].
-    previousEvicted = false
+    /// What this node answered before the pass, kept when, waiting in its engine's list, it was measured from an empty cache below an ancestor measured for another node.
+    previous: EarlierAnswers? = nil
     /// Whether this node must place its children again.
     needsPlace = true
     /// Whether this node has been placed at least once.
@@ -260,20 +254,13 @@ internal struct LayoutNode: LayoutChild {
         if let w = proposal.width { assert(w.isFinite, "a proposal must be finite") }
         if let h = proposal.height { assert(h.isFinite, "a proposal must be finite") }
         if stale {
-            if queued && !hasPrevious {
+            if queued && previous == nil {
                 // Its parent's cache may rest on these answers until the engine compares them.
-                previousProposals.clear()
-                previousAnswers.clear()
-                for i, p in cachedProposals {
-                    previousProposals.push(p)
-                    previousAnswers.push(cachedAnswers[i])
-                }
-                previousEvicted = evicted
-                hasPrevious = true
+                previous = EarlierAnswers(proposals: cachedProposals.copy(), answers: cachedAnswers.copy(), evicted: evicted)
             }
             cachedProposals.clear()
             cachedAnswers.clear()
-            cachedPlain.clear()
+            plainSlots = 0
             nextSlot = 0
             evicted = false
             stale = false
@@ -289,12 +276,12 @@ internal struct LayoutNode: LayoutChild {
         if cachedProposals.len < cacheSize {
             cachedProposals.push(proposal)
             cachedAnswers.push(answer)
-            cachedPlain.push(plain)
+            if plain { plainSlots |= 1 << (cachedProposals.len - 1) }
         } else {
             evicted = true
             cachedProposals[nextSlot] = proposal
             cachedAnswers[nextSlot] = answer
-            cachedPlain[nextSlot] = plain
+            plainSlots = if plain { plainSlots | 1 << nextSlot } else { plainSlots & ~(1 << nextSlot) }
             nextSlot = (nextSlot + 1) % cacheSize
         }
         return answer
@@ -377,7 +364,7 @@ internal struct LayoutNode: LayoutChild {
         }
         cachedProposals.remove(at: i)
         cachedAnswers.remove(at: i)
-        cachedPlain.remove(at: i)
+        plainSlots = plainSlots & ((1 << i) - 1) | (plainSlots >> (i + 1)) << i
         nextSlot = 0
     }
 
@@ -415,6 +402,13 @@ internal struct LayoutNode: LayoutChild {
         }
         return n
     }
+}
+
+/// The answers a dirty node gave before a pass, kept when it is measured early in the pass.
+struct EarlierAnswers {
+    proposals: [Proposal]
+    answers: [Measured]
+    evicted: bool
 }
 
 /// Runs layout passes over a tree of [LayoutNode]s for one window.
@@ -472,13 +466,13 @@ internal struct LayoutEngine {
     /// A node measured again earlier in this pass, below an ancestor measured for another node, is compared with the answers it kept from before the pass, since its ancestors' caches may still hold answers that rest on them.
     fn resolve(node: LayoutNode) {
         node.queued = false
-        if !node.stale && !node.hasPrevious {
+        if !node.stale && node.previous == nil {
             return
         }
         var n = node
         while true {
             guard let p = n.parent else {
-                n.hasPrevious = false
+                n.previous = nil
                 return
             }
             if settles(n) {
@@ -486,7 +480,7 @@ internal struct LayoutEngine {
                 return
             }
             var up = p
-            if !p.stale && !p.hasPrevious {
+            if !p.stale && p.previous == nil {
                 let widened = widenColumn(n, column: p)
                 if widened == columnKept {
                     moved.push(n)
@@ -520,12 +514,12 @@ internal struct LayoutEngine {
     /// Returns whether [node], marked dirty, gives the same answers as before the pass to every proposal it was asked since its cache was last emptied, measuring it again for them.
     fn settles(node: LayoutNode) -> bool {
         oldOwner = nil
-        let early = node.hasPrevious
-        let evicted = if early { node.previousEvicted } else { node.evicted }
-        let proposals = if early { node.previousProposals } else { node.cachedProposals }
-        let answers = if early { node.previousAnswers } else { node.cachedAnswers }
+        let earlier = node.previous
+        node.previous = nil
+        let evicted = earlier?.evicted ?? node.evicted
+        let proposals = earlier?.proposals ?? node.cachedProposals
+        let answers = earlier?.answers ?? node.cachedAnswers
         if evicted || proposals.isEmpty {
-            node.hasPrevious = false
             return false
         }
         oldProposals.clear()
@@ -542,7 +536,7 @@ internal struct LayoutEngine {
                 break
             }
         }
-        node.hasPrevious = false
+        node.previous = nil
         return same
     }
 
@@ -563,7 +557,7 @@ internal struct LayoutEngine {
         newWidths.clear()
         var kept = true
         for i, p in column.cachedProposals {
-            if !column.cachedPlain[i] {
+            if column.plainSlots & 1 << i == 0 {
                 return columnUnknown
             }
             let ideal = Proposal(width: p.width)
