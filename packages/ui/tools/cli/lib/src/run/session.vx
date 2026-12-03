@@ -3,6 +3,7 @@ import "vex:datetime"
 import "vex:fs"
 import "vex:os"
 import "vex:process"
+import "vex:time"
 
 /// How a run was asked to go.
 pub struct Options {
@@ -29,9 +30,61 @@ pub struct Session {
     launched = false
     /// The last lines of the running tool's output, for error details.
     pub tail: [string] = []
+    /// What the entry script would stop on a signal, as [setState] wrote it.
+    lastState = ""
+    /// Set when a `stop` command stopped the run.
+    stopCommand = false
+    /// Raised each time the app is launched again, so the wait on an
+    /// earlier launch knows it was replaced.
+    pub generation = 0
+    /// The newest launch.
+    pub current: Launch? = nil
+    /// Set while a restart may end the running app before launching the
+    /// next one.
+    pub relaunching = false
+    /// When the newest launch reported its first frame, in nanoseconds;
+    /// 0 until then.
+    pub frameAt = 0
+
+    /// Starts watching a new launch: [p] with the pumps of its output.
+    pub fn adopt(p: process.Process, out: Future<void>, err: Future<void>) -> Launch {
+        generation += 1
+        frameAt = 0
+        let l = Launch(app: p, out: out, err: err)
+        current = l
+        return l
+    }
+
+    /// Waits until the app ends for good, following relaunches, and
+    /// returns its last launch.
+    pub async fn waitForEnd(first: Launch) -> Launch {
+        var launch = first
+        while true {
+            let gen = generation
+            await launch.app.wait()
+            await launch.out
+            await launch.err
+            while relaunching {
+                await time.sleep(50)
+            }
+            if generation != gen, let next = current {
+                launch = next
+                continue
+            }
+            return launch
+        }
+    }
 
     /// Reports one line of the app's output on [stream].
     pub fn log(stream: string, text: string, timestamp: string? = nil) {
+        // The host's notes for the run, such as its first frame, aren't
+        // the app's output.
+        if text.startsWith(hostNote) {
+            if text.contains("\"frame\"") {
+                frameAt = time.nanos()
+            }
+            return
+        }
         let line = protocol.event("log").text("stream", stream).text("text", text)
             .text("timestamp", timestamp ?? datetime.now().toUtc().toIso())
         if launched {
@@ -50,8 +103,8 @@ pub struct Session {
 
     /// Reports the app launched as [appId] with [pid], then the log lines
     /// read before it.
-    pub fn markLaunched(appId: string, pid: int) {
-        out.emit(protocol.event("launched").text("appId", appId).number("pid", pid))
+    pub fn markLaunched(appId: string, pid: int, reload: string = "none") {
+        out.emit(protocol.event("launched").text("appId", appId).number("pid", pid).text("reload", reload))
         out.say("Launched {appId} (pid {pid}).")
         launched = true
         for line in pending {
@@ -103,6 +156,7 @@ pub struct Session {
     /// Tells the entry script what to stop on a signal: [state] is
     /// `child <pid>`, `sim <udid> <appId>` or `phone <udid> <pid>`.
     pub fn setState(state: string) {
+        lastState = state
         if let path = os.env("VEX_UI_STATE") {
             try fs.write(path, state) catch {}
         }
@@ -110,11 +164,30 @@ pub struct Session {
 
     /// The signal the run was stopped with, or nil while it wasn't.
     pub fn stopSignal() -> string? {
+        if stopCommand {
+            return "SIGTERM"
+        }
         guard let path = os.env("VEX_UI_STOP"), fs.exists(path) else {
             return nil
         }
         let text = try fs.read(path) catch { "stop SIGTERM" }
         return text.trim().split(" ").last ?? "SIGTERM"
+    }
+
+    /// Stops the app, as the entry script does on SIGTERM, for a `stop`
+    /// command.
+    pub async fn requestStop() {
+        stopCommand = true
+        let words = lastState.split(" ")
+        let args = match words[0] {
+            "sim" => ["xcrun", "simctl", "terminate", words[1], words[2]]
+            "phone" => ["xcrun", "devicectl", "device", "process", "terminate", "--device", words[1], "--pid", words[2]]
+            "child" => ["kill", "-TERM", words[1]]
+            _ => []
+        }
+        if !args.isEmpty {
+            let _ = try? await process.output(args)
+        }
     }
 
     /// Reports the run stopped before the app launched, when it was;
@@ -132,6 +205,7 @@ pub struct Session {
     /// signal stops it.
     pub async fn step(args: [string], dir: string? = nil, onLine: fn(string, string)) throws -> process.ExitStatus {
         tail = []
+        let before = lastState
         let p = try process.start(args, dir: dir, stdin: .discard, stdout: .pipe, stderr: .pipe)
         setState("child {p.pid}")
         let a = pump(p.stdout, "stdout", onLine)
@@ -139,12 +213,28 @@ pub struct Session {
         let status = await p.wait()
         await a
         await b
-        setState("")
+        // A step run while the app runs, for a restart, leaves the app to
+        // be the thing a signal stops.
+        setState(before)
         if status.success {
             tail = []
         }
         return status
     }
+}
+
+/// The start of a line the host prints for the run rather than for people.
+pub const hostNote = "\u{1e}vxui "
+
+/// One launch of the app: the process whose end is the app's, and the
+/// pumps reading its output.
+pub struct Launch {
+    /// The process that ends when the app does.
+    pub let app: process.Process
+    /// Reads its stdout.
+    pub let out: Future<void>
+    /// Reads its stderr.
+    pub let err: Future<void>
 }
 
 /// Calls [onLine] with [stream] and each line [r] reads, carriage returns
