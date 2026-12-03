@@ -149,7 +149,7 @@ Isolates need nothing else: a worker sends its result on a channel, the main iso
 
 A text field is controlled: its `text: Binding<string>` is the source of truth, and the native field shows what the binding holds. Typing must not lose the cursor, echo back into the field, or break input methods that compose text.
 
-**The field's own value.** The element of a text field keeps the text and selection the native field is showing, updated from each `textChange` and `selectionChange` before the handler runs. The diff arm for text fields compares the new view's text with that, not with the previous view's text. U-105 says the binding write "rebuilds with the same text, the diff finds it equal"; comparing with the old view would in fact find "ab" against "abc" and send it back, so the comparison has to be against what the field shows.
+**The field's own value.** The element of a text field keeps the text and selection the native field is showing, updated from each `textChange` and `selectionChange` before the handler runs. The diff arm for text fields compares the new view's text with that, not with the previous view's text. Comparing with the old view would find "ab" against "abc" and send it back, so the comparison has to be against what the field shows, as U-105 also says.
 
 1. The user types; the native field already shows "abc". The backend sends `textChange` with "abc", the selection and the field's edit `serial`.
 2. The router records "abc" as shown and writes it to the binding.
