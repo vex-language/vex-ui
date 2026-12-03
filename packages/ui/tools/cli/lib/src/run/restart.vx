@@ -1,0 +1,251 @@
+import "../protocol"
+import "vex:fs"
+import "vex:json"
+import "vex:process"
+import "vex:time"
+
+/// Why a reload asked for before state-preserving reload exists becomes a
+/// restart.
+pub const reloadFallback = "hot reload doesn't keep state yet"
+
+/// A request read from the command channel.
+pub struct Request {
+    /// `reload`, `restart` or `stop`.
+    pub let kind: string
+    /// The number the request's events carry.
+    pub let id: int
+}
+
+/// Returns the request on [line], numbering it [next] when it has no `id`,
+/// or nil when the line isn't one. Without JSON, `r` asks for a reload, `R`
+/// for a restart and `q` to stop, as typed in a terminal.
+pub fn parseRequest(line: string, isJson: bool, next: int) -> Request? {
+    let text = line.trim()
+    if !isJson || !text.startsWith("\{") {
+        return match text {
+            "r" => Request(kind: "reload", id: next)
+            "R" => Request(kind: "restart", id: next)
+            "q" => Request(kind: "stop", id: next)
+            _ => nil
+        }
+    }
+    guard let doc = try? json.parse(text), let command = doc.get("command")?.asString else {
+        return nil
+    }
+    if command != "reload" && command != "restart" && command != "stop" {
+        return nil
+    }
+    return Request(kind: command, id: doc.get("id")?.asInt ?? next)
+}
+
+/// Requests waiting while another is carried out. Only one waits: a later
+/// request replaces it, and a restart wins over a reload.
+pub struct Requests {
+    waiting: Request? = nil
+
+    /// Adds [r], merging it with the request already waiting.
+    pub fn push(r: Request) {
+        if let w = waiting, w.kind == "restart" && r.kind == "reload" {
+            waiting = Request(kind: "restart", id: r.id)
+        } else {
+            waiting = r
+        }
+    }
+
+    /// Returns the waiting request and forgets it, or nil.
+    pub fn take() -> Request? {
+        let r = waiting
+        waiting = nil
+        return r
+    }
+}
+
+/// Returns the value of [key] in the xcconfig [text], or nil.
+pub fn xcconfigValue(text: string, key: string) -> string? {
+    for line in text.lines() {
+        let kv = line.split("=", limit: 2)
+        if kv.len == 2 && kv[0].trim() == key {
+            return kv[1].trim()
+        }
+    }
+    return nil
+}
+
+/// Returns the linker flags the Vex library of [name] needs, from the
+/// app's generated xcconfig [text]: the frameworks and libraries, without
+/// the library itself or Xcode's own references.
+pub fn linkFlags(text: string, name: string) -> [string] {
+    let line = xcconfigValue(text, "VEX_LINK_FLAGS") ?? xcconfigValue(text, "OTHER_LDFLAGS") ?? ""
+    var flags: [string] = []
+    for word in line.split(" ") {
+        let w = word.replace("\"", "")
+        if w == "" || w.contains("$(") || w == "-l{name}" || w.endsWith("lib{name}.a") {
+            continue
+        }
+        flags.push(w)
+    }
+    return flags
+}
+
+/// Returns the minimum OS version in `vtool -show-build` [output], or nil.
+pub fn minimumOs(output: string) -> string? {
+    for line in output.lines() {
+        let words = line.trim().split(" ").filter(fn(w) => w != "")
+        if words.len >= 2 && words[0] == "minos" {
+            return words[1]
+        }
+    }
+    return nil
+}
+
+/// Returns the Vex target that builds for a simulator on [arch].
+pub fn simulatorTarget(arch: string) -> string => if arch == "x86_64" { "ios-sim-x64" } else { "ios-sim-arm64" }
+
+/// The parts of a restart and how long each took, in milliseconds.
+pub struct Timing {
+    started = time.nanos()
+    steps: [string: json.Json] = [:]
+    last = time.nanos()
+
+    /// Records the time since the last mark as [step].
+    pub fn mark(step: string) {
+        let now = time.nanos()
+        steps[step] = .integer((now - last) / 1_000_000)
+        last = now
+    }
+
+    /// Milliseconds from the request to the last step marked.
+    pub get total -> int => (last - started) / 1_000_000
+
+    /// The steps and the total, as the `ms` field of `reloaded`.
+    pub fn asJson() -> json.Json {
+        var all = steps
+        all["total"] = .integer(total)
+        return .object(all)
+    }
+}
+
+/// Returns the first file under the app's native project, assets or
+/// manifest in [appDir] that changed since [stamp] was written, or nil
+/// when none did. Each of those needs a full build.
+pub async fn changedSinceFullBuild(appDir: string, stamp: string) -> string? {
+    if !fs.exists(stamp) {
+        return "no full build in this run"
+    }
+    var args = ["find"]
+    for p in ["ios", "assets", "package.toml"] {
+        if fs.exists("{appDir}/{p}") {
+            args.push(p)
+        }
+    }
+    for a in ["-type", "f", "-newer", stamp, "-not", "-path", "*/xcuserdata/*", "-not", "-name", ".DS_Store", "-print"] {
+        args.push(a)
+    }
+    let r = try? await process.output(args, dir: appDir)
+    let first = (r?.stdout ?? "").lines().filter(fn(l) => l.trim() != "").first
+    if let f = first {
+        return "{f} changed"
+    }
+    return nil
+}
+
+/// Writes [text] to [path] in one step, through a file beside it, so a
+/// reader never sees half of it.
+pub async fn writeWhole(path: string, text: string) {
+    let temp = "{path}.{time.nanos()}"
+    try fs.write(temp, text) catch {
+        return
+    }
+    let _ = try? await process.output(["mv", "-f", temp, path])
+}
+
+/// The command channel of a run: requests read from stdin, carried out
+/// one at a time by [perform].
+pub struct Commands {
+    let s: Session
+    let perform: fn(Request) -> Future<void>
+    queue = Requests()
+    busy = false
+    next = 1
+
+    /// Handles one line of the channel.
+    async fn handle(line: string) {
+        guard let r = parseRequest(line, s.out.isJson, next) else {
+            if line.trim() != "" {
+                s.out.emit(protocol.event("error").text("message", "unknown command: {line.trim()}"))
+            }
+            return
+        }
+        next = r.id + 1
+        if r.kind == "stop" {
+            await s.requestStop()
+            return
+        }
+        queue.push(r)
+        if !busy {
+            busy = true
+            let _ = drain()
+        }
+    }
+
+    /// Carries out the waiting requests in turn.
+    async fn drain() {
+        while let r = queue.take() {
+            await perform(r)
+        }
+        busy = false
+    }
+}
+
+/// Reads the command channel of [s] until the input ends, carrying out
+/// each request with [perform]. The returned future is cancelled when the
+/// run ends.
+pub async fn listen(s: Session, perform: fn(Request) -> Future<void>) {
+    // A child that copies stdin to a pipe the loop reads without
+    // blocking: reading stdin on an isolate would hold its lock, which
+    // starting a process waits for.
+    guard let reader = try? process.start(["cat"], stdin: .inherit, stdout: .pipe, stderr: .discard) else {
+        return
+    }
+    defer {
+        reader.kill()
+    }
+    let c = Commands(s: s, perform: perform)
+    for await line in reader.stdout.lines() {
+        await c.handle(line)
+    }
+}
+
+/// Reports the start of request [r].
+pub fn reportReloading(s: Session, r: Request) {
+    s.out.emit(protocol.event("reloading").number("id", r.id).text("kind", r.kind))
+    s.out.say(if r.kind == "reload" { "Reloading..." } else { "Restarting..." })
+}
+
+/// Reports that request [r] failed for [reason] and the app runs on
+/// unchanged. [errors] counts compile errors.
+pub fn reportFailed(s: Session, r: Request, reason: string, message: string? = nil, errors: int? = nil) {
+    s.out.emit(protocol.event("reloadFailed").number("id", r.id).text("reason", reason).number("errors", errors).text("message", message))
+    let what = if let n = errors, n > 0 { "{n} error{if n == 1 { "" } else { "s" }}" } else { message ?? reason }
+    s.out.say("{if r.kind == "reload" { "Reload" } else { "Restart" }} failed: {what}. The app runs on unchanged.")
+}
+
+/// Reports that request [r] restarted the app as [pid], with [fallback]
+/// saying why it wasn't a reload or why it was a full build.
+pub fn reportRestarted(s: Session, r: Request, timing: Timing, pid: int?, fallback: string?) {
+    s.out.emit(protocol.event("reloaded").number("id", r.id).text("kind", "restart").text("fallback", fallback)
+            .number("pid", pid).value("ms", timing.asJson()))
+    let ms = timing.total
+    let note = if let f = fallback { " ({f})" } else { "" }
+    s.out.say("Restarted in {ms / 1000}.{(ms % 1000) / 100} s{note}.")
+}
+
+/// Reports compile error [d] of request [r], which unlike `error` doesn't
+/// end the run.
+pub fn reportDiagnostic(s: Session, r: Request, d: Diagnostic) {
+    s.out.emit(protocol.event("diagnostic").number("id", r.id).text("severity", "error").text("message", d.message)
+            .text("file", d.file).number("line", d.line).number("column", d.column))
+    if !s.out.isJson {
+        s.out.say("error: {d.message}\n --> {d.file}:{d.line}:{d.column}")
+    }
+}

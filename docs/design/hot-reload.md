@@ -236,7 +236,8 @@ reload    restart only
 ```
 
 - `ready` with the last reload's total, `reloading` from the control file's `reloading` until the swap, `failed` with the error count until the next success, and `restart only` when the library isn't reloadable (U-1015 before U-1017, phones).
-- The state comes from the control file, which the loader reads into the core with the reloadable build, and which the first version reads from Vex with `vex:fs` (the container path from the environment the CLI sets at launch, `VEXUI_RELOAD_DIR`). With the hot restart alone, `reloading` and `failed` are shown by the old process before it is replaced, so they are real.
+- The state comes from the control file, which the loader reads into the core with the reloadable build, and which the first version reads from Vex with `vex:fs`. With the hot restart (U-1015) the CLI launches simulator apps with `VEXUI_RELOAD_DIR` set to `tmp/vexui-reload` in the app's data container and replaces `state.json` there, whole, at each step: `{"state":"reloading","id":7}` when a request starts, `{"state":"failed","id":7,"errors":1}` when it fails, and `{"state":"ready","id":7,"ms":1240}` once the relaunched app has drawn its first frame. Without the variable, or before the first request, the row shows `restart only` until reload exists. `reloading` and `failed` are shown by the old process before it is replaced, so they are real.
+- Debug builds of the iOS host print `\x1evxui {"frame":1}` once the first frame is committed; the CLI times restarts by it and keeps it out of the log.
 - Nothing of it exists in release builds (`os.isDebug`).
 
 ## Devices
