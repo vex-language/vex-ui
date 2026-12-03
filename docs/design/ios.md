@@ -138,7 +138,8 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 | `url` | stored; loading images from the network is U-527's |
 | `textSerial` | stored on the field, for the `text` check |
 | `selection` | `selectedTextRange`, UTF-8 offsets turned into UTF-16 ones and moved back to a grapheme boundary |
-| `fontSize` | `[UIFont systemFontOfSize:]`; for a button through the configuration's title attributes |
+| `fontSize`, `fontWeight`, `fontDesign` | One font from the three, kept on the view: `systemFontOfSize:weight:`, its descriptor changed to the serif, rounded or monospaced system design; for a button through the configuration's title attributes |
+| `cornerRadius` | `layer.cornerRadius`, at most half the shorter side and applied again with each frame, continuous corners, `clipsToBounds` while above 0 |
 
 Colours: a semantic colour maps to the dynamic system colour (`label` to `labelColor`, `secondaryLabel`, `tertiaryLabel`, `background` to `systemBackgroundColor`, `surface` to `secondarySystemBackgroundColor`, `separator`, `accent` to `tintColor`, `error` to `systemRedColor`, `success` to `systemGreenColor`, `warning` to `systemOrangeColor`), so light and dark switch with no frame; a fixed one is `colorWithRed:green:blue:alpha:`, which takes extended sRGB.
 

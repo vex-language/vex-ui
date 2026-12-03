@@ -245,3 +245,91 @@ test "a background keeps its colour when its content becomes a column" {
     h.pump()
     expect(views(h) == ["  container (Background) background=rgba(1,0,0,1) 191,419 8x20", "    label (Text) \"a\" 0,0 8x20"])
 }
+
+/// A composed view whose label's font weight and design follow bindings.
+struct Weighted: ui.View {
+    weight: ui.Binding<ui.FontWeight>
+    design: ui.Binding<ui.FontDesign>
+
+    fn body() -> ui.View => ui.Text("Hi").font(ui.Font(weight: weight.value, design: design.value))
+}
+
+/// A composed view whose label's corners follow a binding.
+struct Rounded: ui.View {
+    radius: ui.Binding<float>
+
+    fn body() -> ui.View => ui.Text("Hi").background(red).cornerRadius(radius.value)
+}
+
+test "a font's weight and design reach text and buttons" {
+    let h = attached(ui.Column {
+        ui.Text("a").font(ui.Font(weight: .semibold))
+        ui.Text("b").font(ui.Font(design: .monospaced))
+        ui.Button("Go") {}.font(ui.Font(weight: .black, design: .rounded))
+        ui.Text("c")
+    })
+    expect(h.printout().contains("label (Text) \"a\" fontWeight=600 "))
+    expect(h.printout().contains("label (Text) \"b\" fontDesign=3 "))
+    expect(h.printout().contains("button (Button) \"Go\" fontDesign=2 fontWeight=900 on=tap"))
+    expect(h.printout().contains("label (Text) \"c\" 1"))
+}
+
+test "every weight and design has its number" {
+    let weights: [ui.FontWeight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+    for i in 0..weights.len {
+        expect(weights[i].number == (i + 1) * 100)
+        expect(ui.FontWeight.from(weights[i].number) == weights[i])
+    }
+    expect(ui.FontWeight.from(0) == .ultraLight)
+    expect(ui.FontWeight.from(449) == .regular)
+    expect(ui.FontWeight.from(1000) == .black)
+    let designs: [ui.FontDesign] = [.standard, .serif, .rounded, .monospaced]
+    for i in 0..designs.len {
+        expect(designs[i].number == i)
+        expect(ui.FontDesign.from(i) == designs[i])
+    }
+    expect(ui.FontDesign.from(9) == .standard)
+}
+
+test "a changed weight or design sends only what changed" {
+    let weight = ui.State(ui.FontWeight.regular)
+    let design = ui.State(ui.FontDesign.standard)
+    let h = attached(Weighted(weight: weight, design: design))
+    let id = h.window.children[0].id
+    expect(views(h) == ["  label (Text) \"Hi\" 187,419 16x20"])
+    weight.value = .bold
+    h.pump()
+    expect(h.lastFrame == ["set {id} fontWeight 700"])
+    design.value = .serif
+    h.pump()
+    expect(h.lastFrame == ["set {id} fontDesign 1"])
+    weight.value = .regular
+    h.pump()
+    expect(h.lastFrame == ["set {id} fontWeight 400"])
+}
+
+test "a corner radius folds into the native view of its content" {
+    let h = attached(ui.Text("a").background(red).cornerRadius(6))
+    expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) cornerRadius=6 191,419 8x20"])
+}
+
+test "a corner radius over a layout gets a container" {
+    let h = attached(ui.Column {
+        ui.Text("a")
+        ui.Text("b")
+    }
+            .background(red)
+            .cornerRadius(12))
+    let lines = views(h)
+    expect(lines[0].contains("container (") && lines[0].contains(" background=rgba(1,0,0,1) cornerRadius=12 "))
+    expect(lines.len == 3)
+}
+
+test "a changed corner radius sends one record" {
+    let radius = ui.State(4.0)
+    let h = attached(Rounded(radius: radius))
+    let id = h.window.children[0].id
+    radius.value = 10
+    h.pump()
+    expect(h.lastFrame == ["set {id} cornerRadius 10"])
+}

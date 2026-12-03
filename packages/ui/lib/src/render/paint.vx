@@ -42,26 +42,41 @@ fn readStyle(e: core.Element) -> Style {
     return style
 }
 
-/// Appends to [Leaf.out] the font size and colour of [leaf] that differ from
-/// the style sent before; returns whether the font changed.
+/// Appends to [Leaf.out] the font and colour of [leaf] that differ from the
+/// style sent before; returns whether the font changed.
 internal fn patchStyle(leaf: Leaf) -> bool {
     let before = leaf.sentStyle ?? Style()
     let style = leaf.style
     if before.color != style.color {
         vxui_set_color(leaf.out, leaf.id, .color, patchColor(style.color ?? Color.primary))
     }
-    if before.font.size == style.font.size {
-        return false
+    let was = before.font
+    let font = style.font
+    if was.size != font.size {
+        vxui_set_float(leaf.out, leaf.id, .fontSize, font.size)
     }
-    vxui_set_float(leaf.out, leaf.id, .fontSize, style.font.size)
-    return true
+    if was.weight != font.weight {
+        vxui_set_int(leaf.out, leaf.id, .fontWeight, font.weight.number)
+    }
+    if was.design != font.design {
+        vxui_set_int(leaf.out, leaf.id, .fontDesign, font.design.number)
+    }
+    return was != font
 }
 
-/// Adds the font size of [leaf]'s style to [props], the size-affecting
-/// properties of a control, unless it is the default.
+/// Adds the font of [leaf]'s style to [props], the size-affecting
+/// properties of a control, leaving out each part at its default.
 internal fn addFont(props: [Prop: PlatformValue], leaf: Leaf) {
-    if leaf.style.font.size != layout.Font().size {
-        props[.fontSize] = .floatValue(leaf.style.font.size)
+    let font = leaf.style.font
+    let plain = layout.Font()
+    if font.size != plain.size {
+        props[.fontSize] = .floatValue(font.size)
+    }
+    if font.weight != plain.weight {
+        props[.fontWeight] = .intValue(font.weight.number)
+    }
+    if font.design != plain.design {
+        props[.fontDesign] = .intValue(font.design.number)
     }
 }
 

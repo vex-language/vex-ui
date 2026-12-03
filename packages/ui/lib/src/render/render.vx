@@ -71,9 +71,10 @@ struct BackendMeasurer: layout.Measurer {
     fn text(request: layout.TextRequest) -> layout.TextMetrics {
         let r = NativeTextRequest(
             size: request.font.size,
-            weight: 400,
+            weight: request.font.weight.number,
             wraps: if request.width != nil { 1 } else { 0 },
             lineLimit: request.lineLimit ?? 0,
+            design: request.font.design.number,
             width: request.width ?? 0
         )
         let m = vxui_measure_text(r, request.text, request.text.toBytes().len)

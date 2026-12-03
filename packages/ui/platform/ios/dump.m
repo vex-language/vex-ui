@@ -80,6 +80,15 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         if (kind == VXUI_KIND_label) return number(((UILabel *)v).font.pointSize);
         if (kind == VXUI_KIND_button) return number(((VXUIButton *)v).fontSize);
         return number(((UITextField *)v).font.pointSize);
+    case VXUI_PROP_fontWeight:
+    case VXUI_PROP_fontDesign: {
+        double size;
+        int64_t weight, design;
+        vxui_ios_text_style(v, &size, &weight, &design);
+        return [NSString stringWithFormat:@"%lld", (long long)(prop == VXUI_PROP_fontWeight ? weight : design)];
+    }
+    case VXUI_PROP_cornerRadius:
+        return number(vxui_ios_corner_radius(v));
     default:
         return @"?";
     }
