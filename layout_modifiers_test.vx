@@ -1,0 +1,154 @@
+test "a frame fixes the given axes and aligns its child" {
+    let leaf = box(40, height: 20)
+    let framed = leaf.frame(width: 100, alignment: .trailing)
+    laidOut(topLeading(framed))
+    expect(framed.windowFrame.size == Size(width: 100, height: 20))
+    expect(leaf.windowFrame.origin == Point(x: 60, y: 0))
+    let both = box(40, height: 20).frame(width: 100, height: 50)
+    expect(both.measure(Proposal(width: 10, height: 10)).size == Size(width: 100, height: 50))
+    expect(both.isBoundary)
+    expect(!framed.isBoundary)
+}
+
+test "a frame proposes its fixed length to its child" {
+    let leaf = shrinkable(min: 10, ideal: 200)
+    let framed = leaf.frame(width: 120)
+    laidOut(topLeading(framed))
+    expect(leaf.windowFrame.size.width == 120.0)
+}
+
+test "frame limits clamp the proposal and the answer" {
+    let wide = LayoutNode(layout: GreedyLayout(ideal: 50)).frameLimits(maxWidth: 480)
+    expect(wide.measure(Proposal(width: 800, height: 100)).size == Size(width: 480, height: 100))
+    expect(wide.measure(Proposal()).size.width == 50.0)
+    let small = box(20, height: 20).frameLimits(minWidth: 44, minHeight: 44, alignment: .topLeading)
+    let leaf = small.children[0]
+    laidOut(topLeading(small))
+    expect(small.windowFrame.size == Size(width: 44, height: 44))
+    expect(leaf.windowFrame == Rect.make(x: 0, y: 0, width: 20, height: 20))
+}
+
+test "fill takes the whole finite proposal on its axes" {
+    let leaf = box(40, height: 20)
+    let filled = leaf.fill(alignment: .bottomTrailing)
+    laidOut(filled, width: 200, height: 100)
+    expect(filled.windowFrame.size == Size(width: 200, height: 100))
+    expect(leaf.windowFrame.origin == Point(x: 160, y: 80))
+    let across = box(40, height: 20).fill(axes: .horizontal)
+    expect(across.measure(Proposal(width: 300, height: 300)).size == Size(width: 300, height: 20))
+    expect(across.measure(Proposal()).size == Size(width: 40, height: 20), "no finite proposal: the child's answer")
+}
+
+test "fixed size gives the child its ideal even when offered less" {
+    let fixed = shrinkable(min: 10, ideal: 200).fixedSize(axes: .horizontal)
+    expect(fixed.measure(Proposal(width: 50, height: 50)).size.width == 200.0)
+}
+
+test "aspect ratio fits or fills the proposal" {
+    let fit = LayoutNode(layout: GreedyLayout()).aspectRatio(2)
+    expect(fit.measure(Proposal(width: 300, height: 100)).size == Size(width: 200, height: 100))
+    expect(fit.measure(Proposal(width: 100, height: 300)).size == Size(width: 100, height: 50))
+    expect(fit.measure(Proposal(width: 80)).size == Size(width: 80, height: 40))
+    let fill = LayoutNode(layout: GreedyLayout()).aspectRatio(2, mode: .fill)
+    expect(fill.measure(Proposal(width: 100, height: 300)).size == Size(width: 600, height: 300))
+    let ideal = box(30, height: 30).aspectRatio(0.5)
+    expect(ideal.measure(Proposal()).size == Size(width: 15, height: 30))
+}
+
+test "padding insets the proposal and adds to the answer" {
+    let leaf = shrinkable(min: 10, ideal: 200, height: 20)
+    let padded = leaf.padding(8)
+    expect(padded.measure(Proposal(width: 100)).size == Size(width: 100, height: 36))
+    laidOut(topLeading(padded))
+    expect(leaf.windowFrame == Rect.make(x: 8, y: 8, width: 200, height: 20))
+}
+
+test "padding axes and edges set each edge" {
+    let a = box(10, height: 10)
+    let axes = a.paddingAxes(horizontal: 16, vertical: 4)
+    expect(axes.measure(Proposal()).size == Size(width: 42, height: 18))
+    let b = box(10, height: 10)
+    let edges = b.paddingEdges(top: 1, leading: 2, bottom: 3, trailing: 4)
+    expect(edges.measure(Proposal()).size == Size(width: 16, height: 14))
+    laidOut(topLeading(edges), width: 100, height: 100)
+    expect(b.windowFrame.origin == Point(x: 2, y: 1))
+    laidOut(topLeading(b.paddingEdges(top: 1, leading: 2, bottom: 3, trailing: 4)), width: 100, height: 100, direction: .rightToLeft)
+    expect(b.windowFrame.origin == Point(x: 88, y: 1), "the leading inset is on the right")
+}
+
+test "padding shifts baselines" {
+    let text = LayoutNode(layout: ProbeLayout(minWidth: 10, width: 10, height: 20, baseline: 16))
+    expect(text.padding(8).measure(Proposal()).firstBaseline == 24.0)
+}
+
+test "an offset moves towards trailing without changing any size" {
+    let leaf = box(40, height: 20)
+    let next = box(40, height: 20)
+    let row = LayoutNode(layout: Row()) {
+        leaf.offset(x: 4, y: -2)
+        next
+    }
+    laidOut(topLeading(row), width: 200, height: 100)
+    expect(leaf.windowFrame.origin == Point(x: 4, y: -2))
+    expect(next.windowFrame.origin.x == 40.0)
+    expect(row.windowFrame.size == Size(width: 80, height: 20))
+    laidOut(topLeading(LayoutNode(layout: Row(), children: [leaf.offset(x: 4), next])), width: 200, height: 100, direction: .rightToLeft)
+    expect(leaf.windowFrame.origin.x == 156.0, "flipped right to left")
+}
+
+test "flex and priority pass through other modifiers" {
+    let node = box(10, height: 10).flex(3).layoutPriority(2).padding(4)
+    expect(node.grow == 3.0)
+    expect(node.priority == 2)
+    let spacer = LayoutNode(layout: Spacer()).padding(1)
+    expect(spacer.grow == 1.0)
+    expect(LayoutNode(layout: Column(), children: [box(1, height: 1).flex()]).grow == 0.0)
+}
+
+test "a spacer behind a modifier still stretches along the row" {
+    let b = box(10, height: 10)
+    let row = LayoutNode(layout: Row()) {
+        LayoutNode(layout: Spacer()).padding(0)
+        b
+    }
+    laidOut(topLeading(row), width: 100, height: 100)
+    expect(b.windowFrame.origin.x == 90.0)
+}
+
+test "a subtree can force its own direction" {
+    let a = box(30, height: 10)
+    let b = box(30, height: 10)
+    let inner = LayoutNode(layout: Row()) {
+        a
+        b
+    }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+        inner.layoutDirection(.leftToRight)
+    }
+    laidOut(root, width: 200, height: 100, direction: .rightToLeft)
+    expect(a.windowFrame.origin.x == 140.0, "the subtree sits at the trailing corner of its parent")
+    expect(b.windowFrame.origin.x == 170.0, "but runs left to right inside")
+}
+
+test "modifiers apply in the order written" {
+    let inside = box(10, height: 10).padding(8).frame(width: 100)
+    expect(inside.measure(Proposal()).size == Size(width: 100, height: 26))
+    let outside = box(10, height: 10).frame(width: 100).padding(8)
+    expect(outside.measure(Proposal()).size == Size(width: 116, height: 26))
+}
+
+test "a dirty mark under a fixed frame stops at the frame" {
+    let leaf = box(10, height: 10)
+    let framed = leaf.frame(width: 50, height: 50)
+    let column = LayoutNode(layout: Column()) {
+        framed
+        box(20, height: 20)
+    }
+    let engine = laidOut(topLeading(column))
+    let measures = column.measureCount
+    leaf.update(ProbeLayout(minWidth: 30, width: 30, height: 30))
+    let changed = engine.layout()
+    expect(column.measureCount == measures)
+    expect(changed.len == 1)
+    expect(leaf.hostFrame == Rect.make(x: 10, y: 10, width: 30, height: 30))
+}
