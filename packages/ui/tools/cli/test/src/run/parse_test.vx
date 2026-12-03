@@ -65,3 +65,9 @@ test "a file in a project resolves to the project's folder" {
     expect(projectOf("{cli}/test/fixtures/app/lib/main.vx") == "{cli}/test/fixtures/app")
     expect(projectOf("/") == nil)
 }
+
+test "vex's request to build again is recognised" {
+    expect(isBuildAgain("error: /tmp/app/ios/Vex/Generated.xcconfig changed, and Xcode read the old one before this build began; build again"))
+    expect(isBuildAgain("/tmp/app/ios/Vex/Versions.xcconfig changed, and Xcode read the old one before this build began; build again"))
+    expect(!isBuildAgain("error: xcodebuild failed with exit code 65"))
+}
