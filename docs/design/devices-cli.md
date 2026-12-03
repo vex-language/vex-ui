@@ -11,7 +11,7 @@ vex-ui version [--json]
 vex-ui devices [--json] [--watch]
 vex-ui devices boot <id> [--json]
 vex-ui emulators launch <avd> [--json]
-vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--json] [program]
+vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
 ```
 
 - `program` is the app's project folder, the current folder by default. A path inside a project, such as `lib/main.vx`, means the project that holds it: the nearest folder at or above it with a `package.toml`. For `headless` a `.vx` file outside any project is run on its own (Headless, below).
