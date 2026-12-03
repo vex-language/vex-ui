@@ -1,0 +1,78 @@
+// The functions the iOS host, the UIKit backend and its tests share. Apps
+// never include it.
+#ifndef VXUI_IOS_H
+#define VXUI_IOS_H
+
+#import <UIKit/UIKit.h>
+
+#include "../../runtime/vxui.h"
+
+// A plain view that holds children and leaves their frames alone.
+@interface VXUIContainerView : UIView
+@end
+
+// A push button whose title font size is kept for reading back.
+@interface VXUIButton : UIButton
+@property(nonatomic) CGFloat fontSize;
+@end
+
+// An image view that keeps the asset name and address it shows.
+@interface VXUIImageView : UIImageView
+@property(nonatomic, copy) NSString *asset;
+@property(nonatomic, copy) NSString *url;
+@end
+
+// A text field with the serial of the user's latest edit, the serial the
+// core last saw, and whether an input method holds uncommitted text.
+@interface VXUITextField : UITextField
+@property(nonatomic) int64_t serial;
+@property(nonatomic) int64_t textSerial;
+@property(nonatomic) BOOL composing;
+@end
+
+// Returns the backend, with [root] as the view of id 0.
+const vxui_backend *vxui_ios_backend(UIView *root);
+// Returns the live view of [id], or nil when there is none; id 0 is the root.
+UIView *vxui_ios_view(uint32_t id);
+// Returns the native kind of the live view [id], or 0 when there is none.
+uint16_t vxui_ios_kind(uint32_t id);
+// Returns the bits (1 << number) of the properties set on the live view [id].
+uint64_t vxui_ios_props_set(uint32_t id);
+// Returns the bits (1 << kind) of the events switched on for the live view [id].
+uint32_t vxui_ios_events_on(uint32_t id);
+// Returns the name interned as [number], or nil.
+NSString *vxui_ios_interned(uint32_t number);
+// Returns whether a patch buffer is being applied, when callbacks send nothing.
+bool vxui_ios_applying(void);
+
+// Makes the shared target and delegate receive the callbacks of the field [f].
+void vxui_ios_watch_field(UITextField *f);
+// Attaches or removes what reports the event [event] of [v] of [kind].
+void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
+
+// Returns a new view of [kind] showing every property's default, or nil
+// when the kind is unknown.
+UIView *vxui_ios_make(uint16_t kind);
+// Applies the decoded set record [r] to [v] of [kind].
+void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r);
+// Returns the colour [c] stands for.
+UIColor *vxui_ios_color(vxui_color c);
+// Returns the font of [size] points, [weight] and [italic], in the interned
+// [family] when it names an installed font, else the system font.
+UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic);
+// Returns the UTF-16 index of the UTF-8 offset [offset] in [s], moved back
+// to the start of the character it falls in.
+NSUInteger vxui_ios_utf16_index(NSString *s, int64_t offset);
+// Returns the UTF-8 offset of the UTF-16 index [index] in [s].
+int64_t vxui_ios_utf8_offset(NSString *s, NSUInteger index);
+
+// Measures text as a label draws it.
+vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len);
+// Measures a control of [kind] described by the set records at [props].
+vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal);
+
+// Returns the native tree read back from the views, in the headless
+// backend's printed form without view types.
+NSString *vxui_ios_dump(void);
+
+#endif

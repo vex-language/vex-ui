@@ -1,0 +1,94 @@
+// Text and control measurement, on sizing views set up as the drawn ones.
+#import "vxui_ios.h"
+
+#include <math.h>
+
+static UIFontWeight weight_of(uint16_t w) {
+    if (w <= 150) return UIFontWeightUltraLight;
+    if (w <= 250) return UIFontWeightThin;
+    if (w <= 350) return UIFontWeightLight;
+    if (w <= 450 || w == 0) return UIFontWeightRegular;
+    if (w <= 550) return UIFontWeightMedium;
+    if (w <= 650) return UIFontWeightSemibold;
+    if (w <= 750) return UIFontWeightBold;
+    if (w <= 850) return UIFontWeightHeavy;
+    return UIFontWeightBlack;
+}
+
+UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic) {
+    UIFont *font = nil;
+    NSString *name = family != 0 ? vxui_ios_interned(family) : nil;
+    if (name != nil) font = [UIFont fontWithName:name size:size];
+    if (font == nil) {
+        UIFontWeight w = weight_of(weight);
+        font = w == UIFontWeightRegular ? [UIFont systemFontOfSize:size] : [UIFont systemFontOfSize:size weight:w];
+    }
+    if (italic) {
+        UIFontDescriptor *d = [font.fontDescriptor
+            fontDescriptorWithSymbolicTraits:font.fontDescriptor.symbolicTraits | UIFontDescriptorTraitItalic];
+        if (d != nil) font = [UIFont fontWithDescriptor:d size:size];
+    }
+    return font;
+}
+
+// Returns [v] when it is a finite, positive length, else 0.
+static double length_of(double v) {
+    return isfinite(v) && v > 0 ? v : 0;
+}
+
+vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
+    (void)ctx;
+    static UILabel *label;
+    if (label == nil) label = (UILabel *)vxui_ios_make(VXUI_KIND_label);
+    UIFont *font = vxui_ios_font(r->size, r->family, r->weight, r->italic != 0);
+    label.font = font;
+    label.numberOfLines = r->line_limit > 0 ? r->line_limit : 0;
+    label.text = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";
+    CGFloat width = r->wraps ? (CGFloat)r->width : CGFLOAT_MAX;
+    CGSize s = [label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
+    if (r->wraps && s.width > r->width) s.width = r->width;
+    // An empty text keeps the height of one line, as a text of one space does.
+    if (len == 0) {
+        label.text = @" ";
+        s = CGSizeMake(0, [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].height);
+    }
+    int32_t lines = (int32_t)lround(s.height / font.lineHeight);
+    if (lines < 1) lines = 1;
+    double first = font.ascender, last = first + (lines - 1) * font.lineHeight;
+    vxui_text_metrics m = {length_of(s.width), length_of(s.height), first, last, lines};
+    return m;
+}
+
+vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
+    (void)ctx;
+    vxui_size none = {0, 0};
+    UIView *v = vxui_ios_make(kind);
+    if (v == nil) return none;
+    vxui_decoder d;
+    if (vxui_decoder_init(&d, props, len)) {
+        vxui_decoded r;
+        while (vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD) {
+            const vxui_prop_info *info = vxui_prop_lookup((uint16_t)r.arg);
+            if (r.op == VXUI_OP_set && info != NULL && (info->kinds & (1u << kind)) && info->value == r.value) {
+                vxui_ios_set(v, kind, &r);
+            }
+        }
+    }
+    bool hasWidth = proposal.width >= 0, hasHeight = proposal.height >= 0;
+    if (kind == VXUI_KIND_image) {
+        VXUIImageView *i = (VXUIImageView *)v;
+        if (i.url.length > 0) {
+            vxui_size s = {hasWidth ? proposal.width : 0, hasHeight ? proposal.height : 0};
+            return s;
+        }
+        CGSize s = i.image != nil ? i.image.size : CGSizeZero;
+        vxui_size out = {length_of(s.width), length_of(s.height)};
+        return out;
+    }
+    CGSize fit = [v sizeThatFits:CGSizeMake(hasWidth ? proposal.width : CGFLOAT_MAX,
+                                            hasHeight ? proposal.height : CGFLOAT_MAX)];
+    // A text field takes the width it is offered.
+    if (kind == VXUI_KIND_textField && hasWidth) fit.width = proposal.width;
+    vxui_size out = {length_of(fit.width), length_of(fit.height)};
+    return out;
+}

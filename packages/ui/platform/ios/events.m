@@ -1,0 +1,180 @@
+// UIKit callbacks turned into events: target-actions, gesture recognisers and
+// the text field delegate, one object for every view, which finds the view's
+// id in its tag.
+#import "vxui_ios.h"
+
+#import <QuartzCore/QuartzCore.h>
+
+static NSString *const tap_name = @"vxui.tap";
+static NSString *const long_press_name = @"vxui.longPress";
+
+// Receives the callbacks of every view.
+@interface VXUIEventTarget : NSObject <UITextFieldDelegate>
+@end
+
+static VXUIEventTarget *target(void) {
+    static VXUIEventTarget *t;
+    if (t == nil) t = [VXUIEventTarget new];
+    return t;
+}
+
+// Returns whether [v] is a live view with the event [kind] switched on, and
+// no buffer is being applied.
+static bool wanted(UIView *v, uint16_t kind) {
+    uint32_t id = (uint32_t)v.tag;
+    return !vxui_ios_applying() && id != 0 && vxui_ios_view(id) == v && (vxui_ios_events_on(id) & (1u << kind));
+}
+
+static vxui_event event_for(UIView *v, uint16_t kind) {
+    vxui_event e;
+    memset(&e, 0, sizeof e);
+    e.id = (uint32_t)v.tag;
+    e.kind = kind;
+    e.time = CACurrentMediaTime();
+    return e;
+}
+
+static void send(const vxui_event *e, NSString *text) {
+    const char *s = text != nil ? text.UTF8String : NULL;
+    vxui_send_event(e, s, s != NULL ? strlen(s) : 0);
+}
+
+// Fills the selection of [f] into [e] as UTF-8 offsets.
+static void selection(UITextField *f, vxui_event *e) {
+    UITextRange *r = f.selectedTextRange;
+    if (r == nil) return;
+    NSString *t = f.text ?: @"";
+    NSInteger start = [f offsetFromPosition:f.beginningOfDocument toPosition:r.start];
+    NSInteger end = [f offsetFromPosition:f.beginningOfDocument toPosition:r.end];
+    e->start = vxui_ios_utf8_offset(t, (NSUInteger)start);
+    e->end = vxui_ios_utf8_offset(t, (NSUInteger)end);
+}
+
+static uint8_t phase_of(UIGestureRecognizerState s) {
+    switch (s) {
+    case UIGestureRecognizerStateBegan: return VXUI_PHASE_began;
+    case UIGestureRecognizerStateChanged: return VXUI_PHASE_changed;
+    case UIGestureRecognizerStateEnded: return VXUI_PHASE_ended;
+    default: return VXUI_PHASE_cancelled;
+    }
+}
+
+@implementation VXUIEventTarget
+- (void)tapped:(UIControl *)sender forEvent:(UIEvent *)event {
+    if (!wanted(sender, VXUI_EVENT_tap)) return;
+    vxui_event e = event_for(sender, VXUI_EVENT_tap);
+    UITouch *touch = event.allTouches.anyObject;
+    CGPoint p = touch != nil ? [touch locationInView:sender] : CGPointZero;
+    e.x = p.x;
+    e.y = p.y;
+    send(&e, nil);
+}
+
+- (void)gesture:(UIGestureRecognizer *)g {
+    bool tap = [g.name isEqualToString:tap_name];
+    uint16_t kind = tap ? VXUI_EVENT_tap : VXUI_EVENT_longPress;
+    if (!wanted(g.view, kind)) return;
+    vxui_event e = event_for(g.view, kind);
+    e.phase = tap ? 0 : phase_of(g.state);
+    CGPoint p = [g locationInView:g.view];
+    e.x = p.x;
+    e.y = p.y;
+    send(&e, nil);
+}
+
+- (void)edited:(VXUITextField *)f {
+    if (vxui_ios_applying()) return;
+    f.serial++;
+    bool composing = f.markedTextRange != nil;
+    if (wanted(f, VXUI_EVENT_textChange)) {
+        vxui_event e = event_for(f, VXUI_EVENT_textChange);
+        e.flags = composing ? VXUI_EVENT_COMPOSING : 0;
+        e.serial = f.serial;
+        selection(f, &e);
+        send(&e, f.text ?: @"");
+    }
+    if ((composing || f.composing) && wanted(f, VXUI_EVENT_composition)) {
+        vxui_event e = event_for(f, VXUI_EVENT_composition);
+        e.phase = !composing ? VXUI_PHASE_ended : f.composing ? VXUI_PHASE_changed : VXUI_PHASE_began;
+        e.serial = f.serial;
+        UITextRange *m = f.markedTextRange;
+        if (m != nil) {
+            NSString *t = f.text ?: @"";
+            UITextPosition *begin = f.beginningOfDocument;
+            e.start = vxui_ios_utf8_offset(t, (NSUInteger)[f offsetFromPosition:begin toPosition:m.start]);
+            e.end = vxui_ios_utf8_offset(t, (NSUInteger)[f offsetFromPosition:begin toPosition:m.end]);
+        }
+        send(&e, nil);
+    }
+    f.composing = composing;
+}
+
+- (void)focused:(UITextField *)f {
+    if (!wanted(f, VXUI_EVENT_focus)) return;
+    vxui_event e = event_for(f, VXUI_EVENT_focus);
+    e.phase = f.isEditing ? VXUI_PHASE_began : VXUI_PHASE_ended;
+    send(&e, nil);
+}
+
+- (void)textFieldDidChangeSelection:(UITextField *)f {
+    if (!wanted(f, VXUI_EVENT_selectionChange)) return;
+    vxui_event e = event_for(f, VXUI_EVENT_selectionChange);
+    e.serial = ((VXUITextField *)f).serial;
+    selection(f, &e);
+    send(&e, nil);
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)f {
+    if (wanted(f, VXUI_EVENT_submit)) {
+        vxui_event e = event_for(f, VXUI_EVENT_submit);
+        send(&e, f.text ?: @"");
+    }
+    return YES;
+}
+@end
+
+void vxui_ios_watch_field(UITextField *f) {
+    VXUIEventTarget *t = target();
+    f.delegate = t;
+    [f addTarget:t action:@selector(edited:) forControlEvents:UIControlEventEditingChanged];
+    [f addTarget:t
+                  action:@selector(focused:)
+        forControlEvents:UIControlEventEditingDidBegin | UIControlEventEditingDidEnd];
+}
+
+static UIGestureRecognizer *recognizer(UIView *v, NSString *name) {
+    for (UIGestureRecognizer *g in v.gestureRecognizers) {
+        if ([g.name isEqualToString:name]) return g;
+    }
+    return nil;
+}
+
+void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on) {
+    VXUIEventTarget *t = target();
+    if (event == VXUI_EVENT_tap && kind == VXUI_KIND_button) {
+        SEL action = @selector(tapped:forEvent:);
+        UIControlEvents primary = UIControlEventPrimaryActionTriggered;
+        if (on) {
+            [(UIControl *)v addTarget:t action:action forControlEvents:primary];
+        } else {
+            [(UIControl *)v removeTarget:t action:action forControlEvents:primary];
+        }
+        return;
+    }
+    if (event != VXUI_EVENT_tap && event != VXUI_EVENT_longPress) return;
+    NSString *name = event == VXUI_EVENT_tap ? tap_name : long_press_name;
+    UIGestureRecognizer *g = recognizer(v, name);
+    if (on && g == nil) {
+        SEL action = @selector(gesture:);
+        g = event == VXUI_EVENT_tap ? [[UITapGestureRecognizer alloc] initWithTarget:t action:action]
+                                    : [[UILongPressGestureRecognizer alloc] initWithTarget:t action:action];
+        g.name = name;
+        [v addGestureRecognizer:g];
+    } else if (!on && g != nil) {
+        [v removeGestureRecognizer:g];
+    }
+    // Labels and images take touches only while a recogniser listens.
+    if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) {
+        v.userInteractionEnabled = recognizer(v, tap_name) != nil || recognizer(v, long_press_name) != nil;
+    }
+}
