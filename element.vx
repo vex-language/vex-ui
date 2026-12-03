@@ -15,13 +15,25 @@ struct Element {
     children: [Element] = []
     /// Whether the element is still in the tree.
     mounted = true
+    /// Whether the element waits to be rebuilt because a state it read
+    /// changed.
+    dirty = false
     /// The number of times [view]'s body has run.
     rebuilds = 0
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
     /// view, before its body runs.
-    fn carryState(old: View) {}
+    fn carryState(old: View) {
+        let olds = old.fields()
+        let news = view.fields()
+        if olds.len != news.len {
+            return
+        }
+        for i in 0..news.len {
+            news[i].adopt(olds[i])
+        }
+    }
 
     fn toString() -> string {
         if let key {
@@ -136,10 +148,12 @@ extension Reconciler {
             Element(view: view, typeId: view.runtimeType, parent: parent, depth: depth)
         }
         ops.push(.create(element))
-        for next in flatten(childViews(element)) {
-            let c = mount(next, element)
-            element.children.push(c)
-            ops.push(.insert(c, parent: element, before: nil))
+        tracking(element) {
+            for next in flatten(childViews(element)) {
+                let c = mount(next, element)
+                element.children.push(c)
+                ops.push(.insert(c, parent: element, before: nil))
+            }
         }
         return element
     }
@@ -149,11 +163,12 @@ extension Reconciler {
     fn update(element: Element, view: View) {
         let old = element.view
         element.view = view
+        element.dirty = false
         ops.push(.update(element, old: old))
         if !(view is Primitive) {
             element.carryState(old)
         }
-        reconcileChildren(element, childViews(element))
+        tracking(element) { reconcileChildren(element, childViews(element)) }
     }
 
     /// Marks [element] and its subtree as gone, children first. The caller
