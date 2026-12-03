@@ -34,6 +34,13 @@ if [ ! -x "$exe" ]; then
 		-o "$dir.tmp/bin/vex" ./cmd/vex)
 	rm -rf "$dir.tmp/src"
 	mv "$dir.tmp" "$dir"
+	# Keep only this build; a branch pinned to another commit builds it again.
+	for old in "$cache"/*; do
+		case $(basename "$old") in
+		"$commit" | vex-lang) ;;
+		*) rm -rf "$old" ;;
+		esac
+	done
 fi
 
 exec "$exe" "$@"
