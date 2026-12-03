@@ -1,5 +1,6 @@
 import "../devices"
 import "../protocol"
+import "vex:fs"
 import "vex:os"
 
 /// Returns [path] made absolute against the current folder.
@@ -13,6 +14,19 @@ fn absolute(path: string) -> string {
     }
     let rest = if path.startsWith("./") { path.substring(2, path.len) } else { path }
     return "{cwd}/{rest}"
+}
+
+/// Returns the project folder holding [path]: [path] itself when it has a
+/// `package.toml`, else the nearest folder above it that has one, or nil.
+pub fn projectOf(path: string) -> string? {
+    var dir = if fs.isDir(path) { path } else { path.substring(0, path.lastIndexOf("/") ?? 0) }
+    while dir != "" {
+        if fs.exists("{dir}/package.toml") {
+            return dir
+        }
+        dir = dir.substring(0, dir.lastIndexOf("/") ?? 0)
+    }
+    return nil
 }
 
 /// Runs an app as [opts] asks, reporting every step to [out]. Returns
@@ -50,7 +64,9 @@ async fn start(s: Session, opts: Options) throws {
     guard let d = device else {
         throw Error("no device {opts.device}; vex-ui devices lists them")
     }
-    let program = absolute(opts.program)
+    let path = absolute(opts.program)
+    let project = projectOf(path)
+    let program = if d.platform == "headless" && project == nil && path.endsWith(".vx") { path } else { project ?? path }
     if d.platform == "headless" {
         try await runHeadless(s, opts, program)
     } else if d.platform == "android" {

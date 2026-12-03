@@ -78,19 +78,25 @@ pub struct Session {
         launched = true
     }
 
-    /// Reports a compile error.
-    pub fn compileError(d: Diagnostic) {
+    /// Reports a compile error, printing it for people unless [echo] is
+    /// false because its lines were already shown.
+    pub fn compileError(d: Diagnostic, echo: bool = true) {
         out.emit(protocol.event("error").text("message", d.message).text("file", d.file).number("line", d.line).number("column", d.column))
-        if !out.isJson {
+        if echo && !out.isJson {
             os.stderr.writeln("error: {d.message}\n --> {d.file}:{d.line}:{d.column}")
         }
     }
 
-    /// Keeps [line] among the last lines of a tool's output.
+    /// Keeps [line] among the last lines of a tool's output when it reports
+    /// a failure, leaving out the commands and settings a build echoes.
     pub fn remember(line: string) {
+        let l = line.lower()
+        if !(l.contains("error") || l.contains("failed") || l.contains("undefined") || line.startsWith("\t")) {
+            return
+        }
         tail.push(line)
-        if tail.len > 30 {
-            tail = tail.slice(tail.len - 30, tail.len)
+        if tail.len > 20 {
+            tail = tail.slice(tail.len - 20, tail.len)
         }
     }
 

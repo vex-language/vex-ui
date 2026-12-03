@@ -56,3 +56,12 @@ test "the termination log line gives how the pid ended" {
     expect(parseTermination(log, 85900)?.signal == "SIGTERM")
     expect(parseTermination(log, 1) == nil)
 }
+
+test "a file in a project resolves to the project's folder" {
+    let dir = testing.testFile.substring(0, testing.testFile.lastIndexOf("/") ?? 0)
+    let cli = dir.substring(0, dir.lastIndexOf("/test/") ?? 0)
+    expect(projectOf("{cli}/lib/main.vx") == cli)
+    expect(projectOf(cli) == cli)
+    expect(projectOf("{cli}/test/fixtures/app/lib/main.vx") == "{cli}/test/fixtures/app")
+    expect(projectOf("/") == nil)
+}
