@@ -16,6 +16,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef VXUI_RELOAD
+static void check_control(void);
+#endif
+
 // The order of the frame observer: just before Core Animation's commit
 // observer, at 2000000, so a frame is drawn in the same turn of the loop.
 #define FRAME_ORDER 1999000
@@ -284,6 +288,10 @@ static __weak VXUIViewController *controller;
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setPhase:0];
+#ifdef VXUI_RELOAD
+    // A request written while the app was suspended may not have woken it.
+    check_control();
+#endif
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene {
@@ -365,8 +373,6 @@ static int64_t read_control(NSString **path) {
     if ([state isEqual:@"load"] && [file isKindOfClass:[NSString class]]) *path = file;
     return request.longLongValue;
 }
-
-static void check_control(void);
 
 // Replaces the running program with [next], loaded from [handle]: the old
 // one lets go of its views and stops, the new one starts from main and
