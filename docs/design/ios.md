@@ -177,6 +177,8 @@ ui = { path = "../../packages/ui" }
 
 For each processor the build calls `vex build --target ios-arm64 --archive --min-os 18.0` (and `ios-sim-arm64`, `ios-sim-x64`) (V-300, V-616), which writes `lib<name>.a` and `<name>.h`; a program build for an iOS target is an error pointing to `--archive`. The archive holds the program, the runtime of `package:ui` from `[c]` and the iOS layer from `[c.ios]`, and exports `vex_start`, `vex_poll`, `vex_wake_fd` and `vxui_ios_main`; `vex build` prints the line to link it with (`-framework UIKit -framework QuartzCore -framework CoreGraphics -lm`), which goes into the xcconfig. Vex code tells iOS apart with `os.target == .ios` and the simulator with `os.isSimulator`; `os.run`, `os.output` and `vex:process` throw there. The archive is built inside Xcode's build, by the app project's build phase (below), for only the SDK and architectures being built; two simulator architectures are joined with `lipo`.
 
+Until `vex new --app` exists, `tools/create-app.sh <dir> [--name n] [--id id] [--ui-path path]` creates an app from `packages/ui/templates/app/`, with this path dependency (`{{ui}}` in the template) pointing at the repository's `packages/ui`, writes `ios/Vex/Generated.xcconfig` with `VEX_ROOT` at the toolchain `tools/vex.sh` builds, and runs `git init`. `tools/template-check.sh` creates one, runs its tests and builds it for the simulator, so the template can't rot.
+
 The migration is one line: `{ sdk = "ui", version = "0.2" }` resolves to the same package inside the installed extension, with the same `[c]` and `[c.ios]` sections, so nothing else in the build changes.
 
 ## The Xcode project (U-307, U-311)
