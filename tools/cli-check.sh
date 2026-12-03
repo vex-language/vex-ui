@@ -1,0 +1,115 @@
+#!/bin/sh
+# Checks the vex-ui command line end to end on an iOS simulator: lists the
+# devices, runs a small app with --json, stops it with SIGINT, and checks
+# the events, a compile error and a headless run. Needs a Mac with Xcode
+# and an iOS simulator runtime.
+#
+# It runs only on the simulator named "vex-temp", creating it (an iPhone 16
+# on the newest iOS runtime) when it doesn't exist, and leaves it booted
+# for the next run. The app gets a bundle id of its own, uninstalled at the
+# end; no other app or device is touched.
+#
+# Usage: tools/cli-check.sh
+#   VEXUI_SIMULATOR  the simulator to run on, by UDID, instead of vex-temp
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cli="$root/packages/ui/tools/vex-ui"
+export VEX="$root/tools/vex.sh"
+out=$(mktemp -d)
+app="$out/app"
+appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+device=${VEXUI_SIMULATOR:-}
+
+cleanup() {
+	if [ -n "$device" ]; then
+		xcrun simctl uninstall "$device" "$appid" 2>/dev/null || true
+	fi
+	rm -rf "$out"
+}
+trap cleanup EXIT
+
+failed=
+check() {
+	if grep -q -- "$2" "$3"; then
+		printf 'ok    %s\n' "$1"
+	else
+		printf 'FAIL  %s\n' "$1"
+		failed="$failed
+  $1"
+	fi
+}
+
+# Runs vex-ui with job control on, so the background job keeps SIGINT and
+# the script can stop it as a terminal or an editor would.
+set -m
+
+printf '== devices\n'
+"$cli" devices --json >"$out/devices.jsonl"
+check "devices starts with the protocol line" '^{"protocol":1,' "$out/devices.jsonl"
+check "devices lists headless" '"id":"headless"' "$out/devices.jsonl"
+"$cli" devices
+
+if [ -z "$device" ]; then
+	device=$(grep '"name":"vex-temp"' "$out/devices.jsonl" | grep -v '"state":"unavailable"' | sed -n 's/^{"id":"\([0-9A-F-]*\)".*/\1/p' | head -n 1)
+fi
+if [ -z "$device" ]; then
+	runtime=$(xcrun simctl list runtimes available | sed -n 's/^iOS.* - \(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]*\).*$/\1/p' | tail -n 1)
+	device=$(xcrun simctl create vex-temp com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+	printf 'created vex-temp %s on %s\n' "$device" "$runtime"
+fi
+
+cp -R "$root/packages/ui/tools/cli/test/fixtures/app" "$app"
+sed -i '' "s/com\.example\.vexui\.cli\.fixture/$appid/g" "$app/ios/Runner.xcodeproj/project.pbxproj"
+
+printf '\n== run on %s\n' "$device"
+"$cli" run --device "$device" --json "$app" >"$out/run.jsonl" 2>"$out/run.err" &
+pid=$!
+waited=0
+until grep -q '"event":"log"' "$out/run.jsonl" 2>/dev/null; do
+	if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge 600 ]; then
+		break
+	fi
+	sleep 1
+	waited=$((waited + 1))
+done
+kill -INT "$pid" 2>/dev/null || true
+status=0
+wait "$pid" || status=$?
+cat "$out/run.jsonl"
+for e in building installing launching launched log; do
+	check "run reports $e" "\"event\":\"$e\"" "$out/run.jsonl"
+done
+check "run reports the Vex program's output" '"text":"hello from vex"' "$out/run.jsonl"
+check "SIGINT ends the run with exited" '"event":"exited",.*"stopped":true' "$out/run.jsonl"
+[ "$status" -eq 0 ] || { printf 'FAIL  run exits 0 when stopped (got %s)\n' "$status"; failed="$failed
+  run status"; }
+if xcrun simctl spawn "$device" launchctl list | grep -q "UIKitApplication:$appid\["; then
+	printf 'FAIL  the app is no longer running\n'
+	failed="$failed
+  app still running"
+else
+	printf 'ok    the app is no longer running\n'
+fi
+
+printf '\n== compile error\n'
+printf 'fn main() {\n    let x: int = "a"\n}\n' >"$app/lib/main.vx"
+status=0
+"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>/dev/null || status=$?
+grep '"event":"error"' "$out/error.jsonl" || true
+check "a compile error names its file, line and column" "\"event\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
+[ "$status" -eq 1 ] || { printf 'FAIL  a failed build exits 1 (got %s)\n' "$status"; failed="$failed
+  error status"; }
+
+printf '\n== headless\n'
+printf 'fn main() {\n    println("headless hello")\n}\n' >"$out/hello.vx"
+"$cli" run --device headless --json "$out/hello.vx" >"$out/headless.jsonl"
+cat "$out/headless.jsonl"
+check "a headless run streams the program's output" '"stream":"stdout","text":"headless hello"' "$out/headless.jsonl"
+check "a headless run ends with its exit code" '"event":"exited","code":0,"stopped":false' "$out/headless.jsonl"
+
+if [ -n "$failed" ]; then
+	printf '\nFailed:%s\n' "$failed" >&2
+	exit 1
+fi
+printf '\nAll command line checks passed.\n'
