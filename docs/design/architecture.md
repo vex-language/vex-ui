@@ -171,6 +171,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [State model draft](state.md) | U-006 | The `package:ui/state` primitives, reviewed in Phase 7 |
 | [Render pipeline](render-pipeline.md) | U-105 | Elements, wrappers and containers, the diff, patch operations, the buffer and its encoding, flush order, memory |
 | [Layout model](layout.md) | U-106 | Proposals, measure and place, built-in layouts and modifiers, measurement by description, right-to-left, rounding, custom layouts |
+| [Environment](environment.md) | U-208 | Values passed down the tree: reading per value, overriding per subtree, keys for apps, platform values, headless |
 | [Event model](events.md) | U-107 | Event kinds, routing, handlers and async tasks, `vex_poll` on the platform run loop, text input, gesture arbitration |
 | [Platform contract](platform-contract.md) | U-108 | `vxui.h`, `vxui_backend`, start-up, applying, the id table, measuring, environment, factories, threading, conformance |
 | [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the `[app]` table, generated host projects, builds and devices |

@@ -283,9 +283,6 @@ pub extension core.View {
 
     /// Returns this view moved by [x] towards the trailing edge and [y] down after it is placed, without changing any size.
     fn offset(x: float = 0, y: float = 0) -> core.View => modified(OffsetLayout(x: x, y: y))
-
-    /// Returns this view with its subtree laid out in [direction].
-    fn layoutDirection(direction: LayoutDirection) -> core.View => modified(DirectionLayout(direction: direction))
 }
 
 extension core.View {

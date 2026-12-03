@@ -173,7 +173,7 @@ fn moveCursor(shown: string, next: string, cursor: int) -> int {
 
 Offsets are UTF-8 bytes (U-108); the backend moves an offset that falls inside a character to the grapheme boundary before it, which only the platform knows.
 
-**Known limit.** A text field reads its binding while its nearest composed view is the current reader, so that view rebuilds when the binding changes. A text field with no composed view above it, such as one passed straight to `app`, doesn't see changes made to its binding elsewhere, though typing still writes it. This holds until the `Environment` (U-208) gives primitives a reader of their own.
+**Its own reader.** A text field reads its binding with its own element as the reader, so a change made to the binding elsewhere updates the field alone, with no `body` run above it, even with no composed view above it, such as a field passed straight to `app` ([environment](environment.md)).
 
 **No echo loops.** Programmatic changes don't come back as events: the backend suppresses its own callbacks while it applies a buffer (U-108). Each `set text` is preceded by a `set textSerial` holding the serial the core last saw; a backend whose field has moved on since drops the text, and the newer edit's event, already on its way, settles the value. On Android, edits inside an `InputConnection` batch (`beginBatchEdit` to `endBatchEdit`) are sent as one `textChange` at the end of the batch.
 

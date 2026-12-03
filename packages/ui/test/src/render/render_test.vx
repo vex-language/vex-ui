@@ -7,7 +7,7 @@ import "test/support"
 /// Returns a renderer for a 390 by 844 window with fixed text metrics, with
 /// [view] mounted and its records not yet taken.
 fn rendering(view: core.View) -> Renderer {
-    let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34))
+    let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34), locale: "en")
     r.leaf.text = lay.TextCache(measurer: lay.FixedMetrics())
     r.leaf.measurer = lay.FixedMetrics()
     r.root = r.reconciler.mountRoot(view)

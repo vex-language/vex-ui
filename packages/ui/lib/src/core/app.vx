@@ -13,16 +13,16 @@ var renderer: render.Renderer? = nil
 pub fn app(root: View, config: AppConfig = AppConfig()) {
     appRoot = root
     appConfig = config
-    render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env) })
-    render.vxui_set_environment_handler(fn(env: render.NativeEnvironment, locale: string) { phaseChanged(phaseFrom(int(env.phase))) })
+    render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env, locale) })
+    render.vxui_set_environment_handler(fn(env: render.NativeEnvironment, locale: string) { environmentChanged(env, locale) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
     render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
 }
 
-/// Mounts the root view in a window described by [env] and commits the first
-/// frame, after unmounting the tree of an earlier window.
-fn attach(env: render.NativeEnvironment) {
+/// Mounts the root view in a window described by [env] and [locale] and
+/// commits the first frame, after unmounting the tree of an earlier window.
+fn attach(env: render.NativeEnvironment, locale: string) {
     guard let root = appRoot else {
         return
     }
@@ -30,9 +30,18 @@ fn attach(env: render.NativeEnvironment) {
     resetPhase(phaseFrom(int(env.phase)))
     reactive.dirtyElements = []
     reactive.frameRequested = false
-    let r = render.Renderer.make(env)
+    let r = render.Renderer.make(env, locale: locale)
     renderer = r
     r.mount(root)
+}
+
+/// Takes the window's new [env] and [locale]: the views that read a value
+/// that changed are rebuilt, and the window laid out again, in the next
+/// frame.
+fn environmentChanged(env: render.NativeEnvironment, locale: string) {
+    reactive.platformValues.report(env, tag: locale)
+    renderer?.resize(env)
+    phaseChanged(phaseFrom(int(env.phase)))
 }
 
 /// Unmounts the tree before the backend is released.

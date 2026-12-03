@@ -1,0 +1,127 @@
+# Environment
+
+Status: proposed (2026-12-03). U-208. The public names below need approval.
+
+Values that a view reads from the views around it rather than from its own fields: the window's colour scheme, locale, layout direction, text scale, safe area and app phase, which the platform reports, and the font and foreground colour that a modifier sets for a subtree. Elements and `body` are defined in the [view model](view-model.md); reads follow the [state model](state-core.md).
+
+## Reading a value
+
+```swift
+struct Greeting: View {
+    fn body() -> View {
+        let env = Environment.current()
+        return Text(if env.colorScheme == .dark { "Good evening" } else { "Good morning" })
+    }
+}
+```
+
+`Environment.current()` returns the environment of the view whose `body` is running. Each of its getters is a read of one value, so the view becomes a reader of that value only: a change to the colour scheme rebuilds `Greeting`, a change to the text scale doesn't.
+
+| Getter | Type | Comes from |
+|---|---|---|
+| `colorScheme` | `ColorScheme` (`light`, `dark`) | the platform |
+| `locale` | `string`, a BCP 47 tag such as `"en-GB"` | the platform |
+| `layoutDirection` | `LayoutDirection` | the platform, or `.layoutDirection(...)` |
+| `textScale` | `float`, 1 at the platform's default size | the platform |
+| `safeArea` | `EdgeInsets`, leading and trailing already resolved | the platform |
+| `phase` | `AppPhase` (`active`, `inactive`, `background`), as `.onPhaseChange` sees it (U-209) | the platform |
+| `font` | `Font` | `.font(...)` |
+| `foregroundColor` | `Color?`, nil for the platform's text colour | `.foregroundColor(...)` |
+| `value(key)` | the key's type | `.environment(key, value:)` |
+
+- `Environment.current()` resolves through the current reader, the view whose `body` is running. Called where there is none, such as in an action, a task or an effect, it gives the window's values with no overrides, not those of the view's subtree, and makes nothing a reader. A handler that needs a value reads it in `body` and captures it:
+
+  ```swift
+  fn body() -> View {
+      let theme = Environment.current().value(themeKey)
+      return Button("Share") { share(with: theme) }    // not Environment.current() in here
+  }
+  ```
+- A primitive reads the environment too: `Text`, `Button` and `TextField` read the font and foreground colour, so a change to them updates exactly the native views that show them, and a primitive that reads a binding is a reader of its own (see below).
+
+## Setting a value for a subtree
+
+```swift
+Column {
+    Text("Title")
+    Text("Subtitle").foregroundColor(.secondary)
+}
+.font(Font(size: 20))
+```
+
+A modifier sets a value for the view it wraps and everything below it; the nearest one wins. Built-in values with a modifier:
+
+| Modifier | Sets |
+|---|---|
+| `.font(font: Font)` | `font` |
+| `.foregroundColor(color: Color)` | `foregroundColor` |
+| `.layoutDirection(direction: LayoutDirection)` | `layoutDirection`, and lays the subtree out in that direction |
+| `.environment<T: Equatable>(key: EnvironmentKey<T>, value: T)` | the value of an app's own key |
+
+The colour scheme, locale, text scale, safe area and phase are the platform's and have no modifier: semantic colours resolve in the platform, which can't be told to draw one subtree dark. A modifier for one of them is added when the platform layers can honour it.
+
+## Keys for apps
+
+```swift
+struct Theme: Equatable {
+    accent: Color
+    corner: float
+}
+
+let themeKey = EnvironmentKey(Theme(accent: .accent, corner: 8))
+
+struct Card: View {
+    fn body() -> View {
+        let theme = Environment.current().value(themeKey)
+        return Text("Hi").background(theme.accent)
+    }
+}
+
+fn body() -> View => Card().environment(themeKey, value: Theme(accent: .success, corner: 12))
+```
+
+- `EnvironmentKey<T: Equatable>` holds the value used where no view above sets one, as its first field, `defaultValue`.
+- A key is identified by the instance, not its type or value, so each key is declared once, as a top-level `let`. A key made inside `body` is a new key on every run, and reading it always gives its default.
+- `T` is `Equatable` so a value reported or set again unchanged marks no readers; a closure is kept in a struct that compares as the app wants.
+
+## How it works
+
+- Each element points to an *environment scope*. A scope is a chain: the window's scope at the top, which holds the platform's values, and one scope for each environment modifier, holding its one value. An element takes its parent's scope when it is mounted, and an environment modifier's element puts a new one in front of it. Adding or removing a modifier changes the type of the view in that place, which remounts the subtree, so an element's chain never changes while it is mounted.
+- Each value in a scope keeps its readers, the way a state's storage does. A read walks the chain to the nearest scope holding the key and records the current element there; a key no scope holds gives its default and records nothing, since that can't change without a remount.
+- When the platform reports a change, the readers of the values that changed are marked dirty, and only they rebuild. When a modifier's value changes, its view was rebuilt by its parent, and so is everything below it, readers included, since core doesn't skip children; the readers are marked too once `Pure` can skip them (U-706).
+- A primitive that reads, such as a text's font or a text field's binding, is its own reader. When one of its values changes it is updated alone: its native view is compared with its view again, with no `body` run above it.
+
+This replaces the inherited-style wrapper that `.font` and `.foregroundColor` used until now, and resolves the [known limit](events.md) of a text field with no composed view above it.
+
+## Platform values
+
+The backend reports the whole `vxui_environment` and the locale in `vxui_attach` and `vxui_environment_changed` ([platform contract](platform-contract.md)). The core compares each value with the window scope's and marks the readers of the ones that changed. The phase goes through the one entry point for phase changes, which also calls the `.onPhaseChange` handlers, so they and the readers of `phase` always see the same value. Changes are applied from the backend's call, never during a `body`. The window's size, display scale, direction and safe area also go to layout: the window proposes its content the safe region, and the window direction is where right-to-left starts ([layout](layout.md), sections 4 and 5). Safe-area edges arrive physical and become leading and trailing with the direction.
+
+The keyboard overlap, contrast and accessibility flags are in the record but not yet read; they are added with the work that uses them (U-306, U-518). The text scale is reported but not yet applied to fonts (U-501).
+
+## Headless
+
+`HeadlessBackend` has a field for each value it reports: `width`, `height`, `scale`, the four `safe` insets, `direction`, `colorScheme`, `textScale`, `phase` and `locale`. They are sent in `attach()`; `reportEnvironment()` sends them again, as a platform does when one changes, and `setPhase(_:)` (U-209) sets the phase and sends them:
+
+```swift
+let h = HeadlessBackend()
+h.attach()
+h.colorScheme = .dark
+h.reportEnvironment()
+h.pump()
+```
+
+## Alternatives
+
+| Option | Why not chosen |
+|---|---|
+| A field wrapper (`scheme = EnvironmentValue(\.colorScheme)`) read like `State` | Needs key paths, which Vex doesn't have, and a second kind of field that `fields()` must list. A call in `body` is as short. |
+| One getter that reads the whole environment | Every reader would rebuild on every change, such as each keyboard frame. |
+| Keys as types with a static default | Vex has no static requirements on interface values, and generic structs can't have static variables. |
+| An inherited-style wrapper looked up through the ancestors | What U-215 used until now: every leaf walked to the root, and a platform value had no wrapper to come from. |
+
+## Language features used
+
+- Generic structs with constrained type parameters (`EnvironmentKey<T: Equatable>`), generic methods on a struct (`value<T>`), and generic methods in interface extensions (`.environment<T>`, V-196).
+- `as?` against an instance of a generic struct, to get a typed value back from the scope.
+- Top-level `let` for keys, set up on first use, one per isolate.

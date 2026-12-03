@@ -26,6 +26,19 @@ struct Fixed: ui.View {
     fn body() -> ui.View => ui.TextField("Code", text: ui.constant("x"))
 }
 
+/// The number of body runs of [FieldHolder].
+var holderRuns = 0
+
+/// A composed view that passes [text] to a field without reading it.
+struct FieldHolder: ui.View {
+    text: ui.Binding<string>
+
+    fn body() -> ui.View {
+        holderRuns += 1
+        return ui.TextField("Name", text: text)
+    }
+}
+
 /// Returns the first native view of [kind] under [n], or nil.
 fn firstOf(kind: string, n: HeadlessNode) -> HeadlessNode? {
     for c in n.children {
@@ -248,4 +261,24 @@ test "a change made during a composition waits until it ends" {
         "set {field} text \"NI\"",
         "set {field} selection 2..2",
     ])
+}
+
+test "a text field with no composed view above it sees outside changes" {
+    let name = ui.State("")
+    let h = attached(ui.TextField("Name", text: name))
+    let id = h.window.children[0].id
+    name.value = "Ada"
+    h.pump()
+    expect(h.window.children[0].props["text"] == "\"Ada\"")
+    expect(h.lastFrame.contains("set {id} text \"Ada\""))
+}
+
+test "a text field's binding change updates the field alone" {
+    holderRuns = 0
+    let name = ui.State("")
+    let h = attached(FieldHolder(text: name))
+    name.value = "Ada"
+    h.pump()
+    expect(holderRuns == 1)
+    expect(h.window.children[0].props["text"] == "\"Ada\"")
 }
