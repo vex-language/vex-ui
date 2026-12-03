@@ -97,7 +97,7 @@ This replaces the inherited-style wrapper that `.font` and `.foregroundColor` us
 
 The backend reports the whole `vxui_environment` and the locale in `vxui_attach` and `vxui_environment_changed` ([platform contract](platform-contract.md)). The core compares each value with the window scope's and marks the readers of the ones that changed. The phase goes through the one entry point for phase changes, which also calls the `.onPhaseChange` handlers, so they and the readers of `phase` always see the same value. Changes are applied from the backend's call, never during a `body`. The window's size, display scale, direction and safe area also go to layout: the window proposes its content the safe region, and the window direction is where right-to-left starts ([layout](layout.md), sections 4 and 5). Safe-area edges arrive physical and become leading and trailing with the direction.
 
-The keyboard overlap, contrast and accessibility flags are in the record but not yet read; they are added with the work that uses them (U-306, U-518). The text scale is reported but not yet applied to fonts (U-501).
+The keyboard overlap, contrast and accessibility flags are in the record, and the iOS host reports them (U-306), but the core doesn't read them yet; their getters are added with the work that uses them, such as U-518 for the keyboard. The text scale is reported but not yet applied to fonts (U-501).
 
 ## Headless
 
