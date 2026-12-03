@@ -63,6 +63,12 @@ internal struct Reconciler {
             }
             return
         }
+        if sameSlots(old, next) {
+            for i in 0..next.len {
+                update(old[i], next[i].view)
+            }
+            return
+        }
         let oldSlots = numbered(old.map { Slot(typeId: it.typeId, key: it.key) })
         let newSlots = numbered(next.map { Slot(typeId: it.view.runtimeType, key: it.key) })
 
@@ -134,6 +140,20 @@ internal struct Reconciler {
             j -= 1
         }
     }
+}
+
+/// Returns whether [next] has the types and keys of [old], in the same order,
+/// so each child keeps its element and nothing moves.
+fn sameSlots(old: [Element], next: [Child]) -> bool {
+    if old.len != next.len {
+        return false
+    }
+    for i in 0..old.len {
+        if old[i].typeId != next[i].view.runtimeType || old[i].key != next[i].key {
+            return false
+        }
+    }
+    return true
 }
 
 /// Returns [slots] with each unkeyed slot numbered among the unkeyed slots
