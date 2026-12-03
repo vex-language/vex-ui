@@ -1,40 +1,100 @@
 /// The app's screens, one view each.
 import "package:ui"
 
-/// The first screen: a count, and a round button that adds one to it.
+/// The brand blue of the progress bar and the + button, the same in light
+/// and dark mode.
+let brand = Color.hex(0x2563EB)
+
+/// The number of taps that fills the goal bar.
+const goal = 200
+
+/// The first screen: a count with a goal, and buttons that add one, take one
+/// away and start again.
 pub struct Home: View {
     /// The number of taps so far.
     count = State(0)
 
     fn body() -> View => Column {
-        TitleBar(title: "{{Name}}")
-        Stack(alignment: .bottomTrailing) {
-            Column(spacing: 8) {
-                Text("You have tapped the").foregroundColor(.secondary)
-                Text("button this many times:").foregroundColor(.secondary)
-                Text("{count.value}").font(Font(size: 48, weight: .bold))
-            }
-                .fill()
-            Button("+") { count.value += 1 }
-                .font(Font(size: 28, weight: .medium))
-                .foregroundColor(.white)
-                .background(.accent)
-                .cornerRadius(28)
-                .fill()
-                .frame(width: 56, height: 56)
-                .padding(16)
+        Header(title: "{{Name}}")
+        Column {
+            Text("TAPS").font(Font(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.secondary)
+            Text("{count.value}").font(Font(size: 168, weight: .ultraLight))
+            GoalBar(count: count.value).paddingEdges(top: 18)
+            Text("{percent(count.value)}% of today’s goal · {goal}")
+                .font(Font(size: 13))
+                .foregroundColor(.secondary)
+                .paddingEdges(top: 10)
         }
+            .fill()
             .flex()
+        Row(spacing: 28) {
+            RoundButton(symbol: "−", size: 64, glyph: 28, fill: .surface, ink: .primary) {
+                if count.value > 0 {
+                    count.value -= 1
+                }
+            }
+            RoundButton(symbol: "+", size: 88, glyph: 44, fill: brand, ink: .white) { count.value += 1 }
+            RoundButton(symbol: "↺", size: 64, glyph: 26, fill: .surface, ink: .primary) { count.value = 0 }
+        }
+            .paddingEdges(top: 8, bottom: 28)
+        Text("Tap + to count · ↺ to reset").font(Font(size: 13)).foregroundColor(.secondary).paddingEdges(bottom: 16)
     }
 }
 
-/// A bar at the top of a screen showing its [title], centred.
-struct TitleBar: View {
-    /// The text shown.
+/// Returns how much of the goal [count] reaches, as a whole percentage up
+/// to 100.
+fn percent(count: int) -> int {
+    if count >= goal {
+        return 100
+    }
+    return count * 100 / goal
+}
+
+/// The bar at the top of the screen: the app's mark and [title].
+struct Header: View {
+    /// The app's name.
     title: string
 
-    fn body() -> View => Column {
-        Text(title).font(Font(size: 17, weight: .semibold)).frame(height: 44).fill(axes: .horizontal)
-        Spacer().frame(height: 0.5).fill(axes: .horizontal).background(.separator)
+    fn body() -> View => Row(spacing: 10) {
+        Image("VexMark").frame(width: 22, height: 19)
+        Text(title).font(Font(size: 17, weight: .semibold))
+        Spacer()
     }
+        .paddingEdges(top: 12, leading: 24, bottom: 12, trailing: 20)
+}
+
+/// A thin track filled in proportion to [count] out of the goal.
+struct GoalBar: View {
+    /// The number of taps so far.
+    count: int
+
+    fn body() -> View => Stack(alignment: .leading) {
+        Spacer().frame(width: 168, height: 6).background(.separator).cornerRadius(3)
+        Spacer().frame(width: 168.0 * float(percent(count)) / 100.0, height: 6).background(brand).cornerRadius(3)
+    }
+}
+
+/// A round button of [size] points showing [symbol] in [ink] on [fill]; the
+/// whole circle takes the tap.
+struct RoundButton: View {
+    /// The text on the button.
+    symbol: string
+    /// The diameter, in points.
+    size: float
+    /// The size of [symbol], in points.
+    glyph: float
+    /// The colour of the circle.
+    fill: Color
+    /// The colour of [symbol].
+    ink: Color
+    /// Runs when the button is tapped.
+    action: fn()
+
+    fn body() -> View => Button(symbol) { action() }
+        .font(Font(size: glyph, weight: .light))
+        .foregroundColor(ink)
+        .frame(width: size, height: size)
+        .background(fill)
+        .cornerRadius(size / 2)
+        .onTap { action() }
 }
