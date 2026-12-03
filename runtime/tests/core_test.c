@@ -1,0 +1,213 @@
+// Tests of the entry points: attaching, the event sink, frame requests, commits and detaching.
+#include "../vxui.h"
+#include "check.h"
+
+#include <string.h>
+
+// What the test backend and the core's handlers saw.
+static struct {
+    int applies, requests, releases, frames, attaches, environments, detaches, shutdowns, events;
+    size_t applied_len;
+    uint32_t applied_count;
+    double frame_time;
+    char locale[16];
+    char last_text[64];
+    bool last_text_null;
+    uint32_t event_ids[8];
+    double width;
+    bool send_during_frame;
+} seen;
+
+static vxui_buffer *frame_buffer;
+
+static void apply(void *ctx, const uint8_t *buf, size_t len) {
+    CHECK(ctx == &seen);
+    seen.applies++;
+    seen.applied_len = len;
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, buf, len));
+    seen.applied_count = d.count;
+}
+
+static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
+    (void)ctx;
+    (void)text;
+    vxui_text_metrics m = {r->size * (double)len, r->size, 0.8 * r->size, 0.8 * r->size, 1};
+    return m;
+}
+
+static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size p) {
+    (void)ctx;
+    (void)props;
+    vxui_size s = {p.width + kind, (double)len};
+    return s;
+}
+
+static void request_frame(void *ctx) {
+    (void)ctx;
+    seen.requests++;
+}
+
+static void release(void *ctx) {
+    (void)ctx;
+    seen.releases++;
+}
+
+static void sink(void *ctx, vxui_event e, const char *text) {
+    CHECK(ctx == &seen);
+    if (seen.events < 8) seen.event_ids[seen.events] = e.id;
+    seen.events++;
+    seen.last_text_null = text == NULL;
+    if (text != NULL) {
+        strncpy(seen.last_text, text, sizeof seen.last_text - 1);
+        seen.last_text[sizeof seen.last_text - 1] = '\0';
+    }
+}
+
+static void on_frame(void *ctx, double time) {
+    (void)ctx;
+    seen.frames++;
+    seen.frame_time = time;
+    CHECK(!vxui_frame_requested());
+    if (seen.send_during_frame) {
+        vxui_event e = {.id = 77, .kind = VXUI_EVENT_tap};
+        vxui_send_event(&e, "queued", 6);
+        CHECK(seen.events == 2); // held until the frame ends
+    }
+    vxui_set_string(frame_buffer, 1, VXUI_PROP_text, "frame");
+    vxui_commit(frame_buffer);
+}
+
+static void on_attach(void *ctx, vxui_environment env, const char *locale) {
+    (void)ctx;
+    seen.attaches++;
+    seen.width = env.width;
+    strncpy(seen.locale, locale, sizeof seen.locale - 1);
+    vxui_create(frame_buffer, 1, VXUI_KIND_label);
+    vxui_insert(frame_buffer, 1, 0, 0);
+    vxui_commit(frame_buffer);
+}
+
+static void on_environment(void *ctx, vxui_environment env, const char *locale) {
+    (void)ctx;
+    (void)locale;
+    seen.environments++;
+    seen.width = env.width;
+}
+
+static void on_detach(void *ctx) {
+    (void)ctx;
+    seen.detaches++;
+    CHECK(seen.releases == 0); // the core is told before the backend goes
+}
+
+static void on_shutdown(void *ctx) {
+    (void)ctx;
+    seen.shutdowns++;
+}
+
+static vxui_backend test_backend(void) {
+    vxui_backend b = {VXUI_ABI, "test", &seen, apply, measure_text, measure_control, request_frame, release};
+    return b;
+}
+
+// Checks that the no-op backend is in use before an attach and drops everything.
+static void test_noop_before_attach(void) {
+    CHECK(strcmp(vxui_backend_name(), "none") == 0);
+    CHECK(vxui_noop_backend()->abi == VXUI_ABI);
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_create(b, 1, VXUI_KIND_label);
+    vxui_commit(b);
+    CHECK(vxui_buffer_count(b) == 0);
+    vxui_text_request r = {.size = 17};
+    CHECK(vxui_measure_text(r, "abc", 3).width == 0);
+    vxui_request_frame();
+    CHECK(vxui_frame_requested());
+    vxui_frame(0.5); // no handler yet: only clears the request
+    CHECK(!vxui_frame_requested());
+    vxui_buffer_free(b);
+}
+
+// Checks the ABI rule: same major, backend minor at least the core's.
+static void test_abi_compatible(void) {
+    CHECK(vxui_abi_compatible(0x10000, 0x10000));
+    CHECK(vxui_abi_compatible(0x10002, 0x10001));
+    CHECK(!vxui_abi_compatible(0x10000, 0x10001));
+    CHECK(!vxui_abi_compatible(0x20000, 0x10000));
+    CHECK(!vxui_abi_compatible(0x10005, 0x20000));
+}
+
+// Attaches the test backend and runs frames, events and a detach through it.
+static void test_attach_frames_events_detach(void) {
+    frame_buffer = vxui_buffer_new();
+    vxui_set_event_sink(sink, &seen);
+    vxui_set_frame_handler(on_frame, &seen);
+    vxui_set_attach_handler(on_attach, &seen);
+    vxui_set_environment_handler(on_environment, &seen);
+    vxui_set_detach_handler(on_detach, &seen);
+    vxui_set_shutdown_handler(on_shutdown, &seen);
+
+    vxui_backend b = test_backend();
+    vxui_environment env = {.width = 390, .height = 844, .scale = 3};
+    vxui_attach(&b, &env, "en-GB");
+    CHECK(strcmp(vxui_backend_name(), "test") == 0);
+    CHECK(seen.attaches == 1 && seen.width == 390 && strcmp(seen.locale, "en-GB") == 0);
+    CHECK(seen.applies == 1 && seen.applied_count == 2);
+    CHECK(vxui_buffer_count(frame_buffer) == 0);
+
+    vxui_request_frame();
+    vxui_request_frame();
+    vxui_request_frame();
+    CHECK(seen.requests == 1 && vxui_frame_requested());
+    vxui_frame(1.25);
+    CHECK(seen.frames == 1 && seen.frame_time == 1.25 && !vxui_frame_requested());
+    CHECK(seen.applies == 2 && seen.applied_count == 1);
+    vxui_request_frame();
+    CHECK(seen.requests == 2);
+
+    vxui_buffer *empty = vxui_buffer_new();
+    vxui_commit(empty);
+    CHECK(seen.applies == 2); // nothing to apply
+    vxui_buffer_free(empty);
+
+    vxui_event e = {.id = 5, .kind = VXUI_EVENT_textChange, .start = 2, .end = 2};
+    vxui_send_event(&e, "hi there", 2); // the text is not NUL-terminated at its length
+    CHECK(seen.events == 1 && strcmp(seen.last_text, "hi") == 0 && !seen.last_text_null);
+    vxui_send_event(&e, NULL, 0);
+    CHECK(seen.events == 2 && seen.last_text_null);
+
+    seen.send_during_frame = true;
+    vxui_frame(2);
+    seen.send_during_frame = false;
+    CHECK(seen.events == 3 && seen.event_ids[2] == 77 && strcmp(seen.last_text, "queued") == 0);
+
+    vxui_text_request r = {.size = 10};
+    CHECK(vxui_measure_text(r, "abcd", 4).width == 40);
+    vxui_size proposal = {100, -1};
+    vxui_size s = vxui_measure_control(VXUI_KIND_button, NULL, 0, proposal);
+    CHECK(s.width == 100 + VXUI_KIND_button && s.height == 0);
+
+    env.width = 844;
+    vxui_environment_changed(&env, "en-GB");
+    CHECK(seen.environments == 1 && seen.width == 844);
+
+    vxui_detach();
+    CHECK(seen.detaches == 1 && seen.releases == 1);
+    CHECK(strcmp(vxui_backend_name(), "none") == 0 && !vxui_frame_requested());
+    vxui_request_frame();
+    CHECK(seen.requests == 2);
+
+    vxui_attach(&b, &env, "fr");
+    CHECK(seen.attaches == 2 && strcmp(seen.locale, "fr") == 0);
+    vxui_shutdown();
+    CHECK(seen.shutdowns == 1 && seen.releases == 2);
+    CHECK(strcmp(vxui_backend_name(), "none") == 0);
+    vxui_buffer_free(frame_buffer);
+}
+
+int main(void) {
+    RUN(test_noop_before_attach);
+    RUN(test_abi_compatible);
+    RUN(test_attach_frames_events_detach);
+    return finish();
+}

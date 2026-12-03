@@ -294,6 +294,117 @@ void vxui_ids_commit(vxui_ids *t);
 // Returns the number of live ids.
 int64_t vxui_ids_live_count(const vxui_ids *t);
 
+// A size in points or dp.
+typedef struct {
+    double width, height;
+} vxui_size;
+
+// What to measure a text with.
+typedef struct {
+    double size;      // points or dp, text scale already applied
+    uint32_t family;  // interned family name; 0 is the system font
+    uint16_t weight;  // 100 to 900
+    uint8_t italic;
+    uint8_t wraps;    // 1 when width is set
+    int32_t line_limit; // 0 for no limit
+    double width;     // the width to wrap at
+} vxui_text_request;
+
+// The size and baselines of a measured text.
+typedef struct {
+    double width, height;
+    double first_baseline, last_baseline;
+    int32_t line_count;
+} vxui_text_metrics;
+
+// The window and the settings that views read.
+typedef struct {
+    double width, height, scale; // window in points or dp; pixels per point
+    double safe_top, safe_left, safe_bottom, safe_right;
+    double keyboard;             // overlap from the bottom edge
+    double text_scale;           // 1 is the platform's default size
+    uint8_t color_scheme;        // light, dark
+    uint8_t contrast;            // standard, high
+    uint8_t direction;           // leftToRight, rightToLeft
+    uint8_t phase;               // active, inactive, background
+    uint32_t flags;              // reduce motion, bold text, ...
+} vxui_environment;
+
+// An event a backend reports.
+typedef struct {
+    uint32_t id;    // native id with generation; 0 for the window
+    uint16_t kind;  // vxui_event_kind
+    uint8_t phase;  // vxui_phase; 0 if discrete
+    uint8_t flags;
+    double x, y;    // location in the view
+    double dx, dy;  // translation, scroll offset
+    double vx, vy;  // velocity per second
+    double value;   // slider value, scale, ...
+    int64_t start, end; // selection or composition, UTF-8 offsets
+    int64_t serial; // text edit serial; interned name for platform events
+    double time;    // monotonic seconds
+} vxui_event;
+
+// The functions a backend provides; any of them may be NULL to do nothing.
+typedef struct {
+    uint32_t abi;
+    const char *name; // "headless", "ios", "android"
+    void *ctx;
+    void (*apply)(void *ctx, const uint8_t *buf, size_t len);
+    vxui_text_metrics (*measure_text)(void *ctx, const vxui_text_request *r, const char *text, size_t len);
+    vxui_size (*measure_control)(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal);
+    void (*request_frame)(void *ctx);
+    void (*release)(void *ctx);
+} vxui_backend;
+
+// Returns the backend in use before an attach and after a detach, which does nothing.
+const vxui_backend *vxui_noop_backend(void);
+// Returns the name of the backend in use.
+const char *vxui_backend_name(void);
+
+// Called by the host or backend, on the main thread.
+
+// Attaches [b] with the first environment and locale and lets the core run its
+// first frame; stops the program when [b]'s ABI version is incompatible or a
+// backend is already attached.
+void vxui_attach(const vxui_backend *b, const vxui_environment *env, const char *locale);
+// Reports a new environment or locale.
+void vxui_environment_changed(const vxui_environment *env, const char *locale);
+// Delivers an event, with [len] bytes of UTF-8 [text] or NULL; an event that
+// arrives during a frame is queued and delivered after it, in order.
+void vxui_send_event(const vxui_event *e, const char *text, size_t len);
+// Runs the frame the core requested.
+void vxui_frame(double time);
+// Detaches the backend, which is then released; the core keeps its tree.
+void vxui_detach(void);
+// Lets the core unmount everything, then releases the backend.
+void vxui_shutdown(void);
+
+// Called by the core.
+
+// Registers the core's event sink, kept for the program's lifetime.
+void vxui_set_event_sink(void (*sink)(void *ctx, vxui_event e, const char *text), void *ctx);
+// Registers the core's frame handler.
+void vxui_set_frame_handler(void (*handler)(void *ctx, double time), void *ctx);
+// Registers the core's attach handler, which mounts the root and runs the first frame.
+void vxui_set_attach_handler(void (*handler)(void *ctx, vxui_environment env, const char *locale), void *ctx);
+// Registers the core's environment handler.
+void vxui_set_environment_handler(void (*handler)(void *ctx, vxui_environment env, const char *locale), void *ctx);
+// Registers the core's detach handler.
+void vxui_set_detach_handler(void (*handler)(void *ctx), void *ctx);
+// Registers the core's shutdown handler.
+void vxui_set_shutdown_handler(void (*handler)(void *ctx), void *ctx);
+// Asks the backend for one frame; repeated requests before the frame runs are dropped.
+void vxui_request_frame(void);
+// Returns whether a frame was requested and hasn't run yet.
+bool vxui_frame_requested(void);
+// Hands the records of [b] to the backend in one call and resets [b].
+void vxui_commit(vxui_buffer *b);
+// Measures [len] bytes of UTF-8 [text] through the backend.
+vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len);
+// Measures a control of [kind] described by [len] bytes of set records at [props].
+vxui_size vxui_measure_control(uint16_t kind, const uint8_t *props, int64_t len, vxui_size proposal);
+
 #ifdef __cplusplus
 }
 #endif
