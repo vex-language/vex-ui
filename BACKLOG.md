@@ -209,6 +209,7 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [ ] **U-704** Observable models with slices that rebuild only when their part changes (M)
 - [ ] **U-705** Rebuild scopes smaller than a view, and leaf updates that skip the diff (L)
 - [ ] **U-706** Skipping views whose inputs are unchanged (M)
+  - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
 - [ ] **U-707** Keyed stores, freed when nothing reads them (M)
 - [ ] **U-708** Async stores with loading, loaded and failed states and refresh (L)
 - [ ] **U-709** Event stores: changes only through events and a reducer, with an event stream (L)
