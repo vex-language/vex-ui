@@ -35,6 +35,18 @@ export interface CompileError {
   message: string;
 }
 
+/** How a reload or restart is going, for the status bar. */
+export type ReloadStatus =
+  | { state: "reloading"; kind: ReloadKind }
+  | { state: "reloaded"; message: string }
+  | { state: "failed"; message: string };
+
+/** What a reload request asks for: keep the app's state, or start it again. */
+export type ReloadKind = "reload" | "restart";
+
+/** What `launched` says the session can do: keep state, swap code, only restart, or nothing. */
+export type ReloadSupport = "state" | "code" | "restart" | "none";
+
 /** Where a [RunSession] sends what it produces. */
 export interface RunHost {
   /** Sends a message to the editor's debugger. */
@@ -43,6 +55,29 @@ export interface RunHost {
   diagnostics(errors: CompileError[]): void;
   /** Writes a line to the extension's log. */
   log(line: string): void;
+  /** Shows how a reload is going. */
+  status?(status: ReloadStatus): void;
+}
+
+/** The custom debug request the extension's commands send to ask a session for a reload or restart. */
+export const RELOAD_REQUEST = "vexui.reload";
+
+/** The text shown when a reload had to restart the app because reload doesn't keep state yet. */
+export const RESTART_NOTE = "Hot restart (state not kept yet)";
+
+/** Returns how long [ms] milliseconds is, as `0.7 s`. */
+export function seconds(ms: number): string {
+  return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+}
+
+/** Returns the line that reports a `reloaded` [event] answering a request of [asked]. */
+export function reloadedMessage(event: Record<string, unknown>, asked: ReloadKind | undefined): string {
+  const ms = typeof event.ms === "object" && event.ms !== null ? (event.ms as Record<string, unknown>).total : undefined;
+  const took = typeof ms === "number" ? ` in ${seconds(ms)}` : "";
+  const fallback = typeof event.fallback === "string" ? event.fallback : undefined;
+  if (event.kind === "reload") return `Reloaded${took}`;
+  if (asked === "reload") return `${RESTART_NOTE}${took}`;
+  return `Restarted${took}${fallback ? `: ${fallback}` : ""}`;
 }
 
 /** Returns the compile error in [event], resolving its file against [cwd], or undefined if it names no file. */
@@ -86,6 +121,10 @@ export class RunSession {
   private exited = false;
   private failed = false;
   private readonly errors: CompileError[] = [];
+  private reloadErrors: CompileError[] = [];
+  private nextReload = 1;
+  private readonly asked = new Map<number, ReloadKind>();
+  private support: ReloadSupport = "none";
   private readonly closed: Promise<void>;
   private close!: () => void;
 
@@ -102,7 +141,7 @@ export class RunSession {
     switch (message.command) {
       case "initialize":
         this.canReportProgress = message.arguments?.supportsProgressReporting === true;
-        this.respond(message, { supportsConfigurationDoneRequest: true, supportsTerminateRequest: true });
+        this.respond(message, { supportsConfigurationDoneRequest: true, supportsTerminateRequest: true, supportsRestartRequest: true });
         this.event("initialized");
         return;
       case "launch":
@@ -118,6 +157,14 @@ export class RunSession {
         });
         return;
       }
+      case "restart":
+        this.reload("restart");
+        this.respond(message);
+        return;
+      case RELOAD_REQUEST:
+        this.reload(message.arguments?.kind === "restart" ? "restart" : "reload");
+        this.respond(message);
+        return;
       case "terminate":
         this.stop();
         this.respond(message);
@@ -133,6 +180,27 @@ export class RunSession {
       default:
         this.respond(message);
     }
+  }
+
+  /** What the running app can do on a reload, from `launched`. */
+  get reloadSupport(): ReloadSupport {
+    return this.support;
+  }
+
+  /**
+   * Asks the tools to reload or restart the app, as [kind] says.
+   *
+   * Before the app has launched, or where the device can't, it says why in the Debug Console instead.
+   */
+  reload(kind: ReloadKind): void {
+    if (!this.proc?.running || this.exited) return;
+    if (this.support === "none") {
+      this.output("console", "Hot reload and restart aren't available for this run.\n");
+      return;
+    }
+    const id = this.nextReload++;
+    this.asked.set(id, kind);
+    this.proc.send({ command: kind, id });
   }
 
   /** Stops the app with SIGINT; the session ends once the tools report that it exited. */
@@ -177,6 +245,7 @@ export class RunSession {
         this.step(event.event);
         return;
       case "launched":
+        this.support = (["state", "code", "restart"] as const).find((v) => v === event.reload) ?? "none";
         this.endProgress();
         this.output("console", `Launched ${event.appId ?? "the app"}${event.pid !== undefined ? ` (pid ${event.pid})` : ""}\n`);
         this.event("process", {
@@ -202,6 +271,59 @@ export class RunSession {
       case "error":
         this.onError(event);
         return;
+      case "reloading":
+      case "diagnostic":
+      case "reloadFailed":
+      case "reloaded":
+        this.onReload(event);
+        return;
+    }
+  }
+
+  private onReload(event: Record<string, unknown>): void {
+    const id = typeof event.id === "number" ? event.id : undefined;
+    const asked = id !== undefined ? this.asked.get(id) : undefined;
+    switch (event.event) {
+      case "reloading": {
+        const kind: ReloadKind = event.kind === "restart" ? "restart" : "reload";
+        this.reloadErrors = [];
+        this.output("console", kind === "restart" ? "Restarting…\n" : "Reloading…\n");
+        this.host.status?.({ state: "reloading", kind });
+        return;
+      }
+      case "diagnostic": {
+        const error = compileError({ ...event, event: "error" }, this.options.cwd);
+        if (!error) return;
+        this.reloadErrors.push(error);
+        this.host.diagnostics([...this.reloadErrors]);
+        this.output("stderr", `${path.relative(this.options.cwd, error.file)}:${error.line + 1}:${error.column + 1}: error: ${error.message}\n`, {
+          source: { name: path.basename(error.file), path: error.file },
+          line: error.line + 1,
+          column: error.column + 1,
+        });
+        return;
+      }
+      case "reloadFailed": {
+        if (id !== undefined) this.asked.delete(id);
+        const n = typeof event.errors === "number" ? event.errors : 0;
+        const why = n > 0 ? `${n} error${n === 1 ? "" : "s"}` : typeof event.message === "string" ? event.message : String(event.reason ?? "failed");
+        const message = `${asked === "restart" ? "Restart" : "Reload"} failed: ${why}`;
+        this.output("stderr", `${message}. The app runs on unchanged.\n`);
+        this.host.status?.({ state: "failed", message });
+        return;
+      }
+      case "reloaded": {
+        if (id !== undefined) this.asked.delete(id);
+        this.reloadErrors = [];
+        this.host.diagnostics([]);
+        const message = reloadedMessage(event, asked);
+        this.output("console", `${message}\n`);
+        this.host.status?.({ state: "reloaded", message });
+        if (typeof event.pid === "number") {
+          this.event("process", { name: this.options.program ?? "app", systemProcessId: event.pid, isLocalProcess: false, startMethod: "launch" });
+        }
+        return;
+      }
     }
   }
 
