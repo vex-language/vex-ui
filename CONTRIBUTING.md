@@ -44,6 +44,8 @@ It checks the formatting of every `.vx` file, runs the tests of every module wit
 
 A change to `packages/ui/platform/ios/`, `packages/ui/runtime/` or `ops.def` also runs `tools/ios-check.sh` on a Mac with Xcode: it builds the iOS layer and its tests into a simulator app with the layer's warning flags, and the counter example as a simulator archive into a second one, runs them on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates) and fails when a check fails. It isn't part of `tools/check.sh`, which runs on any machine.
 
+A change to `packages/ui/tools/` also runs `tools/cli-check.sh` on a Mac with Xcode: it lists devices, runs a small app on the simulator `vex-temp` (created once, then reused) with `vex-ui run --json`, stops it with SIGINT and checks the events, a compile error and a headless run. It stays out of `tools/check.sh` for the same reason.
+
 CI is off during the beta. The [CI workflow](.github/workflows/ci.yml) is started by hand for one full run after the last pull request of a batch, so the local checks are what keep `main` working.
 
 A change to the core that may affect speed or allocations also runs `tools/bench.sh --json > results.jsonl` and `tools/bench-compare.sh results.jsonl`, which compares it with the stored baseline; [testing](docs/design/testing.md#baseline) says how to update it.
