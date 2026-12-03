@@ -53,7 +53,7 @@ test "a pump with nothing dirty allocates nothing" {
 }
 
 test "a rebuild with nothing changed allocates a bounded amount per row" {
-    // Measured in debug builds: 4,138 for 100 rows, 8,151 for 200 and 16,164
+    // Measured in debug builds: 4,129 for 100 rows and 16,155
     // for 400, about 40 per row (each row's view, body, label and string,
     // the keyed match and the debug key check) and 130 for the frame. The
     // bound leaves about 15% at 400 rows.
@@ -67,19 +67,22 @@ test "a rebuild with nothing changed allocates a bounded amount per row" {
     }
 }
 
-test "one row's state allocates almost nothing per row" {
-    // Measured in debug builds: 187 for 100 rows, 196 for 200, 205 for 400
-    // and 214 for 1,000. Only the row is rebuilt (22 allocations, see the
-    // reactive tests); proposals, answers and frames are stored by value, so
-    // the rest is the lists the column fills as it measures and places its
-    // rows, which grow by doubling. The bound leaves about 15% at 400 rows.
+test "one row's state allocates the same for any number of rows" {
+    // Measured in debug builds: 103 for 100 and 400 rows. Only the
+    // row is rebuilt (22 allocations, see the reactive tests) and only its
+    // label is measured and placed, since its height stays the same; the
+    // rest is the label's text measurement and patch, and the headless
+    // backend printing the frame. The bound leaves about 15%.
+    var counts: [int] = []
     for n in [100, 400] {
         let r = MountedRows.mount(n)
         let first = r.allocations { rowCounts[n / 2].value += 1 }
-        expect(first <= 236)
+        expect(first <= 118)
         expect(r.allocations { rowCounts[n / 3].value += 1 } == first)
+        counts.push(first)
         r.backend.shutdown()
     }
+    expect(counts[0] == counts[1])
 }
 
 /// The latest views and states made by [made].

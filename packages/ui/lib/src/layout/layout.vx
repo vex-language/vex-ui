@@ -124,8 +124,6 @@ internal struct LayoutNode: LayoutChild {
     ownPriority: int? = nil
     /// Whether this node is a single-child modifier, which passes on its child's grow and priority; set from [layout].
     isModifier = false
-    /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree; set from [layout].
-    isFixed = false
     /// The parent node, or `nil` for the root.
     internal private(set) parent: LayoutNode? = nil
     /// The engine, set on the root.
@@ -136,20 +134,36 @@ internal struct LayoutNode: LayoutChild {
     cachedProposals: [Proposal] = []
     /// The cached answers, in step with [cachedProposals].
     cachedAnswers: [Measured] = []
+    /// Whether each cached answer of a [Column] came from a plain arrangement, one bit per slot of [cachedProposals].
+    plainSlots = 0
     /// The cache slot replaced next once the cache is full.
     nextSlot = 0
+    /// Whether the cache has dropped an answer since it was emptied, so that it no longer holds every proposal asked.
+    evicted = false
     /// Whether the cached answers are out of date.
     stale = false
+    /// Whether this node waits in its engine's list of dirty nodes.
+    queued = false
+    /// The number of ancestors above this node when it last settled, for placing settled nodes parents first.
+    settledDepth = 0
+    /// What this node answered before the pass, kept when, waiting in its engine's list, it was measured from an empty cache below an ancestor measured for another node.
+    previous: EarlierAnswers? = nil
     /// Whether this node must place its children again.
     needsPlace = true
     /// Whether this node has been placed at least once.
     placed = false
+    /// Whether a [Column] node was last placed with a plain arrangement.
+    placedPlain = false
+    /// The frame given by the last placement, in the parent's leading-based coordinates.
+    frameInParent = Rect.make(x: 0, y: 0, width: 0, height: 0)
     /// The direction resolved when this node was last placed.
     resolvedDirection: LayoutDirection = .leftToRight
     /// The display scale in force when this node was last placed.
     scale = 1.0
     /// The nearest ancestor with a native view, set when placed.
     host: LayoutNode? = nil
+    /// The window position of [host]'s frame when [hostFrame] was worked out.
+    hostOrigin = Point(x: 0, y: 0)
     /// The unrounded top-left corner in window coordinates.
     windowOrigin = Point(x: 0, y: 0)
     /// The unrounded size given by the last placement.
@@ -185,11 +199,6 @@ internal struct LayoutNode: LayoutChild {
         return 0
     }
 
-    /// Whether this node's size can't depend on its subtree, so that dirty marks stop here.
-    get isBoundary -> bool {
-        return parent == nil || isFixed
-    }
-
     /// Makes the next pass send this node's frame even when it is unchanged, for a native view made again.
     internal fn resendFrame() {
         hostFrame = Rect.make(x: -1, y: -1, width: -1, height: -1)
@@ -205,8 +214,6 @@ internal struct LayoutNode: LayoutChild {
     }
 
     /// Replaces this node's layout with [newLayout] and marks this node dirty.
-    ///
-    /// Whether the node is fixed on both axes is checked again, since dirty marks from below stop at a fixed node.
     internal fn update(newLayout: NodeLayout) {
         layout = newLayout
         configure()
@@ -214,10 +221,9 @@ internal struct LayoutNode: LayoutChild {
         markDirty()
     }
 
-    /// Sets what a modifier layout says about this node: whether it is one, its grow factor, priority and direction, and whether it is fixed.
+    /// Sets what a modifier layout says about this node: whether it is one, its grow factor, priority and direction.
     fn configure() {
         isModifier = layout is ModifierLayout
-        isFixed = false
         ownGrow = nil
         ownPriority = nil
         direction = nil
@@ -227,25 +233,20 @@ internal struct LayoutNode: LayoutChild {
             ownPriority = p.priority
         } else if let d = layout as? DirectionLayout {
             direction = d.direction
-        } else if let f = layout as? FrameLayout {
-            isFixed = f.width != nil && f.height != nil
         }
     }
 
-    /// Marks this node's answers out of date, and its ancestors' up to the nearest layout boundary, which is laid out again on the next pass.
+    /// Marks this node's answers out of date for the next pass, which measures it again and its ancestors while their answers change.
     internal fn markDirty() {
         stale = true
         needsPlace = true
-        var top = self
-        while let p = top.parent {
-            p.needsPlace = true
-            top = p
-            if p.isBoundary { break }
-            p.stale = true
-        }
-        var root = top
+        if queued { return }
+        var root = self
         while let p = root.parent { root = p }
-        root.engine?.schedule(top)
+        if let e = root.engine {
+            queued = true
+            e.dirty.push(self)
+        }
     }
 
     /// Returns this node's answer to [proposal], from the cache when it was asked before.
@@ -253,23 +254,34 @@ internal struct LayoutNode: LayoutChild {
         if let w = proposal.width { assert(w.isFinite, "a proposal must be finite") }
         if let h = proposal.height { assert(h.isFinite, "a proposal must be finite") }
         if stale {
+            if queued && previous == nil {
+                // Its parent's cache may rest on these answers until the engine compares them.
+                previous = EarlierAnswers(proposals: cachedProposals.copy(), answers: cachedAnswers.copy(), evicted: evicted)
+            }
             cachedProposals.clear()
             cachedAnswers.clear()
+            plainSlots = 0
             nextSlot = 0
+            evicted = false
             stale = false
         }
         for i, p in cachedProposals {
             if p == proposal { return cachedAnswers[i] }
         }
         measureCount += 1
+        columnWasPlain = false
         let answer = layout.measure(proposal, handles)
+        let plain = columnWasPlain
         assert(answer.size.width.isFinite && answer.size.height.isFinite, "an answer must be finite")
         if cachedProposals.len < cacheSize {
             cachedProposals.push(proposal)
             cachedAnswers.push(answer)
+            if plain { plainSlots |= 1 << (cachedProposals.len - 1) }
         } else {
+            evicted = true
             cachedProposals[nextSlot] = proposal
             cachedAnswers[nextSlot] = answer
+            plainSlots = if plain { plainSlots | 1 << nextSlot } else { plainSlots & ~(1 << nextSlot) }
             nextSlot = (nextSlot + 1) % cacheSize
         }
         return answer
@@ -283,6 +295,7 @@ internal struct LayoutNode: LayoutChild {
         let x = physicalX(frame.origin.x, width: frame.size.width, parentWidth: p.size.width, direction: p.resolvedDirection)
         let origin = Point(x: p.windowOrigin.x + x, y: p.windowOrigin.y + frame.origin.y)
         let host = if p.hasNativeView || p.parent == nil { p } else { p.host ?? p }
+        frameInParent = frame
         apply(origin, newSize: frame.size, dir: direction ?? p.resolvedDirection, newScale: p.scale, newHost: host, newEngine: p.engine)
     }
 
@@ -291,7 +304,7 @@ internal struct LayoutNode: LayoutChild {
         apply(Point(x: 0, y: 0), newSize: size, dir: self.direction ?? direction, newScale: scale, newHost: nil, newEngine: engine)
     }
 
-    /// Places this node again where it was, for a dirty layout boundary.
+    /// Places this node again where it was, for a dirty node whose answers stayed the same.
     fn placeAgain() {
         if !placed || !needsPlace { return }
         apply(windowOrigin, newSize: size, dir: resolvedDirection, newScale: scale, newHost: host, newEngine: engine)
@@ -299,9 +312,11 @@ internal struct LayoutNode: LayoutChild {
 
     /// Stores a new placement, records a changed frame, and places the children when anything changed or they need it.
     fn apply(origin: Point, newSize: Size, dir: LayoutDirection, newScale: float, newHost: LayoutNode?, newEngine: LayoutEngine?) {
-        if placed && !needsPlace && origin == windowOrigin && newSize == size && dir == resolvedDirection && newScale == scale {
+        let base = newHost?.windowFrame?.origin ?? Point(x: 0, y: 0)
+        if placed && !needsPlace && origin == windowOrigin && newSize == size && dir == resolvedDirection && newScale == scale && base == hostOrigin {
             return
         }
+        let oldSize = size
         placed = true
         windowOrigin = origin
         size = newSize
@@ -314,15 +329,43 @@ internal struct LayoutNode: LayoutChild {
         let x1 = snap(origin.x + newSize.width, scale: newScale)
         let y1 = snap(origin.y + newSize.height, scale: newScale)
         windowFrame = Rect.make(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
-        let base = newHost?.windowFrame?.origin ?? Point(x: 0, y: 0)
+        hostOrigin = base
         let relative = Rect.make(x: x0 - base.x, y: y0 - base.y, width: x1 - x0, height: y1 - y0)
         if relative != hostFrame {
             hostFrame = relative
             if hasNativeView && parent != nil { newEngine?.changed?.push(self) }
         }
+        let plainWidth: float? = if placedPlain { oldSize.width } else { nil }
         placeCount += 1
         needsPlace = false
+        columnWasPlain = false
         layout.place(newSize, handles)
+        placedPlain = columnWasPlain
+        if let w = plainWidth, w != newSize.width {
+            forgetPlacement(width: w)
+        }
+    }
+
+    /// Drops from the children's caches their answers to the ideal height at [width], the width this column was last placed at, unless one of its own cached answers still rests on them.
+    ///
+    /// A column placed at a new width asks its children a new question; dropping the old one keeps their caches holding only what the column uses, so that they don't overflow and lose the answers a later pass compares against.
+    fn forgetPlacement(width: float) {
+        let old = Proposal(width: width)
+        for p in cachedProposals {
+            if Proposal(width: p.width) == old { return }
+        }
+        for c in children { c.forget(old) }
+    }
+
+    /// Drops the cached answer to [proposal], if there is one.
+    fn forget(proposal: Proposal) {
+        guard let i = cachedProposals.indexOf(proposal) else {
+            return
+        }
+        cachedProposals.remove(at: i)
+        cachedAnswers.remove(at: i)
+        plainSlots = plainSlots & ((1 << i) - 1) | (plainSlots >> (i + 1)) << i
+        nextSlot = 0
     }
 
     /// Links the children to this node and tells the spacers at or below it which axis they stretch along.
@@ -361,7 +404,16 @@ internal struct LayoutNode: LayoutChild {
     }
 }
 
+/// The answers a dirty node gave before a pass, kept when it is measured early in the pass.
+struct EarlierAnswers {
+    proposals: [Proposal]
+    answers: [Measured]
+    evicted: bool
+}
+
 /// Runs layout passes over a tree of [LayoutNode]s for one window.
+///
+/// A pass measures again only the nodes marked dirty, and each one's ancestors while their answers to the proposals they were last asked change. The first node whose answers stay the same is placed again where it was, so its siblings and ancestors keep their frames; a change that reaches the window places the tree again from the top, where clean nodes answer from their caches and unchanged frames stop the descent.
 internal struct LayoutEngine {
     /// The window's node, placed at the origin with the window's size.
     internal root: LayoutNode
@@ -371,30 +423,190 @@ internal struct LayoutEngine {
     internal scale: float = 1
     /// The window's layout direction.
     internal direction: LayoutDirection = .leftToRight
-    /// The dirty layout boundaries waiting for the next pass.
-    boundaries: [LayoutNode] = []
+    /// The nodes marked dirty since the last pass.
+    dirty: [LayoutNode] = []
+    /// The dirty nodes whose answers stayed the same, placed again where they were.
+    settled: [LayoutNode] = []
+    /// The children of columns that only got wider or narrower, without changing the column's answers, placed again alone.
+    moved: [LayoutNode] = []
     /// The nodes with native views whose frames changed in the current pass.
     changed: [LayoutNode] = []
+    /// The proposals a node answered before [settles] measures it again.
+    oldProposals: [Proposal] = []
+    /// The answers to [oldProposals].
+    oldAnswers: [Measured] = []
+    /// The node [oldProposals] and [oldAnswers] were taken from.
+    oldOwner: LayoutNode? = nil
+    /// The widths [widenColumn] works out for the column's cached answers.
+    newWidths: [float] = []
 
     init {
         root.engine = self
         root.hasNativeView = true
     }
 
-    /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed.
+    /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed, in a list the next pass reuses.
     internal fn layout() -> [LayoutNode] {
-        changed = []
+        changed.clear()
+        for node in dirty { resolve(node) }
+        dirty.clear()
         root.placeRoot(size, direction: direction, scale: scale, engine: self)
-        if boundaries.len > 1 {
-            boundaries.sort(by: fn(a, b) => a.depth() < b.depth())
+        if settled.len > 1 {
+            settled.sort(by: fn(a, b) => a.settledDepth < b.settledDepth)
         }
-        for b in boundaries { b.placeAgain() }
-        boundaries.clear()
+        for node in settled { node.placeAgain() }
+        settled.clear()
+        for node in moved { placeInColumn(node) }
+        moved.clear()
         return changed
     }
 
-    /// Queues [node], a dirty layout boundary, for the next pass.
-    fn schedule(node: LayoutNode) {
-        if node.parent != nil { boundaries.push(node) }
+    /// Measures [node], marked dirty, again, and then each ancestor whose child's answers changed, until one answers as before; that one is placed again where it was.
+    ///
+    /// A node measured again earlier in this pass, below an ancestor measured for another node, is compared with the answers it kept from before the pass, since its ancestors' caches may still hold answers that rest on them.
+    fn resolve(node: LayoutNode) {
+        node.queued = false
+        if !node.stale && node.previous == nil {
+            return
+        }
+        var n = node
+        while true {
+            guard let p = n.parent else {
+                n.previous = nil
+                return
+            }
+            if settles(n) {
+                settle(n)
+                return
+            }
+            var up = p
+            if !p.stale && p.previous == nil {
+                let widened = widenColumn(n, column: p)
+                if widened == columnKept {
+                    moved.push(n)
+                    return
+                }
+                if widened == columnSettled {
+                    p.needsPlace = true
+                    settle(p)
+                    return
+                }
+                if widened == columnWidened {
+                    p.needsPlace = true
+                    guard let above = p.parent else {
+                        return
+                    }
+                    up = above
+                }
+            }
+            up.stale = true
+            up.needsPlace = true
+            n = up
+        }
+    }
+
+    /// Queues [node] to be placed again where it was.
+    fn settle(node: LayoutNode) {
+        node.settledDepth = node.depth()
+        settled.push(node)
+    }
+
+    /// Returns whether [node], marked dirty, gives the same answers as before the pass to every proposal it was asked since its cache was last emptied, measuring it again for them.
+    fn settles(node: LayoutNode) -> bool {
+        oldOwner = nil
+        let earlier = node.previous
+        node.previous = nil
+        let evicted = earlier?.evicted ?? node.evicted
+        let proposals = earlier?.proposals ?? node.cachedProposals
+        let answers = earlier?.answers ?? node.cachedAnswers
+        if evicted || proposals.isEmpty {
+            return false
+        }
+        oldProposals.clear()
+        oldAnswers.clear()
+        oldOwner = node
+        for i, p in proposals {
+            oldProposals.push(p)
+            oldAnswers.push(answers[i])
+        }
+        var same = true
+        for i, p in oldProposals {
+            if node.measure(p) != oldAnswers[i] {
+                same = false
+                break
+            }
+        }
+        node.previous = nil
+        return same
+    }
+
+    /// Updates the cached answers of [column], a clean [Column], for a change of its child [child] that kept the child's heights and baselines, without measuring the other children; returns [columnKept] when the column's answers stayed the same, [columnSettled] when they did but the column must place all its children again, [columnWidened] when only its width changed, or [columnUnknown] when the column must be measured again.
+    ///
+    /// The heights decide every child's place and every flex or shrinking choice, so a change of width alone moves no sibling, and when the column gave each child its ideal height its width is the widest child's.
+    fn widenColumn(child: LayoutNode, column: LayoutNode) -> int {
+        if oldOwner !== child || column.evicted || !(column.layout is Column) {
+            return columnUnknown
+        }
+        for i, p in oldProposals {
+            let old = oldAnswers[i]
+            let now = child.measure(p)
+            if now.size.height != old.size.height || now.firstBaseline != old.firstBaseline || now.lastBaseline != old.lastBaseline {
+                return columnUnknown
+            }
+        }
+        newWidths.clear()
+        var kept = true
+        for i, p in column.cachedProposals {
+            if column.plainSlots & 1 << i == 0 {
+                return columnUnknown
+            }
+            let ideal = Proposal(width: p.width)
+            guard let j = oldProposals.indexOf(ideal) else {
+                return columnUnknown
+            }
+            let was = oldAnswers[j].size.width
+            let now = child.measure(ideal).size.width
+            let width = column.cachedAnswers[i].size.width
+            if now >= width {
+                newWidths.push(now)
+                if now != width { kept = false }
+            } else if was < width {
+                newWidths.push(width)
+            } else {
+                return columnUnknown
+            }
+        }
+        for i, w in newWidths {
+            let a = column.cachedAnswers[i]
+            column.cachedAnswers[i] = Measured(size: Size(width: w, height: a.size.height), firstBaseline: a.firstBaseline, lastBaseline: a.lastBaseline)
+        }
+        if !kept {
+            return columnWidened
+        }
+        if !column.placed || !column.placedPlain || !child.placed {
+            return columnSettled
+        }
+        return columnKept
+    }
+
+    /// Places [child] of a column again after its width changed, at the height it had.
+    ///
+    /// It may have been placed earlier in the pass at its old size, as a dirty node that seemed to settle before another change below it, so the frame is worked out again; a column that placed its children itself since then gives the same frame.
+    fn placeInColumn(child: LayoutNode) {
+        guard let column = child.parent, let c = column.layout as? Column, column.placedPlain else {
+            return
+        }
+        let s = child.measure(Proposal(width: column.size.width)).size
+        let x = horizontalOffset(c.alignment, free: column.size.width - s.width)
+        child.place(Rect(origin: Point(x: x, y: child.frameInParent.origin.y), size: s))
     }
 }
+
+/// What [LayoutEngine.widenColumn] found: the column's answers are unchanged.
+const columnKept = 0
+/// What [LayoutEngine.widenColumn] found: only the column's width changed.
+const columnWidened = 1
+/// What [LayoutEngine.widenColumn] found: the column must be measured again.
+const columnUnknown = 2
+/// What [LayoutEngine.widenColumn] found: the column's answers are unchanged, but it must place all its children again.
+const columnSettled = 3

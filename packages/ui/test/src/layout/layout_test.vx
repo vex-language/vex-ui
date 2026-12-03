@@ -163,25 +163,29 @@ test "marking a node dirty measures it and its ancestors again" {
     expect(changed.len == 2)
 }
 
-test "dirty marks stop at a layout boundary" {
+test "dirty marks stop at a node whose answers stay the same" {
     let leaf = box(40, height: 20)
-    let boundary = LayoutNode(layout: FrameLayout(width: 100, height: 50)) { leaf }
+    let framed = LayoutNode(layout: FrameLayout(width: 100, height: 50)) { leaf }
     let column = LayoutNode(layout: Column(children: [])) {
-        boundary
+        framed
         box(60, height: 20)
     }
     let root = LayoutNode(layout: Stack(children: [])) { column }
     let engine = laidOut(root)
     let columnMeasures = column.measureCount
-    let boundaryMeasures = boundary.measureCount
+    let framedMeasures = framed.measureCount
     let leafMeasures = leaf.measureCount
     leaf.markDirty()
-    expect(!column.stale && !column.needsPlace, "the mark stops below the column")
-    expect(boundary.needsPlace && !boundary.stale)
+    expect(!column.stale && !column.needsPlace && !framed.stale, "the mark stays on the leaf until the pass")
     engine.layout()
     expect(column.measureCount == columnMeasures)
-    expect(boundary.measureCount == boundaryMeasures)
-    expect(leaf.measureCount == leafMeasures + 1, "measured again after the mark")
+    expect(framed.measureCount == framedMeasures, "the leaf answers as before")
+    expect(leaf.measureCount > leafMeasures, "measured again after the mark")
+    leaf.update(ProbeLayout(minWidth: 30, width: 30, height: 30))
+    engine.layout()
+    expect(framed.measureCount > framedMeasures, "the leaf's new size reaches the frame")
+    expect(column.measureCount == columnMeasures, "the fixed frame answers as before")
+    expect(leaf.windowFrame.size == Size(width: 30, height: 30))
 }
 
 test "replacing children lays them out" {
