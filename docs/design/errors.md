@@ -30,7 +30,7 @@ struct Profile: View {
 
 - An action or effect may be `throws` or `async fn() throws`. An error it doesn't catch reaches the framework.
 - An uncaught error from an action or effect is reported, not fatal: in debug builds it is printed with its trace and shown in DevTools (U-1008); in every build it goes to the app's error handler, if it has set one, and the app goes on.
-- The app's error handler is set once at start-up, in the app configuration (U-209): `onError: fn(error: Error, source: ErrorSource)`, where the source says which view and which action or effect raised it. This is where an app sends errors to its crash reporting.
+- The app's error handler is set once at start-up, in the app configuration (U-209): `onError: fn(Error, ErrorSource)`, called with the error and its source, which says which view and which action or effect raised it. This is where an app sends errors to its crash reporting.
 - The framework never shows an error UI of its own for a thrown error in release builds: what the user sees is the app's choice, made through state.
 
 ## Misuse of the framework
