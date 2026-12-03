@@ -60,19 +60,19 @@ fn apply(ops: [TreeOp], parent: Element, list: [Element]) -> int {
     for op in ops {
         match op {
             insert(e, p, b) => {
-                if let p, p === parent {
+                if p === parent {
                     place(e, b)
                 }
             }
             move(e, p, b) => {
-                if let p, p === parent, let at = indexOf(list, e) {
+                if p === parent, let at = indexOf(list, e) {
                     list.remove(at: at)
                     place(e, b)
                     moves += 1
                 }
             }
             remove(e, p) => {
-                if let p, p === parent, let at = indexOf(list, e) {
+                if p === parent, let at = indexOf(list, e) {
                     list.remove(at: at)
                 }
             }

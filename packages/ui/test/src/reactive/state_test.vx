@@ -489,10 +489,7 @@ struct Giver: core.View {
 
 /// Returns whether [element] owns [state]'s storage.
 fn owns<T>(element: core.Element, state: State<T>) -> bool {
-    if let owner = state.box.owner {
-        return owner === element
-    }
-    return false
+    return state.box.owner === element
 }
 
 test "a state belongs to the element that mounted it" {

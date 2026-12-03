@@ -18,10 +18,7 @@ fn texts(e: Element) -> [string] {
 
 /// Returns whether [parent] is the parent of [e].
 fn isChild(e: Element, of: Element) -> bool {
-    if let p = e.parent {
-        return p === of
-    }
-    return false
+    return e.parent === of
 }
 
 test "mounting creates the subtree before inserting it" {
