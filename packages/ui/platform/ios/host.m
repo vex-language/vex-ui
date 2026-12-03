@@ -1,32 +1,44 @@
 // The iOS host: starts the Vex program, owns the app, its scene and window,
 // attaches the backend to the window and drives the Vex loop and the frames
-// from the main run loop.
+// from the main run loop. In debug simulator runs it also swaps the program
+// for a new build loaded from a library, keeping the process and its window.
 #import "vxui_ios.h"
 
 #import <QuartzCore/QuartzCore.h>
+#import <TargetConditionals.h>
 #include <stdio.h>
 
-void vex_start(void);
-int64_t vex_poll(void);
-int vex_wake_fd(void);
+#if defined(VEX_DEBUG) && TARGET_OS_SIMULATOR
+#define VXUI_RELOAD 1
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <mach/mach.h>
+#include <unistd.h>
+#endif
 
 // The order of the frame observer: just before Core Animation's commit
 // observer, at 2000000, so a frame is drawn in the same turn of the loop.
 #define FRAME_ORDER 1999000
 
+// The build of the program the host drives.
+static const vxui_entry *core;
 static CFRunLoopTimerRef pump_timer;
-// The source watching the wake descriptor, kept for the app's lifetime.
+// The source watching the wake descriptor of [core].
 static dispatch_source_t wake;
 static uint64_t pumps;
 // The app's phase as the environment reports it: active, inactive or
 // background.
 static uint8_t phase = 1;
 
+const vxui_entry *vxui_ios_core(void) {
+    return core;
+}
+
 // Runs the Vex tasks and timers that are ready and arms the pump timer for
 // the next one.
 static void pump(void) {
     pumps++;
-    int64_t ms = vex_poll();
+    int64_t ms = core->poll();
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     CFRunLoopTimerSetNextFireDate(pump_timer, ms < 0 ? now + 1e9 : now + (double)ms / 1000.0);
 }
@@ -45,18 +57,32 @@ static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity acti
     (void)observer;
     (void)activity;
     (void)info;
-    if (!vxui_ios_take_delivered() && !vxui_frame_requested()) return;
+    if (!vxui_ios_take_delivered() && !core->frame_requested()) return;
     pump();
-    if (vxui_frame_requested()) {
-        vxui_frame(CACurrentMediaTime());
+    if (core->frame_requested()) {
+        core->frame(CACurrentMediaTime());
         pump();
     }
 }
 
+// Watches the wake descriptor of [core] from the main queue.
+static void watch_wake(void) {
+    int fd = core->wake_fd();
+    if (fd < 0) return;
+    // A run loop source made with CFFileDescriptor never fires for this
+    // descriptor, a kqueue, so a read source on the main queue, which the
+    // run loop serves in the common modes, watches it instead.
+    wake = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(wake, ^{
+        pump();
+    });
+    dispatch_resume(wake);
+}
+
 // Adds the frame observer and the pump timer to the main run loop and
-// watches the wake descriptor from the main queue, all in the common modes,
-// so frames and tasks keep running while a scroll view or a held control
-// runs the loop in its tracking mode.
+// watches the wake descriptor, all in the common modes, so frames and tasks
+// keep running while a scroll view or a held control runs the loop in its
+// tracking mode.
 static void drive_run_loop(void) {
     CFRunLoopRef loop = CFRunLoopGetMain();
     CFRunLoopObserverRef observer =
@@ -65,17 +91,7 @@ static void drive_run_loop(void) {
     CFRelease(observer);
     pump_timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1e9, 1e9, 0, 0, timer_fired, NULL);
     CFRunLoopAddTimer(loop, pump_timer, kCFRunLoopCommonModes);
-    int fd = vex_wake_fd();
-    if (fd >= 0) {
-        // A run loop source made with CFFileDescriptor never fires for this
-        // descriptor, a kqueue, so a read source on the main queue, which the
-        // run loop serves in the common modes, watches it instead.
-        wake = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0, dispatch_get_main_queue());
-        dispatch_source_set_event_handler(wake, ^{
-            pump();
-        });
-        dispatch_resume(wake);
-    }
+    watch_wake();
     pump();
 }
 
@@ -138,8 +154,12 @@ vxui_environment vxui_ios_environment(void) {
 @property(nonatomic) BOOL attached;
 @end
 
+// The root view controller, once made.
+static __weak VXUIViewController *controller;
+
 @implementation VXUIViewController
 - (void)loadView {
+    controller = self;
     self.view = [VXUIContainerView new];
     // The window shows black where nothing is drawn; the system background
     // follows light and dark mode as the launch screen does.
@@ -172,7 +192,7 @@ vxui_environment vxui_ios_environment(void) {
     self.attached = YES;
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();
-    vxui_attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
+    core->attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
 #ifdef VEX_DEBUG
     // Tells a run that the first frame is committed, which ends its restart
     // timing; the run keeps the line out of the app's log.
@@ -191,7 +211,7 @@ vxui_environment vxui_ios_environment(void) {
     if (memcmp(&env, &reported, sizeof env) == 0 && [l isEqualToString:reported_locale]) return;
     reported = env;
     reported_locale = l;
-    vxui_environment_changed(&reported, l.UTF8String);
+    core->environment_changed(&reported, l.UTF8String);
     pump();
 }
 
@@ -226,7 +246,7 @@ vxui_environment vxui_ios_environment(void) {
     e.flags = (uint8_t)[note.userInfo[UIKeyboardAnimationCurveUserInfoKey] integerValue];
     e.time = CACurrentMediaTime();
     keyboard = overlap;
-    vxui_send_event(&e, NULL, 0);
+    core->send_event(&e, NULL, 0);
     [self report];
 }
 
@@ -237,7 +257,7 @@ vxui_environment vxui_ios_environment(void) {
         animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
             (void)context;
             [self reportAt:size];
-            if (self.attached) vxui_frame(CACurrentMediaTime());
+            if (self.attached) core->frame(CACurrentMediaTime());
         }
                         completion:nil];
 }
@@ -276,7 +296,7 @@ vxui_environment vxui_ios_environment(void) {
 
 - (void)sceneDidDisconnect:(UIScene *)scene {
     VXUIViewController *vc = (VXUIViewController *)self.window.rootViewController;
-    if (vc.attached) vxui_detach();
+    if (vc.attached) core->detach();
     vc.attached = NO;
     self.window = nil;
 }
@@ -297,14 +317,167 @@ vxui_environment vxui_ios_environment(void) {
 }
 @end
 
+#ifdef VXUI_RELOAD
+// The folder a run's tools share with the app, from VEXUI_RELOAD_DIR.
+static NSString *reload_dir;
+static dispatch_source_t reload_watch;
+// The library [core] came from, or NULL for the build linked into the app.
+static void *library;
+// The newest load request carried out or ignored.
+static int64_t handled = -1;
+static bool swapping;
+
+static double ms_since(CFTimeInterval t) {
+    return round((CACurrentMediaTime() - t) * 10000) / 10;
+}
+
+// Prints [note] as a line the run reads and keeps out of the app's log.
+static void tell_run(NSDictionary *note) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:note options:0 error:nil];
+    if (data == nil) return;
+    printf("\x1evxui %.*s\n", (int)data.length, (const char *)data.bytes);
+    fflush(stdout);
+}
+
+static void reload_failed(int64_t request, NSString *message) {
+    tell_run(@{@"reloadFailed" : @(request), @"message" : message});
+}
+
+// Returns the megabytes of memory the process uses.
+static double footprint_mb(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return round((double)info.phys_footprint / 1048576 * 10) / 10;
+}
+
+// Returns the id of the request in the control file, with the library's file
+// name when it asks for a load.
+static int64_t read_control(NSString **path) {
+    NSData *data = [NSData dataWithContentsOfFile:[reload_dir stringByAppendingPathComponent:@"state.json"]];
+    if (data == nil) return -1;
+    NSDictionary *doc = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![doc isKindOfClass:[NSDictionary class]]) return -1;
+    NSNumber *request = doc[@"id"];
+    NSString *state = doc[@"state"];
+    NSString *file = doc[@"path"];
+    if (![request isKindOfClass:[NSNumber class]]) return -1;
+    if ([state isEqual:@"load"] && [file isKindOfClass:[NSString class]]) *path = file;
+    return request.longLongValue;
+}
+
+static void check_control(void);
+
+// Replaces the running program with [next], loaded from [handle]: the old
+// one lets go of its views and stops, the new one starts from main and
+// mounts on the same window, all in one transaction, between frames.
+static void swap_to(void *handle, const vxui_entry *next, int64_t request, double load) {
+    CFTimeInterval t = CACurrentMediaTime();
+    VXUIViewController *vc = controller;
+    bool attached = vc != nil && vc.attached;
+    [CATransaction begin];
+    if (attached) core->detach();
+    core->stop();
+    if (library != NULL) dlclose(library);
+    library = handle;
+    core = next;
+    double stop = ms_since(t);
+    t = CACurrentMediaTime();
+    core->start();
+    watch_wake();
+    double start = ms_since(t);
+    t = CACurrentMediaTime();
+    if (attached) core->attach(vxui_ios_backend(vc.view), &reported, reported_locale.UTF8String);
+    [CATransaction commit];
+    double mount = ms_since(t);
+    swapping = false;
+    tell_run(@{
+        @"reloaded" : @(request),
+        @"pid" : @(getpid()),
+        @"footprintMB" : @(footprint_mb()),
+        @"ms" : @{@"load" : @(load), @"stop" : @(stop), @"start" : @(start), @"mount" : @(mount)}
+    });
+    pump();
+    check_control();
+}
+
+// Loads the library [file] for [request] and swaps to it once the old
+// wake source is cancelled, so its descriptor is closed only after that.
+// A library that fails to load leaves the running program as it is.
+static void load(int64_t request, NSString *file) {
+    CFTimeInterval t = CACurrentMediaTime();
+    NSString *path = [reload_dir stringByAppendingPathComponent:file.lastPathComponent];
+    void *handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
+    if (handle == NULL) {
+        const char *e = dlerror();
+        reload_failed(request, e != NULL ? @(e) : @"the library didn't load");
+        return;
+    }
+    const vxui_entry *(*get)(void) = (const vxui_entry *(*)(void))dlsym(handle, "vxui_entry_get");
+    const vxui_entry *next = get != NULL ? get() : NULL;
+    if (next == NULL || next->version != VXUI_ENTRY_VERSION || !vxui_abi_compatible(VXUI_ABI, next->abi)) {
+        dlclose(handle);
+        reload_failed(request, @"the library was built for another version of the iOS layer");
+        return;
+    }
+    double ms = ms_since(t);
+    swapping = true;
+    if (wake == nil) {
+        swap_to(handle, next, request, ms);
+        return;
+    }
+    dispatch_source_t old = wake;
+    wake = nil;
+    dispatch_source_set_cancel_handler(old, ^{
+        swap_to(handle, next, request, ms);
+    });
+    dispatch_source_cancel(old);
+}
+
+// Carries out the control file's request when it is new.
+static void check_control(void) {
+    if (swapping) return;
+    NSString *file = nil;
+    int64_t request = read_control(&file);
+    if (file == nil || request <= handled) return;
+    handled = request;
+    load(request, file);
+}
+
+// Watches the run's folder for new requests, when the app runs under one.
+// A request already there at launch belongs to an earlier process.
+static void watch_reloads(void) {
+    const char *dir = getenv("VEXUI_RELOAD_DIR");
+    if (dir == NULL) return;
+    reload_dir = @(dir);
+    NSString *ignored = nil;
+    handled = read_control(&ignored);
+    int fd = open(dir, O_EVTONLY);
+    if (fd < 0) return;
+    reload_watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, DISPATCH_VNODE_WRITE,
+                                          dispatch_get_main_queue());
+    dispatch_source_set_event_handler(reload_watch, ^{
+        check_control();
+    });
+    dispatch_source_set_cancel_handler(reload_watch, ^{
+        close(fd);
+    });
+    dispatch_resume(reload_watch);
+}
+#endif
+
 uint64_t vxui_ios_pump_count(void) {
     return pumps;
 }
 
 int vxui_ios_main(int argc, char *argv[]) {
     @autoreleasepool {
-        vex_start();
+        core = vxui_entry_get();
+        core->start();
         drive_run_loop();
+#ifdef VXUI_RELOAD
+        watch_reloads();
+#endif
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([VXUIAppDelegate class]));
     }
 }
