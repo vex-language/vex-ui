@@ -85,7 +85,7 @@ struct ThemeRoot: View {
 /// [setUp] has set its fields.
 fn attachedTo(root: View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
     runs = [:]
-    app(root)
+    app(root, config: AppConfig(debugBanner: false))
     let h = HeadlessBackend()
     setUp(h)
     h.attach()

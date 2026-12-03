@@ -1,0 +1,163 @@
+import "package:ui"
+import "../src/core"
+import "../src/debug"
+import "../src/render"
+import "vex:os"
+import "vex:time"
+
+/// A count and a button that adds one to it.
+struct Count: View {
+    count = State(0)
+
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
+    }
+}
+
+/// Returns a tester of [Count] with the debug banner on, from a fresh
+/// frame log.
+fn withBanner() -> ViewTester {
+    debug.resetBanner()
+    return ViewTester(Count(), config: AppConfig(debugBanner: true))
+}
+
+/// Returns the line of [tester]'s printout that shows [text].
+fn lineOf(tester: ViewTester, text: string) -> string {
+    for l in tester.printout().split("\n") {
+        if l.contains(text) {
+            return l.trim()
+        }
+    }
+    return ""
+}
+
+test "the banner shows in debug builds and leaves the app's layout alone" {
+    guard os.isDebug else {
+        return
+    }
+    let plain = ViewTester(Count())
+    let label = lineOf(plain, "\"Count: 0\"")
+    expect(!plain.find(text: "DEBUG").exists)
+    plain.backend.shutdown()
+    let tester = withBanner()
+    expect(tester.find(text: "DEBUG").exists)
+    expect(lineOf(tester, "\"Count: 0\"") == label)
+    // The pill sits in the top trailing corner of the safe area.
+    let pill = lineOf(tester, "cornerRadius=12")
+    expect(pill.contains("background=rgba(0,0,0,0.75) cornerRadius=12 on=tap "))
+    let parts = pill.split(" ")
+    let origin = parts[parts.len - 2].split(",")
+    let size = parts[parts.len - 1].split("x")
+    expect(origin[1] == "55", "8 below the safe area's top, 47")
+    expect(int(origin[0]) + int(size[0]) == 382, "8 in from the trailing edge, 390")
+}
+
+test "the banner is off when the configuration turns it off" {
+    debug.resetBanner()
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: false))
+    expect(!tester.find(text: "DEBUG").exists)
+}
+
+test "tapping the banner opens and closes the panel" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = withBanner()
+    let banner = tester.find(type: "DebugBanner")
+    expect(!tester.find(text: "frame").exists)
+    tester.tap(banner)
+    expect(tester.find(text: "frame").exists)
+    expect(tester.find(text: "memory").exists)
+    expect(tester.find(text: "ui {version}").exists)
+    expect(!tester.find(text: "reload").exists)
+    tester.tap(banner)
+    expect(!tester.find(text: "frame").exists)
+    expect(tester.find(text: "DEBUG").exists)
+}
+
+test "hide removes the banner for the rest of the process" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = withBanner()
+    tester.tap(tester.find(type: "DebugBanner"))
+    tester.tap(tester.find(text: "hide"))
+    expect(!tester.find(text: "DEBUG").exists)
+    tester.tap(tester.find(text: "Add"))
+    expect(!tester.find(text: "DEBUG").exists)
+    tester.backend.shutdown()
+    let again = ViewTester(Count(), config: AppConfig(debugBanner: true))
+    expect(!again.find(text: "DEBUG").exists)
+    debug.resetBanner()
+}
+
+test "the banner's own frames add no samples" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = withBanner()
+    run(tester.settle())
+    let frames = render.frameLog.frames
+    let banner = tester.find(type: "DebugBanner")
+    tester.tap(banner)
+    tester.tap(banner)
+    run(tester.settle())
+    expect(render.frameLog.frames == frames)
+    tester.tap(tester.find(text: "Add"))
+    expect(render.frameLog.frames == frames + 1)
+    clock.advance(0)
+}
+
+test "an idle app with the banner stays idle" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = withBanner()
+    tester.tap(tester.find(text: "Add"))
+    run(tester.settle())
+    expect(lineOf(tester, "· idle") != "", "the banner shows the app idle")
+    let frames = tester.backend.frames
+    let requests = tester.backend.requests
+    let samples = render.frameLog.frames
+    clock.advance(10000)
+    expect(!tester.pump())
+    expect(tester.backend.frames == frames && tester.backend.requests == requests)
+    expect(pendingTasks().isEmpty, "no task waits, so the host has nothing to poll for")
+    expect(!debug.refresher.armed)
+    expect(render.frameLog.frames == samples)
+}
+
+test "a burst of app frames refreshes the banner at most twice a second" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = withBanner()
+    run(tester.settle())
+    let add = tester.find(text: "Add")
+    for _ in 0..10 {
+        tester.tap(add)
+        expect(debug.refresher.armed)
+    }
+    let before = tester.backend.frames
+    run(tester.settle())
+    expect(tester.backend.frames - before <= 3)
+    expect(tester.find(text: "Count: 10").exists)
+    clock.advance(0)
+}
+
+test "paths start at the app's root, not the banner's wrapper" {
+    guard os.isDebug else {
+        return
+    }
+    withBanner()
+    guard let root = core.mountedRoot() else {
+        return
+    }
+    let count = root.children[0].children[0]
+    expect(count.path() == "Count")
+    expect(count.children[0].path() == "Count > Column")
+}
