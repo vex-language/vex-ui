@@ -1,0 +1,38 @@
+import "../core"
+import "vex:runtime"
+import "test/support"
+
+/// A keyed list of [n] [Counter]s in a box.
+struct CounterList: core.View {
+    n: int
+
+    fn body() -> core.View => support.TestBox {
+        core.ForEach([for i in 0..n i], id: fn(i) => i) { i in Counter("{i}") }
+    }
+}
+
+/// Returns the objects allocated by writing one counter of a list of [n]
+/// and rebuilding the dirty elements, through the reconciler alone.
+fn oneCounterAllocations(n: int) -> int {
+    let r = core.Reconciler()
+    let root = r.mountRoot(CounterList(n: n))
+    let c = count(find(root, "Counter")[n / 2])
+    // A first write and rebuild, so scratch lists have grown.
+    c.value += 1
+    r.rebuildDirty()
+    r.ops = []
+    let before = runtime.stats()
+    c.value += 1
+    r.rebuildDirty()
+    r.ops = []
+    return runtime.stats().since(before).allocations
+}
+
+test "one state write allocates the same for 100 and 1,000 siblings" {
+    // Measured at 22 in debug builds: the counter's body (its label and the
+    // label's string), the read tracking and the operation recorded. None of
+    // it depends on the siblings, which are neither rebuilt nor compared.
+    let small = oneCounterAllocations(100)
+    expect(small <= 32)
+    expect(oneCounterAllocations(1000) == small)
+}
