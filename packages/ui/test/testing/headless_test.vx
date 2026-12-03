@@ -22,7 +22,7 @@ struct PairRows: ui.View {
 
 /// Returns a headless backend attached to an app showing [root].
 fn attached(root: ui.View, direction: ui.LayoutDirection = .leftToRight) -> HeadlessBackend {
-    ui.app(root)
+    ui.app(root, config: ui.AppConfig(debugBanner: false))
     let h = HeadlessBackend(direction: direction)
     h.attach()
     return h

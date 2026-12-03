@@ -30,7 +30,7 @@ struct MountedRows {
     static fn mount(n: int) -> MountedRows {
         rowCounts = [for i in 0..n ui.State(0)]
         let items = ui.State([for i in 0..n i])
-        ui.app(CountList(items: items))
+        ui.app(CountList(items: items), config: ui.AppConfig(debugBanner: false))
         let h = HeadlessBackend()
         h.attach()
         return MountedRows(items: items, backend: h)

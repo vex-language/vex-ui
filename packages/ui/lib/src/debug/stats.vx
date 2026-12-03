@@ -1,0 +1,65 @@
+import "../render"
+
+/// The texts the debug banner shows, formatted from the frame log.
+internal struct BannerText: Equatable {
+    /// The time of a frame.
+    internal frame = "-"
+    /// App frames in the last second, or `idle`.
+    internal fps = "idle"
+    /// `body` runs in the last second, or `idle`.
+    internal renders = "idle"
+    /// The time of a frame's layout.
+    internal layout = "-"
+    /// The memory the Vex heap holds.
+    internal memory = "-"
+    /// Whether an app frame ran in the last second.
+    internal active = false
+
+    /// The text of the collapsed banner after its `DEBUG` label.
+    internal get pill -> string {
+        if active {
+            return "{frame} · {fps}fps"
+        }
+        return "{frame} · idle"
+    }
+
+    /// Returns the texts for [log] at [now], with [heapBytes] of memory.
+    internal static fn of(log: render.FrameLog, now: int, heapBytes: int) -> BannerText {
+        let frames = log.framesPerSecond(now)
+        let active = frames > 0
+        let hasFrames = log.frames > 0
+        return BannerText(
+            frame: if hasFrames { formatMillis(log.frameNanos) } else { "-" },
+            fps: if active { "{frames}" } else { "idle" },
+            renders: if active { "{log.rendersPerSecond(now)} /s" } else { "idle" },
+            layout: if hasFrames { formatMillis(log.layoutNanos) } else { "-" },
+            memory: formatMegabytes(heapBytes),
+            active: active
+        )
+    }
+}
+
+/// Returns [nanos] in milliseconds: one decimal under 10 ms, whole above,
+/// and `<0.1ms` under 0.05 ms.
+internal fn formatMillis(nanos: float) -> string {
+    let ms = nanos / 1000000.0
+    if ms < 0.05 {
+        return "<0.1ms"
+    }
+    let tenths = int(ms * 10.0 + 0.5)
+    if tenths < 100 {
+        return "{tenths / 10}.{tenths % 10}ms"
+    }
+    return "{int(ms + 0.5)}ms"
+}
+
+/// Returns [bytes] in megabytes of 1,048,576 bytes: one decimal under 10 MB,
+/// whole above.
+internal fn formatMegabytes(bytes: int) -> string {
+    let mb = float(bytes) / 1048576.0
+    let tenths = int(mb * 10.0 + 0.5)
+    if tenths < 100 {
+        return "{tenths / 10}.{tenths % 10} MB"
+    }
+    return "{int(mb + 0.5)} MB"
+}

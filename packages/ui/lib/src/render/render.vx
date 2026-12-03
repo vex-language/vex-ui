@@ -2,6 +2,7 @@ import "../core"
 import "../layout"
 import "../reactive"
 import "vex:math"
+import "vex:os"
 
 /// A value of a native view's property, of one of the kinds a patch record
 /// carries.
@@ -188,15 +189,14 @@ internal struct Renderer {
 
     /// Mounts [view] as the root and commits the first frame.
     internal fn mount(view: core.View) {
-        root = reconciler.mountRoot(view)
-        commit()
+        run(banner: false) { root = reconciler.mountRoot(view) }
     }
 
     /// Runs one frame: rebuilds the dirty elements, then records and commits
     /// what changed.
     internal fn frame() {
-        reconciler.rebuildDirty()
-        commit()
+        let banner = os.isDebug && frameLog.onlyBanner(reactive.dirtyElements)
+        run(banner: banner) { reconciler.rebuildDirty() }
     }
 
     /// Unmounts the whole tree and runs the effects of its disappearance; the
@@ -213,22 +213,55 @@ internal struct Renderer {
         styles = [:]
     }
 
-    /// Records the element changes queued since the last frame and the frames
-    /// that changed, hands the buffer to the backend, then runs the effects
-    /// of the changes.
-    fn commit() {
-        prepare()
+    /// Runs a frame whose element changes [build] makes: records them, lays
+    /// out, hands the buffer to the backend, then runs the effects of the
+    /// changes.
+    ///
+    /// Debug builds time each stage and log the frame, unless [banner] says
+    /// it rebuilt only the debug banner.
+    fn run(banner: bool, build: fn()) {
+        guard os.isDebug else {
+            build()
+            recordOps()
+            layOut()
+            vxui_commit(buffer)
+            vxui_ids_commit(ids)
+            core.runEffects()
+            return
+        }
+        let runs = core.bodyRuns
+        let start = clock()
+        build()
+        let built = clock()
+        recordOps()
+        let diffed = clock()
+        layOut()
+        let laid = clock()
         vxui_commit(buffer)
         vxui_ids_commit(ids)
+        let end = clock()
+        let stats = FrameStats(
+            rebuilt: core.bodyRuns - runs,
+            buildNanos: built - start,
+            diffNanos: diffed - built,
+            layoutNanos: laid - diffed,
+            commitNanos: end - laid
+        )
         core.runEffects()
+        if !banner {
+            frameLog.record(stats, now: end)
+        }
     }
 
-    /// Records the element changes queued since the last frame, lays out, and
-    /// appends the frames that changed.
-    fn prepare() {
+    /// Records the element changes queued since the last frame.
+    fn recordOps() {
         let ops = reconciler.ops
         reconciler.ops = []
         record(ops)
+    }
+
+    /// Lays out and appends the frames that changed.
+    fn layOut() {
         for node in engine.layout() {
             let id = node.nativeId
             if id != 0 && vxui_id_live(ids, id) {

@@ -1,3 +1,4 @@
+import "../debug"
 import "../render"
 import "../reactive"
 import "vex:os"
@@ -41,7 +42,11 @@ fn attach(env: render.NativeEnvironment, locale: string) {
     reactive.frameRequested = false
     let r = render.Renderer.make(env, locale: locale)
     renderer = r
-    r.mount(root)
+    if os.isDebug && appConfig.debugBanner {
+        r.mount(debug.DebugRoot(content: root))
+    } else {
+        r.mount(root)
+    }
 }
 
 /// Takes the window's new [env] and [locale]: the views that read a value
