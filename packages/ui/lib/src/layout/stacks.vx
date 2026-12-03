@@ -92,8 +92,9 @@ pub struct Stack: core.Primitive, Layout, NodeLayout {
         }
         var first: float? = nil
         var last: float? = nil
+        let vertical = alignment.vertical
         for m in answers {
-            let y = verticalOffset(alignment.vertical, free: height - m.size.height)
+            let y = verticalOffset(vertical, free: height - m.size.height)
             if first == nil, let b = m.firstBaseline { first = y + b }
             if last == nil, let b = m.lastBaseline { last = y + b }
         }
@@ -103,10 +104,12 @@ pub struct Stack: core.Primitive, Layout, NodeLayout {
     /// Proposes [size] to every child and places each by [alignment].
     pub fn place(size: Size, children: [LayoutChild]) {
         let proposal = Proposal.exactly(size)
+        let horizontal = alignment.horizontal
+        let vertical = alignment.vertical
         for c in children {
             let s = c.measure(proposal).size
-            let x = horizontalOffset(alignment.horizontal, free: size.width - s.width)
-            let y = verticalOffset(alignment.vertical, free: size.height - s.height)
+            let x = horizontalOffset(horizontal, free: size.width - s.width)
+            let y = verticalOffset(vertical, free: size.height - s.height)
             c.place(Rect(origin: Point(x: x, y: y), size: s))
         }
     }
@@ -247,9 +250,10 @@ fn arrange(axis: Axis, spacing: float, proposal: Proposal, children: [LayoutChil
 fn finish(axis: Axis, answers: [Measured], gaps: float, offered: float?, hasFlex: bool) -> Arrangement {
     var main = gaps
     var cross = 0.0
+    let crossAxis = axis.cross
     for m in answers {
         main += m.size.length(axis)
-        cross = math.max(cross, m.size.length(axis.cross))
+        cross = math.max(cross, m.size.length(crossAxis))
     }
     if hasFlex, let offered { main = math.max(main, offered) }
     return Arrangement(answers: answers, main: main, cross: cross)
