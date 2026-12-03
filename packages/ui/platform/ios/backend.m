@@ -23,7 +23,16 @@
 }
 @end
 
+static void round_corners(UIView *v);
+double vxui_ios_corner_radius(UIView *v);
+
 @implementation VXUIButton
+// The button's configuration sets the layer's corners when it lays out, so
+// the radius set on it is applied again after.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (vxui_ios_corner_radius(self) > 0) round_corners(self);
+}
 @end
 
 @implementation VXUIImageView
