@@ -177,6 +177,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the `[app]` table, generated host projects, builds and devices |
 | [Testing strategy](testing.md) | U-110 | Unit, view and contract tests, one suite on three backends, snapshots, C runtime tests, benchmarks |
 | [Error handling](errors.md) | U-111 | Thrown errors, misuse checks, runtime errors, the debug error screen and crash reports |
+| [iOS layer](ios.md) | U-301 to U-309 | The host and run loop, the UIKit backend, building an app, the Xcode host project, simulator tests |
 
 ## Decisions of Phase 1
 
