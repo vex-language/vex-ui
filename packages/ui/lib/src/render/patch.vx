@@ -39,25 +39,25 @@ extern struct PatchRecord {
 
 /// The window and the settings views read, as a backend reports them.
 internal extern struct NativeEnvironment {
-    width: float64
-    height: float64
+    internal width: float64
+    internal height: float64
     /// Device pixels per point.
-    scale: float64
-    safeTop: float64
-    safeLeft: float64
-    safeBottom: float64
-    safeRight: float64
+    internal scale: float64
+    internal safeTop: float64
+    internal safeLeft: float64
+    internal safeBottom: float64
+    internal safeRight: float64
     /// The keyboard's overlap from the bottom edge.
-    keyboard: float64
+    internal keyboard: float64
     /// The text scale; 1 is the platform's default size.
-    textScale: float64
-    colorScheme: uint8
-    contrast: uint8
+    internal textScale: float64
+    internal colorScheme: uint8
+    internal contrast: uint8
     /// 0 for left-to-right, 1 for right-to-left.
-    direction: uint8
+    internal direction: uint8
     /// 0 for active, 1 for inactive, 2 for background.
     internal phase: uint8
-    flags: uint32
+    internal flags: uint32
 }
 
 /// What a backend measures a text with.

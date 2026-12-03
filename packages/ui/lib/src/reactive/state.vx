@@ -170,13 +170,13 @@ struct StateBox<T> {
     }
 }
 
-/// An element that read a value, with the body run it read it in.
+/// An element that read a value, with the run it read it in.
 struct Reader {
     element: core.Element
     run: int
 }
 
-/// The elements that read a value during their latest body runs.
+/// The elements that read a value during their latest runs.
 ///
 /// Entries from older runs and from unmounted elements are ignored, and
 /// dropped once the list has grown to twice the entries kept by the last
@@ -195,21 +195,21 @@ struct Readers {
         }
         // A body's reads of one value come together, so a repeat is last;
         // one that isn't only leaves a harmless duplicate.
-        if let last = list.last, last.element === e && last.run == e.rebuilds {
+        if let last = list.last, last.element === e && last.run == e.runs {
             return
         }
         if list.len >= pruneAt {
-            list.removeWhere { it.run != it.element.rebuilds || !it.element.mounted }
+            list.removeWhere { it.run != it.element.runs || !it.element.mounted }
             pruneAt = list.len * 2 + 8
         }
-        list.push(Reader(element: e, run: e.rebuilds))
+        list.push(Reader(element: e, run: e.runs))
     }
 
-    /// Marks dirty each reader that read the value in its latest body run and
-    /// is still mounted, and forgets them all until they read it again.
+    /// Marks dirty each reader that read the value in its latest run and is
+    /// still mounted, and forgets them all until they read it again.
     fn invalidate() {
         for r in list {
-            if r.run == r.element.rebuilds {
+            if r.run == r.element.runs {
                 markDirty(r.element)
             }
         }
@@ -217,19 +217,21 @@ struct Readers {
     }
 }
 
-/// The element of the composed view whose body is running, which records
-/// the states read as its dependencies.
+/// The element whose body or primitive is reading, which records the values
+/// read as its dependencies.
 var currentReader: core.Element? = nil
 
 /// Returns the path of the view whose body is running, or nil between
 /// bodies, so a report of a runtime error can name the view it stopped in.
 internal fn buildingPath() -> string? => currentReader?.path()
 
-/// Runs [build] with [element] as the current reader when it shows a
-/// composed view; a primitive leaves the reader of its nearest composed
-/// ancestor in place.
+/// Starts a new run of [element] and runs [build], with [element] as the
+/// current reader when it shows a composed view; a primitive leaves the
+/// reader of its nearest composed ancestor in place, and reads its own values
+/// through [reading].
 internal fn tracking(element: core.Element, build: fn()) {
     let previous = currentReader
+    element.runs += 1
     if !(element.view is core.Primitive) {
         if os.isDebug && element.rebuilds == 0 {
             claimStates(element)
@@ -240,6 +242,15 @@ internal fn tracking(element: core.Element, build: fn()) {
     currentReader = previous
 }
 
+/// Runs [read] with [element], a primitive, as the current reader, so the
+/// values it reads update it alone.
+internal fn reading(element: core.Element, read: fn()) {
+    let previous = currentReader
+    currentReader = element
+    read()
+    currentReader = previous
+}
+
 /// The elements waiting to be rebuilt in the next frame, in the order they
 /// were marked.
 internal var dirtyElements: [core.Element] = []
@@ -247,18 +258,10 @@ internal var dirtyElements: [core.Element] = []
 /// Whether a frame has been requested since the last flush.
 internal var frameRequested = false
 
-/// Queues the nearest composed view at or above [element] to be rebuilt in
-/// the next frame, for a primitive whose native view must be compared with
-/// its view again.
+/// Queues [element], a primitive whose native view must be compared with
+/// its view again, to be updated in the next frame.
 internal fn invalidate(element: core.Element) {
-    var e: core.Element? = element
-    while let x = e {
-        if !(x.view is core.Primitive) {
-            markDirty(x)
-            return
-        }
-        e = x.parent
-    }
+    markDirty(element)
 }
 
 /// Queues [element] to be rebuilt in the next frame, unless it is already
@@ -274,7 +277,7 @@ fn markDirty(element: core.Element) {
 
 /// Asks the host for a frame in which the dirty elements are rebuilt;
 /// requests are idempotent until the frame runs.
-fn requestFrame() {
+internal fn requestFrame() {
     if frameRequested {
         return
     }
@@ -284,7 +287,8 @@ fn requestFrame() {
 
 extension core.Reconciler {
     /// Rebuilds the elements marked dirty, parents before children, and
-    /// records the changes.
+    /// records the changes; a primitive reads its values again without
+    /// updating its children.
     ///
     /// An element rebuilt by an ancestor first, or unmounted by one, is
     /// skipped. Elements marked while this runs wait for the next call.
@@ -294,8 +298,13 @@ extension core.Reconciler {
         frameRequested = false
         queue.sort(by: fn(a, b) => a.depth < b.depth)
         for e in queue {
-            if e.dirty && e.mounted {
-                e.dirty = false
+            if !e.dirty || !e.mounted {
+                continue
+            }
+            e.dirty = false
+            if e.view is core.Primitive {
+                reread(e)
+            } else {
                 tracking(e) { reconcileChildren(e, core.childViews(e)) }
             }
         }
