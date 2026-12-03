@@ -1,0 +1,147 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A control that edits the text of a binding on one line, showing
+/// [placeholder] while the text is empty.
+///
+/// The binding is the source of truth: each edit writes it, and a value it
+/// holds that differs from what the field shows replaces it, keeping the
+/// cursor next to the text around it. While an input method composes text,
+/// the binding receives it too, and a change it makes waits until the
+/// composition ends.
+pub struct TextField: core.Primitive, core.Reading, render.NativePrimitive, render.Handler {
+    /// The text shown, dimmed, while the field is empty.
+    pub placeholder: string
+    /// The text edited.
+    pub text: reactive.Binding<string>
+    /// The value of [text] read for this view.
+    value = ""
+
+    fn read() {
+        value = text.value
+    }
+
+    get nativeKind -> render.NativeKind => .textField
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if value != "" {
+            props[.text] = .stringValue(value)
+        }
+        if placeholder != "" {
+            props[.placeholder] = .stringValue(placeholder)
+        }
+        return layout.ControlLayout(kind: .textField, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let id = leaf.id
+        let out = leaf.out
+        let shown = fieldState(element)
+        var resized = false
+        let hint = if let old { (old as? TextField)?.placeholder ?? "" } else { "" }
+        if hint != placeholder {
+            render.vxui_set_string(out, id, .placeholder, placeholder)
+            resized = true
+        }
+        // Replacing text under an open composition would cancel it, so a
+        // change waits until the composition ends.
+        if value != shown.text && !shown.composing {
+            if shown.serial != shown.sentSerial {
+                render.vxui_set_int(out, id, .textSerial, shown.serial)
+                shown.sentSerial = shown.serial
+            }
+            render.vxui_set_string(out, id, .text, value)
+            if old != nil {
+                let cursor = moveCursor(shown.text, next: value, cursor: shown.end)
+                render.vxui_set_range(out, id, .selection, cursor, cursor)
+                shown.start = cursor
+                shown.end = cursor
+            }
+            shown.text = value
+            resized = true
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.textChange, .selectionChange, .composition]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = fieldState(element)
+        if event.kind == render.EventKind.composition.rawValue {
+            shown.composing = event.phase == render.Phase.began.rawValue || event.phase == render.Phase.changed.rawValue
+            if !shown.composing {
+                reactive.invalidate(element)
+            }
+            return
+        }
+        shown.start = event.start
+        shown.end = event.end
+        guard event.kind == render.EventKind.textChange.rawValue else {
+            return
+        }
+        shown.text = text ?? ""
+        shown.serial = event.serial
+        shown.composing = (event.flags & composingFlag) != 0
+        self.text.value = shown.text
+        if self.text.value != shown.text {
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// What a text field's element keeps about its native field.
+struct FieldState: core.NativeState {
+    /// The text the field shows.
+    text = ""
+    /// The selection the field shows, as UTF-8 offsets.
+    start = 0
+    end = 0
+    /// The edit serial of the latest text the field reported.
+    serial = 0
+    /// The serial last sent before a text.
+    sentSerial = 0
+    /// Whether the field's input method holds uncommitted text.
+    composing = false
+}
+
+/// The flag of a textChange event sent while a composition is open.
+const composingFlag = 1
+
+/// Returns what [element], a text field's, keeps about its native field.
+fn fieldState(element: core.Element) -> FieldState {
+    if let n = element.native, let s = n as? FieldState {
+        return s
+    }
+    let s = FieldState()
+    element.native = s
+    return s
+}
+
+/// Returns where the cursor goes when [shown] is replaced by [next]: it keeps
+/// its distance from the unchanged start or end of the text, and lands at the
+/// end of the changed part when it was inside it. Offsets are UTF-8 bytes.
+fn moveCursor(shown: string, next: string, cursor: int) -> int {
+    let a = shown.toBytes()
+    let b = next.toBytes()
+    var prefix = 0
+    while prefix < a.len && prefix < b.len && a[prefix] == b[prefix] {
+        prefix += 1
+    }
+    var suffix = 0
+    while suffix < a.len - prefix && suffix < b.len - prefix && a[a.len - 1 - suffix] == b[b.len - 1 - suffix] {
+        suffix += 1
+    }
+    if cursor <= prefix {
+        return cursor
+    }
+    if cursor >= a.len - suffix {
+        return cursor + b.len - a.len
+    }
+    return b.len - suffix
+}

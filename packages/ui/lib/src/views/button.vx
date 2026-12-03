@@ -1,0 +1,49 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// A control that runs [action] when tapped, showing [title], or any views
+/// when made with [Button.content].
+pub struct Button: core.Primitive, core.Parent, render.NativePrimitive, render.Handler {
+    /// The text shown on the button.
+    pub title: string
+    /// The views shown on the button, for [Button.content].
+    label: [core.View] = []
+    /// Runs when the button is tapped. An action that waits becomes a task
+    /// of the button's view, cancelled when the view goes.
+    pub action: async fn()
+
+    /// Returns a button that shows [label], any views, and runs [action] when
+    /// tapped.
+    pub static fn content(action: async fn(), label: [core.View]) -> Button => Button(title: "", label: label, action: action)
+
+    fn childViews() -> [core.View] => label
+
+    get nativeKind -> render.NativeKind => .button
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        if !label.isEmpty {
+            return layout.Stack(children: [])
+        }
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let before = if let old { (old as? Button)?.title ?? "" } else { "" }
+        if before == title {
+            return false
+        }
+        render.vxui_set_string(leaf.out, leaf.id, .text, title)
+        return true
+    }
+
+    fn events() -> [render.EventKind] => [.tap]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        element.start(action)
+    }
+}

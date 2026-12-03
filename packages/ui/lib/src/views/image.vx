@@ -1,0 +1,50 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// A view that shows an image: an asset bundled with the app, by [name], or
+/// one loaded from the network, made with [Image.url].
+///
+/// An asset takes its own size. An image from the network takes the size it
+/// is offered, since its own isn't known before it loads; give it one with
+/// [View.frame].
+pub struct Image: core.Primitive, render.NativePrimitive {
+    /// The name of the asset shown.
+    pub name: string
+    /// The address of the image loaded, for [Image.url].
+    address: string? = nil
+
+    /// Returns an image loaded from [url].
+    pub static fn url(url: string) -> Image => Image(name: "", address: url)
+
+    get nativeKind -> render.NativeKind => .image
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if let address {
+            props[.url] = .stringValue(address)
+        } else if name != "" {
+            props[.asset] = .stringValue(name)
+        }
+        return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        var name0 = ""
+        var address0: string? = nil
+        if let old, let o = old as? Image {
+            name0 = o.name
+            address0 = o.address
+        }
+        var resized = false
+        if name0 != name {
+            render.vxui_set_string(leaf.out, leaf.id, .asset, name)
+            resized = true
+        }
+        if address0 != address {
+            render.vxui_set_string(leaf.out, leaf.id, .url, address ?? "")
+            resized = true
+        }
+        return resized
+    }
+}
