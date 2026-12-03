@@ -159,8 +159,16 @@ fn sameSlots(old: [Element], next: [Child]) -> bool {
 /// Returns [slots] with each unkeyed slot numbered among the unkeyed slots
 /// of the same type.
 fn numbered(slots: [Slot]) -> [Slot] {
+    var first = 0
+    while first < slots.len && slots[first].key != nil {
+        first += 1
+    }
+    if first == slots.len {
+        return slots
+    }
     var seen: [Type: int] = [:]
-    for slot in slots {
+    for i in first..slots.len {
+        let slot = slots[i]
         if slot.key == nil {
             let n = seen[slot.typeId] ?? 0
             seen[slot.typeId] = n + 1
