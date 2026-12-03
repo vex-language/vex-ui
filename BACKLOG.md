@@ -183,8 +183,8 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 ### Early slices
 Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.
 
-- [ ] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505) ([design](docs/design/debug-banner.md)) (S)
-- [ ] **U-531** `Font.weight` (nine weights) and `Font.design` (standard, serif, rounded, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
+- [x] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505) ([design](docs/design/debug-banner.md)) (S)
+- [x] **U-531** `Font.weight` (nine weights) and `Font.design` (standard, serif, rounded, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 5 done when:** a settings screen, a form, a long list and a photo grid can be built with no native code, and all their tests pass on both platforms.
 

@@ -23,6 +23,26 @@ struct Background: core.Primitive, core.Parent, render.Paint {
     }
 }
 
+/// A view with rounded corners, on its own native view when it can, or on a
+/// container of its own.
+struct CornerRadius: core.Primitive, core.Parent, render.Paint {
+    /// The view rounded.
+    content: core.View
+    /// The radius of the corners, in points.
+    radius: float
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {
+        if let old, let o = old as? CornerRadius, o.radius == radius {
+            return
+        }
+        render.vxui_set_float(out, id, .cornerRadius, radius)
+    }
+}
+
 /// A view that runs [action] when tapped, through the native view it shows
 /// when that one can take taps, or through a container of its own.
 struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler {
@@ -71,6 +91,13 @@ pub extension core.View {
 
     /// Returns this view over [color], which fills exactly the view's frame.
     fn background(color: render.Color) -> core.View => Background(content: self, color: color)
+
+    /// Returns this view with its corners rounded to [radius] points,
+    /// clipping its background and content to the rounded shape.
+    ///
+    /// A radius above half the view's shorter side is taken as half of it,
+    /// so a square becomes a circle.
+    fn cornerRadius(radius: float) -> core.View => CornerRadius(content: self, radius: radius)
 
     /// Returns this view running [action] when tapped. An action that waits
     /// becomes a task of the view, cancelled when the view goes.

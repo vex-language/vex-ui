@@ -57,6 +57,7 @@ extern struct NativeTextRequest {
     italic: uint8
     wraps: uint8
     lineLimit: int32
+    design: uint8
     width: float64
 }
 

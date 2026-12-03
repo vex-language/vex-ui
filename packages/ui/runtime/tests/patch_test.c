@@ -282,7 +282,7 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(999) == NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
-    CHECK(VXUI_ABI == 0x10002u);
+    CHECK(VXUI_ABI == 0x10003u);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);
 }
 
