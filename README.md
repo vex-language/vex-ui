@@ -16,6 +16,7 @@ Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 | `packages/ui/runtime/` | The C runtime: patch buffer, decoder, native ids and backend entry points |
 | `packages/ui/platform/ios/`, `packages/ui/platform/android/` | The platform layers that apply patches to native views |
 | `examples/` | Example apps, each a project depending on `packages/ui` |
+| `editors/vscode/` | The Vex UI extension for Visual Studio Code: device picker, app commands and running apps ([README](editors/vscode/README.md)) |
 | `tools/` | Scripts for building and checking the framework |
 | `docs/design/` | Design documents |
 | `VEX_COMMIT` | The vex-lang commit the framework builds with |
@@ -32,6 +33,10 @@ tools/vex.sh test packages/ui/lib/src/core    # one module
 ```
 
 `tools/check.sh` runs every check a change must pass: formatting, the tests of every module, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
+
+## Editor
+
+The [Vex UI extension](editors/vscode/README.md) for Visual Studio Code works next to the Vex language extension in app projects: it picks the simulator, emulator or phone to run on and creates new apps. `tools/vscode-check.sh` checks and packages it.
 
 ## License
 
