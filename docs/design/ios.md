@@ -159,8 +159,10 @@ Answers are finite and not negative, in points; the core caches and rounds them.
 
 `event` records switch callbacks on and off on the view: `UIControlEventPrimaryActionTriggered` for a button's `tap`, `UITapGestureRecognizer` and `UILongPressGestureRecognizer` for containers, labels and images (user interaction turned on with them), and for text fields `UIControlEventEditingChanged` (`textChange`), `textFieldDidChangeSelection:` (`selectionChange`), `textFieldShouldReturn:` (`submit`), editing begin and end (`focus`) and the field's `markedTextRange` (`composition`, and the composing flag on `textChange`). One target object and one text field delegate serve every view; the id comes from the sender's `tag`.
 
+- The `tag` of a backend view belongs to the backend: apps and packages never set it.
+- Platform views made by a package's factory (U-1101, U-1102) never get the shared target or delegate; the factory owns their callbacks and reports through its host object's `emit`, so a package's view can't be mistaken for a backend view or receive its events.
 - Nothing is sent while `applying` is set, so programmatic text, selection and focus changes never come back as events.
-- Each user edit increments the field's edit serial, sent as `serial` on `textChange` and `selectionChange`; a `set text` arriving with an older `textSerial` is dropped, and the edit already on its way settles the value ([event model](events.md), No echo loops).
+- Each user edit increments the field's edit serial, sent as `serial` on `textChange` and `selectionChange`; a `set text` arriving with an older `textSerial` is dropped, and the edit already on its way settles the value ([event model](events.md), No echo loops). A `set text` equal to what the field shows, or arriving while an input method holds marked text, isn't applied either, since assigning `text` moves the cursor and cancels the composition.
 - UTF-16 ranges become UTF-8 byte offsets before they are sent; `time` is `CACurrentMediaTime()`; long press phases map to `began`, `changed`, `ended` and `cancelled`.
 
 ## Building an app

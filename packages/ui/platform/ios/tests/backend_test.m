@@ -236,6 +236,44 @@ static void test_text_serial(void) {
     detach();
 }
 
+// Returns the selection of [f] as UTF-16 offsets.
+static NSRange selected(UITextField *f) {
+    UITextRange *r = f.selectedTextRange;
+    NSInteger start = [f offsetFromPosition:f.beginningOfDocument toPosition:r.start];
+    NSInteger end = [f offsetFromPosition:f.beginningOfDocument toPosition:r.end];
+    return NSMakeRange((NSUInteger)start, (NSUInteger)(end - start));
+}
+
+static void test_text_kept(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "hello");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 40);
+    vxui_commit(buf);
+    UITextField *f = (UITextField *)vxui_ios_view(1);
+    [f becomeFirstResponder];
+    vxui_set_range(buf, 1, VXUI_PROP_selection, 1, 3);
+    vxui_commit(buf);
+    CHECK(NSEqualRanges(selected(f), NSMakeRange(1, 2)));
+
+    // The text the field already shows leaves the selection alone.
+    vxui_set_string(buf, 1, VXUI_PROP_text, "hello");
+    vxui_commit(buf);
+    CHECK([f.text isEqualToString:@"hello"] && NSEqualRanges(selected(f), NSMakeRange(1, 2)));
+
+    // Marked text of an input method survives a text set during the composition.
+    f.selectedTextRange = [f textRangeFromPosition:f.endOfDocument toPosition:f.endOfDocument];
+    [f setMarkedText:@"\u304b" selectedRange:NSMakeRange(1, 0)];
+    CHECK(f.markedTextRange != nil);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "HELLO");
+    vxui_commit(buf);
+    CHECK(f.markedTextRange != nil && [f.text isEqualToString:@"hello\u304b"]);
+    [f unmarkText];
+    [f resignFirstResponder];
+    detach();
+}
+
 static void test_selection(void) {
     // "h", "é" (2 bytes), "llo ", then a thumb with a skin tone: two scalars of 4 bytes, one character.
     NSString *s = @"héllo \U0001F44D\U0001F3FD!";
@@ -529,6 +567,7 @@ static void run(void) {
     RUN(test_structure);
     RUN(test_frames);
     RUN(test_text_serial);
+    RUN(test_text_kept);
     RUN(test_selection);
     RUN(test_events_recorded);
     RUN(test_button_events);
