@@ -30,6 +30,13 @@
 @property(nonatomic) BOOL composing;
 @end
 
+// Starts the Vex program and then the app, whose window gets the backend;
+// returns only when the app ends. The host project's main calls it.
+int vxui_ios_main(int argc, char *argv[]);
+// Returns how many times the host has called vex_poll, so tests can tell an
+// idle app from one that keeps waking.
+uint64_t vxui_ios_pump_count(void);
+
 // Returns the backend, with [root] as the view of id 0.
 const vxui_backend *vxui_ios_backend(UIView *root);
 // Returns the live view of [id], or nil when there is none; id 0 is the root.
@@ -47,6 +54,9 @@ bool vxui_ios_applying(void);
 
 // Makes the shared target and delegate receive the callbacks of the field [f].
 void vxui_ios_watch_field(UITextField *f);
+// Returns whether an event was delivered since the last call, whose handler
+// may have started Vex tasks.
+bool vxui_ios_take_delivered(void);
 // Attaches or removes what reports the event [event] of [v] of [kind].
 void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
 
