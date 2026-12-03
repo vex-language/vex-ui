@@ -249,7 +249,7 @@ A scratch spike for this design encoded and decoded this format through `extern 
    → writes mark scopes dirty → one frame request
 ```
 
-- The sink is a plain `fn` callback taking the `vxui_event` record defined in the [platform contract](platform-contract.md) (id, kind, phase, location, translation, velocity, value, selection, serial, time) and the text when the event carries one. Main-thread callbacks are the rule (U-107), which plain callbacks require. C keeps the sink for the app's lifetime, so no closure per handler crosses to C and nothing needs `vex_release` per view.
+- The sink is a plain `fn` callback taking the `vxui_event` record defined in the [platform contract](platform-contract.md) (id, kind, phase, location, translation, velocity, value, selection, serial, time) and the text when the event carries one. Main-thread callbacks are the rule (U-107), which plain callbacks require. C keeps the sink for the app's lifetime, so no closure per handler crosses to C and nothing needs `vex_release` per view. Registering a sink or handler again passes the context it replaces to `vex_release`.
 - The handler always comes from the element's latest view, so a handler that captures new values works without a patch.
 - Writes in the handler are batched: they mark scopes dirty and request one frame. The flush doesn't run inside the handler, so ten writes cost one flush.
 - Events raised by applying a patch (Android's `TextWatcher` firing for a programmatic `setText`) are suppressed by the backend while it applies a buffer.

@@ -161,34 +161,46 @@ CALLS_CORE void vxui_shutdown(void) {
     release();
 }
 
+// Lets the Vex runtime free a closure context the core passed to C; the
+// compiled program defines it.
+void vex_release(void *ctx);
+
+// Stores [ctx] in [slot] and releases the context it replaces, unless it is
+// the same one.
+static void keep(void **slot, void *ctx) {
+    void *old = *slot;
+    *slot = ctx;
+    if (old != NULL && old != ctx) vex_release(old);
+}
+
 void vxui_set_event_sink(void (*f)(void *ctx, vxui_event e, const char *text), void *ctx) {
     sink = f;
-    sink_ctx = ctx;
+    keep(&sink_ctx, ctx);
 }
 
 void vxui_set_frame_handler(void (*f)(void *ctx, double time), void *ctx) {
     on_frame = f;
-    frame_ctx = ctx;
+    keep(&frame_ctx, ctx);
 }
 
 void vxui_set_attach_handler(void (*f)(void *ctx, vxui_environment env, const char *locale), void *ctx) {
     on_attach = f;
-    attach_ctx = ctx;
+    keep(&attach_ctx, ctx);
 }
 
 void vxui_set_environment_handler(void (*f)(void *ctx, vxui_environment env, const char *locale), void *ctx) {
     on_environment = f;
-    environment_ctx = ctx;
+    keep(&environment_ctx, ctx);
 }
 
 void vxui_set_detach_handler(void (*f)(void *ctx), void *ctx) {
     on_detach = f;
-    detach_ctx = ctx;
+    keep(&detach_ctx, ctx);
 }
 
 void vxui_set_shutdown_handler(void (*f)(void *ctx), void *ctx) {
     on_shutdown = f;
-    shutdown_ctx = ctx;
+    keep(&shutdown_ctx, ctx);
 }
 
 void vxui_request_frame(void) {

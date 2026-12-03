@@ -26,6 +26,18 @@ static int checks_failed;
         printf("%s %s\n", checks_failed == before ? "ok  " : "FAIL", #fn); \
     } while (0)
 
+// Counts the contexts the runtime releases, standing in for the Vex runtime's
+// vex_release, which these programs don't link.
+static int contexts_released;
+static void *last_released;
+
+void vex_release(void *ctx);
+
+void vex_release(void *ctx) {
+    contexts_released++;
+    last_released = ctx;
+}
+
 // Prints the totals and returns the exit status.
 static int finish(void) {
     printf("%d checks, %d failed\n", checks_run, checks_failed);

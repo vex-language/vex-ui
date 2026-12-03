@@ -133,7 +133,7 @@ extern fn vxui_ids_commit(t: IdTable)
 /// Returns the number of live ids.
 extern fn vxui_ids_live_count(t: IdTable) -> int
 
-/// Registers the closure that runs each frame, kept for the program's lifetime.
+/// Registers the closure that runs each frame, releasing the one it replaces.
 extern fn vxui_set_frame_handler(handler: fn(float))
 /// Asks the backend for one frame; repeated requests before it runs are dropped.
 extern fn vxui_request_frame()
