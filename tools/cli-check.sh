@@ -2,7 +2,8 @@
 # Checks the vex-ui command line end to end on an iOS simulator: lists the
 # devices, runs a small app with --json, stops it with SIGINT, and checks
 # the events, a compile error and a headless run; then runs the app
-# template and restarts it from the command channel after an edit. Needs a Mac with Xcode
+# template and restarts and reloads it from the command channel after
+# edits, checking the process stays the same. Needs a Mac with Xcode
 # and an iOS simulator runtime.
 #
 # It runs only on the simulator named "vex-temp", creating it (an iPhone 16
@@ -20,7 +21,7 @@ export VEX="$root/tools/vex.sh"
 out=$(mktemp -d)
 app="$out/app"
 appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-restartid="$appid.restart"
+restartid="com.example.vexui.hotreload$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')"
 device=${VEXUI_SIMULATOR:-}
 
 cleanup() {
@@ -130,25 +131,31 @@ await() {
 	done
 }
 await '"event":"launched"' 600
-sed -i '' 's/Count: /Taps: /' "$home"
+sed -i '' 's/"TAPS"/"COUNT"/' "$home"
 echo '{"command":"restart","id":1}' >&3
 await '"event":"reload[A-Za-z]*","id":1' 120
-sed -i '' 's/Taps: /Taps: {nope}/' "$home"
+sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
 echo '{"command":"reload","id":2}' >&3
 await '"event":"reload[A-Za-z]*","id":2' 120
+sed -i '' 's/"COUNT {nope}"/"HOT COUNT"/' "$home"
+echo '{"command":"reload","id":3}' >&3
+await '"event":"reload[A-Za-z]*","id":3' 120
 echo '{"command":"stop"}' >&3
 await '"event":"exited"' 30
 exec 3>&-
 status=0
 wait "$pid" || status=$?
 grep -v '"event":"log"' "$out/restart.jsonl"
-check "launched says requests restart" '"event":"launched",.*"reload":"restart"' "$out/restart.jsonl"
+check "launched says reload swaps code" '"event":"launched",.*"reload":"code"' "$out/restart.jsonl"
+launched=$(sed -n 's/.*"event":"launched",.*"pid":\([0-9]*\).*/\1/p' "$out/restart.jsonl")
 check "restart reports reloading" '"event":"reloading","id":1,"kind":"restart"' "$out/restart.jsonl"
-check "restart relinks and relaunches" '"event":"reloaded","id":1,"kind":"restart",.*"link":' "$out/restart.jsonl"
+check "restart swaps the code in the same process" "\"event\":\"reloaded\",\"id\":1,\"kind\":\"restart\",\"pid\":$launched,.*\"swap\":" "$out/restart.jsonl"
+check "reload swaps the code in the same process" "\"event\":\"reloaded\",\"id\":3,\"kind\":\"reload\",\"pid\":$launched,.*\"swap\":" "$out/restart.jsonl"
 check "a compile error is a diagnostic" "\"event\":\"diagnostic\",\"id\":2,\"severity\":\"error\",.*\"file\":\"$home\"" "$out/restart.jsonl"
 check "a compile error keeps the app running" '"event":"reloadFailed","id":2,"reason":"compile"' "$out/restart.jsonl"
 check "stop ends the run" '"event":"exited",.*"stopped":true' "$out/restart.jsonl"
 sed -n 's/.*"event":"reloaded","id":1.*"total":\([0-9]*\).*/restart took \1 ms from the request to the first frame/p' "$out/restart.jsonl"
+sed -n 's/.*"event":"reloaded","id":3.*"total":\([0-9]*\).*/reload took \1 ms from the request to the first frame/p' "$out/restart.jsonl"
 [ "$status" -eq 0 ] || { printf 'FAIL  a stopped restart run exits 0 (got %s)\n' "$status"; failed="$failed
   restart status"; }
 

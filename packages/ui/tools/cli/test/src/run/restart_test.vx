@@ -1,4 +1,5 @@
 import "../../../lib/src/protocol"
+import "vex:json"
 
 test "requests are read from JSON lines, with or without an id" {
     let r = parseRequest("\{\"command\":\"reload\",\"id\":7\}", true, 1)
@@ -82,4 +83,20 @@ test "timing records each step and the total" {
     let ms = t.asJson()
     expect(ms.get("compile")?.asInt != nil)
     expect(ms.get("total")?.asInt != nil)
+}
+
+test "the control file asks for a load by file name" {
+    expect(loadRequest(7, "libapp.7.1.dylib") == "\{\"state\":\"load\",\"id\":7,\"path\":\"libapp.7.1.dylib\"\}\n")
+}
+
+test "the host's note for a swap is found by request id" {
+    let texts = [
+        "\{\"reloaded\":6,\"pid\":5\}",
+        "\{\"reloadFailed\":7,\"message\":\"no symbol\"\}",
+        "\{\"reloaded\":8,\"pid\":5,\"ms\":\{\"load\":1.2\}\}",
+    ]
+    let notes = texts.map { t in (try? json.parse(t)) ?? .null }
+    expect(swapResult(notes, 8)?.get("pid")?.asInt == 5)
+    expect(swapResult(notes, 7)?.get("message")?.asString == "no symbol")
+    expect(swapResult(notes, 9) == nil)
 }
