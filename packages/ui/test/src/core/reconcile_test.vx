@@ -141,7 +141,7 @@ test "a duplicate key is reported with both children and their parent" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1, 2]))
     let children = flatten([support.TestLabel("a").id(2), support.TestBox().id(1), support.TestLabel("c").id(1)])
-    expect(duplicateKey(root, children) == "duplicate key 1 among the children of TestBox: TestBox (child 2) and TestLabel (child 3); keys must be unique among siblings, such as an item's id")
+    expect(duplicateKey(root, children) == "duplicate key 1 among the children of TestBox: TestBox at test/src/core/reconcile_test.vx:143:59 (child 2) and TestLabel at test/src/core/reconcile_test.vx:143:84 (child 3); keys must be unique among siblings, such as an item's id")
     let unique = ForEach([3, 1, 4], id: fn(k) => k) { k in support.TestLabel("{k}") }
     expect(duplicateKey(root, flatten([unique])) == nil)
     expect(duplicateKey(root, flatten([support.TestLabel("a"), support.TestLabel("b")])) == nil)
@@ -155,6 +155,9 @@ test "a duplicate key names where its views and their parent were created" {
     // Rows name the list that gave them, inside a keyed group too.
     let rows = ForEach([1, 2, 1], id: fn(k) => k) { k in support.TestLabel("{k}") }
     expect(duplicateKey(root, flatten([rows])) == "duplicate key 1 among the children of Group (test/src/core/reconcile_test.vx:152:28): TestLabel in ForEach at test/src/core/reconcile_test.vx:156:16 (child 1) and TestLabel in ForEach at test/src/core/reconcile_test.vx:156:16 (child 3); keys must be unique among siblings, such as an item's id")
+    // Views keyed by .id name the call that keyed them.
+    let ids = flatten([support.TestLabel("a").id(1), support.TestBox().id(1)])
+    expect(duplicateKey(root, ids) == "duplicate key 1 among the children of Group (test/src/core/reconcile_test.vx:152:28): TestLabel at test/src/core/reconcile_test.vx:159:24 (child 1) and TestBox at test/src/core/reconcile_test.vx:159:54 (child 2); keys must be unique among siblings, such as an item's id")
     let keyed = flatten([Group { rows }.id(0)])
     expect(keyed.map { str(it.list) } == ["test/src/core/reconcile_test.vx:156:16", "test/src/core/reconcile_test.vx:156:16", "test/src/core/reconcile_test.vx:156:16"])
 }
@@ -359,7 +362,7 @@ test "a duplicate key is reported once, as a mistake in the body that gave it" {
     let box = root.children[0]
     let labels = [for k in [2, 1, 2, 1] support.TestLabel("{k}").id(k)]
     reportDuplicateKey(box, flatten(labels))
-    expect(log == ["KeyedLabels: duplicate key 2 among the children of KeyedLabels > TestBox: TestLabel (child 1) and TestLabel (child 3); keys must be unique among siblings, such as an item's id (body of KeyedLabels)"])
+    expect(log == ["KeyedLabels: duplicate key 2 among the children of KeyedLabels > TestBox: TestLabel at test/src/core/reconcile_test.vx:363:41 (child 1) and TestLabel at test/src/core/reconcile_test.vx:363:41 (child 3); keys must be unique among siblings, such as an item's id (body of KeyedLabels)"])
     reportDuplicateKey(box, flatten([support.TestLabel("a").id(1), support.TestLabel("b").id(2)]))
     expect(log.len == 1)
     appConfig = AppConfig()

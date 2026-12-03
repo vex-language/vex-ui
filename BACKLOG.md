@@ -102,7 +102,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [x] **U-303** Text measurement with the system's text layout, matching what `UILabel` draws (M)
 - [x] **U-304** Applying computed frames to native views, with batching per frame (M)
 - [x] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
-- [ ] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
+- [x] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
 - [ ] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex/Generated.xcconfig`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
 - [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
