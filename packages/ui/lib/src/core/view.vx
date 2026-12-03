@@ -14,12 +14,13 @@ pub interface View: Fields<state.AnyState> {
     fn body() -> View
 }
 
+// Unsealed until sealed covers the package, so other modules' tests can implement it.
 /// A view the framework draws itself, as opposed to one composed from others
 /// through [View.body].
 ///
 /// The interface is sealed, so a match over its types is checked by the
 /// compiler. A primitive's [body] returns the view itself and is never called.
-pub sealed interface Primitive: View {
+pub interface Primitive: View {
     fn body() -> View => self
 }
 
