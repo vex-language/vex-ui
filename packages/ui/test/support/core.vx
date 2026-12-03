@@ -1,19 +1,19 @@
-import "../core"
+import "../../lib/src/core"
 
 /// A leaf primitive for tests, standing in for a text label.
-struct TestLabel: core.Primitive {
-    text: string
+internal struct TestLabel: core.Primitive {
+    internal text: string
 }
 
 /// A primitive with children for tests, standing in for a column.
-struct TestBox: core.Primitive, core.Parent {
-    children: [core.View] = []
+internal struct TestBox: core.Primitive, core.Parent {
+    internal children: [core.View] = []
 
     fn childViews() -> [core.View] => children
 }
 
 /// Returns the recorded operations as text, and clears them.
-fn take(r: core.Reconciler) -> [string] {
+internal fn take(r: core.Reconciler) -> [string] {
     let out = r.ops.map { str(it) }
     r.ops = []
     return out

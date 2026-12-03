@@ -1,12 +1,12 @@
-import "../src/core"
-import "../src/layout" as lay
-import "../src/render"
-import "../src/reactive"
+import "../../lib/src/core"
+import "../../lib/src/layout" as lay
+import "../../lib/src/render"
+import "../../lib/src/reactive"
 
 /// A text leaf for tests, shown by a label.
-struct TestText: core.Primitive, render.NativePrimitive {
-    text: string
-    hidden = false
+internal struct TestText: core.Primitive, render.NativePrimitive {
+    internal text: string
+    internal hidden = false
 
     get nativeKind -> render.NativeKind => .label
 
@@ -30,8 +30,8 @@ struct TestText: core.Primitive, render.NativePrimitive {
 }
 
 /// A container for tests, shown by a native view, that layers its children.
-struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
-    children: [core.View] = []
+internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
+    internal children: [core.View] = []
 
     get nativeKind -> render.NativeKind => .container
 
@@ -44,9 +44,9 @@ struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
 
 /// A primitive for tests with no native view, whose [layout] places its
 /// children.
-struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
-    layout: lay.Layout
-    children: [core.View] = []
+internal struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
+    internal layout: lay.Layout
+    internal children: [core.View] = []
 
     fn childViews() -> [core.View] => children
 
@@ -54,7 +54,7 @@ struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
 }
 
 /// The view of layout.md's headless example.
-struct Reminder: core.View {
+internal struct Reminder: core.View {
     fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
         TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
             TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
@@ -66,8 +66,8 @@ struct Reminder: core.View {
 }
 
 /// A composed view with a title and a count read through a binding.
-struct Tally: core.View {
-    count: reactive.Binding<int>
+internal struct Tally: core.View {
+    internal count: reactive.Binding<int>
 
     fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
@@ -77,8 +77,8 @@ struct Tally: core.View {
 
 /// A composed view that lists keyed rows inside a panel, between a header
 /// and a footer, with the rows inside a column of their own.
-struct PanelRows: core.View {
-    items: reactive.Binding<[string]>
+internal struct PanelRows: core.View {
+    internal items: reactive.Binding<[string]>
 
     fn body() -> core.View => TestPanel {
         TestLayout(lay.Column(alignment: .leading)) {
@@ -92,8 +92,8 @@ struct PanelRows: core.View {
 }
 
 /// A composed view that lists keyed rows straight in the window.
-struct FlatRows: core.View {
-    items: reactive.Binding<[string]>
+internal struct FlatRows: core.View {
+    internal items: reactive.Binding<[string]>
 
     fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
         core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
@@ -102,8 +102,8 @@ struct FlatRows: core.View {
 
 /// A composed view that shows a row of two labels, and a panel, while
 /// [shown].
-struct Extras: core.View {
-    shown: reactive.Binding<bool>
+internal struct Extras: core.View {
+    internal shown: reactive.Binding<bool>
 
     fn body() -> core.View => TestLayout(lay.Column()) {
         TestText("top")
@@ -119,9 +119,9 @@ struct Extras: core.View {
 }
 
 /// A composed view whose body copies [source] into [copy] while it runs.
-struct Echo: core.View {
-    source: reactive.Binding<int>
-    copy: reactive.Binding<int>
+internal struct Echo: core.View {
+    internal source: reactive.Binding<int>
+    internal copy: reactive.Binding<int>
 
     fn body() -> core.View {
         let v = source.value
@@ -133,11 +133,11 @@ struct Echo: core.View {
 }
 
 /// A composed view that shows [value].
-struct Show: core.View {
-    value: reactive.Binding<int>
+internal struct Show: core.View {
+    internal value: reactive.Binding<int>
 
     fn body() -> core.View => TestText("copy {value.value}")
 }
 
 /// Returns the records of [lines] whose op is [op].
-fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
+internal fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }

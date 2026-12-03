@@ -1,8 +1,9 @@
 import "vex:random"
+import "test/support"
 
 /// Returns a box with one keyed label per key.
-fn keyedBox(keys: [int]) -> View => TestBox {
-    ForEach(keys, id: fn(k) => k) { k in TestLabel("{k}") }
+fn keyedBox(keys: [int]) -> View => support.TestBox {
+    ForEach(keys, id: fn(k) => k) { k in support.TestLabel("{k}") }
 }
 
 /// Returns the key of each child of [e], as an int.
@@ -60,19 +61,19 @@ fn apply(ops: [TreeOp], parent: Element, list: [Element]) -> int {
     for op in ops {
         match op {
             insert(e, p, b) => {
-                if let p, p === parent {
+                if p === parent {
                     place(e, b)
                 }
             }
             move(e, p, b) => {
-                if let p, p === parent, let at = indexOf(list, e) {
+                if p === parent, let at = indexOf(list, e) {
                     list.remove(at: at)
                     place(e, b)
                     moves += 1
                 }
             }
             remove(e, p) => {
-                if let p, p === parent, let at = indexOf(list, e) {
+                if p === parent, let at = indexOf(list, e) {
                     list.remove(at: at)
                 }
             }

@@ -275,7 +275,7 @@ pub struct HeadlessBackend {
     fn place(child: HeadlessNode, parent: HeadlessNode, anchor: int, moving: bool) {
         let op = if moving { "move" } else { "insert" }
         if moving {
-            guard let p = child.parent, p === parent else {
+            guard child.parent === parent else {
                 panic("headless: move of {child.id}, which isn't a child of {parent.id}")
             }
             parent.drop(child)

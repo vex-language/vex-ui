@@ -80,9 +80,9 @@ internal struct LayoutNode: LayoutChild {
     /// The layout that answers for this node and places its children.
     internal layout: Layout = EmptyLayout()
     /// Whether this node has a native view, so that its descendants' frames are relative to it.
-    internal hasNativeView: bool = false
+    internal hasNativeView = false
     /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
-    internal nativeId: int = 0
+    internal nativeId = 0
     /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's.
     internal direction: LayoutDirection? = nil
     /// The grow factor set on this node by [flex].
@@ -90,9 +90,9 @@ internal struct LayoutNode: LayoutChild {
     /// The priority set on this node by [layoutPriority].
     ownPriority: int? = nil
     /// Whether this node is a single-child modifier, which passes on its child's grow and priority.
-    isModifier: bool = false
+    isModifier = false
     /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree.
-    isFixed: bool = false
+    isFixed = false
     /// The parent node, or `nil` for the root.
     internal private(set) parent: LayoutNode? = nil
     /// The engine, set on the root.
@@ -104,31 +104,31 @@ internal struct LayoutNode: LayoutChild {
     /// The cached answers, in step with [cachedProposals].
     cachedAnswers: [Measured] = []
     /// The cache slot replaced next once the cache is full.
-    nextSlot: int = 0
+    nextSlot = 0
     /// Whether the cached answers are out of date.
-    stale: bool = false
+    stale = false
     /// Whether this node must place its children again.
-    needsPlace: bool = true
+    needsPlace = true
     /// Whether this node has been placed at least once.
-    placed: bool = false
+    placed = false
     /// The direction resolved when this node was last placed.
     resolvedDirection: LayoutDirection = .leftToRight
     /// The display scale in force when this node was last placed.
-    scale: float = 1.0
+    scale = 1.0
     /// The nearest ancestor with a native view, set when placed.
     host: LayoutNode? = nil
     /// The unrounded top-left corner in window coordinates.
-    windowOrigin: Point = Point(x: 0, y: 0)
+    windowOrigin = Point(x: 0, y: 0)
     /// The unrounded size given by the last placement.
-    size: Size = Size(width: 0, height: 0)
+    size = Size(width: 0, height: 0)
     /// The frame in window coordinates, on the pixel grid.
-    internal private(set) windowFrame: Rect = Rect.make(x: 0, y: 0, width: 0, height: 0)
+    internal private(set) windowFrame = Rect.make(x: 0, y: 0, width: 0, height: 0)
     /// The frame relative to the nearest ancestor with a native view, on the pixel grid.
-    internal private(set) hostFrame: Rect = Rect.make(x: 0, y: 0, width: 0, height: 0)
+    internal private(set) hostFrame = Rect.make(x: 0, y: 0, width: 0, height: 0)
     /// How many times [layout] has measured this node, cache misses only.
-    internal private(set) measureCount: int = 0
+    internal private(set) measureCount = 0
     /// How many times [layout] has placed this node's children.
-    internal private(set) placeCount: int = 0
+    internal private(set) placeCount = 0
     /// The child nodes, in order.
     internal private(set) children: [LayoutNode] = []
 
