@@ -45,7 +45,7 @@ The exact API is designed with U-217.
 
 ### Snapshots
 
-A snapshot test compares the printed tree, with frames, with a file stored next to the test (`<test>.snap`); `vex test --update-snapshots` rewrites them (U-218). The printed form is stable and readable: one node per line, indented, properties sorted, frames rounded to the pixel grid. Snapshots record the result of layout and patches, not pixels; pixel comparison belongs to platform tests.
+A snapshot test compares the printed tree, with frames, with a file stored next to the test (`<test>.snap`); `vex test --update-snapshots` rewrites them (U-218). The printed form is stable and readable: one native view per line, indented under its native parent, giving its native kind, the view type that produced it, its properties sorted and its frame rounded to the pixel grid (`label (Text) "Buy milk" 16,63 64x20`). Snapshots record the result of layout and patches, not pixels; pixel comparison belongs to platform tests.
 
 ## One suite, three backends
 
@@ -58,7 +58,7 @@ A test that passes headless and fails on a platform is a backend bug by definiti
 
 ### Contract tests
 
-The platform contract (U-108) is checked by a suite of patch sequences, independent of views: create, update, insert, move, remove, set frames, attach handlers, destroy. Each backend applies them and reports its resulting tree in the headless printed form. Every backend must produce identical output. This suite gates every change to a platform layer.
+The platform contract (U-108) is checked by a suite of patch sequences, independent of views: create, update, insert, move, remove, set frames, attach handlers, destroy. Each backend applies them and reports its resulting tree in the headless printed form, without view types, since patch sequences have no views. Every backend must produce identical output. This suite gates every change to a platform layer.
 
 ## Integration tests
 
