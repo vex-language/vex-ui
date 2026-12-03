@@ -1,15 +1,10 @@
-// Runs the counter example, built by vex build as a simulator archive, on
-// the UIKit backend: the real core's frames must reach the views, and a
-// tap must come back to it.
+// Runs the counter example, built by vex build as a simulator archive, under
+// the iOS host: its frames must reach the views on their own, after a tap
+// and while the run loop is in its tracking mode.
 #import "../vxui_ios.h"
-
-#import <QuartzCore/QuartzCore.h>
 
 #include <stdio.h>
 #include <stdlib.h>
-
-void vex_start(void);
-int64_t vex_poll(void);
 
 static int checks_run, checks_failed;
 
@@ -22,77 +17,86 @@ static int checks_run, checks_failed;
         }                                                                             \
     } while (0)
 
-static void run(UIView *root) {
-    CGSize s = root.bounds.size;
-    UIEdgeInsets safe = root.safeAreaInsets;
-    vxui_environment env = {s.width,    s.height,     root.traitCollection.displayScale, safe.top, safe.left,
-                            safe.bottom, safe.right, 0, 1, 0, 0, 0, 0, 0};
-    vxui_attach(vxui_ios_backend(root), &env, "en");
-    vex_poll();
+static void finish(void) {
+    printf("%d checks, %d failed\n", checks_run, checks_failed);
+    exit(checks_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE);
+}
+
+static UILabel *label(void) {
+    UIView *root = vxui_ios_view(0);
+    return root.subviews.count == 2 ? (UILabel *)root.subviews[0] : nil;
+}
+
+static UIButton *button(void) {
+    UIView *root = vxui_ios_view(0);
+    return root.subviews.count == 2 ? (UIButton *)root.subviews[1] : nil;
+}
+
+static void check_first_frame(void) {
+    UIView *root = vxui_ios_view(0);
     NSString *dump = vxui_ios_dump();
     printf("%s\n", dump.UTF8String);
     NSArray<NSString *> *lines = [dump componentsSeparatedByString:@"\n"];
     CHECK(lines.count == 3);
     CHECK(lines.count == 3 && [lines[1] hasPrefix:@"  label \"Count: 0\" "]);
-    CHECK(lines.count == 3 && [lines[2] hasPrefix:@"  button \"Add\" "]);
-    UILabel *label = root.subviews.count == 2 ? (UILabel *)root.subviews[0] : nil;
-    UIButton *button = root.subviews.count == 2 ? (UIButton *)root.subviews[1] : nil;
-    CHECK([label isKindOfClass:[UILabel class]] && [label.text isEqualToString:@"Count: 0"]);
-    CHECK([button isKindOfClass:[UIButton class]]);
+    CHECK(lines.count == 3 && [lines[2] hasPrefix:@"  button \"Add\" on=tap "]);
+    UILabel *l = label();
+    UIButton *b = button();
+    CHECK([l isKindOfClass:[UILabel class]] && [b isKindOfClass:[UIButton class]]);
+    CHECK(root.window != nil && CGRectEqualToRect(root.frame, root.window.bounds));
     // The core laid them out from UIKit's measurements: the label as wide as
     // its text, the button below it, both inside the safe area.
-    CGSize want = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
-    CHECK(label.bounds.size.width >= want.width && label.bounds.size.height >= want.height);
-    CHECK(CGRectGetMinY(button.frame) >= CGRectGetMaxY(label.frame));
-    CHECK(CGRectGetMinY(label.frame) >= safe.top && CGRectGetMaxY(button.frame) <= s.height - safe.bottom);
-
-    // A tap goes through the button's action to the core, whose frame shows the new count.
-    [button sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
-    vex_poll();
-    CHECK(vxui_frame_requested());
-    vxui_frame(CACurrentMediaTime());
-    CHECK([label.text isEqualToString:@"Count: 1"]);
-    printf("%s\n", vxui_ios_dump().UTF8String);
-    printf("%d checks, %d failed\n", checks_run, checks_failed);
-    exit(checks_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE);
+    CGSize want = [l sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    UIEdgeInsets safe = root.safeAreaInsets;
+    CHECK(l.bounds.size.width >= want.width && l.bounds.size.height >= want.height);
+    CHECK(CGRectGetMinY(b.frame) >= CGRectGetMaxY(l.frame));
+    CHECK(CGRectGetMinY(l.frame) >= safe.top && CGRectGetMaxY(b.frame) <= root.bounds.size.height - safe.bottom);
 }
 
-// Puts a window on the scene and runs the app in it once it is laid out.
-@interface CounterScene : UIResponder <UIWindowSceneDelegate>
-@property(nonatomic, strong) UIWindow *window;
-@end
+static void run(void) {
+    check_first_frame();
 
-@implementation CounterScene
-- (void)scene:(UIScene *)scene
-    willConnectToSession:(UISceneSession *)session
-                 options:(UISceneConnectionOptions *)options {
-    UIViewController *vc = [UIViewController new];
-    vc.view = [VXUIContainerView new];
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    self.window.rootViewController = vc;
-    [self.window makeKeyAndVisible];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        run(vc.view);
+    // A tap while the loop runs in its tracking mode, as during a scroll or
+    // a held control: the frame observer is in the common modes, so the new
+    // count is on screen before the loop leaves that mode.
+    [button() sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    CHECK(vxui_frame_requested());
+    CFRunLoopRunInMode((__bridge CFStringRef)UITrackingRunLoopMode, 0.2, false);
+    CHECK([label().text isEqualToString:@"Count: 1"]);
+    CHECK(!vxui_frame_requested());
+
+    // A tap in the default mode: the next turn of the loop runs the frame.
+    [button() sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        CHECK([label().text isEqualToString:@"Count: 2"]);
+        printf("%s\n", vxui_ios_dump().UTF8String);
+        finish();
     });
 }
-@end
 
-@interface CounterApp : UIResponder <UIApplicationDelegate>
-@end
-
-@implementation CounterApp
-- (UISceneConfiguration *)application:(UIApplication *)application
-    configurationForConnectingSceneSession:(UISceneSession *)session
-                                   options:(UISceneConnectionOptions *)options {
-    UISceneConfiguration *c = [UISceneConfiguration configurationWithName:nil sessionRole:session.role];
-    c.delegateClass = [CounterScene class];
-    return c;
+// Runs the checks once the first frame is on screen, or fails after 20 s.
+static void wait_for_first_frame(int tries) {
+    if (label() != nil) {
+        run();
+        return;
+    }
+    if (tries == 0) {
+        CHECK(!"the first frame never reached the window");
+        finish();
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        wait_for_first_frame(tries - 1);
+    });
 }
-@end
 
 int main(int argc, char *argv[]) {
-    @autoreleasepool {
-        vex_start();
-        return UIApplicationMain(argc, argv, nil, NSStringFromClass([CounterApp class]));
-    }
+    // The host does everything else; the checks start when the scene connects.
+    [[NSNotificationCenter defaultCenter] addObserverForName:UISceneWillConnectNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+                                                      (void)note;
+                                                      wait_for_first_frame(400);
+                                                  }];
+    return vxui_ios_main(argc, argv);
 }

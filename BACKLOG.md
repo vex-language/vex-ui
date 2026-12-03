@@ -97,12 +97,12 @@ Goal: the same todo app running on the iOS Simulator and an iPhone with real UIK
 
 Needs from the language repo: V-300 (iOS cross-compilation).
 
-- [ ] **U-301** iOS host: a `UIApplication` and scene that start the Vex app, with the Vex event loop driven from the main run loop (L)
+- [x] **U-301** iOS host: a `UIApplication` and scene that start the Vex app, with the Vex event loop driven from the main run loop (L)
 - [x] **U-302** Objective-C platform layer: patch operations to `UILabel`, `UIButton`, `UIImageView`, `UITextField` and plain container views (was V-301) (XL)
 - [x] **U-303** Text measurement with the system's text layout, matching what `UILabel` draws (M)
 - [x] **U-304** Applying computed frames to native views, with batching per frame (M)
-- [ ] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
-- [ ] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
+- [x] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
+- [x] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
 - [ ] **U-307** Build a simulator `.app`, install and launch it, stream its logs (was V-303) (L)
 - [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
