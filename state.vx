@@ -229,7 +229,11 @@ fn markDirty(element: Element) {
 /// Asks the host for a frame in which the dirty elements are rebuilt;
 /// requests are idempotent until the frame runs.
 fn requestFrame() {
+    if frameRequested {
+        return
+    }
     frameRequested = true
+    vxui_request_frame()
 }
 
 extension Reconciler {
