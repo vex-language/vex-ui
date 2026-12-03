@@ -55,17 +55,5 @@ internal fn testIdsOf(id: int) -> [string] {
 }
 
 /// Returns the root element of the attached window's tree, or nil when
-/// nothing is mounted or no view in it has a native view.
-internal fn mountedRoot() -> Element? {
-    guard let r = renderer else {
-        return nil
-    }
-    for _, e in r.hosts {
-        var top = e
-        while let p = top.parent {
-            top = p
-        }
-        return top
-    }
-    return nil
-}
+/// nothing is mounted.
+internal fn mountedRoot() -> Element? => renderer?.root

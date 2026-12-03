@@ -138,7 +138,7 @@ internal struct Renderer {
     /// What the native primitives' diff arms and layouts use.
     leaf: Leaf
     /// The root element, once mounted.
-    root: core.Element? = nil
+    internal root: core.Element? = nil
     /// The mounted elements that own a native view, by its id.
     internal hosts: [int: core.Element] = [:]
     /// The elements whose layout nodes must list their children again.
