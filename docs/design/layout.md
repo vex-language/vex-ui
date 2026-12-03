@@ -366,6 +366,10 @@ Stack(alignment: .bottomTrailing) {
 }
 ```
 
+## Breaking changes
+
+- **Geometry fields are `let`.** The fields of `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured` and `TextMetrics` changed from `var` to `let`, so that these structs are stored by value (section 1). Code that assigned a field after creation, such as `rect.origin = p` or `insets.top += 8`, no longer compiles; it makes a new value instead: `Rect(origin: p, size: rect.size)`. Reading the fields, creating the values and comparing them with `==` are unchanged.
+
 ## Language features used
 
 - Structs with defaults and `Equatable`; optionals for "no limit" proposals and limits.
