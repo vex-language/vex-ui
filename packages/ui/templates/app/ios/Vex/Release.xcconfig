@@ -6,6 +6,12 @@
 IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
 VEX_TEMPLATE_VERSION = 1
 
+// Runner links the Vex library in its Frameworks phase, so Xcode relinks
+// when the library changes. VEX_LINK asks vex to leave it out of
+// OTHER_LDFLAGS; until vex reads it, the duplicate is silenced.
+VEX_LINK = phase
+OTHER_LDFLAGS = $(inherited) -Wl,-no_warn_duplicate_libraries
+
 // A value set here, after the include, replaces the generated one:
 // IPHONEOS_DEPLOYMENT_TARGET = 26.0
 // The version is set in the built Info.plist; to fix it yourself, write it
