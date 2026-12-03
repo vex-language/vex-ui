@@ -10,6 +10,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 vex="$root/tools/vex.sh"
+pkg=packages/ui
 sanitize=
 [ "${1:-}" = "--sanitize" ] && sanitize=1
 
@@ -25,9 +26,9 @@ if [ -n "$files" ]; then
 fi
 
 step "ops.vx up to date"
-if [ -f runtime/ops.def ]; then
-	tools/opsgen.sh | cmp -s - ops.vx || {
-		echo "ops.vx differs from runtime/ops.def: run tools/opsgen.sh > ops.vx" >&2
+if [ -f "$pkg/runtime/ops.def" ]; then
+	tools/opsgen.sh | cmp -s - "$pkg/ops.vx" || {
+		echo "$pkg/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/ops.vx" >&2
 		failed="$failed opsgen"
 	}
 fi
@@ -46,18 +47,19 @@ done
 
 # C tests: each runtime/tests/*_test.c is a program built with the runtime's
 # sources and run under the sanitizers.
-if [ -d runtime/tests ]; then
+rt="$pkg/runtime"
+if [ -d "$rt/tests" ]; then
 	cc=${CC:-clang}
 	out=$(mktemp -d)
 	trap 'rm -rf "$out"' EXIT
-	for t in runtime/tests/*_test.c; do
+	for t in "$rt"/tests/*_test.c; do
 		[ -e "$t" ] || continue
 		step "c $t"
 		name=$(basename "$t" .c)
 		# shellcheck disable=SC2046
 		if "$cc" -std=c11 -g -O1 -Wall -Wextra -Werror \
 			-fsanitize=address,undefined -fno-omit-frame-pointer \
-			-Iruntime -o "$out/$name" "$t" $(ls runtime/*.c 2>/dev/null); then
+			-I"$rt" -o "$out/$name" "$t" $(ls "$rt"/*.c 2>/dev/null); then
 			"$out/$name" || failed="$failed c:$name"
 		else
 			failed="$failed c:$name"
