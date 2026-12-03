@@ -23,7 +23,7 @@ Goal: a repo that builds, tests and checks itself on every push before any frame
 
 - [x] **U-001** Repo layout: `package:ui` at the root (its `.vx` files are the core module, subfolders are `package:ui/<folder>`), `runtime/` (C), `platform/ios/`, `platform/android/`, `tools/`, `examples/`, `docs/design/` (S)
 - [x] **U-002** Pin the Vex toolchain by commit: a `VEX_COMMIT` file names the vex-lang commit the framework builds with, and a script checks the local `vex` against it; switch to a release version once vex-lang tags a release that has what the framework needs (S)
-- [ ] **U-003** License files, matching the language repo's choice (S)
+- [x] **U-003** License files, matching the language repo's choice (S)
 - [ ] **U-004** CI workflow on macOS and Linux: `vex fmt --check`, `vex test`, the C runtime's own tests with sanitizers. Added but disabled during the beta, as in vex-lang: checks run locally, with one full CI run after the last PR of a batch (M)
 - [ ] **U-005** Contributing guide: branches, commit style, design-doc process, one script that runs every check locally, and when CI runs while it is disabled (S)
 - [ ] **U-006** Move the state model note into `docs/design/state.md` as the starting draft for U-104 (S)

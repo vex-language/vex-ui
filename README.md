@@ -24,3 +24,14 @@ The framework builds with the Vex compiler from the commit in `VEX_COMMIT`. `too
 ```sh
 tools/vex.sh test
 ```
+
+## License
+
+Vex UI is licensed under either of
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option, with the [Runtime Library Exception](LICENSE-RUNTIME-EXCEPTION): apps built with Vex UI may be distributed without attribution, even though parts of Vex UI are built into them.
+
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in Vex UI, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
