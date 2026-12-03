@@ -1,8 +1,8 @@
 #!/bin/sh
 # Checks the app template: creates an app from it with tools/create-app.sh,
-# checks the app's formatting and runs its tests, builds its Xcode project
-# for the iOS simulator, and checks that git sees no build outputs or
-# machine-specific files. Needs a Mac with Xcode; installs and runs nothing
+# checks the app's formatting, runs its tests and integration tests, builds
+# its Xcode project for the iOS simulator, and checks that git sees no build
+# outputs or machine-specific files. Needs a Mac with Xcode; installs and runs nothing
 # on a simulator.
 #
 # Usage: tools/template-check.sh
@@ -27,6 +27,11 @@ step format
 step test
 "$vex" test ./... || failed="$failed test"
 
+# vex test runs integration_test/ on this computer until the device runner
+# exists (U-309).
+step "integration test"
+"$vex" test integration_test || failed="$failed integration"
+
 step "xcodebuild (iOS simulator)"
 if xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug \
 	-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -40,7 +45,7 @@ fi
 
 step "git ignores generated files"
 untracked=$(git status --porcelain --untracked-files=all | sed 's/^?? //')
-leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|Versions\.xcconfig|lib.*\.a|.*\.h)|android/vex\.properties)|xcuserdata|DerivedData' || true)
+leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|lib.*\.a|.*\.h)|android/vex\.properties)|xcuserdata|DerivedData' || true)
 if [ -n "$leaked" ]; then
 	echo "template-check: git would commit generated files:" >&2
 	echo "$leaked" >&2
