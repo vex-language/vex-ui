@@ -37,16 +37,16 @@ Goal: a repo that builds, tests and checks itself on every push before any frame
 Goal: the shape of the framework is written down and approved before it is built. Each doc lists the language features it relies on and any that are missing. (V-200 split into parts.)
 
 - [ ] **U-101** Architecture doc: layers (app, `package:ui`, C runtime, platform layers), what lives in Vex and what in C, threading, ownership across the C boundary (M)
-- [ ] **U-102** API conventions: naming, no overloading (named parameters, defaults and distinct names instead), modifiers as `View` extension methods, builder blocks for children, units, colours, durations, errors (M)
-- [ ] **U-103** View model: the `View` interface, `body()`, leaf views versus composed views, identity (position, `id:` keys), lifetime of a view's place in the tree (M)
-- [ ] **U-104** State model: `State<T>`, `Binding<T>`, what reading and writing do, the frame scheduler, batching writes in one event, equality cutoff; the hooks a state package builds on (M)
-- [ ] **U-105** Render pipeline: view tree → element tree → diff → patch operations; the patch operation set and its C ABI, which every backend implements (L)
-- [ ] **U-106** Layout model: measure and place passes, flex rules, alignment, min/max/ideal sizes, text measurement from the platform, right-to-left, safe areas (L)
+- [x] **U-102** API conventions: naming, no overloading (named parameters, defaults and distinct names instead), modifiers as `View` extension methods, builder blocks for children, units, colours, durations, errors (M)
+- [x] **U-103** View model: the `View` interface, `body()`, leaf views versus composed views, identity (position, `id:` keys), lifetime of a view's place in the tree (M)
+- [x] **U-104** State model: `State<T>`, `Binding<T>`, what reading and writing do, the frame scheduler, batching writes in one event, equality cutoff; the hooks a state package builds on (M)
+- [x] **U-105** Render pipeline: view tree → element tree → diff → patch operations; the patch operation set and its C ABI, which every backend implements (L)
+- [x] **U-106** Layout model: measure and place passes, flex rules, alignment, min/max/ideal sizes, text measurement from the platform, right-to-left, safe areas (L)
 - [ ] **U-107** Event model: native event → C runtime → handler → write → frame; main-thread rules; how the Vex event loop and isolates sit next to the UIKit run loop and the Android Looper (M)
 - [ ] **U-108** Platform layer contract: what each backend must provide (create, update, insert, remove, measure, events), versioned so headless, iOS and Android stay in step (M)
-- [ ] **U-109** Tool design: the framework's command (`ui` as in the SDK design, or app subcommands under `vex`), its commands, how it embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
-- [ ] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
-- [ ] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
+- [x] **U-109** Tool design: the app commands under `vex` (creating an app, run, devices, build and the rest), how `vex` hands them to the framework installed with it, how the framework's archive embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
+- [x] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
+- [x] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
 
 **Phase 1 done when:** U-101 to U-111 are approved and their missing language features are filed in `../VEX/BACKLOG.md`.
 
@@ -263,13 +263,13 @@ Goal: day-to-day work on a par with the best mobile frameworks: create, run, rel
 
 Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker in the editor plugins).
 
-- [ ] **U-1001** The framework's command, per U-109: dispatch, help, version, the embedded Vex SDK (M)
-- [ ] **U-1002** `new`: app, package and native package templates with the iOS and Android host projects (M)
-- [ ] **U-1003** `devices` and `emulators`: list and launch simulators, emulators and connected phones (M)
-- [ ] **U-1004** `run`: debug build, install, launch and logs on any device (L)
+- [ ] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex`, help, version, the embedded Vex SDK (M)
+- [ ] **U-1002** `vex` command for new apps: app, package and native package templates with the iOS and Android host projects (M)
+- [ ] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
+- [ ] **U-1004** `vex run` for apps: debug build, install, launch and logs on any device (L)
 - [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart (XL)
-- [ ] **U-1006** `doctor`: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
-- [ ] **U-1007** `icons`: app icons and launch screens for both platforms from one image and a colour (M)
+- [ ] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
+- [ ] **U-1007** `vex icons`: app icons and launch screens for both platforms from one image and a colour (M)
 - [ ] **U-1008** DevTools: view tree, layout bounds, environment and logs for a running app (XL)
 - [ ] **U-1009** DevTools: state, rebuild counts, dependency graph and event log with stepping back (L)
 - [ ] **U-1010** Performance overlay and frame timeline (was V-740) (M)
@@ -369,10 +369,16 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-306 Objective-C and Swift bindings | Phase 11 |
 | V-405 Java bindings | Phase 11 |
 | V-604 Direct native calls | Phase 11 |
+| V-196 Generic methods in interface extensions, and sub-interface defaults | U-207, U-905 (modifiers that take any value) |
+| V-197 Deprecation | U-1302 |
+| V-198 Dynamic types: type ids, AnyHashable, `is` on generics | U-202, U-206 |
+| V-199 Derived field listing | U-203 (`State` fields kept across rebuilds) |
+| V-611 Local path dependencies | Examples and sample apps |
+| V-612 `vex test ./...` | `tools/check.sh` |
+| `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
 
 ## Open decisions
 
-- The framework's command: its own tool (`ui`, as in the SDK design) or app subcommands under `vex` (U-109).
 - How several initialisers are expressed without overloading (`Image` from an asset, a URL or bytes; `Button` with a title or custom content) (U-102).
 
 ## Decisions log
@@ -384,3 +390,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | V-200 to V-207, V-301 to V-305, V-401 to V-404, V-600, V-606, V-700 to V-705 and V-740 move to this backlog; V-300, V-400, V-306, V-405, V-500, V-513, V-604 and V-710 to V-732 stay in vex-lang |
 | 2026-12-03 | GitHub CI is disabled during the beta, as in vex-lang; checks run locally |
 | 2026-12-03 | The Vex toolchain is pinned by vex-lang commit until a suitable release is tagged |
+| 2026-12-03 | Every command is a `vex` command: the framework has no tool of its own. App commands (creating an app, running on a device, building for a store) are `vex` subcommands that `vex` hands to the framework installed with it; U-109 designs the names and the hand-off with vex-lang |
