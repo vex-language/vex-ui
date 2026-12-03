@@ -283,5 +283,5 @@ To add an operation or property:
   }
   ```
 
-  Needed with V-400: an entry `void vex_start(void)` in library builds that initialises the runtime with the calling thread's real stack base, runs `main`, and returns, leaving the loop to `vex_poll`. iOS can do without it, since `UIApplicationMain` runs inside the program's `main`.
+  V-616: an entry `void vex_start(void)` in library builds that initialises the runtime with the calling thread's real stack base, runs `main`, and returns, leaving the loop to `vex_poll`. Both platforms need it, since the app is a library on both: iOS calls it from the host's Objective-C `main` before `UIApplicationMain`, Android from a JNI call when the `Activity` starts.
 - **iOS and Android targets (V-300, V-400).** The backends' native sources are per platform, and the core picks per platform at compile time. Today `[c.ios]` gives "unknown target 'ios' ... use [c.macos], [c.linux], [c.windows]", and `os.target == .ios` gives "Target has no case 'ios'"; both arrive with the cross-compilation tasks.
