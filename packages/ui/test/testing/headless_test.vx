@@ -7,10 +7,10 @@ import "test/support"
 struct PairRows: ui.View {
     items: ui.Binding<[string]>
 
-    fn body() -> ui.View => support.TestLayout(ui.Column()) {
+    fn body() -> ui.View => ui.Column {
         support.TestText("header")
         ui.ForEach(items.value, id: fn(s) => s) { s in
-            support.TestLayout(ui.Row()) {
+            ui.Row {
                 support.TestText("{s}a")
                 support.TestText("{s}b")
             }
@@ -84,7 +84,7 @@ test "right-to-left frames are mirrored" {
 
 test "a new native subtree is built detached and inserted once" {
     let h = attached(support.TestPanel {
-        support.TestLayout(ui.Column()) {
+        ui.Column {
             support.TestText("a")
             support.TestText("b")
         }
@@ -165,7 +165,7 @@ test "frames appear in the printout and change with the layout" {
 test "a write during the flush shows in the next frame" {
     let source = ui.State(1)
     let copy = ui.State(0)
-    let h = attached(support.TestLayout(ui.Column()) {
+    let h = attached(ui.Column {
         support.Show(value: copy)
         support.Echo(source: source, copy: copy)
     })

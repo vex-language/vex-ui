@@ -83,7 +83,7 @@ Once per frame, after the rebuild and the diff, and before the frame's patches a
 2. Lay out dirty subtrees, measuring text and native controls by description through the backend (section 3), never on live views.
 3. Queue a `frame` patch for each frame that changed, then commit everything in one batch (U-105, U-304).
 
-A node is marked dirty when its inputs change in the diff, when the text or font of a leaf changes, when a property that affects a native control's size changes (U-105 lists which), or when an environment value it read changes (size class, text scale, layout direction, safe area, display scale). The mark climbs to the root, and stops early at a **layout boundary**, a node whose size can't depend on its subtree: a `.frame` fixed on both axes, a scroll view's content, a list row, the window.
+A node is marked dirty when its inputs change in the diff, when the text or font of a leaf changes, when a property that affects a native control's size changes (U-105 lists which), or when an environment value it read changes (size class, text scale, layout direction, safe area, display scale). The mark climbs to the root, and stops early at a **layout boundary**, a node whose size can't depend on its subtree: a `.frame` fixed on both axes, a scroll view's content, a list row, the window. Whether a node is a boundary is checked again whenever its view changes, so a frame that loses one of its fixed lengths stops holding marks back.
 
 The pass starts at the root (or the highest dirty boundary) and descends only into dirty nodes and nodes that receive a new proposal; every other node answers from its cache. Each node caches its last four (proposal, answer) pairs, enough for minimum, ideal and final in one pass; a cache hit allocates nothing. If a dirty child answers the same size for the same proposal as before, its parent keeps its siblings' frames and only re-places that child.
 
@@ -95,7 +95,7 @@ The pass starts at the root (or the highest dirty boundary) and descends only in
 
 1. Measures every child's minimum and ideal length, with its own cross-axis proposal.
 2. Gives each child without `.flex` its ideal length, and each child with `.flex` its minimum.
-3. If that fits, shares the free space between the flex children in proportion to their `grow`, starting from their minimum (so `.flex(2)` and `.flex(1)` split two to one whatever their content). A flex child offered its share may answer less, because of a size limit; the remainder goes to the others, repeating until nothing is left or nobody can take more.
+3. If that fits, shares the free space between the flex children in proportion to their `grow`, starting from their minimum (so `.flex(2)` and `.flex(1)` split two to one whatever their content). A flex child offered its share may answer less, because of a size limit; the remainder goes to the others, repeating until nothing is left or nobody can take more. A flex child that answers more than its share (a minimum that only shows once it is offered any length) is counted as taking its share, so its siblings keep theirs, but keeps its own larger answer; the container then overflows by the difference.
 4. If it doesn't fit, shrinks children towards their minimum, lowest `layoutPriority` first, and within one priority in proportion to how far each can shrink. A text that shrinks is measured again at its new width and wraps.
 5. If even the minimums don't fit, the children overflow at the trailing (or bottom) end and debug builds report it.
 
@@ -113,7 +113,7 @@ Baselines: `Row(alignment: .firstBaseline)` lines up the first baselines of its 
 
 ### Size modifiers
 
-Each modifier is a layout node wrapping the view it is called on, in the order written: `.padding(8).frame(width: 100)` puts the padding inside the 100 points.
+Each modifier is a layout node wrapping the view it is called on, in the order written: `.padding(8).frame(width: 100)` puts the padding inside the 100 points. The method returns a wrapper primitive holding the modifier's layout (internal to the package), which the renderer turns into the node; every layout modifier is the same wrapper type, so an `if` that swaps `.flex()` for `.padding(4)` updates the node in place rather than replacing the view below it.
 
 | Modifier | Proposes to its child | Answers |
 |---|---|---|
@@ -220,7 +220,7 @@ pub interface Layout: View {
 }
 ```
 
-A `LayoutChild` is the engine's handle on one child: measuring through it hits the child's cache, and `place` takes a frame relative to the layout's top-leading corner, in leading-based coordinates, so a custom layout gets right-to-left, rounding and safe areas for free. A flow layout that wraps tags onto new lines:
+The engine measures a custom layout through these two methods only; the built-in layouts implement the same methods. A `LayoutChild` is the engine's handle on one child: measuring through it hits the child's cache, and `place` takes a frame relative to the layout's top-leading corner, in leading-based coordinates, so a custom layout gets right-to-left, rounding and safe areas for free. A flow layout that wraps tags onto new lines:
 
 ```swift
 import "vex:math"

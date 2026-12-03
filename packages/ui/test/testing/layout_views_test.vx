@@ -1,0 +1,187 @@
+import ".." as ui
+import "test/support"
+
+/// A composed view whose label is padded by [amount].
+struct Padded: ui.View {
+    amount: ui.Binding<float>
+
+    fn body() -> ui.View => support.TestText("x").padding(amount.value).fill(alignment: .topLeading)
+}
+
+/// A composed view with a row of a label, a spacer and a label showing [count].
+struct Spread: ui.View {
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => ui.Row {
+        support.TestText("a")
+        ui.Spacer()
+        support.TestText("{count.value}")
+    }
+        .frame(width: 100)
+        .fill(alignment: .topLeading)
+}
+
+/// A composed view whose label grows in a row while [grows], and is padded otherwise.
+struct Switched: ui.View {
+    grows: ui.Binding<bool>
+
+    fn body() -> ui.View => ui.Row {
+        if grows.value {
+            support.TestText("a").fill(axes: .horizontal, alignment: .leading).flex()
+        } else {
+            support.TestText("a").fill(axes: .horizontal, alignment: .leading).padding(4)
+        }
+        support.TestText("b")
+    }
+        .frame(width: 100)
+        .fill(alignment: .topLeading)
+}
+
+/// A layout written as apps write theirs: each child below and trailing of the one before.
+struct Diagonal: ui.Layout {
+    children: [ui.View]
+
+    fn body() -> ui.View => self
+
+    fn measure(proposal: ui.Proposal, children: [ui.LayoutChild]) -> ui.Measured {
+        var w = 0.0
+        var h = 0.0
+        for c in children {
+            let s = c.measure(ui.Proposal()).size
+            w += s.width
+            h += s.height
+        }
+        return ui.Measured(size: ui.Size(width: w, height: h))
+    }
+
+    fn place(size: ui.Size, children: [ui.LayoutChild]) {
+        var x = 0.0
+        var y = 0.0
+        for c in children {
+            let s = c.measure(ui.Proposal()).size
+            c.place(ui.Rect.make(x: x, y: y, width: s.width, height: s.height))
+            x += s.width
+            y += s.height
+        }
+    }
+}
+
+test "a padded column prints its labels' frames" {
+    let h = attached(ui.Column(spacing: 4, alignment: .leading) {
+        support.TestText("ab")
+        support.TestText("abcd")
+    }
+            .padding(8)
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "ab" 8,55 16x20
+          label (TestText) "abcd" 8,79 32x20
+        """)
+}
+
+test "each size modifier wraps a leaf" {
+    let h = attached(ui.Column(alignment: .leading) {
+        support.TestText("aa").frame(width: 40, height: 30, alignment: .bottomTrailing)
+        support.TestText("aa").offset(x: 4, y: 2)
+        support.TestText("aa").paddingEdges(leading: 10)
+        support.TestText("aa").paddingAxes(horizontal: 3, vertical: 5)
+        support.TestText("aa").frameLimits(minWidth: 50, alignment: .trailing)
+        support.TestText("aa").aspectRatio(2).frame(width: 40, height: 40)
+        support.TestText("aa bb").fixedSize().frame(width: 20, alignment: .leading)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "aa" 24,57 16x20
+          label (TestText) "aa" 4,79 16x20
+          label (TestText) "aa" 10,97 16x20
+          label (TestText) "aa" 3,122 16x20
+          label (TestText) "aa" 34,147 16x20
+          label (TestText) "aa" 12,177 16x20
+          label (TestText) "aa bb" 0,207 40x20
+        """)
+}
+
+test "flex, priority and direction act in a row" {
+    let h = attached(ui.Column(alignment: .leading) {
+        ui.Row {
+            support.TestText("aa").fill(axes: .horizontal, alignment: .leading).flex()
+            support.TestText("bb")
+        }
+            .frame(width: 100)
+        ui.Row {
+            support.TestText("aa bb")
+            support.TestText("cc dd").layoutPriority(1)
+        }
+            .frame(width: 56, alignment: .leading)
+        ui.Row {
+            support.TestText("a")
+            support.TestText("b")
+        }
+            .layoutDirection(.rightToLeft)
+            .frame(width: 100)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "aa" 0,47 16x20
+          label (TestText) "bb" 84,47 16x20
+          label (TestText) "aa bb" 0,67 16x40
+          label (TestText) "cc dd" 16,77 40x20
+          label (TestText) "a" 50,107 8x20
+          label (TestText) "b" 42,107 8x20
+        """)
+}
+
+test "a spacer pushes the next label to the trailing edge, also after a rebuild" {
+    let count = ui.State(1)
+    let h = attached(Spread(count: count))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "a" 0,47 8x20
+          label (TestText) "1" 92,47 8x20
+        """)
+    count.value = 2
+    h.pump()
+    expect(h.lastFrame == ["set 2 text \"2\""], "the spacer still stretches, so no frame changes")
+}
+
+test "a changed modifier moves its view" {
+    let amount = ui.State(8.0)
+    let h = attached(Padded(amount: amount))
+    expect(h.printout().contains("\"x\" 8,55 8x20"))
+    amount.value = 16
+    h.pump()
+    expect(h.lastFrame == ["frame 1 16 63 8 20"])
+}
+
+test "a modifier can turn into another in an update" {
+    let grows = ui.State(true)
+    let h = attached(Switched(grows: grows))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "a" 0,47 8x20
+          label (TestText) "b" 92,47 8x20
+        """)
+    grows.value = false
+    h.pump()
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "a" 42,51 8x20
+          label (TestText) "b" 54,51 8x20
+        """)
+}
+
+test "a custom layout places views through the element tree" {
+    let h = attached(Diagonal {
+        support.TestText("ab")
+        support.TestText("abcd").padding(2)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "ab" 0,47 16x20
+          label (TestText) "abcd" 18,69 32x20
+        """)
+}

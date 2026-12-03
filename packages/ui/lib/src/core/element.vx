@@ -111,11 +111,14 @@ fn flattenKeyed(view: View, key: AnyHashable, out: [Child]) {
     }
 }
 
-/// Returns the child views of [element]'s view: the result of its body for a
-/// composed view, the children a [Parent] lists, and none for other
-/// primitives.
+/// Returns the child views of [element]'s view: the children of a
+/// [layout.Layout] or a [Parent], the result of its body for a composed
+/// view, and none for other primitives.
 internal fn childViews(element: Element) -> [View] {
     let view = element.view
+    if let l = view as? layout.Layout {
+        return l.children
+    }
     guard let p = view as? Primitive else {
         element.rebuilds += 1
         return [view.body()]
