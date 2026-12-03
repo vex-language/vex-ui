@@ -1,0 +1,396 @@
+import "vex:math"
+
+/// A primitive that takes part in layout through a [Layout] of its own.
+///
+/// Primitives that don't implement it, such as [Group] and [Identified],
+/// pass their children to the nearest layout above them.
+interface LayoutPrimitive {
+    /// Returns the layout that measures this view and places its children,
+    /// measuring text through [cache].
+    fn makeLayout(cache: TextCache) -> Layout
+}
+
+/// A primitive shown by a native view of its own.
+interface NativePrimitive: LayoutPrimitive {
+    /// The kind of native view that shows this primitive.
+    get nativeKind -> NativeKind
+
+    /// Appends to [out] a set record for each property of the native view
+    /// [id] that differs in [old], or, when [old] is nil, for each property
+    /// not at its default; returns whether a property that affects layout
+    /// changed.
+    fn patch(id: int, old: View?, out: PatchBuffer) -> bool
+}
+
+/// Where an element's native views stand while the changes of a frame are
+/// recorded.
+enum Placement {
+    /// In the native tree, in their final place.
+    placed
+    /// Created in this frame and not inserted yet.
+    awaitingInsert
+    /// Moved later in this frame.
+    awaitingMove
+}
+
+/// Measures text through the attached backend.
+struct BackendMeasurer: Measurer {
+    fn text(request: TextRequest) -> TextMetrics {
+        let r = NativeTextRequest(
+            size: request.font.size,
+            weight: 400,
+            wraps: if request.width != nil { 1 } else { 0 },
+            lineLimit: request.lineLimit ?? 0,
+            width: request.width ?? 0
+        )
+        let m = vxui_measure_text(r, request.text, request.text.toBytes().len)
+        return TextMetrics(
+            size: Size(width: m.width, height: m.height),
+            firstBaseline: m.firstBaseline,
+            lastBaseline: m.lastBaseline,
+            lineCount: m.lineCount
+        )
+    }
+}
+
+/// The window's layout: it proposes the safe area to each child and centres
+/// the child in it.
+struct WindowLayout: Layout {
+    /// The safe area insets.
+    insets: EdgeInsets
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: Size, children: [LayoutChild]) {
+        let inner = Size(
+            width: math.max(size.width - insets.horizontal, 0.0),
+            height: math.max(size.height - insets.vertical, 0.0)
+        )
+        for c in children {
+            let s = c.measure(Proposal.exactly(inner)).size
+            let x = insets.leading + (inner.width - s.width) / 2.0
+            let y = insets.top + (inner.height - s.height) / 2.0
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+        }
+    }
+}
+
+/// Runs frames for one window: rebuilds the dirty elements, turns the
+/// element tree's changes into patch records, lays out, and commits one
+/// buffer per frame.
+struct Renderer {
+    /// The window's node, which holds the root's layout nodes.
+    window: LayoutNode
+    /// The layout engine of the window.
+    engine: LayoutEngine
+    reconciler: Reconciler = Reconciler()
+    buffer: PatchBuffer = vxui_buffer_new()
+    ids: IdTable = vxui_ids_new()
+    text: TextCache = TextCache(measurer: BackendMeasurer())
+    /// The root element, once mounted.
+    root: Element? = nil
+    /// The mounted elements that own a native view, by its id.
+    hosts: [int: Element] = [:]
+    /// The elements whose layout nodes must list their children again.
+    restructured: [Element] = []
+    /// Whether [window] must list its children again.
+    windowRestructured = false
+
+    /// Returns a renderer for a window described by [env].
+    static fn make(env: NativeEnvironment) -> Renderer {
+        let rtl = env.direction == 1
+        let insets = EdgeInsets(
+            top: env.safeTop,
+            leading: if rtl { env.safeRight } else { env.safeLeft },
+            bottom: env.safeBottom,
+            trailing: if rtl { env.safeLeft } else { env.safeRight }
+        )
+        let window = LayoutNode(layout: WindowLayout(insets: insets))
+        let engine = LayoutEngine(
+            root: window,
+            size: Size(width: env.width, height: env.height),
+            scale: env.scale,
+            direction: if rtl { .rightToLeft } else { .leftToRight }
+        )
+        return Renderer(window: window, engine: engine)
+    }
+
+    /// Mounts [view] as the root and commits the first frame.
+    fn mount(view: View) {
+        root = reconciler.mountRoot(view)
+        commit()
+    }
+
+    /// Runs one frame: rebuilds the dirty elements, then records and commits
+    /// what changed.
+    fn frame() {
+        reconciler.rebuildDirty()
+        commit()
+    }
+
+    /// Unmounts the whole tree; the backend destroys its views when it is
+    /// released.
+    fn unmount() {
+        if let r = root {
+            reconciler.unmount(r)
+            root = nil
+        }
+        reconciler.ops = []
+        hosts = [:]
+    }
+
+    /// Records the element changes queued since the last frame and the frames
+    /// that changed, and hands the buffer to the backend.
+    fn commit() {
+        prepare()
+        vxui_commit(buffer)
+        vxui_ids_commit(ids)
+    }
+
+    /// Records the element changes queued since the last frame, lays out, and
+    /// appends the frames that changed.
+    fn prepare() {
+        let ops = reconciler.ops
+        reconciler.ops = []
+        record(ops)
+        for node in engine.layout() {
+            let id = node.nativeId
+            if id != 0 && vxui_id_live(ids, id) {
+                let f = node.hostFrame
+                vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
+            }
+        }
+    }
+
+    /// Turns [ops] into patch records and updates the layout tree to match.
+    ///
+    /// The tree is final by now, so anchors are found in it; elements still
+    /// waiting for their own insert or move are skipped, since their native
+    /// views aren't in place yet.
+    fn record(ops: [TreeOp]) {
+        for op in ops {
+            if op case move(e, _, _) {
+                e.placement = .awaitingMove
+            }
+        }
+        for op in ops {
+            match op {
+                create(e) => create(e)
+                update(e, old) => update(e, old)
+                insert(e, p, before) => place(e, parent: p, before: before, moving: false)
+                move(e, p, before) => place(e, parent: p, before: before, moving: true)
+                remove(e, p) => remove(e, parent: p)
+            }
+        }
+        for e in restructured {
+            e.node?.replaceChildren(layoutNodes(e.children))
+        }
+        restructured = []
+        if windowRestructured {
+            window.replaceChildren(if let r = root { layoutNodes([r]) } else { [] })
+            windowRestructured = false
+        }
+    }
+
+    /// Creates the native view and layout node of [e], if it has them.
+    fn create(e: Element) {
+        e.placement = .awaitingInsert
+        if let n = e.view as? NativePrimitive {
+            let id = vxui_id_alloc(ids)
+            e.host = id
+            hosts[id] = e
+            vxui_create(buffer, id, n.nativeKind)
+            n.patch(id, nil, buffer)
+            let node = LayoutNode(layout: n.makeLayout(text), hasNativeView: true)
+            node.nativeId = id
+            e.node = node
+        } else if let l = e.view as? LayoutPrimitive {
+            e.node = LayoutNode(layout: l.makeLayout(text))
+        }
+    }
+
+    /// Patches the properties of [e] that changed since [old], and gives its
+    /// layout node a new layout when that can change its size.
+    fn update(e: Element, old: View) {
+        guard let node = e.node else {
+            return
+        }
+        if let n = e.view as? NativePrimitive {
+            if n.patch(e.host, old, buffer) {
+                node.update(n.makeLayout(text))
+            }
+        } else if let l = e.view as? LayoutPrimitive {
+            node.update(l.makeLayout(text))
+        }
+    }
+
+    /// Inserts or moves the top-most native views of [e] into its native
+    /// parent, before the first native view in place after [e].
+    ///
+    /// Inserts under an ancestor that has no native view and waits for its
+    /// own insert are left to that insert.
+    fn place(e: Element, parent: Element?, before: Element?, moving: bool) {
+        restructure(parent)
+        if let target = nativeParent(e) {
+            let anchor = anchorAfter(e, before: before)
+            var natives: [int] = []
+            topNatives(e, natives)
+            for id in natives {
+                if moving {
+                    vxui_move(buffer, id, target, anchor)
+                } else {
+                    vxui_insert(buffer, id, target, anchor)
+                }
+            }
+        }
+        e.placement = .placed
+    }
+
+    /// Destroys the top-most native views of [e] and frees every id in its
+    /// subtree.
+    fn remove(e: Element, parent: Element?) {
+        restructure(parent)
+        var natives: [int] = []
+        topNatives(e, natives)
+        for id in natives {
+            vxui_destroy(buffer, id)
+        }
+        release(e)
+    }
+
+    /// Frees the ids of [e] and its descendants.
+    fn release(e: Element) {
+        if e.host != 0 {
+            vxui_id_free(ids, e.host)
+            hosts.remove(e.host)
+            e.host = 0
+        }
+        for c in e.children {
+            release(c)
+        }
+    }
+
+    /// Queues the layout node that holds [parent]'s children, the nearest at
+    /// or above it, to list its children again.
+    fn restructure(parent: Element?) {
+        var owner = parent
+        while let o = owner {
+            if o.node != nil {
+                let queued = restructured.any { it === o }
+                if !queued {
+                    restructured.push(o)
+                }
+                return
+            }
+            owner = o.parent
+        }
+        windowRestructured = true
+    }
+}
+
+/// Returns the id of the native view that [e]'s native views go into: its
+/// nearest ancestor's, or 0 for the window. Returns nil when an ancestor with
+/// no native view waits for its own insert, which places them.
+fn nativeParent(e: Element) -> int? {
+    var p = e.parent
+    while let a = p {
+        if a.host != 0 {
+            return a.host
+        }
+        if a.placement == .awaitingInsert {
+            return nil
+        }
+        p = a.parent
+    }
+    return 0
+}
+
+/// Returns the id of the first native view after [e] in tree order under
+/// [e]'s native parent that is already in its final place, or 0 when there is
+/// none. The search starts at [before], [e]'s next sibling, when given.
+fn anchorAfter(e: Element, before: Element?) -> int {
+    var current = e
+    var next = before
+    while let p = current.parent {
+        let siblings = p.children
+        var i = 0
+        if let b = next {
+            let id = firstNative(b)
+            if id != 0 {
+                return id
+            }
+            i = positionOf(b, list: siblings) + 1
+        } else {
+            i = positionOf(current, list: siblings) + 1
+        }
+        while i < siblings.len {
+            let id = firstNative(siblings[i])
+            if id != 0 {
+                return id
+            }
+            i += 1
+        }
+        if p.host != 0 {
+            return 0
+        }
+        current = p
+        next = nil
+    }
+    return 0
+}
+
+/// Returns the id of the first native view in [e]'s subtree that is in its
+/// final place, or 0.
+fn firstNative(e: Element) -> int {
+    if e.placement != .placed {
+        return 0
+    }
+    if e.host != 0 {
+        return e.host
+    }
+    for c in e.children {
+        let id = firstNative(c)
+        if id != 0 {
+            return id
+        }
+    }
+    return 0
+}
+
+/// Adds to [out] the ids of the native views in [e]'s subtree that have no
+/// native ancestor inside it, in tree order.
+fn topNatives(e: Element, out: [int]) {
+    if e.host != 0 {
+        out.push(e.host)
+        return
+    }
+    for c in e.children {
+        topNatives(c, out)
+    }
+}
+
+/// Returns the position of [e] in [list], by identity, or the length of
+/// [list] when it isn't there.
+fn positionOf(e: Element, list: [Element]) -> int {
+    for i in 0..list.len {
+        if list[i] === e {
+            return i
+        }
+    }
+    return list.len
+}
+
+/// Returns the layout nodes of [elements]: each one's own node, or, for an
+/// element without one, those of its children.
+fn layoutNodes(elements: [Element]) -> [LayoutNode] {
+    var out: [LayoutNode] = []
+    for e in elements {
+        if let n = e.node {
+            out.push(n)
+        } else {
+            out = [...out, ...layoutNodes(e.children)]
+        }
+    }
+    return out
+}

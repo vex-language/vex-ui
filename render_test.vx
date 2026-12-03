@@ -1,0 +1,357 @@
+/// A text leaf for tests, shown by a label.
+struct TestText: Primitive, NativePrimitive {
+    text: string
+    hidden = false
+
+    get nativeKind -> NativeKind => .label
+
+    fn makeLayout(cache: TextCache) -> Layout => TextLayout(text: text, cache: cache)
+
+    fn patch(id: int, old: View?, out: PatchBuffer) -> bool {
+        var o: TestText? = nil
+        if let old {
+            o = old as? TestText
+        }
+        var layout = false
+        if o?.text != text {
+            vxui_set_string(out, id, .text, text)
+            layout = true
+        }
+        if (o?.hidden ?? false) != hidden {
+            vxui_set_bool(out, id, .hidden, hidden)
+        }
+        return layout
+    }
+}
+
+/// A container for tests, shown by a native view, that layers its children.
+struct TestPanel: Primitive, Parent, NativePrimitive {
+    children: [View] = []
+
+    get nativeKind -> NativeKind => .container
+
+    fn childViews() -> [View] => children
+
+    fn makeLayout(cache: TextCache) -> Layout => Stack(alignment: .topLeading)
+
+    fn patch(id: int, old: View?, out: PatchBuffer) -> bool => false
+}
+
+/// A primitive for tests with no native view, whose [layout] places its
+/// children.
+struct TestLayout: Primitive, Parent, LayoutPrimitive {
+    layout: Layout
+    children: [View] = []
+
+    fn childViews() -> [View] => children
+
+    fn makeLayout(cache: TextCache) -> Layout => layout
+}
+
+/// The view of layout.md's headless example.
+struct Reminder: View {
+    fn body() -> View => TestLayout(FillLayout(alignment: .topLeading)) {
+        TestLayout(PaddingLayout(insets: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
+            TestLayout(Column(spacing: 8, alignment: .leading)) {
+                TestText("Buy milk")
+                TestText("Due tomorrow")
+            }
+        }
+    }
+}
+
+/// A composed view with a title and a count read through a binding.
+struct Tally: View {
+    count: Binding<int>
+
+    fn body() -> View => TestLayout(Column(spacing: 8, alignment: .leading)) {
+        TestText("Tally")
+        TestText("Count: {count.value}")
+    }
+}
+
+/// A composed view that lists keyed rows inside a panel, between a header
+/// and a footer, with the rows inside a column of their own.
+struct PanelRows: View {
+    items: Binding<[string]>
+
+    fn body() -> View => TestPanel {
+        TestLayout(Column(alignment: .leading)) {
+            TestText("header")
+            TestLayout(Column(alignment: .leading)) {
+                ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+            }
+            TestText("footer")
+        }
+    }
+}
+
+/// A composed view that lists keyed rows straight in the window.
+struct FlatRows: View {
+    items: Binding<[string]>
+
+    fn body() -> View => TestLayout(Column(alignment: .leading)) {
+        ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+    }
+}
+
+/// A composed view that shows a row of two labels, and a panel, while
+/// [shown].
+struct Extras: View {
+    shown: Binding<bool>
+
+    fn body() -> View => TestLayout(Column()) {
+        TestText("top")
+        if shown.value {
+            TestLayout(Row()) {
+                TestText("a")
+                TestText("b")
+            }
+            TestPanel { TestText("inside") }
+        }
+        TestText("bottom")
+    }
+}
+
+/// A composed view whose body copies [source] into [copy] while it runs.
+struct Echo: View {
+    source: Binding<int>
+    copy: Binding<int>
+
+    fn body() -> View {
+        let v = source.value
+        if copy.value != v {
+            copy.value = v
+        }
+        return TestText("{v}")
+    }
+}
+
+/// A composed view that shows [value].
+struct Show: View {
+    value: Binding<int>
+
+    fn body() -> View => TestText("copy {value.value}")
+}
+
+/// Returns a renderer for a 390 by 844 window with fixed text metrics, with
+/// [view] mounted and its records not yet taken.
+fn rendering(view: View) -> Renderer {
+    let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34))
+    r.text = TextCache(measurer: FixedMetrics())
+    r.root = r.reconciler.mountRoot(view)
+    return r
+}
+
+/// Rebuilds the dirty elements of [r] and returns the records of the frame,
+/// as [trace] gives them.
+fn nextFrame(r: Renderer) -> [string] {
+    r.reconciler.rebuildDirty()
+    return records(r)
+}
+
+/// Returns the records of [r]'s pending changes and frames as text, and
+/// empties its buffer as a commit would.
+fn records(r: Renderer) -> [string] {
+    r.prepare()
+    let lines = trace(r.buffer)
+    vxui_buffer_reset(r.buffer)
+    vxui_ids_commit(r.ids)
+    return lines
+}
+
+/// Returns the records of [b], one line each: `set 2 text "Count: 1"`.
+fn trace(b: PatchBuffer) -> [string] {
+    let r = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b))
+    defer { r.close() }
+    var lines: [string] = []
+    while vxui_reader_next(r) == .record {
+        let h = vxui_reader_record(r)
+        let f = vxui_reader_rect(r)
+        let line = match h.op {
+            1 => "create {h.id} {if h.arg == NativeKind.label.rawValue { "label" } else { "container" }}"
+            2 => "destroy {h.id}"
+            3 => "insert {h.id} {h.arg} {vxui_reader_anchor(r)}"
+            4 => "move {h.id} {h.arg} {vxui_reader_anchor(r)}"
+            5 => if h.arg == Prop.text.rawValue {
+                "set {h.id} text \"{vxui_reader_string(r)}\""
+            } else {
+                "set {h.id} {h.arg} {vxui_reader_bool(r)}"
+            }
+            6 => "frame {h.id} {int(f.x)} {int(f.y)} {int(f.width)} {int(f.height)}"
+            _ => "op {h.op} {h.id}"
+        }
+        lines.push(line)
+    }
+    return lines
+}
+
+/// Returns the records of [lines] whose op is [op].
+fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
+
+/// Applies the insert and move records of [lines] for the children of the
+/// native view [parent] to [children], its child ids in order.
+fn applyMoves(lines: [string], parent: int, children: [int]) {
+    for line in lines {
+        let parts = line.split(" ")
+        if (parts[0] != "insert" && parts[0] != "move") || int(parts[2]) != parent {
+            continue
+        }
+        let id = int(parts[1])
+        let anchor = int(parts[3])
+        children.removeWhere { it == id }
+        var at = children.len
+        for i, c in children {
+            if c == anchor {
+                at = i
+            }
+        }
+        children.insert(id, at: at)
+    }
+}
+
+test "mounting records views, inserts and frames, with no native view for layout" {
+    let r = rendering(Reminder())
+    expect(records(r) == [
+        "create 1 label",
+        "set 1 text \"Buy milk\"",
+        "create 2 label",
+        "set 2 text \"Due tomorrow\"",
+        "insert 1 0 0",
+        "insert 2 0 0",
+        "frame 1 16 63 64 20",
+        "frame 2 16 91 96 20",
+    ])
+}
+
+test "a new native subtree is filled before it is inserted" {
+    let r = rendering(TestPanel {
+        TestLayout(Column()) {
+            TestText("a")
+            TestText("b")
+        }
+    })
+    expect(records(r) == [
+        "create 1 container",
+        "create 2 label",
+        "set 2 text \"a\"",
+        "create 3 label",
+        "set 3 text \"b\"",
+        "insert 2 1 0",
+        "insert 3 1 0",
+        "insert 1 0 0",
+        "frame 1 191 409 8 40",
+        "frame 2 0 0 8 20",
+        "frame 3 0 20 8 20",
+    ])
+    expect(viewTypeName(1) == nil, "no app is attached")
+}
+
+test "a state write records only what changed" {
+    let count = State(9)
+    let r = rendering(Tally(count: count))
+    records(r)
+    count.value = 9
+    expect(nextFrame(r).isEmpty)
+    count.value = 10
+    expect(nextFrame(r) == [
+        "set 2 text \"Count: 10\"",
+        "frame 1 159 405 40 20",
+        "frame 2 159 433 72 20",
+    ])
+    count.value = 11
+    expect(nextFrame(r) == ["set 2 text \"Count: 11\""], "same size, no frames")
+}
+
+test "several writes before a frame ask the runtime for one frame" {
+    let count = State(0)
+    let r = rendering(Tally(count: count))
+    records(r)
+    var runs = 0
+    var lines: [string] = []
+    vxui_set_frame_handler(fn(t: float) {
+        runs += 1
+        lines = nextFrame(r)
+    })
+    expect(!vxui_frame_requested())
+    count.value = 1
+    count.value = 2
+    count.update { _ in }
+    count.value = 3
+    expect(vxui_frame_requested())
+    vxui_frame(0)
+    expect(runs == 1)
+    expect(lines == ["set 2 text \"Count: 3\""])
+    expect(!vxui_frame_requested())
+    expect(!frameRequested)
+}
+
+test "writes during the flush go to the next frame" {
+    let source = State(1)
+    let copy = State(0)
+    let r = rendering(TestLayout(Column()) {
+        Show(value: copy)
+        Echo(source: source, copy: copy)
+    })
+    records(r)
+    expect(frameRequested, "the write in the mount asks for a frame")
+    expect(nextFrame(r) == ["set 1 text \"copy 1\""])
+    source.value = 2
+    expect(nextFrame(r) == ["set 2 text \"2\""])
+    expect(frameRequested)
+    expect(nextFrame(r) == ["set 1 text \"copy 2\""])
+    expect(!frameRequested)
+}
+
+test "a keyed reorder records the fewest moves, each before a placed view" {
+    let items = State(["a", "b", "c", "d"])
+    let r = rendering(FlatRows(items: items))
+    records(r)
+    items.value = ["d", "c", "b", "a"]
+    let lines = nextFrame(r)
+    let moves = ofOp(lines, op: "move")
+    expect(moves.len == 3)
+    expect(moves.len + ofOp(lines, op: "frame").len == lines.len)
+    let order = [1, 2, 3, 4]
+    applyMoves(lines, parent: 0, children: order)
+    expect(order == [4, 3, 2, 1])
+}
+
+test "rows under layout-only nodes go before the next native view" {
+    let items = State(["a", "b"])
+    let r = rendering(PanelRows(items: items))
+    expect(ofOp(records(r), op: "insert") == [
+        "insert 2 1 0",
+        "insert 3 1 0",
+        "insert 4 1 0",
+        "insert 5 1 0",
+        "insert 1 0 0",
+    ])
+    items.value = []
+    let removed = nextFrame(r)
+    expect(ofOp(removed, op: "destroy") == ["destroy 3", "destroy 4"])
+    items.value = ["c", "d"]
+    let added = nextFrame(r)
+    // The freed indexes come back with their generation bumped.
+    let c = (1 << 24) | 3
+    let d = (1 << 24) | 4
+    expect(ofOp(added, op: "insert") == ["insert {c} 1 5", "insert {d} 1 5"], "before the footer")
+    items.value = ["d", "e", "c"]
+    let order = [2, c, d, 5]
+    applyMoves(nextFrame(r), parent: 1, children: order)
+    expect(order == [2, d, 6, c, 5])
+}
+
+test "removal destroys only the top-most native views" {
+    let flag = State(true)
+    let r = rendering(Extras(shown: flag))
+    records(r)
+    flag.value = false
+    let lines = nextFrame(r)
+    expect(ofOp(lines, op: "destroy") == ["destroy 2", "destroy 3", "destroy 4"])
+    expect(!vxui_id_live(r.ids, 5), "the panel's label is freed with it")
+    expect(r.hosts.len == 2)
+    flag.value = true
+    expect(ofOp(nextFrame(r), op: "create").len == 4)
+    expect(r.hosts.len == 6)
+}
