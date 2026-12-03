@@ -214,7 +214,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-197 | Deprecation with a named replacement, warned at each use | U-1302, the 1.0 stability rule | In progress (vex-lang #188) |
 | V-198 | Dynamic types: type ids stable across hot reload, `AnyHashable`, `is`/`as?` against generic structs, hashing optionals, identity (`===`) of function values | Element identity and keys, the text cache key, `Pure` skip checks | In progress (vex-lang #189); optional hashing and fn identity joined to it |
 | V-199 | Derived list of a struct's fields of a given interface type | Carrying `State` fields across rebuilds | Filed |
-| V-516 | Test clock for `vex:time` and `vex:datetime` | `settle()`, timers and animations in tests | In progress (vex-lang #186) |
+| V-516 | Test clock for `vex:time` and `vex:datetime` | `settle()`, timers and animations in tests | Merged (e6b9259) |
 | V-517 | Fatal error hook, `os.onFatalError` | Debug error screen, crash records, naming the failing view | Filed |
 | V-518 | Release symbols, `vex build --symbols`, `vex symbolize` | Release crash traces (U-1011) | Filed |
 | V-515 | Extension commands, plus the changes U-109 lists (claimed project table, `VEX_EXTENSION`, `exec`, template flags and parameters, versions, packages from an extension, reserved names) | Every app command | Filed |
@@ -225,10 +225,9 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-300, V-400 | iOS and Android targets, `[c.ios]`, `os.target == .ios` | Phases 3 and 4 | Filed |
 | V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Filed, joined to V-196's follow-up |
 
-Newly reported by the Phase 1 docs, without IDs yet:
+Reported by the Phase 1 docs and filed in vex-lang #187:
 
-- **Host-owned main thread, `vex_start`.** On Android the `Activity` owns the main thread: a library entry `void vex_start(void)` must initialise the runtime with the calling thread's stack base, run `main` and return, leaving the loop to `vex_poll` ([platform contract](platform-contract.md)). Needed with V-400 and V-616.
-- **`vex_wake_fd`.** A descriptor that becomes readable when `vex_poll` has work from another thread, so hosts sleep until there is work instead of polling every 10 ms ([event model](events.md)). Needed for 1.0.
-- **`vex_poll` inside a task.** It returns 0 and runs nothing; it should stop with a runtime error naming the cause, so `app` called from `async fn main()` fails at once.
-- **`Future.isDone`.** So the router stores a handler's future only while it runs, without wrapping every action.
-- **`if` as a block's value.** A closure whose last expression is an `if` with an `else` doesn't return it, so `SizeReader` blocks need `return if` ([layout model](layout.md)). The layout doc's other gap, defaults for inherited requirements, is what V-196's sub-interface defaults provide.
+- **Host-owned main thread, `vex_start` (V-616).** On Android the `Activity` owns the main thread: a library entry `void vex_start(void)` must initialise the runtime with the calling thread's stack base, run `main` and return, leaving the loop to `vex_poll` ([platform contract](platform-contract.md)). Needed with V-400 and V-616.
+- **`vex_wake_fd` (V-617).** A descriptor that becomes readable when `vex_poll` has work from another thread, so hosts sleep until there is work instead of polling every 10 ms ([event model](events.md)). Needed for 1.0.
+- **`vex_poll` inside a task (V-618).** It returns 0 and runs nothing; it should stop with a runtime error naming the cause, so `app` called from `async fn main()` fails at once.
+- **`Future.isDone` (V-618).** So the router stores a handler's future only while it runs, without wrapping every action.
