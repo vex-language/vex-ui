@@ -10,8 +10,8 @@
 # environment test app, which shows what the platform reports.
 #
 # Usage: tools/ios-check.sh
-#   VEXUI_SIMULATOR  the simulator to run on, by UDID; else a booted iPhone,
-#                    else a simulator named "Vex UI Check", created once
+#   VEXUI_SIMULATOR  the simulator to run on, by UDID; else the shared
+#                    simulator vex-temp, created if missing
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,20 +73,20 @@ vex_app CounterTests "$root/examples/counter" "$ios/tests/counter_test.m"
 vex_app TickerTests "$ios/tests/ticker" "$ios/tests/ticker_test.m"
 vex_app EnvironmentTests "$ios/tests/environment" "$ios/tests/environment_test.m"
 
+# Runs on the one shared check simulator, vex-temp (an iPhone 16 on the
+# newest iOS runtime), never on a device someone else is using. It is created
+# only if missing and left in place for the next run; VEXUI_SIMULATOR names
+# another device explicitly.
 device=${VEXUI_SIMULATOR:-}
 if [ -z "$device" ]; then
-	device=$(xcrun simctl list devices booted | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)) (Booted).*$/\1/p' | head -n 1)
-fi
-if [ -z "$device" ]; then
-	device=$(xcrun simctl list devices available | sed -n 's/^ *Vex UI Check (\([0-9A-F-]\{36\}\)).*$/\1/p' | head -n 1)
+	device=$(xcrun simctl list devices | sed -n 's/^ *vex-temp (\([0-9A-F-]\{36\}\)).*$/\1/p' | head -n 1)
 	if [ -z "$device" ]; then
 		runtime=$(xcrun simctl list runtimes available | sed -n 's/^iOS.* - \(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]*\).*$/\1/p' | tail -n 1)
-		type=$(xcrun simctl list devicetypes | sed -n 's/^iPhone.*(\(com\.apple\.CoreSimulator\.SimDeviceType\.[^)]*\))$/\1/p' | tail -n 1)
-		device=$(xcrun simctl create "Vex UI Check" "$type" "$runtime")
+		device=$(xcrun simctl create vex-temp com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 	fi
-	xcrun simctl boot "$device" 2>/dev/null || true
-	xcrun simctl bootstatus "$device" >/dev/null
 fi
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" >/dev/null
 
 failed=
 # Installs and runs the app <name> with the arguments that follow and checks
