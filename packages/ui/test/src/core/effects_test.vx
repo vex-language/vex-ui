@@ -1,0 +1,59 @@
+import "test/support"
+
+/// Returns a box holding a label with appear and disappear effects that log
+/// to [log], when [shown].
+fn logged(shown: bool, log: [string]) -> View => support.TestBox {
+    if shown {
+        support.TestLabel("a")
+            .onAppear { log.push("appear") }
+            .onDisappear { log.push("disappear") }
+    }
+}
+
+test "a view removed before the effects run neither appears nor disappears" {
+    let log: [string] = []
+    let r = Reconciler()
+    let root = r.mountRoot(logged(true, log))
+    r.updateRoot(root, logged(false, log))
+    runEffects()
+    expect(log.isEmpty)
+}
+
+test "effects run once, from the queue" {
+    let log: [string] = []
+    let r = Reconciler()
+    let root = r.mountRoot(logged(true, log))
+    runEffects()
+    runEffects()
+    expect(log == ["appear"])
+    r.updateRoot(root, logged(false, log))
+    runEffects()
+    runEffects()
+    expect(log == ["appear", "disappear"])
+}
+
+test "a change to a view removed before the effects run is dropped" {
+    let log: [string] = []
+    let r = Reconciler()
+    let watch = fn(v: int) -> View => support.TestBox {
+        support.TestLabel("x").onChange(of: v) { old, new in log.push("{old}->{new}") }
+    }
+    let root = r.mountRoot(watch(1))
+    runEffects()
+    r.updateRoot(root, watch(2))
+    r.updateRoot(root, support.TestBox {})
+    runEffects()
+    expect(log.isEmpty)
+}
+
+test "an effect is an element around its view" {
+    let r = Reconciler()
+    r.mountRoot(support.TestLabel("a").onAppear {})
+    expect(support.take(r) == [
+        "create AppearEffect",
+        "create TestLabel",
+        "insert TestLabel into AppearEffect before -",
+        "insert AppearEffect into - before -",
+    ])
+    runEffects()
+}

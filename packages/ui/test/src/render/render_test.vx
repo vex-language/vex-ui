@@ -1,6 +1,7 @@
 import "../core"
 import "../layout" as lay
 import "../reactive"
+import "vex:os"
 import "test/support"
 
 /// Returns a renderer for a 390 by 844 window with fixed text metrics, with
@@ -154,6 +155,10 @@ test "several writes before a frame ask the runtime for one frame" {
 }
 
 test "writes during the flush go to the next frame" {
+    // Debug builds stop at a write during body.
+    guard !os.isDebug else {
+        return
+    }
     let source = reactive.State(1)
     let copy = reactive.State(0)
     let r = rendering(lay.Column {

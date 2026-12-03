@@ -1,0 +1,77 @@
+import "vex:os"
+
+/// How the app runs: settings given once to [app] at start-up.
+pub struct AppConfig {
+    /// Receives each error that an action, effect or task throws and doesn't
+    /// catch, with where it came from; the app goes on.
+    ///
+    /// This is where an app sends errors to its crash reporting. Without a
+    /// handler, errors are printed in debug builds and dropped in release
+    /// builds.
+    pub onError: (fn(Error, ErrorSource))? = nil
+}
+
+/// Where an uncaught error came from: what raised it and the view it belongs
+/// to.
+///
+/// [view] is the type name of the nearest composed view at or above the
+/// element that ran the code, the view whose `body` attached it.
+pub enum ErrorSource {
+    /// An event handler, such as a button's action, or a task it started.
+    action(view: string)
+    /// A task started by `task`.
+    task(view: string)
+    /// An `onAppear` action.
+    appear(view: string)
+    /// An `onDisappear` action.
+    disappear(view: string)
+    /// An `onChange` action.
+    change(view: string)
+    /// An `onPhaseChange` action.
+    phaseChange(view: string)
+
+    /// The type name of the view the code belongs to.
+    pub get view -> string => match self {
+        action(v) => v
+        task(v) => v
+        appear(v) => v
+        disappear(v) => v
+        change(v) => v
+        phaseChange(v) => v
+    }
+
+    fn toString() -> string => match self {
+        action(v) => "an action of {v}"
+        task(v) => "a task of {v}"
+        appear(v) => "onAppear of {v}"
+        disappear(v) => "onDisappear of {v}"
+        change(v) => "onChange of {v}"
+        phaseChange(v) => "onPhaseChange of {v}"
+    }
+}
+
+/// The configuration given to [app].
+var appConfig = AppConfig()
+
+/// Prints [error] in debug builds and passes it to the app's error handler,
+/// if it has one.
+internal fn report(error: Error, source: ErrorSource) {
+    if os.isDebug {
+        os.stderr.writeln("error in {source}: {error.message}")
+    }
+    if let handler = appConfig.onError {
+        handler(error, source)
+    }
+}
+
+/// Returns the type name of the nearest composed view at or above [element].
+internal fn ownerName(element: Element) -> string {
+    var e: Element? = element
+    while let x = e {
+        if !(x.view is Primitive) {
+            return x.typeId.name
+        }
+        e = x.parent
+    }
+    return element.typeId.name
+}

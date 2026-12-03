@@ -119,6 +119,8 @@ pub struct HeadlessBackend {
     pub safeRight = 0.0
     /// The window's layout direction.
     pub direction: ui.LayoutDirection = .leftToRight
+    /// The app's phase.
+    pub phase: ui.AppPhase = .active
     /// The size of each image asset, by name; an image of an asset not listed
     /// measures zero.
     pub assets: [string: ui.Size] = [:]
@@ -139,17 +141,7 @@ pub struct HeadlessBackend {
     /// its first frame.
     pub fn attach() {
         metrics.assets = assets
-        let env = NativeEnvironment(
-            width: width,
-            height: height,
-            scale: scale,
-            safeTop: safeTop,
-            safeLeft: safeLeft,
-            safeBottom: safeBottom,
-            safeRight: safeRight,
-            textScale: 1,
-            direction: if direction == .rightToLeft { 1 } else { 0 }
-        )
+        let env = environment()
         vxui_headless_attach(
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
             fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
@@ -158,6 +150,31 @@ pub struct HeadlessBackend {
             env,
             "en"
         )
+    }
+
+    /// Returns the environment this backend reports.
+    fn environment() -> NativeEnvironment => NativeEnvironment(
+        width: width,
+        height: height,
+        scale: scale,
+        safeTop: safeTop,
+        safeLeft: safeLeft,
+        safeBottom: safeBottom,
+        safeRight: safeRight,
+        textScale: 1,
+        direction: if direction == .rightToLeft { 1 } else { 0 },
+        phase: match phase {
+            active => 0
+            inactive => 1
+            background => 2
+        }
+    )
+
+    /// Moves the app to [phase] and reports it to the core, as a platform
+    /// backend does when the system changes the app's state.
+    pub fn setPhase(phase: ui.AppPhase) {
+        self.phase = phase
+        vxui_headless_environment_changed(environment(), "en")
     }
 
     /// Runs a frame if the core asked for one; returns whether it did.

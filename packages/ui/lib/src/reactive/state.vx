@@ -47,6 +47,9 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
 
     set value(v: T) {
         let b = box
+        if os.isDebug, let writer = currentReader {
+            panic(writtenInBody(writer))
+        }
         b.value = v
         b.changed()
     }
@@ -55,6 +58,9 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
     /// [change] did.
     pub fn update(change: fn(T)) {
         let b = box
+        if os.isDebug, let writer = currentReader {
+            panic(writtenInBody(writer))
+        }
         change(b.value)
         b.changed()
     }
@@ -66,7 +72,7 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
         // A new view's state has no storage yet; one that has is another
         // element's state, passed in where a binding belongs.
         if os.isDebug, let mine = storage, mine !== old.box, let owner = mine.owner, let user = old.box.owner, owner !== user {
-            panic(misplaced(owner, user))
+            panic(misplaced(user))
         }
         storage = old.box
     }
@@ -80,12 +86,12 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
         if owner === element {
             return nil
         }
-        return misplaced(owner, element)
+        return misplaced(element)
     }
 
     /// Returns the message for [user] holding this state, which belongs to
-    /// [owner], in one of its own state fields.
-    fn misplaced(owner: core.Element, user: core.Element) -> string {
+    /// another element, in one of its own state fields.
+    fn misplaced(user: core.Element) -> string {
         let name = self.runtimeType.name
         let suffix = name[5..]
         let binding = "Binding{suffix}"
@@ -96,14 +102,30 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
                 field = " (its state field {i + 1})"
             }
         }
-        var source = "the {name} of {owner.typeId.name}"
+        return "{user.typeId.name} holds {source()} in a {name} field{field}; pass it to {user.typeId.name} as a {binding}, not a {name}"
+    }
+
+    /// Returns the message for a write to this state while the body of
+    /// [writer]'s view runs.
+    fn writtenInBody(writer: core.Element) -> string {
+        return "{source()} was written during the body of {writer.typeId.name} ({writer.path()}); body must not change state, so write it in an action or an effect"
+    }
+
+    /// Returns how messages name this state: by its position among the
+    /// state fields of the view that owns it, when that is known.
+    fn source() -> string {
+        let name = self.runtimeType.name
+        let mine = box
+        guard let owner = mine.owner else {
+            return "a {name}"
+        }
         let owners = owner.view.fields()
         for i in 0..owners.len {
-            if let s = owners[i] as? State<T>, let theirs = s.storage, let mine = storage, theirs === mine {
-                source = "state field {i + 1} of {owner.typeId.name}"
+            if let s = owners[i] as? State<T>, let theirs = s.storage, theirs === mine {
+                return "state field {i + 1} of {owner.typeId.name}"
             }
         }
-        return "{user.typeId.name} holds {source} in a {name} field{field}; pass it to {user.typeId.name} as a {binding}, not a {name}"
+        return "the {name} of {owner.typeId.name}"
     }
 }
 
@@ -198,6 +220,10 @@ struct Readers {
 /// The element of the composed view whose body is running, which records
 /// the states read as its dependencies.
 var currentReader: core.Element? = nil
+
+/// Returns the path of the view whose body is running, or nil between
+/// bodies, so a report of a runtime error can name the view it stopped in.
+internal fn buildingPath() -> string? => currentReader?.path()
 
 /// Runs [build] with [element] as the current reader when it shows a
 /// composed view; a primitive leaves the reader of its nearest composed
