@@ -1,7 +1,7 @@
 {
   "name": "vex-ui",
   "displayName": "Vex UI",
-  "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, and run them with logs and errors in the editor.",
+  "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save.",
   "version": "0.1.0",
   "publisher": "vex-language",
   "author": "vex-language",
@@ -54,6 +54,12 @@
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "The `create-app.sh` script used by **Vex UI: New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency in `package.toml`, is used."
+        },
+        "vexui.hotReloadOnSave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Reload the running app when a `.vx` file is saved. Until reload keeps the app's state, this restarts the app with the new code."
         }
       }
     },
@@ -78,6 +84,20 @@
         "command": "vexui.showLogs",
         "title": "Show Logs",
         "category": "Vex UI"
+      },
+      {
+        "command": "vexui.hotReload",
+        "title": "Hot Reload",
+        "category": "Vex UI",
+        "icon": "$(zap)",
+        "enablement": "inDebugMode && debugType == 'vex-ui'"
+      },
+      {
+        "command": "vexui.hotRestart",
+        "title": "Hot Restart",
+        "category": "Vex UI",
+        "icon": "$(debug-restart)",
+        "enablement": "inDebugMode && debugType == 'vex-ui'"
       }
     ],
     "menus": {
@@ -93,6 +113,38 @@
         {
           "command": "vexui.showLogs",
           "when": "vexui.isAppProject"
+        },
+        {
+          "command": "vexui.hotReload",
+          "when": "inDebugMode && debugType == 'vex-ui'"
+        },
+        {
+          "command": "vexui.hotRestart",
+          "when": "inDebugMode && debugType == 'vex-ui'"
+        }
+      ],
+      "debug/toolbar": [
+        {
+          "command": "vexui.hotReload",
+          "when": "debugType == 'vex-ui'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vexui.hotRestart",
+          "when": "debugType == 'vex-ui'",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "vexui.hotReload",
+          "when": "inDebugMode && debugType == 'vex-ui' && resourceExtname == .vx",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vexui.hotRestart",
+          "when": "inDebugMode && debugType == 'vex-ui' && resourceExtname == .vx",
+          "group": "navigation@2"
         }
       ]
     },
@@ -200,6 +252,14 @@
             }
           }
         ]
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "vexui.hotRestart",
+        "key": "ctrl+shift+f5",
+        "mac": "cmd+shift+f5",
+        "when": "inDebugMode && debugType == 'vex-ui'"
       }
     ]
   },

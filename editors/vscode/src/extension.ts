@@ -3,6 +3,7 @@ import { CliCommand } from "./cli";
 import { DEBUG_TYPE, RunAdapterFactory, RunConfigurationProvider } from "./debug";
 import { Devices } from "./devices";
 import { newApp } from "./newApp";
+import { Reloads } from "./reload";
 import { expandHome, isAppProject, resolveCli } from "./project";
 
 /** Returns the first workspace folder that is an app project. */
@@ -45,6 +46,7 @@ export function activate(context: vscode.ExtensionContext): void {
   refresh();
 
   const problems = vscode.languages.createDiagnosticCollection("vex-ui");
+  const reloads = new Reloads();
   const manifests = vscode.workspace.createFileSystemWatcher("**/package.toml", false, false, true);
   context.subscriptions.push(
     log,
@@ -56,7 +58,12 @@ export function activate(context: vscode.ExtensionContext): void {
       { provideDebugConfigurations: () => new RunConfigurationProvider(getDevices, () => root).provideDebugConfigurations() },
       vscode.DebugConfigurationProviderTriggerKind.Dynamic,
     ),
-    vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, new RunAdapterFactory(getDevices, cliFor, () => root, problems, log)),
+    reloads,
+    vscode.debug.registerDebugAdapterDescriptorFactory(
+      DEBUG_TYPE,
+      new RunAdapterFactory(getDevices, cliFor, () => root, problems, log, (status) => reloads.show(status)),
+    ),
+    vscode.debug.onDidTerminateDebugSession(() => reloads.clear()),
     manifests.onDidCreate(refresh),
     manifests.onDidChange(refresh),
     vscode.workspace.onDidChangeWorkspaceFolders(refresh),

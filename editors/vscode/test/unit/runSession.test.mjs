@@ -4,14 +4,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { runTarget } from "../../out/project.js";
-import { compileError, RunSession, runArgs } from "../../out/runSession.js";
+import { compileError, reloadedMessage, RunSession, runArgs, seconds } from "../../out/runSession.js";
 import { fakeCli, withEnv } from "./helpers.mjs";
 
 /** Drives a [RunSession] over the fake tools as the editor would, until it has ended and answered a stop. */
-function drive({ stopAfter } = {}) {
+function drive({ stopAfter, onEvent } = {}) {
   const sent = [];
   const problems = [];
   const log = [];
+  const statuses = [];
   let session;
   const done = new Promise((resolve) => {
     session = new RunSession(
@@ -22,6 +23,7 @@ function drive({ stopAfter } = {}) {
           const terminated = sent.some((m) => m.type === "event" && m.event === "terminated");
           const answered = !stopAfter || sent.some((m) => m.type === "response" && m.command === "disconnect");
           if (terminated && answered) resolve();
+          if (onEvent && message.type === "event") onEvent(message, session);
           if (stopAfter && message.type === "event" && stopAfter(message)) {
             session.handle({ seq: 100, type: "request", command: "disconnect", arguments: {} });
           }
@@ -32,13 +34,16 @@ function drive({ stopAfter } = {}) {
         log(line) {
           log.push(line);
         },
+        status(value) {
+          statuses.push(value);
+        },
       },
     );
   });
   session.handle({ seq: 1, type: "request", command: "initialize", arguments: { supportsProgressReporting: true } });
   session.handle({ seq: 2, type: "request", command: "launch", arguments: {} });
   session.handle({ seq: 3, type: "request", command: "configurationDone" });
-  return done.then(() => ({ sent, problems, log }));
+  return done.then(() => ({ sent, problems, log, statuses }));
 }
 
 const appDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vexui-app-")));
@@ -131,4 +136,73 @@ test("reads compile errors relative to the project", () => {
     message: "m",
   });
   assert.equal(compileError({ event: "error", message: "xcodebuild failed" }, "/app"), undefined);
+});
+
+test("reload requests go to the tools, and their events to the console, Problems and the status bar", async () => {
+  let asked = 0;
+  const { sent, problems, statuses } = await withEnv({ FAKE_CLI_SCENARIO: "reload" }, () =>
+    drive({
+      onEvent(message, session) {
+        if (message.event === "output" && message.body.output === "from the log\n") {
+          session.handle({ seq: 10, type: "request", command: "vexui.reload", arguments: { kind: "reload" } });
+          asked++;
+        }
+        if (message.event === "output" && message.body.output.startsWith("Hot restart") && asked === 1) {
+          session.handle({ seq: 11, type: "request", command: "restart", arguments: {} });
+          asked++;
+        }
+      },
+      stopAfter: (m) => m.event === "output" && m.body.output.startsWith("Restart failed"),
+    }),
+  );
+  const initialize = sent.find((m) => m.type === "response" && m.command === "initialize");
+  assert.equal(initialize.body.supportsRestartRequest, true);
+  const lines = outputs(sent).map(([, o]) => o);
+  assert.ok(lines.includes("Reloading…"));
+  assert.ok(lines.includes("Hot restart (state not kept yet) in 1.24 s"));
+  assert.ok(lines.includes("Restarting…"));
+  assert.ok(lines.includes("lib/main.vx:3:9: error: unknown name `nope`"));
+  assert.ok(lines.includes("Restart failed: 1 error. The app runs on unchanged."));
+  assert.deepEqual(problems.at(-1), [{ file: path.join(appDir, "lib", "main.vx"), line: 2, column: 8, message: "unknown name `nope`" }]);
+  assert.deepEqual(statuses.map((s) => s.state), ["reloading", "reloaded", "reloading", "failed"]);
+  assert.equal(statuses[1].message, "Hot restart (state not kept yet) in 1.24 s");
+  assert.ok(sent.some((m) => m.type === "response" && m.command === "vexui.reload"));
+  assert.ok(events(sent, "process").some((e) => e.body.systemProcessId === 4243), "the restarted app's pid is reported");
+});
+
+test("without reload on launched, a request only says it isn't available", async () => {
+  const { sent } = await withEnv({ FAKE_CLI_SCENARIO: "stay" }, () =>
+    drive({
+      onEvent(message, session) {
+        if (message.event === "output" && message.body.output === "from the log\n") {
+          session.handle({ seq: 10, type: "request", command: "vexui.reload", arguments: { kind: "restart" } });
+        }
+      },
+      stopAfter: (m) => m.event === "output" && m.body.output.includes("aren't available"),
+    }),
+  );
+  assert.ok(outputs(sent).some(([, o]) => o === "Hot reload and restart aren't available for this run."));
+});
+
+test("reloaded events read as reloads, restarts and restarts for reloads", () => {
+  assert.equal(reloadedMessage({ kind: "reload", ms: { total: 690 } }, "reload"), "Reloaded in 0.69 s");
+  assert.equal(reloadedMessage({ kind: "restart", ms: { total: 1240 } }, "reload"), "Hot restart (state not kept yet) in 1.24 s");
+  assert.equal(reloadedMessage({ kind: "restart", fallback: "ios/Runner.xcodeproj changed", ms: { total: 20500 } }, "restart"), "Restarted in 20.5 s: ios/Runner.xcodeproj changed");
+  assert.equal(reloadedMessage({ kind: "restart" }, undefined), "Restarted");
+  assert.equal(seconds(1240), "1.24 s");
+});
+
+test("the status bar shows progress, results and failures", async () => {
+  const { statusText, debounce } = await import("../../out/reloadStatus.js");
+  assert.equal(statusText({ state: "reloading", kind: "reload" }).text, "$(sync~spin) Reloading…");
+  assert.equal(statusText({ state: "reloaded", message: "Hot restart (state not kept yet) in 1.24 s" }).text, "$(debug-restart) Hot restart (state not kept yet) in 1.24 s");
+  assert.equal(statusText({ state: "reloaded", message: "Reloaded in 0.69 s" }).text, "$(zap) Reloaded in 0.69 s");
+  assert.equal(statusText({ state: "failed", message: "Reload failed: 1 error" }).text, "$(error) Reload failed: 1 error");
+  let calls = 0;
+  const once = debounce(() => calls++, 20);
+  once();
+  once();
+  once();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(calls, 1, "saves close together give one reload");
 });

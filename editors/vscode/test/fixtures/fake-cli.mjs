@@ -63,7 +63,7 @@ function run() {
   process.stderr.write("a note for people\n");
   out({ event: "installing", path: "build/Runner.app" });
   out({ event: "launching", appId: "com.example.app" });
-  out({ event: "launched", appId: "com.example.app", pid: 4242 });
+  out({ event: "launched", appId: "com.example.app", pid: 4242, ...(scenario === "reload" ? { reload: "restart" } : {}) });
   out({ event: "log", stream: "stdout", text: "hello", timestamp: "2026-12-03T15:12:42.118Z" });
   out({ event: "log", stream: "stderr", text: "warning", timestamp: "2026-12-03T15:12:42.119Z" });
   out({ event: "log", stream: "oslog", text: "from the log", timestamp: "2026-12-03T15:12:42.120Z" });
@@ -71,6 +71,31 @@ function run() {
     out({ event: "exited", code: 0, stopped: false });
     return;
   }
-  // "stay": runs until stopped, as an app does.
+  if (scenario === "reload") answerRequests();
+  // "stay" and "reload": run until stopped, as an app does.
   setInterval(() => {}, 1000);
+}
+
+// Answers reload and restart requests on stdin: the first one restarts the
+// app, the next one fails with a compile error.
+function answerRequests() {
+  let answered = 0;
+  let buffer = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buffer += chunk;
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const request = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      out({ event: "reloading", id: request.id, kind: request.command });
+      if (answered++ === 0) {
+        const fallback = request.command === "reload" ? { fallback: "hot reload doesn't keep state yet" } : {};
+        out({ event: "reloaded", id: request.id, kind: "restart", ...fallback, pid: 4243, ms: { compile: 600, link: 190, total: 1240 } });
+      } else {
+        out({ event: "diagnostic", id: request.id, severity: "error", message: "unknown name `nope`", file: "lib/main.vx", line: 3, column: 9 });
+        out({ event: "reloadFailed", id: request.id, reason: "compile", errors: 1 });
+      }
+    }
+  });
 }

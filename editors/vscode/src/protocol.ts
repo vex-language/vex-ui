@@ -41,7 +41,11 @@ export type RunEvent =
   | { event: "booting" | "booted"; device?: Device }
   | { event: "installing"; path?: string }
   | { event: "launching"; appId?: string }
-  | { event: "launched"; pid?: number; appId?: string }
+  | { event: "launched"; pid?: number; appId?: string; reload?: "state" | "code" | "restart" | "none" }
+  | { event: "reloading"; id?: number; kind?: "reload" | "restart" }
+  | { event: "diagnostic"; id?: number; severity?: "error" | "warning"; message: string; file?: string; line?: number; column?: number }
+  | { event: "reloadFailed"; id?: number; reason?: string; errors?: number; message?: string }
+  | { event: "reloaded"; id?: number; kind?: "reload" | "restart"; fallback?: string; pid?: number; ms?: Record<string, number> }
   | { event: "log"; stream: "stdout" | "stderr" | "oslog"; text: string; timestamp?: string }
   | { event: "exited"; code?: number; signal?: string; stopped?: boolean }
   | { event: "error"; message: string; file?: string; line?: number; column?: number; details?: string };

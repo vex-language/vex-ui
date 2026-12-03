@@ -3,7 +3,7 @@ import { Devices, showMissingCli } from "./devices";
 import type { CliContext } from "./extension";
 import { Device, deviceLabel, isReady, Platform } from "./protocol";
 import { runTarget } from "./project";
-import { CompileError, DapMessage, RunSession } from "./runSession";
+import { CompileError, DapMessage, ReloadStatus, RunSession } from "./runSession";
 
 /** The debug type that runs Vex UI apps. */
 export const DEBUG_TYPE = "vex-ui";
@@ -82,6 +82,7 @@ export class RunAdapterFactory implements vscode.DebugAdapterDescriptorFactory {
     private readonly appRoot: () => string | undefined,
     private readonly problems: vscode.DiagnosticCollection,
     private readonly log: vscode.LogOutputChannel,
+    private readonly status: (status: ReloadStatus) => void = () => {},
   ) {}
 
   async createDebugAdapterDescriptor(session: vscode.DebugSession): Promise<vscode.DebugAdapterDescriptor | undefined> {
@@ -111,6 +112,7 @@ export class RunAdapterFactory implements vscode.DebugAdapterDescriptorFactory {
       },
       this.problems,
       this.log,
+      this.status,
     );
     return new vscode.DebugAdapterInlineImplementation(adapter);
   }
@@ -123,11 +125,17 @@ class RunAdapter implements vscode.DebugAdapter {
 
   readonly onDidSendMessage = this.sent.event;
 
-  constructor(options: ConstructorParameters<typeof RunSession>[0], problems: vscode.DiagnosticCollection, log: vscode.LogOutputChannel) {
+  constructor(
+    options: ConstructorParameters<typeof RunSession>[0],
+    problems: vscode.DiagnosticCollection,
+    log: vscode.LogOutputChannel,
+    status: (status: ReloadStatus) => void,
+  ) {
     this.session = new RunSession(options, {
       send: (message) => this.sent.fire(message),
       diagnostics: (errors) => showProblems(problems, errors),
       log: (line) => log.info(line),
+      status,
     });
   }
 
