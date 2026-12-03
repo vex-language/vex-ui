@@ -128,6 +128,11 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
         memcpy(&r->as.color.a, p + 12, 4);
         r->as.color.semantic = get32(p + 16);
         return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_range:
+        if (n != 16) return fail(d, "range payload not 16 bytes");
+        memcpy(&r->as.range.start, p, 8);
+        memcpy(&r->as.range.end, p + 8, 8);
+        return VXUI_DECODE_RECORD;
     case VXUI_VALUE_string:
     case VXUI_VALUE_bytes: {
         if (n < 8) return fail(d, "payload shorter than its count");
@@ -284,6 +289,11 @@ vxui_color vxui_reader_color(const vxui_reader *r) {
 vxui_rect vxui_reader_rect(const vxui_reader *r) {
     vxui_rect none = {0, 0, 0, 0};
     return r->r.op == VXUI_OP_frame ? r->r.as.rect : none;
+}
+
+vxui_range vxui_reader_range(const vxui_reader *r) {
+    vxui_range none = {0, 0};
+    return r->r.value == VXUI_VALUE_range ? r->r.as.range : none;
 }
 
 const char *vxui_reader_string(const vxui_reader *r) {

@@ -74,6 +74,12 @@ extern struct NativeTextRequest {
     width: float64
 }
 
+/// A size, or a proposal in which a negative length means none on that axis.
+extern struct NativeSize {
+    width: float64
+    height: float64
+}
+
 /// The size and baselines of a text a backend measured.
 extern struct NativeTextMetrics {
     width: float64
@@ -87,30 +93,30 @@ extern struct NativeTextMetrics {
 /// window when [id] is 0.
 internal extern struct NativeEvent {
     /// The native view's id, with its generation.
-    id: uint32
+    internal id: uint32
     /// The [EventKind].
-    kind: uint16
+    internal kind: uint16
     /// The [Phase] of a continuous event; 0 for a discrete one.
-    phase: uint8
-    flags: uint8
+    internal phase: uint8
+    internal flags: uint8
     /// The location in the view.
-    x: float64
-    y: float64
+    internal x: float64
+    internal y: float64
     /// The translation or scroll offset.
-    dx: float64
-    dy: float64
+    internal dx: float64
+    internal dy: float64
     /// The velocity per second.
-    vx: float64
-    vy: float64
+    internal vx: float64
+    internal vy: float64
     /// A slider value, a scale and the like.
-    value: float64
+    internal value: float64
     /// The selection or composition, as UTF-8 offsets.
-    start: int64
-    end: int64
+    internal start: int64
+    internal end: int64
     /// A text field's edit serial, or the interned name of a platform event.
-    serial: int64
+    internal serial: int64
     /// Monotonic seconds.
-    time: float64
+    internal time: float64
 }
 
 /// The results of [vxui_reader_next].
@@ -147,9 +153,9 @@ extern fn vxui_insert(b: PatchBuffer, id: uint32, parent: uint32, anchor: uint32
 /// Appends a move of [id] within [parent] before [anchor], or last for anchor 0.
 extern fn vxui_move(b: PatchBuffer, id: uint32, parent: uint32, anchor: uint32)
 /// Appends a set of the integer property [prop] of [id].
-extern fn vxui_set_int(b: PatchBuffer, id: uint32, prop: Prop, v: int)
+internal extern fn vxui_set_int(b: PatchBuffer, id: uint32, prop: Prop, v: int)
 /// Appends a set of the float property [prop] of [id].
-extern fn vxui_set_float(b: PatchBuffer, id: uint32, prop: Prop, v: float)
+internal extern fn vxui_set_float(b: PatchBuffer, id: uint32, prop: Prop, v: float)
 /// Appends a set of the boolean property [prop] of [id].
 internal extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
 /// Appends a set of the string property [prop] of [id].
@@ -160,6 +166,8 @@ extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
 extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
 /// Appends a set of the enumerated property [prop] of [id] to case [c].
 extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint32)
+/// Appends a set of the range property [prop] of [id] to [start] and [end].
+internal extern fn vxui_set_range(b: PatchBuffer, id: uint32, prop: Prop, start: int, end: int)
 /// Appends the frame of [id].
 extern fn vxui_set_frame(b: PatchBuffer, id: uint32, x: float, y: float, width: float, height: float)
 /// Appends a record switching the event [kind] of [id] on or off.
@@ -228,3 +236,5 @@ internal extern fn vxui_set_event_sink(sink: fn(NativeEvent, string?))
 internal extern fn vxui_set_shutdown_handler(handler: fn())
 /// Measures [len] bytes of UTF-8 [text] through the backend.
 extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int) -> NativeTextMetrics
+/// Measures a control of [kind] described by a patch buffer of [len] bytes at [props] holding set records with id 0.
+extern fn vxui_measure_control(kind: NativeKind, props: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize

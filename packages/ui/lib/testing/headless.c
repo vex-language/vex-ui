@@ -20,6 +20,7 @@ void vex_release(void *ctx);
 typedef void (*apply_fn)(void *ctx, const uint8_t *buf, int64_t len);
 typedef vxui_text_metrics (*measure_fn)(void *ctx, vxui_text_request r, const char *text);
 typedef void (*request_fn)(void *ctx);
+typedef vxui_size (*control_fn)(void *ctx, int64_t kind, const uint8_t *props, int64_t len, vxui_size proposal);
 
 static apply_fn on_apply;
 static void *apply_ctx;
@@ -27,6 +28,8 @@ static measure_fn on_measure;
 static void *measure_ctx;
 static request_fn on_request;
 static void *request_ctx;
+static control_fn on_control;
+static void *control_ctx;
 // Holds a NUL-terminated copy of the text being measured.
 static char *scratch;
 static size_t scratch_cap;
@@ -54,6 +57,12 @@ CALLS_VEX static vxui_text_metrics measure_text(void *ctx, const vxui_text_reque
     return on_measure(measure_ctx, *r, scratch);
 }
 
+CALLS_VEX static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                           vxui_size proposal) {
+    (void)ctx;
+    return on_control(control_ctx, kind, props, (int64_t)len, proposal);
+}
+
 CALLS_VEX static void request_frame(void *ctx) {
     (void)ctx;
     on_request(request_ctx);
@@ -64,26 +73,32 @@ static void release(void *ctx) {
     vex_release(apply_ctx);
     vex_release(measure_ctx);
     vex_release(request_ctx);
+    vex_release(control_ctx);
     on_apply = NULL;
     on_measure = NULL;
     on_request = NULL;
+    on_control = NULL;
     free(scratch);
     scratch = NULL;
     scratch_cap = 0;
 }
 
-static const vxui_backend headless = {VXUI_ABI, "headless", NULL, apply, measure_text, NULL, request_frame, release};
+static const vxui_backend headless = {VXUI_ABI, "headless", NULL, apply, measure_text, measure_control, request_frame,
+                                      release};
 
 // Attaches the headless backend, whose calls go to the closures given, with
 // the environment [env] and [locale].
 void vxui_headless_attach(apply_fn apply_f, void *apply_c, measure_fn measure_f, void *measure_c,
-                          request_fn request_f, void *request_c, vxui_environment env, const char *locale) {
+                          request_fn request_f, void *request_c, control_fn control_f, void *control_c,
+                          vxui_environment env, const char *locale) {
     on_apply = apply_f;
     apply_ctx = apply_c;
     on_measure = measure_f;
     measure_ctx = measure_c;
     on_request = request_f;
     request_ctx = request_c;
+    on_control = control_f;
+    control_ctx = control_c;
     vxui_attach(&headless, &env, locale);
 }
 

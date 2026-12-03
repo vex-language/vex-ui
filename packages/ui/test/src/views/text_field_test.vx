@@ -1,0 +1,22 @@
+test "the cursor before a change stays where it was" {
+    expect(moveCursor("abc", next: "abcd", cursor: 1) == 1)
+    expect(moveCursor("hello", next: "HELLO", cursor: 0) == 0)
+}
+
+test "the cursor after a change keeps its distance from the end" {
+    expect(moveCursor("abc", next: "xabc", cursor: 3) == 4)
+    expect(moveCursor("ab", next: "AB", cursor: 2) == 2)
+    expect(moveCursor("a bc", next: "abc", cursor: 2) == 1)
+}
+
+test "the cursor inside a change lands at its end" {
+    expect(moveCursor("abcdef", next: "aXYZf", cursor: 3) == 4)
+}
+
+test "the cursor counts UTF-8 bytes" {
+    expect(moveCursor("é", next: "aé", cursor: 2) == 3)
+}
+
+test "an emptied text puts the cursor at the start" {
+    expect(moveCursor("abc", next: "", cursor: 3) == 0)
+}

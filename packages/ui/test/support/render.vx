@@ -10,9 +10,11 @@ internal struct TestText: core.Primitive, render.NativePrimitive {
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.TextLayout(text: text, cache: cache)
+    fn makeLayout(leaf: render.Leaf) -> lay.NodeLayout => lay.TextLayout(text: text, cache: leaf.text)
 
-    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let id = leaf.id
+        let out = leaf.out
         var o: TestText? = nil
         if let old {
             o = old as? TestText
@@ -36,9 +38,11 @@ internal struct TestTap: core.Primitive, render.NativePrimitive, render.Handler 
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.TextLayout(text: text, cache: cache)
+    fn makeLayout(leaf: render.Leaf) -> lay.NodeLayout => lay.TextLayout(text: text, cache: leaf.text)
 
-    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let id = leaf.id
+        let out = leaf.out
         var o: TestTap? = nil
         if let old {
             o = old as? TestTap
@@ -72,9 +76,9 @@ internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
 
     fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.Stack(alignment: .topLeading, children: [])
+    fn makeLayout(leaf: render.Leaf) -> lay.NodeLayout => lay.Stack(alignment: .topLeading, children: [])
 
-    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool => false
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool => false
 }
 
 /// The view of layout.md's headless example.

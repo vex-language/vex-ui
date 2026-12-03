@@ -1,0 +1,251 @@
+import ".." as ui
+import "../src/render"
+
+/// A composed view with a button that adds one to [count].
+struct Counter: ui.View {
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => ui.Column(spacing: 8) {
+        ui.Text("Count: {count.value}")
+        ui.Button("Add") { count.value += 1 }
+    }
+}
+
+/// A composed view with a text field editing [name] and a label showing it.
+struct NameForm: ui.View {
+    name: ui.Binding<string>
+
+    fn body() -> ui.View => ui.Column(spacing: 8, alignment: .leading) {
+        ui.TextField("Name", text: name)
+        ui.Text("Hello, {name.value}")
+    }
+}
+
+/// A composed view with a text field whose binding refuses every edit.
+struct Fixed: ui.View {
+    fn body() -> ui.View => ui.TextField("Code", text: ui.constant("x"))
+}
+
+/// Returns the first native view of [kind] under [n], or nil.
+fn firstOf(kind: string, n: HeadlessNode) -> HeadlessNode? {
+    for c in n.children {
+        if c.kind == kind {
+            return c
+        }
+        if let d = firstOf(kind, c) {
+            return d
+        }
+    }
+    return nil
+}
+
+/// Returns the id of the first native view of [kind] in [h]'s window, or 0.
+fn idOfKind(kind: string, h: HeadlessBackend) -> int => firstOf(kind, h.window)?.id ?? 0
+
+/// Reports an edit of the field [id] to [text] with the cursor at [cursor]
+/// and edit [serial], as a platform backend does.
+fn edit(id: int, text: string, cursor: int, serial: int) {
+    let e = NativeEvent(id: id, kind: render.EventKind.textChange.rawValue, start: cursor, end: cursor, serial: serial)
+    vxui_headless_send_event(e, text, text.toBytes().len)
+}
+
+test "a text prints as a label at its measured size" {
+    let h = attached(ui.Text("Buy milk"))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "Buy milk" 163,419 64x20
+        """)
+}
+
+test "a text keeps its line breaks and wraps at the width offered" {
+    let h = attached(ui.Column(spacing: 8, alignment: .leading) {
+        ui.Text("Buy milk\nand eggs")
+        ui.Text("Buy milk").frame(width: 40)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "Buy milk\\nand eggs" 0,47 64x40
+          label (Text) "Buy milk" 4,95 32x40
+        """)
+}
+
+test "a changed text sends its text and new frame" {
+    let count = ui.State(1)
+    let h = attached(Counter(count: count))
+    let label = idOfKind("label", h)
+    count.value = 10
+    h.pump()
+    expect(h.lastFrame[0] == "set {label} text \"Count: 10\"")
+}
+
+test "a button prints with its title and chrome and switches tap on" {
+    let count = ui.State(0)
+    let h = attached(Counter(count: count))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "Count: 0" 163,397 64x20
+          button (Button) "Add" on=tap 171,425 48x36
+        """)
+}
+
+test "tapping a button runs its action" {
+    let count = ui.State(0)
+    let h = attached(Counter(count: count))
+    h.tap(idOfKind("button", h))
+    expect(count.value == 1)
+    h.pump()
+    expect(h.printout().contains("\"Count: 1\""))
+}
+
+test "a button with content holds its views" {
+    var taps = 0
+    let h = attached(ui.Button.content(action: fn() { taps += 1 }) {
+        ui.Text("Go")
+    })
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          button (Button) on=tap 187,419 16x20
+            label (Text) "Go" 0,0 16x20
+        """)
+    h.tap(idOfKind("button", h))
+    expect(taps == 1)
+}
+
+test "an image takes its asset's size" {
+    ui.app(ui.Row(spacing: 4) {
+        ui.Image("logo")
+        ui.Image("missing")
+    })
+    let h = HeadlessBackend(assets: ["logo": ui.Size(width: 32, height: 24)])
+    h.attach()
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          image (Image) asset="logo" 177,417 32x24
+          image (Image) asset="missing" 213,429 0x0
+        """)
+}
+
+test "an image from a url takes the size offered" {
+    let h = attached(ui.Image.url("https://example.com/a.png").frame(width: 100, height: 50))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          image (Image) url="https://example.com/a.png" 145,404 100x50
+        """)
+}
+
+test "a text field fills the width offered and switches its events on" {
+    let name = ui.State("")
+    let h = attached(NameForm(name: name))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          textField (TextField) placeholder="Name" on=composition,selectionChange,textChange 0,397 390x36
+          label (Text) "Hello, " 0,441 56x20
+        """)
+}
+
+test "a text field offered no width takes its placeholder's" {
+    let name = ui.State("")
+    let h = attached(ui.Row { ui.TextField("Name", text: name) })
+    expect(h.printout().contains("textField (TextField) placeholder=\"Name\" on=composition,selectionChange,textChange 171,411 48x36"))
+}
+
+test "a text field shows its binding's value" {
+    let name = ui.State("Ann")
+    let h = attached(NameForm(name: name))
+    expect(firstOf("textField", h.window)?.props?["text"] == "\"Ann\"")
+}
+
+test "typing writes the binding and sends nothing back" {
+    let name = ui.State("")
+    let h = attached(NameForm(name: name))
+    let field = idOfKind("textField", h)
+    h.enterText("Bob", into: field)
+    expect(name.value == "Bob")
+    h.pump()
+    expect(!h.lastFrame.any { it.startsWith("set {field}") }, "the field already shows the text")
+    expect(h.printout().contains("\"Hello, Bob\""))
+}
+
+test "a binding that changes the text sends it with the cursor kept" {
+    let name = ui.State("")
+    let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
+    let h = attached(NameForm(name: upper))
+    let field = idOfKind("textField", h)
+    h.enterText("ab", into: field)
+    expect(name.value == "AB")
+    h.pump()
+    expect(h.lastFrame.slice(0, 3) == [
+        "set {field} textSerial 1",
+        "set {field} text \"AB\"",
+        "set {field} selection 2..2",
+    ])
+    expect(firstOf("textField", h.window)?.props?["text"] == "\"AB\"")
+}
+
+test "a removed character moves the cursor back" {
+    let name = ui.State("abc")
+    let squeezed = name.field(get: fn(s) => s, set: fn(_, s) => s.replace(" ", ""))
+    let h = attached(NameForm(name: squeezed))
+    let field = idOfKind("textField", h)
+    edit(field, text: "a bc", cursor: 2, serial: 1)
+    expect(name.value == "abc")
+    h.pump()
+    expect(h.lastFrame.contains("set {field} selection 1..1"))
+}
+
+test "a binding that refuses an edit puts the text back" {
+    let h = attached(Fixed())
+    let field = idOfKind("textField", h)
+    h.enterText("xy", into: field)
+    expect(h.pump(), "the refused edit asks for a frame")
+    expect(h.lastFrame.slice(0, 3) == ["set {field} textSerial 1", "set {field} text \"x\"", "set {field} selection 1..1"])
+}
+
+test "a new value from elsewhere replaces the text" {
+    let name = ui.State("")
+    let h = attached(NameForm(name: name))
+    let field = idOfKind("textField", h)
+    h.enterText("Bob", into: field)
+    h.pump()
+    name.value = ""
+    h.pump()
+    expect(h.lastFrame.slice(0, 3) == [
+        "set {field} textSerial 1",
+        "set {field} text \"\"",
+        "set {field} selection 0..0",
+    ])
+}
+
+test "a field edited since the core's last look keeps the user's text" {
+    let name = ui.State("")
+    let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
+    let h = attached(NameForm(name: upper))
+    let field = idOfKind("textField", h)
+    h.enterText("ab", into: field)
+    edit(field, text: "ab", cursor: 2, serial: 0)
+    h.pump()
+    expect(h.lastFrame.contains("set {field} text \"AB\""))
+    expect(firstOf("textField", h.window)?.props?["text"] == "\"ab\"", "the field moved on to serial 1")
+}
+
+test "a change made during a composition waits until it ends" {
+    let name = ui.State("")
+    let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
+    let h = attached(NameForm(name: upper))
+    let field = idOfKind("textField", h)
+    let composition = render.EventKind.composition.rawValue
+    vxui_headless_send_event(NativeEvent(id: field, kind: composition, phase: render.Phase.began.rawValue), nil, 0)
+    let typed = NativeEvent(id: field, kind: render.EventKind.textChange.rawValue, flags: 1, start: 2, end: 2, serial: 1)
+    vxui_headless_send_event(typed, "ni", 2)
+    expect(name.value == "NI", "the binding sees the composed text")
+    h.pump()
+    expect(!h.lastFrame.any { it.startsWith("set {field}") }, "nothing replaces composed text")
+    vxui_headless_send_event(NativeEvent(id: field, kind: composition, phase: render.Phase.ended.rawValue), nil, 0)
+    expect(h.pump())
+    expect(h.lastFrame.slice(0, 3) == [
+        "set {field} textSerial 1",
+        "set {field} text \"NI\"",
+        "set {field} selection 2..2",
+    ])
+}

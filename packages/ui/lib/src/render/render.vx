@@ -3,20 +3,49 @@ import "../layout"
 import "../reactive"
 import "vex:math"
 
+/// A value of a native view's property, of one of the kinds a patch record
+/// carries.
+pub enum PlatformValue {
+    /// A whole number.
+    intValue(value: int)
+    /// A floating-point number.
+    floatValue(value: float)
+    /// A boolean.
+    boolValue(value: bool)
+    /// UTF-8 text.
+    stringValue(value: string)
+}
+
 /// A primitive shown by a native view of its own.
 internal interface NativePrimitive {
     /// The kind of native view that shows this primitive.
     get nativeKind -> NativeKind
 
     /// Returns the layout that measures this view and places its children,
-    /// measuring text through [cache].
-    fn makeLayout(cache: layout.TextCache) -> layout.NodeLayout
+    /// measuring through [leaf].
+    fn makeLayout(leaf: Leaf) -> layout.NodeLayout
 
-    /// Appends to [out] a set record for each property of the native view
-    /// [id] that differs in [old], or, when [old] is nil, for each property
+    /// Appends to [Leaf.out] a set record for each property of the native
+    /// view that differs in [old], or, when [old] is nil, for each property
     /// not at its default; returns whether a property that affects layout
     /// changed.
-    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool
+    fn patch(leaf: Leaf, old: core.View?) -> bool
+}
+
+/// What a native primitive's diff arm and layout use besides its own
+/// fields; the renderer keeps one and points it at each element in turn.
+internal struct Leaf {
+    /// The primitive's element, which owns the native view.
+    internal element: core.Element? = nil
+    /// The buffer the records go to.
+    internal out: PatchBuffer
+    /// Measures text, through a cache.
+    internal text: layout.TextCache
+    /// Measures native controls.
+    internal measurer: layout.Measurer
+
+    /// The id of the native view.
+    internal get id -> int => element?.host ?? 0
 }
 
 /// Where an element's native views stand while the changes of a frame are
@@ -30,8 +59,11 @@ internal enum Placement {
     awaitingMove
 }
 
-/// Measures text through the attached backend.
+/// Measures text and native controls through the attached backend.
 struct BackendMeasurer: layout.Measurer {
+    /// The buffer the properties of a measured control are written to.
+    scratch: PatchBuffer = vxui_buffer_new()
+
     fn text(request: layout.TextRequest) -> layout.TextMetrics {
         let r = NativeTextRequest(
             size: request.font.size,
@@ -47,6 +79,21 @@ struct BackendMeasurer: layout.Measurer {
             lastBaseline: m.lastBaseline,
             lineCount: m.lineCount
         )
+    }
+
+    fn control(kind: NativeKind, props: [Prop: PlatformValue], proposal: layout.Proposal) -> layout.Measured {
+        for prop, value in props {
+            match value {
+                intValue(v) => vxui_set_int(scratch, 0, prop, v)
+                floatValue(v) => vxui_set_float(scratch, 0, prop, v)
+                boolValue(v) => vxui_set_bool(scratch, 0, prop, v)
+                stringValue(v) => vxui_set_string(scratch, 0, prop, v)
+            }
+        }
+        let offer = NativeSize(width: proposal.width ?? -1.0, height: proposal.height ?? -1.0)
+        let s = vxui_measure_control(kind, vxui_buffer_data(scratch), vxui_buffer_size(scratch), offer)
+        vxui_buffer_reset(scratch)
+        return layout.Measured(size: layout.Size(width: s.width, height: s.height))
     }
 }
 
@@ -82,9 +129,10 @@ internal struct Renderer {
     /// The layout engine of the window.
     engine: layout.LayoutEngine
     reconciler: core.Reconciler = core.Reconciler()
-    buffer: PatchBuffer = vxui_buffer_new()
+    buffer: PatchBuffer
     ids: IdTable = vxui_ids_new()
-    text: layout.TextCache = layout.TextCache(measurer: BackendMeasurer())
+    /// What the native primitives' diff arms and layouts use.
+    leaf: Leaf
     /// The root element, once mounted.
     root: core.Element? = nil
     /// The mounted elements that own a native view, by its id.
@@ -115,7 +163,10 @@ internal struct Renderer {
             scale: env.scale,
             direction: if rtl { .rightToLeft } else { .leftToRight }
         )
-        return Renderer(window: window, engine: engine)
+        let buffer = vxui_buffer_new()
+        let measurer = BackendMeasurer()
+        let leaf = Leaf(out: buffer, text: layout.TextCache(measurer: measurer), measurer: measurer)
+        return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf)
     }
 
     /// Mounts [view] as the root and commits the first frame.
@@ -204,9 +255,10 @@ internal struct Renderer {
             e.host = id
             hosts[id] = e
             vxui_create(buffer, id, n.nativeKind)
-            n.patch(id, nil, buffer)
+            leaf.element = e
+            n.patch(leaf, nil)
             syncEvents(e)
-            let node = layout.LayoutNode(layout: n.makeLayout(text), hasNativeView: true)
+            let node = layout.LayoutNode(layout: n.makeLayout(leaf), hasNativeView: true)
             node.nativeId = id
             e.node = node
         } else if let l = layoutOf(e.view) {
@@ -221,8 +273,9 @@ internal struct Renderer {
             return
         }
         if let n = e.view as? NativePrimitive {
-            if n.patch(e.host, old, buffer) {
-                node.update(n.makeLayout(text))
+            leaf.element = e
+            if n.patch(leaf, old) {
+                node.update(n.makeLayout(leaf))
             }
             syncEvents(e)
         } else if let l = layoutOf(e.view) {

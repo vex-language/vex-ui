@@ -34,6 +34,9 @@ internal struct Element {
     internal placement: render.Placement = .placed
     /// The tasks started by the element's handlers that are still waiting.
     internal private(set) tasks: [Future<void>] = []
+    /// What the element keeps about its native view, for a primitive that
+    /// needs it.
+    internal native: NativeState? = nil
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
@@ -74,6 +77,19 @@ internal struct Element {
         }
         return typeId.name
     }
+}
+
+/// What a primitive's element keeps about its native view between frames,
+/// such as the text a field shows.
+internal interface NativeState {}
+
+/// A primitive that reads reactive values itself, such as a control's
+/// binding, rather than through fields its parent computed.
+internal interface Reading {
+    /// Reads the values this primitive shows. It runs while the nearest
+    /// composed view around the primitive is the current reader, so a change
+    /// to them rebuilds that view.
+    fn read()
 }
 
 /// A view as it takes part in its parent's child list, with its key.
@@ -181,6 +197,9 @@ extension Reconciler {
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
         ops.push(.create(element))
         reactive.tracking(element) {
+            if let r = view as? Reading {
+                r.read()
+            }
             for next in flatten(childViews(element)) {
                 let c = mount(next, element)
                 element.children.push(c)
@@ -200,7 +219,12 @@ extension Reconciler {
         if !(view is Primitive) {
             element.carryState(old)
         }
-        reactive.tracking(element) { reconcileChildren(element, childViews(element)) }
+        reactive.tracking(element) {
+            if let r = view as? Reading {
+                r.read()
+            }
+            reconcileChildren(element, childViews(element))
+        }
     }
 
     /// Marks [element] and its subtree as gone, children first, and cancels
