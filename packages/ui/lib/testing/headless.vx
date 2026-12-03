@@ -18,28 +18,76 @@ pub struct HeadlessNode {
     pub private(set) frame: ui.Rect? = nil
     /// The parent, or nil for the window and a view not inserted yet.
     pub private(set) parent: HeadlessNode? = nil
-    /// The children, in order.
-    pub private(set) children: [HeadlessNode] = []
     /// The serial of a text field's latest edit by the user.
     serial = 0
     /// The edit serial the core last saw, from its textSerial property.
     textSerial = 0
+    /// The first and last children, and the siblings before and after this
+    /// view, linked so a view is inserted or taken out in constant time.
+    first: HeadlessNode? = nil
+    last: HeadlessNode? = nil
+    previous: HeadlessNode? = nil
+    next: HeadlessNode? = nil
+    /// The children as a list, built when first read after a change.
+    listed: [HeadlessNode]? = nil
 
-    /// Makes [child] a child of this view, before the child at [at], or last
-    /// when [at] is nil.
-    fn adopt(child: HeadlessNode, at: int?) {
-        if let at {
-            children.insert(child, at: at)
+    /// The children, in order.
+    pub get children -> [HeadlessNode] {
+        if let l = listed {
+            return l
+        }
+        var out: [HeadlessNode] = []
+        var c = first
+        while let n = c {
+            out.push(n)
+            c = n.next
+        }
+        listed = out
+        return out
+    }
+
+    /// Makes [child] a child of this view, before [anchor], or last when
+    /// [anchor] is nil.
+    fn adopt(child: HeadlessNode, anchor: HeadlessNode?) {
+        if let anchor {
+            child.previous = anchor.previous
+            child.next = anchor
+            if let p = anchor.previous {
+                p.next = child
+            } else {
+                first = child
+            }
+            anchor.previous = child
         } else {
-            children.push(child)
+            child.previous = last
+            child.next = nil
+            if let l = last {
+                l.next = child
+            } else {
+                first = child
+            }
+            last = child
         }
         child.parent = self
+        listed = nil
     }
 
     /// Takes [child] out of this view's children.
     fn drop(child: HeadlessNode) {
-        children.removeWhere { it === child }
+        if let p = child.previous {
+            p.next = child.next
+        } else {
+            first = child.next
+        }
+        if let n = child.next {
+            n.previous = child.previous
+        } else {
+            last = child.previous
+        }
+        child.previous = nil
+        child.next = nil
         child.parent = nil
+        listed = nil
     }
 
     /// Sets the frame to [f].
@@ -71,6 +119,8 @@ pub struct HeadlessBackend {
     pub safeRight = 0.0
     /// The window's layout direction.
     pub direction: ui.LayoutDirection = .leftToRight
+    /// The app's phase.
+    pub phase: ui.AppPhase = .active
     /// The size of each image asset, by name; an image of an asset not listed
     /// measures zero.
     pub assets: [string: ui.Size] = [:]
@@ -91,17 +141,7 @@ pub struct HeadlessBackend {
     /// its first frame.
     pub fn attach() {
         metrics.assets = assets
-        let env = NativeEnvironment(
-            width: width,
-            height: height,
-            scale: scale,
-            safeTop: safeTop,
-            safeLeft: safeLeft,
-            safeBottom: safeBottom,
-            safeRight: safeRight,
-            textScale: 1,
-            direction: if direction == .rightToLeft { 1 } else { 0 }
-        )
+        let env = environment()
         vxui_headless_attach(
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
             fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
@@ -110,6 +150,31 @@ pub struct HeadlessBackend {
             env,
             "en"
         )
+    }
+
+    /// Returns the environment this backend reports.
+    fn environment() -> NativeEnvironment => NativeEnvironment(
+        width: width,
+        height: height,
+        scale: scale,
+        safeTop: safeTop,
+        safeLeft: safeLeft,
+        safeBottom: safeBottom,
+        safeRight: safeRight,
+        textScale: 1,
+        direction: if direction == .rightToLeft { 1 } else { 0 },
+        phase: match phase {
+            active => 0
+            inactive => 1
+            background => 2
+        }
+    )
+
+    /// Moves the app to [phase] and reports it to the core, as a platform
+    /// backend does when the system changes the app's state.
+    pub fn setPhase(phase: ui.AppPhase) {
+        self.phase = phase
+        vxui_headless_environment_changed(environment(), "en")
     }
 
     /// Runs a frame if the core asked for one; returns whether it did.
@@ -342,16 +407,13 @@ pub struct HeadlessBackend {
             panic("headless: insert of {child.id}, which already has a parent")
         }
         if anchor == 0 {
-            parent.adopt(child, at: nil)
+            parent.adopt(child, anchor: nil)
             return
         }
-        for i, c in parent.children {
-            if c.id == anchor {
-                parent.adopt(child, at: i)
-                return
-            }
+        guard let a = node(anchor), a.parent === parent else {
+            panic("headless: {op} of {child.id} before {anchor}, which isn't a child of {parent.id}")
         }
-        panic("headless: {op} of {child.id} before {anchor}, which isn't a child of {parent.id}")
+        parent.adopt(child, anchor: a)
     }
 
     /// Returns the live native view [id], stopping the program when [op]

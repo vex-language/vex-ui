@@ -1,3 +1,5 @@
+import "vex:os"
+
 /// A change to the element tree, in the order a backend applies it.
 ///
 /// Anchors are elements: [insert] and [move] place an element before
@@ -45,6 +47,21 @@ internal struct Reconciler {
     internal ops: [TreeOp] = []
     /// Scratch map from a slot to its old position, empty between uses.
     positions: [Slot: int] = [:]
+    /// Scratch lists of [reconcileChildren], empty between uses. Each is
+    /// done with before any child is updated, so nested calls share them.
+    oldSlots: [Slot] = []
+    newSlots: [Slot] = []
+    matched: [bool] = []
+    /// Scratch lists of [stayers], used after every child is updated.
+    keep: [bool] = []
+    tails: [int] = []
+    prev: [int] = []
+    /// Scratch lists of old positions, one for each level of nested
+    /// [reconcileChildren] calls, since each is read after its children are
+    /// updated.
+    indexLists: [[int]] = []
+    /// The number of [reconcileChildren] calls in progress.
+    nesting = 0
 
     /// Matches [views] against the children of [parent], updating, mounting,
     /// moving and removing children so they follow [views] in order.
@@ -54,6 +71,9 @@ internal struct Reconciler {
     /// positions stay; the others move, which is the fewest moves possible.
     internal fn reconcileChildren(parent: Element, views: [View]) {
         let next = flatten(views)
+        if os.isDebug {
+            checkKeys(parent, next)
+        }
         let old = parent.children
         if old.isEmpty {
             for child in next {
@@ -63,8 +83,20 @@ internal struct Reconciler {
             }
             return
         }
-        let oldSlots = numbered(old.map { Slot(typeId: it.typeId, key: it.key) })
-        let newSlots = numbered(next.map { Slot(typeId: it.view.runtimeType, key: it.key) })
+        if sameSlots(old, next) {
+            for i in 0..next.len {
+                update(old[i], next[i].view)
+            }
+            return
+        }
+        for e in old {
+            oldSlots.push(Slot(typeId: e.typeId, key: e.key))
+        }
+        for c in next {
+            newSlots.push(Slot(typeId: c.view.runtimeType, key: c.key))
+        }
+        numberUnkeyed(oldSlots)
+        numberUnkeyed(newSlots)
 
         var start = 0
         while start < old.len && start < next.len && oldSlots[start] == newSlots[start] {
@@ -77,11 +109,14 @@ internal struct Reconciler {
             newEnd -= 1
         }
 
-        var oldIndex: [int] = []
+        if indexLists.len == nesting {
+            indexLists.push([])
+        }
+        let oldIndex = indexLists[nesting]
+        nesting += 1
         for j in 0..next.len {
             oldIndex.push(if j < start { j } else if j >= newEnd { j - newEnd + oldEnd } else { -1 })
         }
-        var matched: [bool] = []
         for i in 0..old.len {
             matched.push(i < start || i >= oldEnd)
         }
@@ -97,6 +132,8 @@ internal struct Reconciler {
             }
         }
         positions.clear()
+        oldSlots.clear()
+        newSlots.clear()
 
         for i in 0..old.len {
             if !matched[i] {
@@ -104,6 +141,7 @@ internal struct Reconciler {
                 ops.push(.remove(old[i], parent: parent))
             }
         }
+        matched.clear()
 
         var result: [Element] = []
         for j in 0..next.len {
@@ -117,7 +155,7 @@ internal struct Reconciler {
         }
         parent.children = result
 
-        let keep = stayers(oldIndex)
+        markStayers(oldIndex, keep: keep, tails: tails, prev: prev)
         var j = next.len - 1
         while j >= 0 {
             if !keep[j] {
@@ -133,30 +171,97 @@ internal struct Reconciler {
             }
             j -= 1
         }
+        keep.clear()
+        oldIndex.clear()
+        nesting -= 1
     }
 }
 
-/// Returns [slots] with each unkeyed slot numbered among the unkeyed slots
-/// of the same type.
-fn numbered(slots: [Slot]) -> [Slot] {
+/// Stops the program when two of [children], the new children of [parent],
+/// share a key.
+///
+/// Debug builds only: release builds mount the later duplicates as new
+/// children.
+fn checkKeys(parent: Element, children: [Child]) {
+    if let problem = duplicateKey(parent, children) {
+        panic(problem)
+    }
+}
+
+/// Returns the message for the first key that two of [children], the new
+/// children of [parent], share, or nil when their keys are unique.
+fn duplicateKey(parent: Element, children: [Child]) -> string? {
+    var first = 0
+    while first < children.len && children[first].key == nil {
+        first += 1
+    }
+    if first == children.len {
+        return nil
+    }
+    var seen: [AnyHashable: int] = [:]
+    for j in first..children.len {
+        guard let key = children[j].key else {
+            continue
+        }
+        if let i = seen[key] {
+            let a = children[i].view.runtimeType.name
+            let b = children[j].view.runtimeType.name
+            return "duplicate key {key} among the children of {parent.path()}: {a} (child {i + 1}) and {b} (child {j + 1}); keys must be unique among siblings, such as an item's id"
+        }
+        seen[key] = j
+    }
+    return nil
+}
+
+/// Returns whether [next] has the types and keys of [old], in the same order,
+/// so each child keeps its element and nothing moves.
+fn sameSlots(old: [Element], next: [Child]) -> bool {
+    if old.len != next.len {
+        return false
+    }
+    for i in 0..old.len {
+        if old[i].typeId != next[i].view.runtimeType || old[i].key != next[i].key {
+            return false
+        }
+    }
+    return true
+}
+
+/// Numbers each unkeyed slot of [slots] among the unkeyed slots of the same
+/// type.
+fn numberUnkeyed(slots: [Slot]) {
+    var first = 0
+    while first < slots.len && slots[first].key != nil {
+        first += 1
+    }
+    if first == slots.len {
+        return
+    }
     var seen: [Type: int] = [:]
-    for slot in slots {
+    for i in first..slots.len {
+        let slot = slots[i]
         if slot.key == nil {
             let n = seen[slot.typeId] ?? 0
             seen[slot.typeId] = n + 1
             slot.ordinal = n
         }
     }
-    return slots
 }
 
 /// Returns, for each new position, whether its child stays in place: true on
 /// a longest increasing subsequence of [oldIndex], where -1 marks a new child.
 fn stayers(oldIndex: [int]) -> [bool] {
-    var tails: [int] = []
-    var prev: [int] = []
+    var keep: [bool] = []
+    markStayers(oldIndex, keep: keep, tails: [], prev: [])
+    return keep
+}
+
+/// Fills the empty list [keep] as [stayers] returns it, using the lists
+/// [tails] and [prev] as scratch and leaving them empty.
+fn markStayers(oldIndex: [int], keep: [bool], tails: [int], prev: [int]) {
     for i in 0..oldIndex.len {
         prev.push(-1)
+        keep.push(false)
         let v = oldIndex[i]
         if v < 0 {
             continue
@@ -180,14 +285,11 @@ fn stayers(oldIndex: [int]) -> [bool] {
             tails[lo] = i
         }
     }
-    var keep: [bool] = []
-    for _ in 0..oldIndex.len {
-        keep.push(false)
-    }
     var at = if tails.len > 0 { tails[tails.len - 1] } else { -1 }
     while at >= 0 {
         keep[at] = true
         at = prev[at]
     }
-    return keep
+    tails.clear()
+    prev.clear()
 }

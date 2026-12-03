@@ -7,11 +7,14 @@ var appRoot: View? = nil
 /// The renderer of the attached window, if any.
 var renderer: render.Renderer? = nil
 
-/// Makes [root] the app's root view: it is mounted when a backend attaches,
-/// and frames run whenever the backend calls for them.
-pub fn app(root: View) {
+/// Makes [root] the app's root view, run with [config]: the root is mounted
+/// when a backend attaches, and frames run whenever the backend calls for
+/// them.
+pub fn app(root: View, config: AppConfig = AppConfig()) {
     appRoot = root
+    appConfig = config
     render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env) })
+    render.vxui_set_environment_handler(fn(env: render.NativeEnvironment, locale: string) { phaseChanged(phaseFrom(int(env.phase))) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
     render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
@@ -24,6 +27,7 @@ fn attach(env: render.NativeEnvironment) {
         return
     }
     renderer?.unmount()
+    resetPhase(phaseFrom(int(env.phase)))
     reactive.dirtyElements = []
     reactive.frameRequested = false
     let r = render.Renderer.make(env)

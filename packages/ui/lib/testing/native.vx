@@ -120,6 +120,8 @@ extern fn vxui_headless_attach(
 )
 /// Delivers [e] to the core with [len] bytes of [text], or none for nil.
 extern fn vxui_headless_send_event(e: NativeEvent, text: string?, len: int)
+/// Reports [env] and [locale] to the core as a changed environment.
+extern fn vxui_headless_environment_changed(env: NativeEnvironment, locale: string)
 /// Detaches the backend, which is then released; the core keeps its tree.
 extern fn vxui_detach()
 /// Lets the core unmount everything, then releases the backend.

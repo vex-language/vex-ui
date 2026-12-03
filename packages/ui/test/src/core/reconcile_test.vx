@@ -1,3 +1,4 @@
+import "vex:os"
 import "vex:random"
 import "test/support"
 
@@ -123,6 +124,10 @@ test "moving one child of many is one move" {
 }
 
 test "a duplicate key mounts a new element" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1]))
     let one = root.children[0]
@@ -130,6 +135,16 @@ test "a duplicate key mounts a new element" {
     expect(root.children[0] === one)
     expect(root.children[1] !== one)
     expect(keysOf(root.children) == [1, 1])
+}
+
+test "a duplicate key is reported with both children and their parent" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2]))
+    let children = flatten([support.TestLabel("a").id(2), support.TestBox().id(1), support.TestLabel("c").id(1)])
+    expect(duplicateKey(root, children) == "duplicate key 1 among the children of TestBox: TestBox (child 2) and TestLabel (child 3); keys must be unique among siblings, such as an item's id")
+    let unique = ForEach([3, 1, 4], id: fn(k) => k) { k in support.TestLabel("{k}") }
+    expect(duplicateKey(root, flatten([unique])) == nil)
+    expect(duplicateKey(root, flatten([support.TestLabel("a"), support.TestLabel("b")])) == nil)
 }
 
 test "random reorders reach the target with the fewest moves" {
@@ -172,5 +187,142 @@ test "random reorders reach the target with the fewest moves" {
             }
         }
         expect(moves == kept.len - lisLength(kept), "round {round}: {old} to {next}")
+    }
+}
+
+test "an unchanged child list updates each child in place" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2, 3]))
+    let before = root.children.copy()
+    r.ops = []
+    r.updateRoot(root, keyedBox([1, 2, 3]))
+    expect(r.ops.map { str(it) } == [
+        "update TestBox",
+        "update TestLabel#1",
+        "update TestLabel#2",
+        "update TestLabel#3",
+    ])
+    for i in 0..before.len {
+        expect(root.children[i] === before[i])
+    }
+}
+
+test "the same keys in a new order move children" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2, 3]))
+    let before = root.children.copy()
+    r.ops = []
+    r.updateRoot(root, keyedBox([3, 1, 2]))
+    let list = before.copy()
+    expect(apply(r.ops, root, list) == 1)
+    expect(keysOf(list) == [3, 1, 2])
+    expect(root.children[0] === before[2])
+    expect(root.children[1] === before[0])
+    expect(root.children[2] === before[1])
+}
+
+test "a type change at one position replaces that child" {
+    let r = Reconciler()
+    let root = r.mountRoot(support.TestBox(children: [
+        support.TestLabel("a"),
+        support.TestLabel("b"),
+        support.TestLabel("c"),
+    ]))
+    let before = root.children.copy()
+    r.ops = []
+    r.updateRoot(root, support.TestBox(children: [
+        support.TestLabel("a"),
+        support.TestBox(),
+        support.TestLabel("c"),
+    ]))
+    expect(r.ops.map { str(it) } == [
+        "update TestBox",
+        "remove TestLabel from TestBox",
+        "update TestLabel",
+        "create TestBox",
+        "update TestLabel",
+        "insert TestBox into TestBox before TestLabel",
+    ])
+    expect(root.children[0] === before[0])
+    expect(root.children[1].view is support.TestBox)
+    expect(root.children[2] === before[1])
+    expect((root.children[2].view as? support.TestLabel)?.text == "c")
+}
+
+/// Returns a box with a label keyed [first], an unkeyed label showing
+/// [middle], and a label keyed [last].
+fn mixedBox(first: int, middle: string, last: int) -> View => support.TestBox(children: [
+    support.TestLabel("{first}").id(first),
+    support.TestLabel(middle),
+    support.TestLabel("{last}").id(last),
+])
+
+test "keyed and unkeyed children keep their elements" {
+    let r = Reconciler()
+    let root = r.mountRoot(mixedBox(1, middle: "x", last: 2))
+    let before = root.children.copy()
+    r.ops = []
+    r.updateRoot(root, mixedBox(1, middle: "y", last: 2))
+    expect(r.ops.map { str(it) } == [
+        "update TestBox",
+        "update TestLabel#1",
+        "update TestLabel",
+        "update TestLabel#2",
+    ])
+    for i in 0..before.len {
+        expect(root.children[i] === before[i])
+    }
+
+    r.ops = []
+    r.updateRoot(root, mixedBox(2, middle: "z", last: 1))
+    let list = before.copy()
+    expect(apply(r.ops, root, list) == 2)
+    expect(root.children[0] === before[2])
+    expect(root.children[1] === before[1])
+    expect(root.children[2] === before[0])
+    for i in 0..list.len {
+        expect(list[i] === root.children[i])
+    }
+    expect((root.children[1].view as? support.TestLabel)?.text == "z")
+}
+
+/// Returns a box of boxes, one keyed by each of [outer], each holding a
+/// label keyed by each of [inner] in that box's own order.
+fn nestedBox(outer: [int], inner: [[int]]) -> View => support.TestBox {
+    ForEach(outer, id: fn(k) => k) { k in keyedBox(inner[k]) }
+}
+
+test "one reconciler reorders nested lists across many frames" {
+    let rng = random.Random(seed: 7)
+    let r = Reconciler()
+    var inner: [[int]] = []
+    for k in 0..6 {
+        inner.push([for i in 0..k + 2 i])
+    }
+    var outer = [0, 1, 2, 3, 4, 5]
+    let root = r.mountRoot(nestedBox(outer, inner: inner))
+    for round in 0..200 {
+        outer = rng.shuffled(outer).filter { _ in rng.nextInt(0..6) > 0 }
+        var next: [[int]] = []
+        for k in 0..6 {
+            var keys = rng.shuffled(inner[k]).filter { _ in rng.nextInt(0..4) > 0 }
+            if rng.nextInt(0..2) == 0 {
+                keys.push(100 + round)
+            }
+            next.push(keys)
+        }
+        inner = next
+        let before = root.children.copy()
+        r.ops = []
+        r.updateRoot(root, nestedBox(outer, inner: inner))
+        let list = before.copy()
+        apply(r.ops, root, list)
+        expect(keysOf(list) == outer, "round {round}")
+        expect(keysOf(root.children) == outer, "round {round}")
+        for box in root.children {
+            if let k = box.key as? int {
+                expect(keysOf(box.children) == inner[k], "round {round}, box {k}")
+            }
+        }
     }
 }

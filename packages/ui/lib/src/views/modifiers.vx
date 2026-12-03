@@ -41,7 +41,7 @@ struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler {
     /// The view tapped.
     content: core.View
     /// Runs when the view is tapped.
-    action: async fn()
+    action: async fn() throws
 
     fn childViews() -> [core.View] => [content]
 
@@ -78,5 +78,5 @@ pub extension core.View {
 
     /// Returns this view running [action] when tapped. An action that waits
     /// becomes a task of the view, cancelled when the view goes.
-    fn onTap(action: async fn()) -> core.View => Tappable(content: self, action: action)
+    fn onTap(action: async fn() throws) -> core.View => Tappable(content: self, action: action)
 }

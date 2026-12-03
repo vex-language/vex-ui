@@ -82,7 +82,7 @@ An *element* is the framework's record of one place in the tree. It lives from t
 - the view's state (U-104);
 - its child elements;
 - the id of its top-level native view, if it has one (an element owns zero or one);
-- its effects and tasks (U-207), its environment (U-208) and its layout results (U-106).
+- its effects and tasks (see Lifecycle effects), its environment (U-208) and its layout results (U-106).
 
 Elements are internal: apps never see them. Package hooks reach them through the state model's tracking scopes.
 
@@ -154,6 +154,62 @@ Alternative: the compiler could give each child of a builder block a hidden key 
 - A view's `body` runs when one of its state values changes, and then the bodies of its children run as their new views are matched. Core doesn't skip a child whose inputs are unchanged; the state package's `Pure` adds that where it pays (U-706).
 - Updates from one event, or one frame of async work, are batched: each dirty element's `body` runs at most once per frame, parents before children, so a child its parent is about to remove never runs (U-204).
 
+## Lifecycle effects
+
+Status: proposed (2026-12-03), U-207. The names below need approval.
+
+Work that starts when a view appears, stops when it goes, or follows a value is an *effect*, attached with a modifier. Effects belong to the element, so they last across rebuilds; the view only describes them.
+
+```swift
+struct Profile: View {
+    userId: int
+    user = State<Loadable<User>>(.loading)
+
+    fn body() -> View => UserCard(user.value)
+        .onAppear { analytics.log("profile shown") }
+        .onDisappear { analytics.log("profile left") }
+        .task(id: userId) {
+            user.value = .loading
+            if let u = try? await api.user(userId) {
+                user.value = .loaded(u)
+            }
+        }
+        .onChange(of: userId) { old, new in analytics.log("{old} -> {new}") }
+}
+```
+
+| Modifier | Runs |
+|---|---|
+| `.onAppear(action: fn())` | once, after the commit of the frame that mounted the element |
+| `.onDisappear(action: fn())` | once, after the commit of the frame that unmounted it, if it had appeared |
+| `.task(id: AnyHashable? = nil, action: async fn())` | started where `onAppear` runs, as a task tied to the element; cancelled when the element is unmounted; after each frame in which `id` changed, compared by hash equality, the running task is cancelled and a new one started. Without an id it never restarts; any `Hashable` value converts to `AnyHashable` at the call: `.task(id: user.id) { ... }` |
+| `.onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T))` | with the old and the new value, after each frame in which `of` changed, compared with `==`; never on appear unless `initial`, which calls it once with the first value as both |
+
+- **When.** The reconciler queues effects as it mounts, updates and unmounts elements; the renderer runs the queue right after it commits the frame's patch buffer, so an effect sees its view on screen. Nothing runs during `body` or during the diff: an effect that wrote state or started a task while siblings are being matched would run inside a reconcile that is still using its scratch lists.
+- **Order.** Disappearances first, children before parents (the order they are unmounted); then changes, then appearances, parents before children (tree order). A modifier wraps the view it is called on, so in `Text("a").onAppear { A }.onAppear { B }` the outer `B` runs first.
+- **Same frame.** An element mounted and unmounted before the queue runs neither appears nor disappears, and its task never starts. A change to an element unmounted before the queue runs is dropped.
+- **State.** An effect may write state. Writes mark readers dirty and request the next frame; the frame that ran the effect is already committed.
+- **The action that runs** is the one in the element's view when the queue runs, so it sees the values of the latest `body`.
+- **Shutdown** unmounts the tree and runs the disappearances at once; a detached window (U-108) keeps its tree, so nothing disappears.
+- **Wrappers.** Each effect is a primitive with one child and no native view or layout, so the renderer folds it away: its content takes part in its parent's layout as if written there. Adding or removing an effect around a view changes the element's type, which remounts it, as for any modifier.
+
+Tasks follow the language's cancellation rules, and the framework adds nothing to them:
+
+- Cancelling is done in the unmount path, children first, before the renderer frees the element's native ids. The task stops at its next `await` on a future or timer, which happens on the loop's next turn: so its `defer` blocks run after the frame's `onDisappear` actions, and after a restarted task has started. They still read the view's state, which the element no longer updates.
+- Work between two awaits runs to its end; an `await` inside a `defer` returns at once, so cleanup there can't wait.
+- Tasks the task started are cancelled with it.
+- Cancelling a task that already finished does nothing, so removing a view whose task is done is always safe.
+- Non-async code must not `run()` a cancelled future, which stops the program; check `isCancelled` first.
+
+Alternatives:
+
+| Option | Why not chosen |
+|---|---|
+| A separate generic method, `.taskFor<T: Equatable>(value)` | Two names for one idea; an optional `AnyHashable` id gives one method that covers both. |
+| `.task { }.id(value)` instead of an id | Works today, but resets the state of the whole view, not only the task. |
+| Effects on lifecycle events from the backend | Appear and disappear are tree changes the core already knows; the events doc gives lifecycle no event kinds. |
+| Appear children first | Parents first matches the order elements are mounted, and lets a parent's appear set up what its children read. |
+
 ## The app
 
 ```swift
@@ -169,6 +225,46 @@ fn main() {
 ```
 
 `app(root)` mounts the root view as the root element and hands control to the platform's run loop (U-209). The root is a view like any other; its state works the same way.
+
+### App configuration
+
+Status: proposed (2026-12-03), U-209. The names below need approval.
+
+```swift
+fn main() {
+    app(TodoApp(), config: AppConfig(onError: fn(error, source) {
+        crashes.record(error.message, where: source.view)
+    }))
+}
+```
+
+- `app(root: View, config: AppConfig = AppConfig())`. Settings that apply to the whole app and are given once go in `AppConfig`, a struct of fields with defaults, so a new setting is a new field and never a new parameter of `app`. Calling `app` again replaces both.
+- `AppConfig.onError: (fn(Error, ErrorSource))?` receives uncaught errors from actions, effects and tasks ([error handling](errors.md)).
+
+Alternatives:
+
+| Option | Why not chosen |
+|---|---|
+| Parameters of `app` (`app(root, onError: ...)`) | Every new setting widens the entry point, and a configuration can't be built or tested apart from it. |
+| A builder (`App(root).onError(...).run()`) | Two ways to start an app; a struct with defaults already reads as one call. |
+
+### App phase
+
+```swift
+struct Editor: View {
+    draft = State("")
+
+    fn body() -> View => TextField("Notes", text: draft)
+        .onPhaseChange { phase in
+            if phase == .background { drafts.save(draft.value) }
+        }
+}
+```
+
+- `enum AppPhase { active, inactive, background }`: in front and taking input; in front but not taking input (a system alert, the app switcher); not visible, and possibly suspended soon.
+- The backend reports the phase in every environment it sends ([platform contract](platform-contract.md)): `0` active, `1` inactive, `2` background. The phase in `vxui_attach` is the starting one and calls no handler; each `vxui_environment_changed` whose phase differs from the last one calls the handlers.
+- `.onPhaseChange(action: fn(AppPhase) throws)` is an effect: its view registers when it appears and leaves when it disappears, and each change calls the handlers of the views shown, in the order they appeared, with the new phase. Writes request a frame like an event's.
+- Reading the phase in `body`, so a view updates when it changes, belongs to the environment (U-208): the proposal is a `phase` value read from the environment next to the colour scheme and the rest, and `.onPhaseChange` stays as the way to run work on a change. Until it lands the phase lives in one internal hook, `phaseChanged(phase)` in core, which the environment calls when it takes over the platform environment; the two must agree before either is approved.
 
 ## Testing the model
 
