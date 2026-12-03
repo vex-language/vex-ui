@@ -5,7 +5,7 @@
 #
 # Two apps run: the backend's tests, which link the C runtime and the layer
 # and feed them patch buffers, and the counter example, built by vex build
-# as a simulator archive, run on the backend.
+# as a simulator archive, run by the host on the backend.
 #
 # Usage: tools/ios-check.sh
 #   VEXUI_SIMULATOR  the simulator to run on, by UDID; else a booted iPhone,
@@ -46,6 +46,8 @@ for f in "$pkg"/runtime/*.c; do
 	$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
 done
 for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
+	# The host needs a Vex program, which only CounterTests links.
+	[ "$(basename "$f")" = host.m ] && continue
 	# shellcheck disable=SC2086
 	$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
 done
