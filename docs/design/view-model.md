@@ -49,7 +49,7 @@ pub struct Text: Primitive {
 
 The renderer asks `view as? Primitive` and then matches on the primitive types. Because the interface is sealed, the compiler checks that the renderer handles every primitive, with no fallback arm, so a new primitive can't be forgotten in a backend.
 
-A primitive's `body` returns the view itself and is never called by the renderer. With V-196, `Primitive` gives that default once instead of each primitive writing it.
+A primitive's `body` returns the view itself and is never called by the renderer. `Primitive` gives that default once (V-196), so no primitive writes it.
 
 Alternatives:
 
@@ -175,7 +175,7 @@ The headless backend (U-216) prints the element tree, with each element's type, 
 
 ## Language features used
 
-- Interfaces, a sealed interface and `as?` with an exhaustive `match` for primitives.
+- Interfaces, a sealed interface and `as?` with an exhaustive `match` for primitives; a sub-interface default for `body` and generic interface extension methods such as `.id(value)` (V-196, since e3575e5).
 - Extensions of an interface for modifiers.
 - Builder blocks with `if`, `for` and `...`; trailing blocks for `ForEach` rows.
 - Structs with default fields and non-`pub` fields; generic structs (`ForEach<T, K: Hashable>`).
@@ -183,6 +183,5 @@ The headless backend (U-216) prints the element tree, with each element's type, 
 
 ## Language features missing
 
-- **V-196**: a sub-interface giving a default for a method its parent requires, so `Primitive` provides `body` once; and generic methods in interface extensions, for modifiers such as `.id(value)` that take a value of any `Hashable` type.
 - **V-198**: a type id for an interface value's dynamic type, to match views by type; a type-erased `Hashable` to store keys in the non-generic element tree; and `is`/`as?` against a generic struct such as `ForEach` without type arguments. Without these, the spike matched types by parsing printed values and turned keys into strings.
 - **V-199**: listing a struct's fields of a given interface type, so state fields move from the old view to the new one when an element is updated (see the state model).
