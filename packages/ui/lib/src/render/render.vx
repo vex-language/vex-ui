@@ -259,6 +259,7 @@ internal struct Renderer {
     /// can't fold into the native view below it.
     fn create(e: core.Element) {
         e.placement = .awaitingInsert
+        refold(e.parent)
         if let n = e.view as? NativePrimitive {
             let id = host(e, kind: n.nativeKind)
             point(e, sent: nil)
@@ -364,6 +365,93 @@ internal struct Renderer {
             vxui_destroy(buffer, id)
         }
         release(e)
+        refold(parent)
+    }
+
+    /// Gives a container to the nearest paint modifier folded above [from]
+    /// that can no longer fold, because the native view it folded into was
+    /// replaced by content it can't fold into.
+    ///
+    /// Modifiers mounted in this frame decided on the final tree already.
+    fn refold(from: core.Element?) {
+        var at = from
+        while let a = at {
+            if a.host != 0 {
+                return
+            }
+            if a.view is Paint {
+                if a.placement == .placed && foldTarget(a) == nil {
+                    promote(a)
+                    return
+                }
+            } else if a.view is core.Primitive && !(a.view is Styling) {
+                return
+            }
+            at = a.parent
+        }
+    }
+
+    /// Gives the folded paint modifier [w] a container of its own, in its
+    /// place, and makes the native views already under it again inside it.
+    fn promote(w: core.Element) {
+        guard let p = w.view as? Paint, let target = nativeParent(w) else {
+            return
+        }
+        var natives: [int] = []
+        topNatives(w, natives)
+        var kept: [core.Element] = []
+        for old in natives {
+            if let x = hosts[old], x.placement == .placed {
+                vxui_destroy(buffer, old)
+                release(x)
+                kept.push(x)
+            }
+        }
+        let anchor = anchorAfter(w, before: nil)
+        let id = host(w, kind: .container)
+        p.paint(id, nil, buffer)
+        paintFolded(w)
+        syncEvents(w)
+        let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
+        node.nativeId = id
+        w.node = node
+        restructure(w.parent)
+        restructure(w)
+        for x in kept {
+            remake(x, into: id)
+        }
+        vxui_insert(buffer, id, target, anchor)
+    }
+
+    /// Makes the native views of [x]'s subtree again, keeping its layout
+    /// nodes, and appends the top-most ones to [into].
+    fn remake(x: core.Element, into: int) {
+        var inner = into
+        if let n = x.view as? NativePrimitive {
+            let id = host(x, kind: n.nativeKind)
+            point(x, sent: nil)
+            n.patch(leaf, nil)
+            styles[id] = leaf.style
+            paintFolded(x)
+            syncEvents(x)
+            inner = id
+        } else if let p = x.view as? Paint, x.node != nil, foldTarget(x) == nil {
+            let id = host(x, kind: .container)
+            p.paint(id, nil, buffer)
+            paintFolded(x)
+            syncEvents(x)
+            inner = id
+        }
+        if let node = x.node, inner != into {
+            node.nativeId = inner
+            node.resendFrame()
+        }
+        for c in x.children {
+            remake(c, into: inner)
+        }
+        if inner != into {
+            vxui_insert(buffer, inner, into, 0)
+        }
     }
 
     /// Frees the ids of [e] and its descendants.

@@ -42,6 +42,29 @@ struct Sized: ui.View {
     fn body() -> ui.View => Child().font(ui.Font(size: size.value))
 }
 
+/// A composed view that shows a text, or a column of two while [column],
+/// under one background.
+struct Grown: ui.View {
+    column: ui.Binding<bool>
+
+    fn body() -> ui.View => Body(column: column).background(red)
+}
+
+/// A composed view that shows a text or a column.
+struct Body: ui.View {
+    column: ui.Binding<bool>
+
+    fn body() -> ui.View {
+        if column.value {
+            return ui.Column {
+                ui.Text("a")
+                ui.Text("b")
+            }
+        }
+        return ui.Text("a")
+    }
+}
+
 let red = ui.Color(red: 1, green: 0, blue: 0)
 let blue = ui.Color.hex(0x0000FF)
 
@@ -205,4 +228,20 @@ test "a changed font restyles the text inside a composed child" {
     h.pump()
     expect(h.lastFrame == ["set {id} fontSize 24", "frame {id} 189 414 12 30"])
     expect(views(h) == ["  label (Text) \"x\" fontSize=24 189,414 12x30"])
+}
+
+test "a background keeps its colour when its content becomes a column" {
+    let column = ui.State(false)
+    let h = attached(Grown(column: column))
+    expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) 191,419 8x20"])
+    column.value = true
+    h.pump()
+    expect(views(h) == [
+        "  container (Background) background=rgba(1,0,0,1) 191,409 8x40",
+        "    label (Text) \"a\" 0,0 8x20",
+        "    label (Text) \"b\" 0,20 8x20",
+    ])
+    column.value = false
+    h.pump()
+    expect(views(h) == ["  container (Background) background=rgba(1,0,0,1) 191,419 8x20", "    label (Text) \"a\" 0,0 8x20"])
 }
