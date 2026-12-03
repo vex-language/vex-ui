@@ -1,0 +1,4 @@
+/// A program that only says it started, for the command line's run check.
+fn main() {
+    println("hello from vex")
+}

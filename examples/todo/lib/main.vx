@@ -13,25 +13,25 @@ pub struct Todo {
 
 /// The app's screen: a field and a button to add a task, the tasks, and how
 /// many are left.
-pub struct TodoList: ui.View {
+pub struct TodoList: View {
     /// The tasks, in the order they were added.
-    todos = ui.State<[Todo]>([])
+    todos = State<[Todo]>([])
     /// The title of the task being written.
-    draft = ui.State("")
+    draft = State("")
     /// The id the next task gets.
-    nextId = ui.State(1)
+    nextId = State(1)
 
-    fn body() -> ui.View {
+    fn body() -> View {
         let left = todos.value.filter { !it.done }.len
-        return ui.Column(spacing: 8, alignment: .leading) {
-            ui.Row(spacing: 8) {
-                ui.TextField("New task", text: draft)
-                ui.Button("Add") { add() }
+        return Column(spacing: 8, alignment: .leading) {
+            Row(spacing: 8) {
+                TextField("New task", text: draft)
+                Button("Add") { add() }
             }
-            ui.ForEach(todos.value, id: fn(t) => t.id) { t in
+            ForEach(todos.value, id: fn(t) => t.id) { t in
                 TodoRow(todo: t, toggle: fn() { toggle(t.id) }, remove: fn() { remove(t.id) })
             }
-            ui.Text("{left} left")
+            Text("{left} left")
         }
     }
 
@@ -60,18 +60,18 @@ pub struct TodoList: ui.View {
 
 /// A task's row: a button that ticks it off, its title and a button that
 /// removes it.
-struct TodoRow: ui.View {
+struct TodoRow: View {
     todo: Todo
     toggle: fn()
     remove: fn()
 
-    fn body() -> ui.View => ui.Row(spacing: 8) {
-        ui.Button(if todo.done { "Undo" } else { "Done" }) { toggle() }.testId("toggle-{todo.id}")
-        ui.Text(if todo.done { "{todo.title} (done)" } else { todo.title })
-        ui.Button("Remove") { remove() }.testId("remove-{todo.id}")
+    fn body() -> View => Row(spacing: 8) {
+        Button(if todo.done { "Undo" } else { "Done" }) { toggle() }.testId("toggle-{todo.id}")
+        Text(if todo.done { "{todo.title} (done)" } else { todo.title })
+        Button("Remove") { remove() }.testId("remove-{todo.id}")
     }
 }
 
 fn main() {
-    ui.app(TodoList())
+    app(TodoList())
 }
