@@ -216,10 +216,11 @@ On the `run` command's stdin, one JSON object per line, as reserved in [devices 
 |---|---|
 | Setting `vexui.hotReloadOnSave`, boolean, default `true` | Saving a `.vx` file inside the app's folder or its path dependencies, while a `vex-ui` session has `launched`, sends `reload`. Saves within 100 ms of each other send one request. Auto-save after a delay counts as a save |
 | Command `vexui.hotReload`, "Hot Reload", icon `$(zap)` | Sends `reload`; in the debug toolbar while a `vex-ui` session runs (`debug/toolbar`, `when: debugType == 'vex-ui'`) and in the command palette |
-| Command `vexui.hotRestart`, "Hot Restart", icon `$(debug-restart)` | Sends `restart`, same places |
+| Command `vexui.hotRestart`, "Hot Restart", icon `$(debug-restart)` | Sends `restart`, same places, and on ⇧⌘F5 (Ctrl+Shift+F5) while a `vex-ui` session runs |
+| Editor title of `.vx` files | Both buttons, while a `vex-ui` session runs |
 | The toolbar's own Restart button | A hot restart too: the adapter answers `supportsRestartRequest` and turns the `restart` request into `{"command":"restart"}` instead of ending and starting the session, which would rebuild with `xcodebuild` |
 
-- **Status.** A status bar item next to the device picker: `$(sync~spin) Reloading…`, then `$(zap) Reloaded in 0.69 s` for 3 s, `$(debug-restart) Restarted in 1.24 s: main changed`, or `$(error) Reload failed: 1 error`, which stays until the next reload and opens Problems when clicked. Reset states print in the Debug Console, one line each.
+- **Status.** A status bar item next to the device picker: `$(sync~spin) Reloading…`, then `$(zap) Reloaded in 0.69 s` for a few seconds, `$(debug-restart) Hot restart (state not kept yet) in 1.24 s` while reload restarts, `$(debug-restart) Restarted in 1.24 s: main changed`, or `$(error) Reload failed: 1 error`, which stays until the next reload and opens Problems when clicked. Reset states print in the Debug Console, one line each.
 - **Problems.** `diagnostic` events go into the extension's `vex-ui` diagnostic collection, the one build errors use, replacing the last reload's; a successful reload clears it. The language server's own diagnostics are left alone.
 - **Buttons follow the device.** From `launched`'s `reload` field: `none` hides both, `restart` shows the restart button and makes the lightning a restart with a tooltip saying so.
 - The save trigger, coalescing and status live in `runSession.ts`; the adapter writes requests to the CLI's stdin, which `CliProcess` keeps open for that.

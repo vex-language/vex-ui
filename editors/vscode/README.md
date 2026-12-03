@@ -12,8 +12,10 @@ The extension is active only in app projects: a folder whose `package.toml` has 
   - **Vex UI: Launch Emulator** starts an Android virtual device.
   - **Vex UI: New App…** asks for a folder, a name and an app id, creates the app, runs `git init` in it and opens it.
   - **Vex UI: Show Logs** shows what the extension ran and what the tools printed.
+  - **Vex UI: Hot Reload** and **Vex UI: Hot Restart**, while an app runs.
 
-- **Run and debug apps** with the `vex-ui` debug type. **Run > Start Debugging** (F5) builds the app, installs it on the chosen device and launches it. The Debug Console shows the app's output, with progress while it builds, installs and launches. Compile errors go to the Problems view and link to their line. **Stop** ends the app, and **Restart** builds and runs it again.
+- **Run and debug apps** with the `vex-ui` debug type. **Run > Start Debugging** (F5) builds the app, installs it on the chosen device and launches it. The Debug Console shows the app's output, with progress while it builds, installs and launches. Compile errors go to the Problems view and link to their line. **Stop** ends the app.
+- **Hot reload and restart.** Saving a `.vx` file while the app runs reloads it (`vexui.hotReloadOnSave`). **Hot Reload** (lightning) and **Hot Restart** buttons sit in the debug toolbar and in the editor title of `.vx` files while an app runs, and both are in the Command Palette. The toolbar's own **Restart** and ⇧⌘F5 (Ctrl+Shift+F5) do a hot restart. On a simulator a restart builds only the Vex code, relinks the installed app and relaunches it in a second or two; a change to `ios/`, `assets/` or `package.toml` builds the app in full. Until reload keeps the app's state, a reload restarts the app and says so: "Hot restart (state not kept yet)". The status bar shows the progress and how long it took; a compile error leaves the running app as it was and goes to Problems.
 
 All device work is done by the framework's own command line tools (`packages/ui/tools/vex-ui`); the extension only shows what they report.
 
@@ -39,7 +41,7 @@ Without a `launch.json`, F5 in an app project runs `lib/main.vx` in debug mode o
 | `platform` | `ios`, `android` or `headless`: without `deviceId`, runs on the chosen device if it is of this platform, else on the first ready one. |
 | `oslog` | Also shows the app's unified log entries on iOS. |
 
-Breakpoints and stepping aren't supported yet: a session runs the app and shows its output. Hot reload will use the same session.
+Breakpoints and stepping aren't supported yet: a session runs the app and shows its output.
 
 ## Requirements
 
@@ -53,6 +55,7 @@ Breakpoints and stepping aren't supported yet: a session runs the app and shows 
 | Setting | Default | Meaning |
 |---|---|---|
 | `vexui.cli` | empty | The Vex UI tools: a path to `vex-ui`, or a command line such as `vex ui`. When empty, `tools/vex-ui` inside the `ui` dependency in `package.toml` is used. |
+| `vexui.hotReloadOnSave` | `true` | Reload the running app when a `.vx` file is saved. |
 | `vexui.createApp` | empty | The `create-app.sh` script for **New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency, is used. |
 
 ## License
