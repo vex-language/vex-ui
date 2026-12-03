@@ -64,15 +64,22 @@ Wrong use that the compiler can't catch is checked at run time:
 | Check | Debug build | Release build |
 |---|---|---|
 | Duplicate keys among siblings | Stops, naming both views and their lines | Keeps every child: the first with a key keeps its element and state, each later duplicate mounts as a new element, so no content disappears. Reports to the error handler once per parent per frame in which its children change, with the duplicate-key message and `.body` of the view that gave them |
-| State written during `body` | Stops, naming the view and the state | Applies the write in the next frame |
-| A view holds another view's state in a `State` field | Stops, naming both views and the fields' positions | Nothing; the child takes the state over |
+| State written during `body` | Stops, naming the view, the state and where it was created | Applies the write in the next frame |
+| A view holds another view's state in a `State` field | Stops, naming both views, the fields' positions and where the state was created | Nothing; the child takes the state over |
 | An element scheduled more than 30 frames in a row without settling | Stops, naming the element and the states that keep changing | Same: an endless update loop would freeze the app |
 | A same-typed sibling with state appears or disappears without a key | Warning in the log and DevTools | Nothing |
 | `PlatformView` factory returns no view, or a layout returns a negative size | Stops, naming the view | Draws nothing in its place, reports to the error handler |
 | A patch operation the backend can't apply (a framework bug) | Stops, with the operation and the element | Stops: the native tree no longer matches the element tree |
 
 - "Stops" in debug builds means a runtime error with a message that names the view by its type and the `.vx` line where it was created, followed by the stack trace the language prints, so it goes through the same path as runtime errors (below).
-- Messages say what to change, in the style of the compiler's: `duplicate key 42 in ForEach at tasks.vx:18; keys must be unique among siblings, such as task.id`.
+- Views and states record where they were created in an internal `origin: SourceLocation = #callerLocation` field, which the app can't pass; each site is one object made when compiling, so recording it allocates nothing. The framework's primitive views, `ForEach` and `State` record it. A row of a `ForEach` is named by the `ForEach`'s line. Composed views, and views made by `Button.content`, `Image.url` and `.id(...)`, have no site of their own, so messages name them by type, key and path.
+- Messages say what to change, in the style of the compiler's. The release report of a duplicate key carries the same message:
+
+  ```
+  duplicate key 1 among the children of Tasks > Column (lib/tasks.vx:12:29): TaskRow in ForEach at lib/tasks.vx:13:9 (child 2) and TaskRow in ForEach at lib/tasks.vx:13:9 (child 3); keys must be unique among siblings, such as an item's id
+  state field 1 of Counter (created at lib/counter.vx:4:13) was written during the body of Counter (Screen > Counter); body must not change state, so write it in an action or an effect
+  Taker holds state field 2 of Giver (created at lib/giver.vx:6:13) in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>
+  ```
 - Each check exists only when it costs nothing in release builds or prevents corruption. The list grows with the framework; every new check is added to this table.
 
 ## Runtime errors
@@ -90,7 +97,7 @@ What the framework does around it:
     at Broken.body (lib/screen.vx:7)
   ```
 
-  The exit status is unchanged. The hook belongs to the main isolate, which runs the views; a later `os.onFatalError` call replaces it, so an app that registers its own hook after `app(...)` loses this line.
+  The exit status is unchanged. The hook belongs to the main isolate, which runs the views. An app's own `os.onFatalError` hooks are added beside it: every hook of the isolate runs once, newest first.
 - **During development** (`vex run` on a device or simulator, U-1004), the device's output is streamed to the terminal, so the message and trace appear where the developer ran the command, with `.vx` lines. The command then offers to restart the app. With hot reload (U-1005), fixing the code and reloading restarts it.
 - **In debug builds on the device**, a native error screen replaces the app's window for the moment before it exits, showing the message, the first lines of the trace and the view whose `body` or action was running, so a developer testing away from the terminal sees what happened. This uses the runtime's fatal error hook (V-517).
 - **In release builds**, the program exits as any crashed app does. The message, trace and the current view are written where crash reporting can collect them (U-1011), through the same hook.
@@ -109,9 +116,9 @@ What the framework does around it:
 - `throws`, typed errors with `throws(E)`, `try`, `try?` and `catch`.
 - Enums with values for loading states; `match` in `body`.
 - Runtime errors with stack traces in debug builds, `assert` and `panic`.
-- The fatal error hook, `os.onFatalError` (V-517).
+- The fatal error hook, `os.onFatalError` (V-517), which adds a hook beside the others.
+- Caller locations: `SourceLocation` and `#callerLocation` (V-821, V-824), and internal fields that aren't initializer parameters outside the package (V-825).
 
 ## Language features missing
 
-- **More than one fatal error hook.** `os.onFatalError` keeps one hook per isolate, so the framework's and an app's own replace each other. A way to add a hook beside the others, or to get the one it replaces, would let both run.
 - **Release traces: V-518.** Plain builds record return addresses at a fatal error; `vex build --symbols` writes a `.vxsym` map and `vex symbolize` turns addresses back into `.vx` lines. The framework's release build keeps the `.vxsym` file and its crash reporting uploads it (U-1011), as for any native app's symbols.

@@ -3,9 +3,11 @@ import "../layout"
 import "../render"
 
 /// A view that shows read-only text, wrapped to the width it is offered.
-pub struct Text: core.Primitive, render.NativePrimitive {
+pub struct Text: core.Primitive, core.Located, render.NativePrimitive {
     /// The text shown, with lines separated by `\n`.
     pub content: string
+    /// Where the text was created.
+    internal origin: SourceLocation? = #callerLocation
 
     get nativeKind -> render.NativeKind => .label
 

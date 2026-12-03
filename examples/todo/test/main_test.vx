@@ -1,4 +1,6 @@
+import "package:ui"
 import "package:ui/testing"
+import "vex:os"
 
 /// Returns a tester showing a todo list with [titles] added in order.
 fn listOf(titles: [string]) -> testing.ViewTester {
@@ -83,4 +85,24 @@ test "a removed task's id is not reused" {
     tester.tap(tester.find(text: "Add"))
     expect(tester.find(testId: "toggle-2").exists)
     expect(!tester.find(testId: "toggle-1").exists)
+}
+
+/// A list that shows one task twice under the same id.
+struct Twice: ui.View {
+    fn body() -> ui.View => ui.Column {
+        ui.ForEach([1, 1], id: fn(i) => i) { i in ui.Text("task {i}") }
+    }
+}
+
+test "a duplicate id names the list where it was written" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    ui.app(Twice(), config: ui.AppConfig(onError: fn(e, source) { log.push(e.message) }))
+    let h = testing.HeadlessBackend()
+    h.attach()
+    expect(log == ["duplicate key 1 among the children of Twice > Column (test/main_test.vx:92:29): Text in ForEach at test/main_test.vx:93:9 (child 1) and Text in ForEach at test/main_test.vx:93:9 (child 2); keys must be unique among siblings, such as an item's id"])
+    h.shutdown()
 }

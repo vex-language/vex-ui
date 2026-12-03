@@ -30,14 +30,23 @@ internal interface Parent {
     fn childViews() -> [View]
 }
 
+/// A view that records where it was created, for debug messages.
+internal interface Located {
+    /// Where the view was created, or nil when a function of the framework
+    /// created it for its caller.
+    get origin -> SourceLocation?
+}
+
 /// A view that shows nothing and takes no space.
 pub struct EmptyView: Primitive {}
 
 /// A view that collects its children without adding a view or layout of its
 /// own: they take part in their parent's layout as if written there.
-pub struct Group: Primitive, Parent {
+pub struct Group: Primitive, Parent, Located {
     /// The views collected, filled by a builder block.
     pub children: [View]
+    /// Where the group was created.
+    internal origin: SourceLocation? = #callerLocation
 
     fn childViews() -> [View] => children
 }
@@ -60,7 +69,7 @@ pub extension View {
 /// each keyed by [id] of its item.
 ///
 /// When items move, their elements, with their state, move with them.
-pub struct ForEach<T, K: Hashable>: View {
+pub struct ForEach<T, K: Hashable>: View, Located {
     /// The items shown, in order.
     pub items: [T]
     /// Returns the key of an item, unique among the items and stable across
@@ -68,7 +77,9 @@ pub struct ForEach<T, K: Hashable>: View {
     pub id: fn(T) -> K
     /// Returns the view that shows an item.
     pub row: fn(T) -> View
+    /// Where the list was created, which messages about its rows name.
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns the rows as a [Group] of views keyed by [id].
-    pub fn body() -> View => Group(children: [for item in items row(item).id(id(item))])
+    pub fn body() -> View => Group(children: [for item in items row(item).id(id(item))], origin: origin)
 }
