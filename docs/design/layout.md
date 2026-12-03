@@ -1,0 +1,378 @@
+# Layout model
+
+Status: proposed (2026-12-03). U-106.
+
+Layout decides where every view goes and how big it is. It is computed in Vex, once per frame, the same way on iOS, Android and the headless backend; the platform layer only applies the resulting frames to native views. This doc settles the protocol, the built-in layouts and modifiers, how text and native controls are measured, right-to-left, safe areas and scrolling, rounding, custom layouts and performance. It is the basis for U-210 to U-213, U-303, U-403, U-518 to U-520 and U-809, and follows the [API conventions](conventions.md). Choices still open are marked **Proposal**, with the alternatives.
+
+## Goals
+
+- **One answer per screen.** The same tree, size, scale and text metrics give the same frames on every platform, so headless tests are layout tests.
+- **Small by default.** A view is as small as its content until it is told to grow. One rule explains most layouts.
+- **Cheap to re-run.** A state change re-lays out only the views it touched, within a fixed budget per frame.
+- **No hidden second system.** Built-in layouts are written against the same interface apps use.
+
+## 1. The protocol
+
+Layout is two passes over the layout tree. In the **measure** pass a parent proposes a size to each child and the child answers with the size it wants; in the **place** pass the parent gives each child its final frame, and the child does the same for its own children.
+
+```swift
+pub struct Size: Equatable {
+    pub width: float
+    pub height: float
+}
+
+pub struct Point: Equatable {
+    pub x: float
+    pub y: float
+}
+
+pub struct Rect: Equatable {
+    pub origin: Point
+    pub size: Size
+}
+
+/// The space a parent offers a child; `nil` on an axis means no limit.
+pub struct Proposal: Equatable {
+    pub width: float? = nil
+    pub height: float? = nil
+}
+
+/// A child's answer: its size and, when it shows text, its baselines from its top edge.
+pub struct Measured: Equatable {
+    pub size: Size
+    pub firstBaseline: float? = nil
+    pub lastBaseline: float? = nil
+}
+```
+
+A proposal asks one of three questions on each axis:
+
+| Proposal on an axis | Question | Example answer from a two-word `Text` |
+|---|---|---|
+| `nil` | What is your ideal length? | Both words on one line |
+| `0` | What is your minimum length? | The wider word, one word per line |
+| a positive length | What do you want, given this much? | Wrapped to fit, or the ideal length if it is shorter |
+
+Rules every view follows:
+
+- **Pure.** The answer depends only on the view's inputs, the environment and the proposal. That is what makes caching safe.
+- **Within the offer.** For a finite proposal the answer is no larger than the proposal, unless the view's minimum is larger; then it answers its minimum and overflows, and debug builds report the overflow with the view's `.vx` line.
+- **Finite.** No answer and no proposal is infinite or NaN; debug builds stop on one.
+- **Repeatable.** A parent may measure a child several times in one pass (minimum, ideal, final). A repeated proposal is answered from the cache.
+
+There is no separate maximum question. A view that grows is marked by its parent's rules (`.flex` in a row or column, `.fill` on any axis), and a limit such as `.frameLimits(maxWidth: 480)` shows up when the view answers less than it was offered.
+
+**Proposal:** proposals, not constraints.
+
+| Option | Why not chosen |
+|---|---|
+| Minimum and maximum constraints on each axis, the child picks within them | Two numbers per axis to reason about, and "take your ideal size" needs a convention such as an infinite maximum, which then leaks into answers. |
+| Proposals with infinity meaning "as large as you like" | Gives a maximum question, but an infinite answer has to be special-cased by every parent, and "fill" and "flex" become two spellings of the same thing. |
+
+### The layout tree
+
+Layout runs on the element tree (U-202). Every view that takes part in layout has a layout node: leaf views, containers, and modifiers that change size or position (padding, frames, flex, offsets). Modifiers that only change appearance have no node of their own.
+
+**Proposal:** layout-only nodes are flattened. A `Column`, `Row`, `Stack`, `Spacer`, a padding or a frame creates no native view of its own. A plain container view is created only when something needs one: a visual property (a background, a border, a corner radius, clipping, a shadow, opacity on a group), a tap or gesture handler on the container, an accessibility group, or a scroll view. Each element owns zero or one top-level native view, and each native view's frame is relative to its nearest native ancestor. The alternative, one native container for every layout node, makes the diff simpler but doubles the native view count of a typical screen, and native view count is what costs memory and frame time on both platforms. The render pipeline (U-105) follows the same rule.
+
+### When layout runs
+
+Once per frame, after the rebuild and the diff, and before the frame's patches are applied:
+
+1. Rebuild dirty views and diff them, queueing `create` and property patches.
+2. Lay out dirty subtrees, measuring text and native controls by description through the backend (section 3), never on live views.
+3. Queue a `frame` patch for each frame that changed, then commit everything in one batch (U-105, U-304).
+
+A node is marked dirty when its inputs change in the diff, when the text or font of a leaf changes, when a property that affects a native control's size changes (U-105 lists which), or when an environment value it read changes (size class, text scale, layout direction, safe area, display scale). The mark climbs to the root, and stops early at a **layout boundary**, a node whose size can't depend on its subtree: a `.frame` fixed on both axes, a scroll view's content, a list row, the window.
+
+The pass starts at the root (or the highest dirty boundary) and descends only into dirty nodes and nodes that receive a new proposal; every other node answers from its cache. Each node caches its last four (proposal, answer) pairs, enough for minimum, ideal and final in one pass; a cache hit allocates nothing. If a dirty child answers the same size for the same proposal as before, its parent keeps its siblings' frames and only re-places that child.
+
+## 2. The built-in layouts
+
+### Column and Row
+
+`Column` places its children from top to bottom, `Row` from leading to trailing. On its main axis each one:
+
+1. Measures every child's minimum and ideal length, with its own cross-axis proposal.
+2. Gives each child without `.flex` its ideal length, and each child with `.flex` its minimum.
+3. If that fits, shares the free space between the flex children in proportion to their `grow`, starting from their minimum (so `.flex(2)` and `.flex(1)` split two to one whatever their content). A flex child offered its share may answer less, because of a size limit; the remainder goes to the others, repeating until nothing is left or nobody can take more.
+4. If it doesn't fit, shrinks children towards their minimum, lowest `layoutPriority` first, and within one priority in proportion to how far each can shrink. A text that shrinks is measured again at its new width and wraps.
+5. If even the minimums don't fit, the children overflow at the trailing (or bottom) end and debug builds report it.
+
+Spacing is added between every pair of children that are present: a child left out by an `if` takes no spacing, and a `Spacer` counts as a child. The container's main length is the sum, or its proposal when it has flex children and a finite proposal.
+
+On the cross axis every child is proposed the container's own cross proposal and is aligned by `alignment`. The container's cross length is its widest (or tallest) child; then children with `.fill` on that axis are measured again at that length, so a `Divider` in a row runs the row's full height without a fixed frame.
+
+Baselines: `Row(alignment: .firstBaseline)` lines up the first baselines of its children; `.lastBaseline` the last. A child without text aligns its bottom edge to the baseline. A container's first baseline is that of its first child with one; padding and frames shift it with their content.
+
+### Stack, Spacer and Grid
+
+- **`Stack`** layers its children back to front, the first at the back. Every child is proposed the stack's proposal; the stack is as large as its largest child on each axis, children with `.fill` are then sized to the stack, and every child is placed by `alignment`.
+- **`Spacer`** is an empty view with `.flex()`, a minimum of `minLength` on the main axis and zero on the cross axis. Outside a `Row` or `Column` it takes no space.
+- **`Grid`** places children in rows of `columns`: `.fixed(count)` or `.adaptive(minWidth:)`, where the count is the most columns of at least `minWidth` that fit with `spacing` between them. Columns share the width equally; each row is as tall as its tallest child, and children sit in their cell by `alignment`. With no width limit (a horizontal scroll view), a fixed grid sizes each column to its widest child and an adaptive one uses a single column, with a debug warning. Long collections use `List` (U-521), which recycles cells; `Grid` lays out every child.
+
+### Size modifiers
+
+Each modifier is a layout node wrapping the view it is called on, in the order written: `.padding(8).frame(width: 100)` puts the padding inside the 100 points.
+
+| Modifier | Proposes to its child | Answers |
+|---|---|---|
+| `.frame(width:height:)` | the fixed length on each given axis, its own proposal on the other | the fixed length; the child is placed in it by `alignment` |
+| `.frameLimits(minWidth:maxWidth:minHeight:maxHeight:)` | its proposal clamped to the limits | the child's answer clamped to the limits |
+| `.fill(axes)` | its proposal | the whole proposal on those axes when it is finite, the child's answer otherwise |
+| `.fixedSize(axes)` | `nil` on those axes | the child's ideal, even if larger than offered |
+| `.aspectRatio(ratio, mode:)` | the largest (`.fit`) or smallest (`.fill`) size with that ratio around the proposal | that size |
+| `.flex(grow)`, `.layoutPriority(n)` | unchanged | unchanged; read by the enclosing `Row` or `Column` only |
+
+Limits are finite: `.frameLimits(maxWidth: float.infinity)` is a debug error that points to `.fill(.horizontal)`, so there is one way to say "take the space offered". Along a row's or column's main axis, children are proposed their ideal length, so `.fill` there does nothing and debug builds suggest `.flex()`.
+
+### Padding and offsets
+
+Padding proposes its proposal less the insets, and answers the child's size plus the insets. Insets are leading and trailing, never left and right.
+
+`.offset(x:y:)` moves a view after it has been placed, without changing its size or anyone else's frame; positive `x` points towards the trailing edge, positive `y` down. `.background { }` and `.overlay { }` (U-505) are proposed exactly the size of the view they decorate and don't change it.
+
+## 3. Text and native control sizes
+
+Layout never guesses a size it can't compute in Vex. It asks the platform layer through one interface, which each backend implements (U-213 headless, U-303 iOS, U-403 Android):
+
+```swift
+pub struct TextRequest {
+    pub text: string
+    pub font: Font
+    pub lineLimit: int? = nil
+    pub width: float? = nil
+}
+
+pub struct TextMetrics {
+    pub size: Size
+    pub firstBaseline: float
+    pub lastBaseline: float
+    pub lineCount: int
+}
+
+/// Measures what layout can't compute itself, with the platform's own text layout and controls.
+pub interface Measurer {
+    fn text(request: TextRequest) -> TextMetrics
+    /// [props] holds only the size-affecting properties of [kind].
+    fn control(kind: NativeKind, props: [Prop: PlatformValue], proposal: Proposal) -> Measured
+}
+```
+
+- **Text** is measured from a description, not a view: the string, the resolved font (after text scale, U-501), the line limit and the width to wrap at, or `nil` for one line per paragraph. The platform breaks lines with its own line breaker and returns the width of the widest line, so wrapped text hugs its lines. Mixed styles (U-502) add runs to `TextRequest` later. iOS and Android must return what `UILabel` and `TextView` draw at that width; U-303 and U-403 test this against the native views.
+- **Native controls** (`Toggle`, `Slider`, a `Button`'s chrome, a `TextField`) are measured from a description too: the native kind and its size-affecting properties (those `ops.def` marks as affecting layout), which the backend applies to an off-screen sizing instance (U-108). A control created in the same frame is measured before it exists, and the frame still needs only one commit. Answers are cached by kind and properties until a size-affecting property changes.
+- **The headless backend** uses fixed metrics so that frames in tests are whole numbers and identical on every machine: each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces. With the headless body font of 16, "Buy milk" is 64 × 20. Controls have fixed sizes from a table (a `Toggle` is 51 × 31).
+
+Text measurements are cached in Vex, keyed by request, so a repeated string never crosses into the platform twice. One width-independent shortcut keeps the cache small while resizing: once a text's ideal width is known, any request at that width or more returns the ideal answer. The cache holds 4,096 entries per window, least recently used out first, and is cleared when the text scale, the locale or the registered fonts change. Answers are rounded up to the pixel grid, so a measured text never truncates after rounding.
+
+## 4. Right-to-left
+
+Every layout computes in leading-based coordinates: `x` grows from the leading edge. When a node places its children, it converts each child's `x` to physical coordinates using the layout direction from the environment (U-208):
+
+```swift
+fn physicalX(x: float, width: float, parentWidth: float, direction: LayoutDirection) -> float =>
+    match direction {
+        leftToRight => x
+        rightToLeft => parentWidth - x - width
+    }
+```
+
+The conversion is relative to the parent, so a subtree that forces one direction (`.layoutDirection(.leftToRight)` around a phone number) lays out correctly inside one that goes the other way. Built-in and custom layouts, padding, alignment, offsets and safe-area edges all flip without code of their own. The platform layer sets each native view's own direction too, so text alignment and native controls follow. Directional images and gestures are U-809's.
+
+## 5. Safe areas, the keyboard and scrolling
+
+The environment carries the window's `safeArea: EdgeInsets` and the keyboard's overlap from the bottom (U-306, U-405). The window proposes its content the safe region, the window's size less the insets, with the bottom inset being the larger of the system inset and the keyboard's overlap. The window then places its content like a `Stack` with `.center` alignment.
+
+`.ignoresSafeArea(edges:)` lets a background reach the screen edges: after placement, on each listed edge where the view's frame touches the safe region's boundary, the frame grows to the window's edge. It changes no other frame, so a full-bleed background behind a column doesn't move the column. `.ignoresKeyboard()` on the root of a window, sheet or navigation destination lays it out as if the keyboard were hidden; elsewhere it has no effect.
+
+**`ScrollView`** proposes `nil` on its scrolling axes and its own proposal on the other, so its content takes its ideal length there; it fills its proposal on every axis and hands its content's size to the platform as the content size. Its children are stacked along the scrolling axis with no spacing; a `Column` inside gives spacing and alignment. A `Spacer` or `.flex()` along a scrolling axis gets nothing, and a scroll view proposed `nil` on its own scrolling axis (one vertical scroll view inside another) is a debug error. A scroll view that touches a safe edge on its scrolling axis extends under the bars and passes the inset to its content as a content inset, so content scrolls under the bars and rests inside the safe region; the keyboard's overlap is added the same way (U-518).
+
+**`SizeReader`** gives its content the size it is offered, for layouts that change shape with the width (U-520). It fills its proposal, and its `content` closure runs during the layout pass, building its subtree there and then; it runs again only when the proposal changes, at most once per frame. A proposal of `nil` on an axis is passed as 0 with a debug warning.
+
+```swift
+SizeReader { size in
+    return if size.width >= 600 { TwoPanes() } else { Detail() }
+}
+```
+
+## 6. Pixel rounding and coordinates
+
+Layout works in unrounded `float` points (iOS) or dp (Android). In the place pass each node also knows its position in the window; there, each frame's edges, not its size, are rounded to the device pixel grid (`displayScale` from the environment, such as 3), so neighbours never overlap or leave a gap. Frames are then made relative to their nearest native ancestor, and in physical coordinates (top-left origin, `y` down).
+
+What the platform layer receives per native view is a `Rect` in points or dp, relative to its native parent, already on the pixel grid. iOS sets it as the view's frame; Android multiplies by the density and rounds, which is exact because the edges are already whole pixels. Only frames that changed since the last frame are sent.
+
+## 7. Custom layouts
+
+Apps and packages can write their own layouts, and the built-in ones are written the same way, which keeps the interface honest. A layout is a view with children that answers the measure and place questions for them:
+
+```swift
+pub interface LayoutChild {
+    get grow -> float
+    get priority -> int
+    fn measure(proposal: Proposal) -> Measured
+    fn place(frame: Rect)
+}
+
+pub interface Layout: View {
+    get children -> [View]
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured
+    fn place(size: Size, children: [LayoutChild])
+}
+```
+
+A `LayoutChild` is the engine's handle on one child: measuring through it hits the child's cache, and `place` takes a frame relative to the layout's top-leading corner, in leading-based coordinates, so a custom layout gets right-to-left, rounding and safe areas for free. A flow layout that wraps tags onto new lines:
+
+```swift
+import "vex:math"
+
+struct Flow: Layout {
+    spacing: float = 8
+    children: [View]
+
+    fn body() -> View => self
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let frames = arrange(proposal.width ?? float.infinity, children)
+        var size = Size(width: 0, height: 0)
+        for f in frames {
+            size.width = math.max(size.width, f.origin.x + f.size.width)
+            size.height = math.max(size.height, f.origin.y + f.size.height)
+        }
+        return Measured(size: size)
+    }
+
+    fn place(size: Size, children: [LayoutChild]) {
+        for i, f in arrange(size.width, children) {
+            children[i].place(f)
+        }
+    }
+
+    fn arrange(width: float, children: [LayoutChild]) -> [Rect] {
+        var frames: [Rect] = []
+        var x = 0.0
+        var y = 0.0
+        var line = 0.0
+        for c in children {
+            let s = c.measure(Proposal()).size
+            if x > 0 && x + s.width > width {
+                x = 0
+                y += line + spacing
+                line = 0
+            }
+            frames.push(Rect(origin: Point(x: x, y: y), size: s))
+            x += s.width + spacing
+            line = math.max(line, s.height)
+        }
+        return frames
+    }
+}
+
+Flow(spacing: 6) {
+    for tag in tags { Chip(tag) }
+}
+```
+
+**Proposal:** `Layout` is public in 1.0, with exactly these members. Not in 1.0: per-child values read by a custom layout (other than `grow` and `priority`), a cache owned by the layout, and custom alignment guides. All three can be added later without breaking this interface. The alternative, keeping custom layouts private until after 1.0, would leave apps with `SizeReader` as their only escape, which re-runs builds during layout and is slower for the same result.
+
+## 8. Performance and testing
+
+Targets, measured by the benchmarks of U-220 and checked in CI (a regression of more than 10% fails):
+
+| Case | Mid-range phone (iPhone 12, Pixel 6a) | Headless on a Mac |
+|---|---|---|
+| Relayout of 1,000 dirty views, text cached | ≤ 2 ms | ≤ 0.5 ms |
+| One text changed in a tree of 1,000 views | ≤ 0.1 ms | ≤ 0.02 ms |
+| One text changed in a tree of 10,000 views | ≤ 0.3 ms | ≤ 0.05 ms |
+| First layout of 1,000 views, text not cached | ≤ 8 ms | ≤ 2 ms |
+
+Memory: at most 200 bytes per layout node, cache included. A cache hit allocates nothing.
+
+The headless backend is a backend like the others: it receives the same patch operations and frames, and prints its native tree with each frame. Window size, safe area, scale, direction and text scale are set per test, and the defaults are a 390 × 844 window, a safe area of 47 at the top and 34 at the bottom, scale 1 and left-to-right. This view:
+
+```swift
+Column(spacing: 8, alignment: .leading) {
+    Text("Buy milk")
+    Text("Due tomorrow")
+}
+.padding(16)
+.fill(alignment: .topLeading)
+```
+
+prints as follows, and the same test run right-to-left gives `310,63` and `278,91`:
+
+```
+window 390x844 scale 1 ltr safe 47,0,34,0
+  label (Text) "Buy milk" 16,63 64x20
+  label (Text) "Due tomorrow" 16,91 96x20
+```
+
+Each line gives the native kind, the view type that produced it and the frame. The column, padding and fill have no native view, so both labels sit directly in the window.
+
+Snapshot tests (U-218) compare this text with a stored file; the view tester (U-217) also gives `frame(of:)` in window coordinates for targeted checks. The same suites run on iOS and Android with real metrics, where they check relations (aligned, no overlap, within the safe area) rather than exact numbers.
+
+## 9. Public API
+
+Views, in `package:ui`:
+
+| View | Fields, in order |
+|---|---|
+| `Column` | `spacing: float = 0`, `alignment: HorizontalAlignment = .center`, `children: [View]` |
+| `Row` | `spacing: float = 0`, `alignment: VerticalAlignment = .center`, `children: [View]` |
+| `Stack` | `alignment: Alignment = .center`, `children: [View]` |
+| `Spacer` | `minLength: float = 0` |
+| `Grid` | `columns: GridColumns`, `spacing: float = 0`, `rowSpacing: float? = nil` (same as `spacing` when `nil`), `alignment: Alignment = .center`, `children: [View]` |
+| `ScrollView` | `axes: Axes = .vertical`, `showsIndicators: bool = true`, `children: [View]` |
+| `SizeReader` | `content: fn(Size) -> View` |
+
+Modifiers, all methods of `extension View` returning `View`:
+
+| Modifier | Parameters |
+|---|---|
+| `padding` | `length: float = 16` |
+| `paddingAxes` | `horizontal: float = 0`, `vertical: float = 0` |
+| `paddingEdges` | `top: float = 0`, `leading: float = 0`, `bottom: float = 0`, `trailing: float = 0` |
+| `frame` | `width: float? = nil`, `height: float? = nil`, `alignment: Alignment = .center` |
+| `frameLimits` | `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, each `float? = nil`; `alignment: Alignment = .center` |
+| `fill` | `axes: Axes = .both`, `alignment: Alignment = .center` |
+| `fixedSize` | `axes: Axes = .both` |
+| `aspectRatio` | `ratio: float`, `mode: ContentMode = .fit` |
+| `flex` | `grow: float = 1` |
+| `layoutPriority` | `priority: int` |
+| `offset` | `x: float = 0`, `y: float = 0` |
+| `ignoresSafeArea` | `edges: Set<Edge> = [.top, .leading, .bottom, .trailing]` |
+| `ignoresKeyboard` | none |
+| `layoutDirection` | `direction: LayoutDirection` |
+
+Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`. For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
+
+`GridColumns` is an enum rather than two `Grid` forms because the column rule is data an app computes, from a `SizeReader` for example. `frame` and `frameLimits` are separate because a fixed length and a range fight when given together. In use:
+
+```swift
+Row(spacing: 12, alignment: .firstBaseline) {
+    Text(task.title).flex()
+    Text("Tomorrow").layoutPriority(1)
+}
+.paddingAxes(horizontal: 16, vertical: 8)
+
+Grid(columns: .adaptive(minWidth: 160), spacing: 12) {
+    for project in projects { ProjectCard(project) }
+}
+
+Stack(alignment: .bottomTrailing) {
+    Avatar(user).frame(width: 48, height: 48)
+    Badge(count).offset(x: 4, y: 4)
+}
+```
+
+## Language features used
+
+- Structs with defaults and `Equatable`; optionals for "no limit" proposals and limits.
+- Enums with and without values, `.case` shorthand, getters on enums, `match` with alternatives.
+- Interfaces with getters met by stored fields, interfaces extending interfaces (`Layout: View`), interface values in lists.
+- `extension View` for modifiers; `Set<Edge>` with a list-literal default.
+- Builder blocks for children, trailing blocks for `SizeReader`, closures, `if` as a value.
+- Maps with `Hashable` struct keys for the text cache, `vex:math`.
+
+## Language features missing
+
+- **Hashing optionals (V-198).** `float?` and `int?` can't be hashed, so a struct with an optional field can't list `Hashable` ("field 'width' is float?, which can't be hashed, so TextRequest can't be Hashable"), and `hash(width)` on one is rejected too. The text cache is keyed by `TextRequest`, whose `width` and `lineLimit` are optional by design; the only ways round it are sentinels, which the conventions forbid.
