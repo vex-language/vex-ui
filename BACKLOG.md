@@ -108,7 +108,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
 - [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
 - [x] **U-311** App template and creation: a complete app project (`lib/`, `test/`, `integration_test/`, `assets/`) with committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, the Xcode build phase through `package:ui`, `tools/create-app.sh` until `vex new --app` (V-515), and `tools/template-check.sh` so the template can't rot (M)
-- [ ] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
+- [x] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 3 done when:** the todo app runs on a simulator and an iPhone, and its tests pass on both headless and iOS.
 
