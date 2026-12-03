@@ -56,6 +56,8 @@ Long press, drag, scroll, `back()`, `setPhase` and `showKeyboard` are added with
 
 A snapshot test compares the printed tree, with frames, with a file stored next to the test (`<test>.snap`); `vex test --update-snapshots` rewrites them (U-218). The printed form is stable and readable: one native view per line, indented under its native parent, giving its native kind, the view type that produced it, its properties sorted and its frame rounded to the pixel grid (`label (Text) "Buy milk" 16,63 64x20`). Snapshots record the result of layout and patches, not pixels; pixel comparison belongs to platform tests.
 
+`tester.expectSnapshot()` compares the tree with the snapshot of the running test, and `expectSnapshot("after adding")` names one of several in a test. The snapshots of a test file are kept in one file beside it, `counter_test.snap` for `counter_test.vx`, each under a `=== <test name>` line (`=== <test name>: <name>` for a named one), so a file of tests reviews as one diff. A mismatch stops the test, naming the first line that differs and printing the tree. A snapshot missing from the file fails too, telling to run `vex test --update-snapshots`, so a forgotten snapshot never passes unnoticed. With the flag, the snapshots of the tests that run are written anew. Names holding a line break are refused, so none can forge a section, and line endings are compared as `\n`, so checkouts with `\r\n` pass. The test's file, name and the flag come from `vex:testing`.
+
 ## One suite, three backends
 
 View tests don't know which backend they run on. The same files run:
