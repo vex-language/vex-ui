@@ -67,7 +67,7 @@ On Android the same steps run inside two JNI crossings: `nativeEvent` for the ta
 
 ## Start-up and teardown
 
-1. **Entry.** On iOS the program's `main` calls `app(root)`, which records the root and calls `UIApplicationMain`, which doesn't return. On Android the `Activity` loads `libapp.so` and calls the library's entry on the main thread, where `app(root)` records the root and returns (this needs `vex_start`, below). The view tester does the same in-process.
+1. **Entry.** The app is a library on both platforms. The host calls `vex_start()` on the main thread (V-616), which runs the program's `main`, where `app(root)` records the root and returns: on iOS from the host's Objective-C `main` before `UIApplicationMain`, on Android from a JNI call when the `Activity` starts. The view tester does the same in-process.
 2. **Attach.** When the host has a window, its backend calls `vxui_attach` with its `vxui_backend`, the first environment and the locale. The core checks the ABI version (same major, a backend minor at least the core's) and stops with both versions in the message otherwise.
 3. **First frame.** The core mounts the root and runs the first frame inside `vxui_attach`, so the first screen is complete before the launch screen goes.
 4. **Environment.** Rotation, safe area, keyboard, colour scheme, text scale, locale, direction and app phase arrive through `vxui_environment_changed`, always as the whole struct; the core marks only the readers of the fields that changed (U-208).
@@ -229,7 +229,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 
 Reported by the Phase 1 docs and filed in vex-lang #187:
 
-- **Host-owned main thread, `vex_start` (V-616).** On Android the `Activity` owns the main thread: a library entry `void vex_start(void)` must initialise the runtime with the calling thread's stack base, run `main` and return, leaving the loop to `vex_poll` ([platform contract](platform-contract.md)). Needed with V-400 and V-616.
+- **Host-owned main thread, `vex_start` (V-616).** On both platforms the host owns the main thread: a library entry `void vex_start(void)` must initialise the runtime with the calling thread's stack base, run `main` and return, leaving the loop to `vex_poll` ([platform contract](platform-contract.md)). Needed with V-400 and V-616.
 - **`vex_wake_fd` (V-617).** A descriptor that becomes readable when `vex_poll` has work from another thread, so hosts sleep until there is work instead of polling every 10 ms ([event model](events.md)). Needed for 1.0.
 - **`vex_poll` inside a task (V-618).** It returns 0 and runs nothing; it should stop with a runtime error naming the cause, so `app` called from `async fn main()` fails at once.
 - **`Future.isDone` (V-618).** So the router stores a handler's future only while it runs, without wrapping every action.
