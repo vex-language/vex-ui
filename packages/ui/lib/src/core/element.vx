@@ -19,6 +19,8 @@ internal struct Element {
     internal children: [Element] = []
     /// Whether the element is still in the tree.
     internal mounted = true
+    /// Whether the effect of [view], if it has one, has run its appearance.
+    internal appeared = false
     /// Whether the element waits to be rebuilt because a state it read
     /// changed.
     internal dirty = false
@@ -196,6 +198,7 @@ extension Reconciler {
         let depth = if let parent { parent.depth + 1 } else { 0 }
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
         ops.push(.create(element))
+        queueAppear(element)
         reactive.tracking(element) {
             if let r = view as? Reading {
                 r.read()
@@ -219,6 +222,7 @@ extension Reconciler {
         if !(view is Primitive) {
             element.carryState(old)
         }
+        queueChange(element, old)
         reactive.tracking(element) {
             if let r = view as? Reading {
                 r.read()
@@ -227,14 +231,18 @@ extension Reconciler {
         }
     }
 
-    /// Marks [element] and its subtree as gone, children first, and cancels
-    /// their tasks. The caller records the one [TreeOp.remove] for the
-    /// subtree.
+    /// Marks [element] and its subtree as gone, children first, cancels
+    /// their tasks and queues their disappearance. The caller records the
+    /// one [TreeOp.remove] for the subtree.
+    ///
+    /// Tasks are cancelled here, before anything they use is released, so
+    /// their `defer` blocks still see the element's state.
     internal fn unmount(element: Element) {
         for c in element.children {
             unmount(c)
         }
         element.cancelTasks()
         element.mounted = false
+        queueDisappear(element)
     }
 }

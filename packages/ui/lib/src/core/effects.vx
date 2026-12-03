@@ -1,0 +1,210 @@
+/// A primitive that wraps one view and runs work when its element appears,
+/// disappears or is updated, after the frame that made the change is
+/// committed.
+///
+/// It has no native view and no layout of its own: its content takes part in
+/// its parent's layout as if written there.
+internal interface Effect: Primitive, Parent {
+    /// The view the effect is attached to.
+    get content -> View
+
+    /// Runs once, after the commit of the frame in which [element] was
+    /// mounted.
+    fn appear(element: Element) {}
+
+    /// Runs once, after the commit of the frame in which [element] was
+    /// unmounted, when it had appeared.
+    fn disappear(element: Element) {}
+
+    /// Returns whether replacing [old] with this view calls for [change].
+    fn changed(old: View) -> bool => false
+
+    /// Runs after the commit of a frame in which this view replaced [old]
+    /// and [changed] returned true.
+    fn change(old: View, element: Element) {}
+
+    fn childViews() -> [View] => [content]
+}
+
+/// A view that runs [action] when it appears.
+struct AppearEffect: Effect {
+    content: View
+    action: fn()
+
+    fn appear(element: Element) {
+        action()
+    }
+}
+
+/// A view that runs [action] when it disappears.
+struct DisappearEffect: Effect {
+    content: View
+    action: fn()
+
+    fn disappear(element: Element) {
+        action()
+    }
+}
+
+/// A view that starts [action] as a task when it appears; the task is
+/// cancelled when the view disappears.
+struct TaskEffect: Effect {
+    content: View
+    action: async fn()
+
+    fn appear(element: Element) {
+        element.start(action)
+    }
+}
+
+/// A view that starts [action] as a task when it appears and starts it again,
+/// after cancelling the running one, whenever [value] changes.
+struct ValueTaskEffect<T: Equatable>: Effect {
+    content: View
+    value: T
+    action: async fn()
+
+    fn appear(element: Element) {
+        element.start(action)
+    }
+
+    fn changed(old: View) -> bool {
+        guard let o = old as? ValueTaskEffect<T> else {
+            return false
+        }
+        return o.value != value
+    }
+
+    fn change(old: View, element: Element) {
+        element.cancelTasks()
+        element.start(action)
+    }
+}
+
+/// A view that runs [action] with the old and the new value whenever [value]
+/// changes, and once when it appears if [initial].
+struct ChangeEffect<T: Equatable>: Effect {
+    content: View
+    value: T
+    initial: bool
+    action: fn(T, T)
+
+    fn appear(element: Element) {
+        if initial {
+            action(value, value)
+        }
+    }
+
+    fn changed(old: View) -> bool {
+        guard let o = old as? ChangeEffect<T> else {
+            return false
+        }
+        return o.value != value
+    }
+
+    fn change(old: View, element: Element) {
+        if let o = old as? ChangeEffect<T> {
+            action(o.value, value)
+        }
+    }
+}
+
+pub extension View {
+    /// Returns this view running [action] after the frame in which it first
+    /// appears is on screen.
+    fn onAppear(action: fn()) -> View => AppearEffect(content: self, action: action)
+
+    /// Returns this view running [action] after the frame in which it is
+    /// removed, if it had appeared.
+    fn onDisappear(action: fn()) -> View => DisappearEffect(content: self, action: action)
+
+    /// Returns this view starting [action] as a task when it appears and
+    /// cancelling the task when it disappears.
+    ///
+    /// Cancelling stops the task at its next `await` and runs its `defer`
+    /// blocks; work that never waits runs to its end.
+    fn task(action: async fn()) -> View => TaskEffect(content: self, action: action)
+
+    /// Returns this view starting [action] as a task when it appears, and
+    /// again, after cancelling the running task, after each frame in which
+    /// [value] changed.
+    fn taskFor<T: Equatable>(value: T, action: async fn()) -> View =>
+        ValueTaskEffect(content: self, value: value, action: action)
+
+    /// Returns this view calling [action] with the old and the new value
+    /// after each frame in which [of] changed, compared with `==`.
+    ///
+    /// It isn't called when the view appears, unless [initial] is true; then
+    /// it is called once with the first value as both.
+    fn onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T)) -> View =>
+        ChangeEffect(content: self, value: of, initial: initial, action: action)
+}
+
+/// An update of an element whose effect asked to run after the commit.
+struct PendingChange {
+    element: Element
+    old: View
+    new: Effect
+}
+
+/// The elements with an effect mounted since the effects last ran, in tree
+/// order.
+var appearing: [Element] = []
+
+/// The elements with an effect unmounted since the effects last ran,
+/// children first.
+var disappearing: [Element] = []
+
+/// The updates whose effects run after the commit, in tree order.
+var changes: [PendingChange] = []
+
+/// Queues [element]'s effect, if it has one, to appear after the commit.
+fn queueAppear(element: Element) {
+    if element.view is Effect {
+        appearing.push(element)
+    }
+}
+
+/// Queues [element]'s effect to run when replacing [old] changed what it
+/// watches.
+fn queueChange(element: Element, old: View) {
+    if let e = element.view as? Effect, e.changed(old) {
+        changes.push(PendingChange(element: element, old: old, new: e))
+    }
+}
+
+/// Queues [element]'s effect, if it has appeared, to disappear after the
+/// commit.
+fn queueDisappear(element: Element) {
+    if element.appeared && element.view is Effect {
+        disappearing.push(element)
+    }
+}
+
+/// Runs the effects queued since the last call: disappearances children
+/// first, then changes and appearances in tree order.
+///
+/// An element mounted and unmounted before this runs neither appears nor
+/// disappears. State written here rebuilds in the next frame.
+internal fn runEffects() {
+    let gone = disappearing
+    let changed = changes
+    let came = appearing
+    disappearing = []
+    changes = []
+    appearing = []
+    for e in gone {
+        (e.view as? Effect)?.disappear(e)
+    }
+    for c in changed {
+        if c.element.mounted && c.element.appeared {
+            c.new.change(c.old, c.element)
+        }
+    }
+    for e in came {
+        if e.mounted {
+            e.appeared = true
+            (e.view as? Effect)?.appear(e)
+        }
+    }
+}
