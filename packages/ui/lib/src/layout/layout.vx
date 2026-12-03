@@ -190,6 +190,12 @@ internal struct LayoutNode: LayoutChild {
         return parent == nil || isFixed
     }
 
+    /// Makes the next pass send this node's frame even when it is unchanged, for a native view made again.
+    internal fn resendFrame() {
+        hostFrame = Rect.make(x: -1, y: -1, width: -1, height: -1)
+        markDirty()
+    }
+
     /// Replaces the children with [nodes] and marks this node dirty.
     internal fn replaceChildren(nodes: [LayoutNode]) {
         for c in children { c.parent = nil }

@@ -21,7 +21,7 @@ Pure Vex code (layout maths, the diff, keyed matching, the scheduler, formatting
 
 ## View tests on the headless backend
 
-The headless backend (U-216) applies patch operations to an in-memory tree of nodes with the same properties a native view has, uses fixed text metrics (U-213), and prints the tree. The view tester (U-217) drives it:
+The headless backend (U-216) applies patch operations to an in-memory tree of nodes with the same properties a native view has, uses fixed text metrics (U-213), and prints the tree. Each node links its children, so an insert or move takes constant time; `HeadlessNode.children` is a read-only list built from those links when read. The view tester (U-217) drives it:
 
 ```swift
 import "package:ui"
@@ -78,7 +78,7 @@ Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
 
 A change that makes a benchmark more than 10 per cent worse says why in its pull request.
 
-`tools/bench.sh` builds the core benchmarks in `packages/ui/bench` as a release program and prints the median of several runs of each, in milliseconds; `tools/bench.sh --debug` builds them for a profiler. They are not part of `tools/check.sh` until CI keeps their baselines.
+`tools/bench.sh` runs the core benchmarks in `packages/ui/bench` with `vex run`, as a release program, and prints the median of several runs of each, in milliseconds; `tools/bench.sh --debug` builds them for a profiler. `tools/check.sh` type-checks them with the package, but doesn't run them until CI keeps their baselines.
 
 ## Running the tests
 

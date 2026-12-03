@@ -33,6 +33,11 @@ if [ -f "$pkg/runtime/ops.def" ]; then
 	}
 fi
 
+# Type checks of the package's library, tests and benchmarks, which no test
+# builds.
+step check
+"$vex" check $pkg || failed="$failed check"
+
 # Vex tests: every project under the root, such as packages/ui and the
 # examples, and in each every module with tests in test/ or beside it.
 step "test"

@@ -11,7 +11,7 @@ extern type PatchReader as "vxui_reader" release "vxui_reader_free"
 extern type IdTable as "vxui_ids" release "vxui_ids_delete"
 
 /// A colour in extended sRGB, replaced by [semantic] when that isn't 0.
-extern struct PatchColor {
+internal extern struct PatchColor {
     r: float32
     g: float32
     b: float32
@@ -162,7 +162,7 @@ internal extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool
 /// Appends a set of the string property [prop] of [id].
 internal extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
 /// Appends a set of the colour property [prop] of [id].
-extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
+internal extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
 extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
 /// Appends a set of the enumerated property [prop] of [id] to case [c].
@@ -238,6 +238,8 @@ internal extern fn vxui_set_environment_handler(handler: fn(NativeEnvironment, s
 internal extern fn vxui_set_event_sink(sink: fn(NativeEvent, string?))
 /// Registers the closure that unmounts everything before the backend is released.
 internal extern fn vxui_set_shutdown_handler(handler: fn())
+/// Returns a bit, 1 shifted by the kind's number, for each native kind that sends events of [kind].
+extern fn vxui_event_kinds(kind: uint16) -> uint32
 /// Measures [len] bytes of UTF-8 [text] through the backend.
 extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int) -> NativeTextMetrics
 /// Measures a control of [kind] described by a patch buffer of [len] bytes at [props] holding set records with id 0.
