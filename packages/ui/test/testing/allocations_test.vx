@@ -84,3 +84,38 @@ test "one row's state allocates the same for any number of rows" {
     }
     expect(counts[0] == counts[1])
 }
+
+/// The latest views and states made by [made].
+var keptViews: [ui.View] = []
+var keptStates: [ui.State<int>] = []
+
+/// Returns the objects allocated by [make], run 100 times into space kept
+/// from an earlier run.
+fn made(make: fn(int)) -> int {
+    for i in 0..100 {
+        make(i)
+    }
+    let before = runtime.stats()
+    for i in 0..100 {
+        make(i)
+    }
+    return runtime.stats().since(before).allocations
+}
+
+test "a creation site adds no allocation to a view or a state" {
+    keptViews = [for i in 0..100 ui.EmptyView()]
+    keptStates = [for i in 0..100 ui.State(0)]
+    // Each site is one object made when compiling, shared by every creation.
+    let texts = [for i in 0..2 ui.Text("a")]
+    guard let a = texts[0].origin, let b = texts[1].origin else {
+        expect(false, "texts record their site")
+        return
+    }
+    expect(a === b)
+    let withSite = made { keptViews[it] = ui.Text("a") }
+    let without = made { keptViews[it] = ui.Text("a", origin: nil) }
+    expect(withSite == without)
+    expect(withSite == 100)
+    expect(made { keptViews[it] = ui.Column { ui.Text("a") } } == made { keptViews[it] = ui.Column(children: [ui.Text("a", origin: nil)], origin: nil) })
+    expect(made { keptStates[it] = ui.State(0) } == made { keptStates[it] = ui.State(0, origin: a) })
+}

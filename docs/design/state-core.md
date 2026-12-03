@@ -116,10 +116,10 @@ A `State` field is the view's own state: it is listed by `fields()`, so on every
 Each state's storage remembers the element that mounted it. A view mounted with another element's state in a `State` field stops the program, and so does an update that hands a child another element's state:
 
 ```
-Stepper holds state field 1 of Screen in a State<int> field (its state field 1); pass it to Stepper as a Binding<int>, not a State<int>
+Stepper holds state field 1 of Screen (created at lib/screen.vx:5:13) in a State<int> field (its state field 1); pass it to Stepper as a Binding<int>, not a State<int>
 ```
 
-`fields()` lists values without their names, so the message names the fields by their position among the view's state fields. The check is meant for debug builds only (see [errors](errors.md)), but it runs in every build until the language can tell them apart (below).
+`fields()` lists values without their names, so the message names the fields by their position among the view's state fields, and the state by the line that created it, which a `State` records in an internal field defaulting to `#callerLocation`. The check is meant for debug builds only (see [errors](errors.md)), but it runs in every build until the language can tell them apart (below).
 
 ## From a write to the screen
 

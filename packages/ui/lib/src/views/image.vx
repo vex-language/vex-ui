@@ -8,14 +8,16 @@ import "../render"
 /// An asset takes its own size. An image from the network takes the size it
 /// is offered, since its own isn't known before it loads; give it one with
 /// [View.frame].
-pub struct Image: core.Primitive, render.NativePrimitive {
+pub struct Image: core.Primitive, core.Located, render.NativePrimitive {
     /// The name of the asset shown.
     pub name: string
     /// The address of the image loaded, for [Image.url].
     address: string? = nil
+    /// Where the image was created, or nil for [Image.url].
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns an image loaded from [url].
-    pub static fn url(url: string) -> Image => Image(name: "", address: url)
+    pub static fn url(url: string) -> Image => Image(name: "", address: url, origin: nil)
 
     get nativeKind -> render.NativeKind => .image
 
