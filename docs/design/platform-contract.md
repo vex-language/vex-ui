@@ -10,7 +10,7 @@ What every backend (headless, iOS, Android, and any added later) provides, and w
 |---|---|---|
 | Core (`package:ui`) | Vex | Views, elements, state, the diff, layout, the id allocator, every decision |
 | Runtime (`runtime/`) | C | The patch buffer and its encoder, the shared decoder, `vxui.h`, forwarding between backend and core |
-| Backend | C or Vex (headless), Objective-C (iOS), Kotlin and a C half for JNI (Android) | The native views, the id table, measuring with the platform's own text layout, reporting the environment and events |
+| Backend | Vex on the shared C decoder (headless), Objective-C (iOS), Kotlin and a C half for JNI (Android) | The native views, the id table, measuring with the platform's own text layout, reporting the environment and events |
 | Host | Objective-C (iOS), Kotlin (Android), the view tester (headless) | The process, the main thread and its run loop, starting the core, frame callbacks |
 
 A backend is a translator: patch records in, native views out; native callbacks in, event records out. It holds no app state and decides nothing about layout.
@@ -143,7 +143,7 @@ Layout runs in Vex before the buffer is committed (U-105, Flush order), and asks
 - **Native controls.** **Proposal:** controls are measured by description, not on the live view. `measure_control` takes the kind, the encoded `set` records of that kind's size-affecting properties (those marked "affects layout" in `ops.def`), and a proposal in which a negative length means no proposal on that axis (layout's `nil`). The backend applies them to a sizing instance it keeps per kind, off screen, and measures it. A `PlatformView` is measured the same way through its factory.
 - Answers are in points or dp, finite and not negative. The core caches them (layout, section 3), so a backend never caches measurements itself.
 
-The layout doc measures controls "on the native view itself, which already exists because patches are applied before layout". That would need two commits per frame, structure and then frames, and a second crossing on Android. Measuring by description keeps one commit, measures a control that was created in the same frame, and gives the same answer for every instance with the same properties, which the cache wants anyway. `Measurer.control(node:proposal:)` in the layout doc becomes `control(kind:props:proposal:)`.
+Measuring the live view instead would need two commits per frame, structure and then frames, and a second crossing on Android. Measuring by description keeps one commit, measures a control that was created in the same frame, and gives the same answer for every instance with the same properties, which the cache wants anyway. The layout doc's `Measurer.control(kind:props:proposal:)` is this call.
 
 ### Environment
 
@@ -155,7 +155,7 @@ The backend reports a `vxui_environment` and the locale (a BCP 47 tag) in `vxui_
 
 ### Events
 
-The backend turns each native callback it was asked for (`event` records switch them on and off) into a `vxui_event` and calls `vxui_send_event`, with the text when the event carries one. The record replaces the sink's `(int, int, float, string?)` of U-105, which had no room for locations, phases, velocities or selections; the meaning of each field per kind is the event model's (U-107).
+The backend turns each native callback it was asked for (`event` records switch them on and off) into a `vxui_event` and calls `vxui_send_event`, with the text when the event carries one. The record is the event sink's parameter (U-105), with room for locations, phases, velocities and selections; the meaning of each field per kind is the event model's (U-107).
 
 - Only events for views whose kind lists that event in `ops.def`, and only while switched on. Window and app events (back, lifecycle, keyboard) use id 0.
 - Never during `apply`, `measure_text` or `measure_control`; an event that arrives while the core runs a frame is queued by the core and delivered after the commit, in order.
@@ -182,7 +182,7 @@ The backend turns each native callback it was asked for (`event` records switch 
 - Values arrive decoded as platform objects (`NSNumber`, `NSString`, `UIColor`, `NSData`; `Long`, `Double`, `String`, colour ints, `ByteArray`). The host object's `emit(name, value)` sends a `platform` event for that view; it may be called only on the main thread.
 - The headless backend needs no factory: it records the kind and the properties and prints them, and tests emit platform events through the view tester.
 - An unknown factory name at `create` stops debug builds; in release builds the backend creates an empty container in its place and the core reports it to the app's error handler (U-111, `errors.md`).
-- The view-model doc gives factories "functions to update it and to measure it"; U-105 lists create, set, event and destroy. The contract has both: measure is a factory operation, and events go through the host object.
+- The operations are create, set, event and destroy, plus measure, as the view-model doc and U-105 list them; events go through the host object.
 
 ### Detach, attach and teardown
 
@@ -212,9 +212,9 @@ The backend turns each native callback it was asked for (`event` records switch 
 
 ### Headless
 
-**Proposal:** the native tree, the printing, the fixed metrics (layout, section 3) and the queries the view tester needs are written in Vex, on top of the shared C decoder. Its `vxui_backend` is a C shim that forwards to Vex closures, so it goes through the same `vxui_attach`, `apply` and measuring calls as the others, and the decoder that iOS uses runs in every `vex test`. U-105 described headless as C with a C array; keeping the tree in Vex lets the tester find, read and print nodes directly instead of through a second query API.
+**Proposal:** the native tree, the printing, the fixed metrics (layout, section 3) and the queries the view tester needs are written in Vex, on top of the shared C decoder. Its `vxui_backend` is a C shim that forwards to Vex closures, so it goes through the same `vxui_attach`, `apply` and measuring calls as the others, and the decoder that iOS uses runs in every `vex test`. Keeping the tree in Vex lets the tester find, read and print nodes directly instead of through a second query API.
 
-It prints native kinds and their properties (`label "Buy milk" 16,63 64x20`), the form the contract tests compare. The layout doc's sample prints `Text`, a view name the backend can't know; the view tester can add view names from the element tree, but the backend's dump uses kinds.
+Its printout gives each native view's kind, the view type that produced it, its properties and its frame (`label (Text) "Buy milk" 16,63 64x20`), the view type coming from the element tree. Contract tests replay patch streams with no views, so their dumps leave the view type out (`label "Buy milk" 16,63 64x20`).
 
 ### iOS
 
@@ -228,7 +228,7 @@ It prints native kinds and their properties (`label "Buy milk" 16,63 64x20`), th
 
 - Kotlin in `platform/android/` for views, decoding and events; a C half for JNI. **One JNI crossing per frame:** the `Choreographer` callback calls `nativeFrame(time)`, the frame runs, and the call returns the length of the patch buffer, which Kotlin then decodes from a direct `ByteBuffer` over the C buffer (little-endian), so applying costs no call back into Kotlin. When the buffer grows, C hands Kotlin a new `ByteBuffer` once, before the return.
 - Other crossings: one per event (`nativeEvent`), one per frame request, one per uncached text or control measurement. Text crosses as UTF-8 bytes in a scratch area of the same `ByteBuffer` and is decoded with `Charsets.UTF_8`, since JNI's `NewStringUTF` takes modified UTF-8 and mangles emoji.
-- The id table is an array of `View?` indexed by the id's index, faster than U-105's `SparseArray` for dense ids.
+- The id table is an array of `View?` indexed by the id's index, faster than a `SparseArray` for dense ids.
 - `JNIEnv` is cached for the main thread and method ids once at start-up; the only global references are the host object and the buffer.
 - Frames arrive in dp; the backend multiplies by the density and rounds, which is exact because layout put the edges on the pixel grid.
 - Environment from `WindowInsetsCompat` (system bars, cutouts, IME), `Configuration` (`uiMode`, `fontScale`, locales, layout direction) and the `Activity` lifecycle; the back button through `OnBackPressedDispatcher`.
