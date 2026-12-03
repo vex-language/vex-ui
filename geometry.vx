@@ -1,0 +1,171 @@
+import "vex:math"
+
+/// A width and a height, in points.
+pub struct Size: Equatable {
+    /// The extent along the horizontal axis.
+    pub width: float
+    /// The extent along the vertical axis.
+    pub height: float
+
+    /// Returns the extent along [axis].
+    fn length(axis: Axis) -> float => match axis {
+        horizontal => width
+        vertical => height
+    }
+
+    /// Returns a size with [main] along [axis] and [cross] along the other axis.
+    static fn make(axis: Axis, main: float, cross: float) -> Size => match axis {
+        horizontal => Size(width: main, height: cross)
+        vertical => Size(width: cross, height: main)
+    }
+}
+
+/// A position, in points, with `x` growing towards the trailing edge in layout code and towards the right in physical frames.
+pub struct Point: Equatable {
+    /// The horizontal position.
+    pub x: float
+    /// The vertical position, growing downwards.
+    pub y: float
+}
+
+/// A rectangle given by its top-leading corner and its size.
+pub struct Rect: Equatable {
+    /// The top-leading corner.
+    pub origin: Point
+    /// The width and height.
+    pub size: Size
+
+    /// Returns the rectangle at [x], [y] with the size [width] by [height].
+    pub static fn make(x: float, y: float, width: float, height: float) -> Rect =>
+        Rect(origin: Point(x: x, y: y), size: Size(width: width, height: height))
+}
+
+/// Distances inset from each edge of a rectangle, leading and trailing rather than left and right.
+pub struct EdgeInsets: Equatable {
+    /// The inset from the top edge.
+    pub top: float = 0
+    /// The inset from the leading edge.
+    pub leading: float = 0
+    /// The inset from the bottom edge.
+    pub bottom: float = 0
+    /// The inset from the trailing edge.
+    pub trailing: float = 0
+
+    /// The sum of the leading and trailing insets.
+    pub get horizontal -> float => leading + trailing
+
+    /// The sum of the top and bottom insets.
+    pub get vertical -> float => top + bottom
+}
+
+/// One edge of a rectangle.
+pub enum Edge {
+    top
+    leading
+    bottom
+    trailing
+}
+
+/// A choice of one or both axes.
+pub enum Axes {
+    horizontal
+    vertical
+    both
+
+    /// Whether the horizontal axis is included.
+    pub get includesHorizontal -> bool => self != .vertical
+
+    /// Whether the vertical axis is included.
+    pub get includesVertical -> bool => self != .horizontal
+}
+
+/// One axis, the main axis of a row or a column.
+enum Axis {
+    horizontal
+    vertical
+
+    /// The axis at right angles to this one.
+    get cross -> Axis => match self {
+        horizontal => .vertical
+        vertical => .horizontal
+    }
+}
+
+/// Where a child sits along the horizontal axis of the space it is given.
+pub enum HorizontalAlignment {
+    leading
+    center
+    trailing
+}
+
+/// Where a child sits along the vertical axis of the space it is given.
+pub enum VerticalAlignment {
+    top
+    center
+    bottom
+    firstBaseline
+    lastBaseline
+}
+
+/// Where a child sits on both axes of the space it is given.
+pub enum Alignment {
+    topLeading
+    top
+    topTrailing
+    leading
+    center
+    trailing
+    bottomLeading
+    bottom
+    bottomTrailing
+
+    /// The horizontal part of this alignment.
+    pub get horizontal -> HorizontalAlignment => match self {
+        topLeading || leading || bottomLeading => .leading
+        top || center || bottom => .center
+        topTrailing || trailing || bottomTrailing => .trailing
+    }
+
+    /// The vertical part of this alignment.
+    pub get vertical -> VerticalAlignment => match self {
+        topLeading || top || topTrailing => .top
+        leading || center || trailing => .center
+        bottomLeading || bottom || bottomTrailing => .bottom
+    }
+}
+
+/// The direction in which leading-to-trailing runs.
+pub enum LayoutDirection {
+    leftToRight
+    rightToLeft
+}
+
+/// How content with a fixed aspect ratio meets the space offered: inside it, or covering it.
+pub enum ContentMode {
+    fit
+    fill
+}
+
+/// Returns the offset that puts a length [free] shorter than its space at [alignment].
+fn horizontalOffset(alignment: HorizontalAlignment, free: float) -> float => match alignment {
+    leading => 0.0
+    center => free / 2.0
+    trailing => free
+}
+
+/// Returns the offset that puts a length [free] shorter than its space at [alignment]; baselines align to the top.
+fn verticalOffset(alignment: VerticalAlignment, free: float) -> float => match alignment {
+    top || firstBaseline || lastBaseline => 0.0
+    center => free / 2.0
+    bottom => free
+}
+
+/// Returns the physical `x` of a child at leading-based [x], [width] wide, in a parent [parentWidth] wide.
+fn physicalX(x: float, width: float, parentWidth: float, direction: LayoutDirection) -> float =>
+    match direction {
+        leftToRight => x
+        rightToLeft => parentWidth - x - width
+    }
+
+/// Returns [value] rounded to the nearest edge of a pixel grid of [scale] pixels per point.
+fn snap(value: float, scale: float) -> float => math.floor(value * scale + 0.5) / scale
