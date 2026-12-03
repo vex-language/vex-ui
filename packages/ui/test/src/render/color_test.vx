@@ -1,0 +1,15 @@
+test "a hex value gives the components" {
+    let c = Color.hex(0xFF8000)
+    expect(c.red == 1.0)
+    expect(c.green == 128.0 / 255.0)
+    expect(c.blue == 0.0)
+    expect(c.alpha == 1.0)
+}
+
+test "semantic colours are resolved by the platform" {
+    expect(patchColor(Color.primary).semantic == SemanticColor.label.rawValue)
+    expect(patchColor(Color.warning).semantic == SemanticColor.warning.rawValue)
+    expect(patchColor(Color(red: 1, green: 0, blue: 0)).semantic == 0)
+    expect(Color.primary != Color.secondary)
+    expect(Color.black == Color(red: 0, green: 0, blue: 0))
+}

@@ -29,13 +29,15 @@ pub struct Button: core.Primitive, core.Parent, render.NativePrimitive, render.H
         if title != "" {
             props[.text] = .stringValue(title)
         }
+        render.addFont(props, leaf)
         return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
     }
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let resized = render.patchStyle(leaf)
         let before = if let old { (old as? Button)?.title ?? "" } else { "" }
         if before == title {
-            return false
+            return resized
         }
         render.vxui_set_string(leaf.out, leaf.id, .text, title)
         return true

@@ -118,6 +118,8 @@ VXUI_PROP(url, 9, string, IMAGE, 1, "", 0x10001)
 VXUI_PROP(textSerial, 10, int, TEXT_FIELD, 0, "0", 0x10001)
 // The selection of a field, as UTF-8 offsets; equal ends place the cursor.
 VXUI_PROP(selection, 11, range, TEXT_FIELD, 0, "0,0", 0x10001)
+// The size of the font of text, in points or dp, text scale applied.
+VXUI_PROP(fontSize, 12, float, LABEL | BUTTON | TEXT_FIELD, 1, "16", 0x10001)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -155,6 +157,18 @@ VXUI_COLOR(secondaryLabel, 2, 0x10000)
 VXUI_COLOR(background, 3, 0x10000)
 // The app's accent colour.
 VXUI_COLOR(accent, 4, 0x10000)
+// The colour of placeholder text and disabled content.
+VXUI_COLOR(tertiaryLabel, 5, 0x10001)
+// The colour of cards, grouped rows and sheets over the background.
+VXUI_COLOR(surface, 6, 0x10001)
+// The colour of dividers and hairline borders.
+VXUI_COLOR(separator, 7, 0x10001)
+// The colour of errors and destructive actions.
+VXUI_COLOR(error, 8, 0x10001)
+// The colour of confirmations and completed states.
+VXUI_COLOR(success, 9, 0x10001)
+// The colour of states that need attention but aren't errors.
+VXUI_COLOR(warning, 10, 0x10001)
 
 #undef VXUI_VERSION
 #undef VXUI_OP

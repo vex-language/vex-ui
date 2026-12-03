@@ -9,12 +9,13 @@ pub struct Text: core.Primitive, render.NativePrimitive {
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.TextLayout(text: content, cache: leaf.text)
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.TextLayout(text: content, font: leaf.style.font, cache: leaf.text)
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let resized = render.patchStyle(leaf)
         let before = if let old { (old as? Text)?.content ?? "" } else { "" }
         if before == content {
-            return false
+            return resized
         }
         render.vxui_set_string(leaf.out, leaf.id, .text, content)
         return true
