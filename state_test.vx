@@ -1,3 +1,4 @@
+import "vex:os"
 import "vex:time"
 
 /// A composed view with local state for tests.
@@ -494,6 +495,10 @@ fn owns<T>(element: Element, state: State<T>) -> bool {
 }
 
 test "a state belongs to the element that mounted it" {
+    // Ownership is recorded in debug builds only.
+    guard os.isDebug else {
+        return
+    }
     let r = Reconciler()
     let root = r.mountRoot(Holder())
     let counter = find(root, "Counter")[0]
@@ -507,6 +512,10 @@ test "a state belongs to the element that mounted it" {
 }
 
 test "a state passed as a binding stays with its owner" {
+    // Ownership is recorded in debug builds only.
+    guard os.isDebug else {
+        return
+    }
     let r = Reconciler()
     let root = r.mountRoot(Settings())
     if let settings = root.view as? Settings {
@@ -525,5 +534,5 @@ test "another view's state in a State field is reported by both views" {
     let user = Element(view: taker, typeId: taker.runtimeType)
     expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
     expect(giver.count.claim(root) == nil)
-    expect(owns(root, giver.count))
+    expect(owns(root, giver.count) == os.isDebug)
 }
