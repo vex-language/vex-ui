@@ -36,6 +36,8 @@ int vxui_ios_main(int argc, char *argv[]);
 // Returns how many times the host has called vex_poll, so tests can tell an
 // idle app from one that keeps waking.
 uint64_t vxui_ios_pump_count(void);
+// Returns the environment the host reported last.
+vxui_environment vxui_ios_environment(void);
 
 // Returns the backend, with [root] as the view of id 0.
 const vxui_backend *vxui_ios_backend(UIView *root);
