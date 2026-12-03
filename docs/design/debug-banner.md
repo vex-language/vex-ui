@@ -222,7 +222,7 @@ struct TitleBar: View {
 ```
 
 - **Title bar.** A composed view in the template, not framework API: the native navigation bar comes with navigation (U-602). It sits on the window's system background, as an iOS bar does at the top of its content, so it looks right in light and dark.
-- **Title.** The app's display name, `{{Name}}`, as in Info.plist's `CFBundleDisplayName`. The mockup's "Vex Demo Home" reads as the name followed by "Home"; **open question** for the reviewer: `{{Name}}` alone (proposed, matches the display name under the icon) or `{{Name}} Home`.
+- **Title.** The app's display name, `{{Name}}`, alone, as in Info.plist's `CFBundleDisplayName` and under the app's icon.
 - **Centred message.** Wrapped text is aligned to the leading edge until text alignment arrives (U-502), so the two lines are two texts in a centred column. Alternative: add `Text.alignment` now as a third primitive; not proposed, to keep this minimal.
 - **The button.** Background and corner radius fold into the native button, which `fill` and `frame` make exactly 56 points square, so the whole circle takes the tap and VoiceOver reads it as a button. The accent colour is the asset catalogue's `AccentColor` (empty, so the system blue), resolved by the platform in light and dark; white on it reads in both.
 - **Files.** `lib/screens/home.vx.tmpl` (the screen and `TitleBar`), `lib/app.vx.tmpl` (unchanged but for the prefix), `test/main_test.vx.tmpl` and `integration_test/app_test.vx.tmpl` (the count starts at `0`; tapping `+` shows `1`, then `2`). The native files, icons and `package.toml.tmpl` are untouched.
