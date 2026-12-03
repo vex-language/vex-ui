@@ -78,11 +78,34 @@ static void drive_run_loop(void) {
     pump();
 }
 
+// The keyboard's overlap with the root view, from its last notification.
+static double keyboard;
+// The environment and locale reported last.
+static vxui_environment reported;
+static NSString *reported_locale;
+
+// Returns the text scale for [t]: how much the user's text size scales the
+// default 16-point text.
+static double text_scale(UITraitCollection *t) {
+    return [[UIFontMetrics defaultMetrics] scaledValueForValue:16 compatibleWithTraitCollection:t] / 16;
+}
+
+static uint32_t flags(void) {
+    uint32_t f = 0;
+    if (UIAccessibilityIsReduceMotionEnabled()) f |= VXUI_ENV_REDUCE_MOTION;
+    if (UIAccessibilityIsBoldTextEnabled()) f |= VXUI_ENV_BOLD_TEXT;
+    if (UIAccessibilityIsReduceTransparencyEnabled()) f |= VXUI_ENV_REDUCE_TRANSPARENCY;
+    if (UIAccessibilityShouldDifferentiateWithoutColor()) f |= VXUI_ENV_DIFFERENTIATE;
+    return f;
+}
+
 // Returns the environment of the window whose root view is [v], at [size].
 static vxui_environment environment_of(UIView *v, CGSize size) {
     UITraitCollection *t = v.traitCollection;
     UIEdgeInsets safe = v.safeAreaInsets;
-    vxui_environment e = {0};
+    vxui_environment e;
+    // Zeroed whole, padding included, so environments compare with memcmp.
+    memset(&e, 0, sizeof e);
     e.width = size.width;
     e.height = size.height;
     e.scale = t.displayScale > 0 ? t.displayScale : 1;
@@ -90,15 +113,22 @@ static vxui_environment environment_of(UIView *v, CGSize size) {
     e.safe_left = safe.left;
     e.safe_bottom = safe.bottom;
     e.safe_right = safe.right;
-    e.text_scale = 1;
+    e.keyboard = keyboard;
+    e.text_scale = text_scale(t);
     e.color_scheme = t.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0;
+    e.contrast = t.accessibilityContrast == UIAccessibilityContrastHigh ? 1 : 0;
     e.direction = v.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ? 1 : 0;
     e.phase = phase;
+    e.flags = flags();
     return e;
 }
 
-static const char *locale(void) {
-    return (NSLocale.preferredLanguages.firstObject ?: @"en").UTF8String;
+static NSString *locale(void) {
+    return NSLocale.preferredLanguages.firstObject ?: @"en";
+}
+
+vxui_environment vxui_ios_environment(void) {
+    return reported;
 }
 
 // The root view controller: its view is the backend's root, id 0, filling
@@ -112,25 +142,81 @@ static const char *locale(void) {
     self.view = [VXUIContainerView new];
 }
 
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    NSArray<UITrait> *traits = @[
+        UITraitUserInterfaceStyle.class, UITraitPreferredContentSizeCategory.class, UITraitAccessibilityContrast.class,
+        UITraitLayoutDirection.class, UITraitDisplayScale.class
+    ];
+    [self registerForTraitChanges:traits withAction:@selector(report)];
+    NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
+    [c addObserver:self
+          selector:@selector(keyboardWillChange:)
+              name:UIKeyboardWillChangeFrameNotification
+            object:nil];
+    NSArray<NSNotificationName> *names = @[
+        NSCurrentLocaleDidChangeNotification, UIAccessibilityReduceMotionStatusDidChangeNotification,
+        UIAccessibilityBoldTextStatusDidChangeNotification, UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+        UIAccessibilityShouldDifferentiateWithoutColorDidChangeNotification
+    ];
+    for (NSNotificationName name in names) [c addObserver:self selector:@selector(report) name:name object:nil];
+}
+
 - (void)viewIsAppearing:(BOOL)animated {
     [super viewIsAppearing:animated];
     if (self.attached) return;
     self.attached = YES;
-    vxui_environment env = environment_of(self.view, self.view.bounds.size);
-    vxui_attach(vxui_ios_backend(self.view), &env, locale());
+    reported = environment_of(self.view, self.view.bounds.size);
+    reported_locale = locale();
+    vxui_attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
     // The first frame's effects may have started tasks.
     pump();
 }
 
-- (void)report {
+// Reports the environment at [size] when it or the locale changed.
+- (void)reportAt:(CGSize)size {
     if (!self.attached) return;
-    vxui_environment env = environment_of(self.view, self.view.bounds.size);
-    vxui_environment_changed(&env, locale());
+    vxui_environment env = environment_of(self.view, size);
+    NSString *l = locale();
+    if (memcmp(&env, &reported, sizeof env) == 0 && [l isEqualToString:reported_locale]) return;
+    reported = env;
+    reported_locale = l;
+    vxui_environment_changed(&reported, l.UTF8String);
     pump();
+}
+
+- (void)report {
+    [self reportAt:self.view.bounds.size];
 }
 
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
+    [self report];
+}
+
+// Sends the keyboard event with the system's duration and curve, then the
+// environment holding the new overlap, so the layout that follows can move
+// with the keyboard.
+- (void)keyboardWillChange:(NSNotification *)note {
+    UIView *v = self.view;
+    CGRect end = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    UIScreen *screen = v.window.windowScene.screen;
+    CGRect frame = screen != nil ? [v convertRect:end fromCoordinateSpace:screen.coordinateSpace] : end;
+    double overlap = CGRectIsEmpty(frame) ? 0 : fmax(0, CGRectGetMaxY(v.bounds) - CGRectGetMinY(frame));
+    if (overlap == keyboard || !self.attached) {
+        keyboard = overlap;
+        return;
+    }
+    vxui_event e;
+    memset(&e, 0, sizeof e);
+    e.kind = VXUI_EVENT_keyboard;
+    e.phase = keyboard == 0 ? VXUI_PHASE_began : overlap == 0 ? VXUI_PHASE_ended : VXUI_PHASE_changed;
+    e.value = overlap;
+    e.dx = [note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    e.flags = (uint8_t)[note.userInfo[UIKeyboardAnimationCurveUserInfoKey] integerValue];
+    e.time = CACurrentMediaTime();
+    keyboard = overlap;
+    vxui_send_event(&e, NULL, 0);
     [self report];
 }
 
@@ -140,10 +226,8 @@ static const char *locale(void) {
     [coordinator
         animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
             (void)context;
-            if (!self.attached) return;
-            vxui_environment env = environment_of(self.view, size);
-            vxui_environment_changed(&env, locale());
-            vxui_frame(CACurrentMediaTime());
+            [self reportAt:size];
+            if (self.attached) vxui_frame(CACurrentMediaTime());
         }
                         completion:nil];
 }
