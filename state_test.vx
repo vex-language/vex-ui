@@ -468,3 +468,62 @@ test "removed readers are dropped as new readers are recorded" {
     r.rebuildDirty()
     expect(labels(root) == ["0: 5"])
 }
+
+/// A composed view that keeps a count in a [State] field, which a parent
+/// must not fill with its own state.
+struct Taker: View {
+    count: State<int>
+
+    fn body() -> View => TestLabel("{count.value}")
+}
+
+/// A composed view whose second state field is the one a [Taker] is given.
+struct Giver: View {
+    title = State("a")
+    count = State(0)
+
+    fn body() -> View => TestLabel(title.value)
+}
+
+/// Returns whether [element] owns [state]'s storage.
+fn owns<T>(element: Element, state: State<T>) -> bool {
+    if let owner = state.box.owner {
+        return owner === element
+    }
+    return false
+}
+
+test "a state belongs to the element that mounted it" {
+    let r = Reconciler()
+    let root = r.mountRoot(Holder())
+    let counter = find(root, "Counter")[0]
+    expect(owns(counter, count(counter)))
+    if let h = root.view as? Holder {
+        expect(owns(root, h.title))
+        h.title.value = "b"
+    }
+    r.rebuildDirty()
+    expect(owns(counter, count(counter)))
+}
+
+test "a state passed as a binding stays with its owner" {
+    let r = Reconciler()
+    let root = r.mountRoot(Settings())
+    if let settings = root.view as? Settings {
+        expect(owns(root, settings.wifi))
+    }
+}
+
+test "another view's state in a State field is reported by both views" {
+    let r = Reconciler()
+    let root = r.mountRoot(Giver())
+    guard let giver = root.view as? Giver else {
+        expect(false, "root is a Giver")
+        return
+    }
+    let taker = Taker(count: giver.count)
+    let user = Element(view: taker, typeId: taker.runtimeType)
+    expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
+    expect(giver.count.claim(root) == nil)
+    expect(owns(root, giver.count))
+}
