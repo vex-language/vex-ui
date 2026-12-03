@@ -147,6 +147,18 @@ test "a duplicate key is reported with both children and their parent" {
     expect(duplicateKey(root, flatten([support.TestLabel("a"), support.TestLabel("b")])) == nil)
 }
 
+test "a duplicate key names where its views and their parent were created" {
+    let r = Reconciler()
+    let root = r.mountRoot(Group { support.TestLabel("a") })
+    let own = [Child(view: support.TestLabel("a"), key: 1), Child(view: Group(children: []), key: 1)]
+    expect(duplicateKey(root, own) == "duplicate key 1 among the children of Group (test/src/core/reconcile_test.vx:152:28): TestLabel (child 1) and Group at test/src/core/reconcile_test.vx:153:73 (child 2); keys must be unique among siblings, such as an item's id")
+    // Rows name the list that gave them, inside a keyed group too.
+    let rows = ForEach([1, 2, 1], id: fn(k) => k) { k in support.TestLabel("{k}") }
+    expect(duplicateKey(root, flatten([rows])) == "duplicate key 1 among the children of Group (test/src/core/reconcile_test.vx:152:28): TestLabel in ForEach at test/src/core/reconcile_test.vx:156:16 (child 1) and TestLabel in ForEach at test/src/core/reconcile_test.vx:156:16 (child 3); keys must be unique among siblings, such as an item's id")
+    let keyed = flatten([Group { rows }.id(0)])
+    expect(keyed.map { str(it.list) } == ["test/src/core/reconcile_test.vx:156:16", "test/src/core/reconcile_test.vx:156:16", "test/src/core/reconcile_test.vx:156:16"])
+}
+
 test "random reorders reach the target with the fewest moves" {
     let rng = random.Random(seed: 42)
     for round in 0..400 {
