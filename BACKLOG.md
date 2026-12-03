@@ -108,6 +108,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
 - [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
 - [x] **U-311** App template and creation: a complete app project (`lib/`, `test/`, `integration_test/`, `assets/`) with committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, the Xcode build phase through `package:ui`, `tools/create-app.sh` until `vex new --app` (V-515), and `tools/template-check.sh` so the template can't rot (M)
+- [ ] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 3 done when:** the todo app runs on a simulator and an iPhone, and its tests pass on both headless and iOS.
 
@@ -178,6 +179,12 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-527** Images from URLs: async loading, memory and disk cache, placeholders, downsampling (L)
 - [ ] **U-528** Icons: one shared icon name set mapped to the system symbols of each platform (M)
 - [ ] **U-529** Assets pipeline: the assets folder, manifest entries, reading bundled files at run time (M)
+
+### Early slices
+Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.
+
+- [ ] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505) ([design](docs/design/debug-banner.md)) (S)
+- [ ] **U-531** `Font.weight` (nine weights) and `Font.design` (standard, serif, rounded, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 5 done when:** a settings screen, a form, a long list and a photo grid can be built with no native code, and all their tests pass on both platforms.
 
@@ -270,7 +277,7 @@ Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker i
 
 - [ ] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex`, help, version, the embedded Vex SDK (M)
 - [ ] **U-1002** `vex` command for new apps: app, package and native package templates, the app template with its committed iOS and Android projects (U-311) (M)
-- [ ] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
+- [x] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
 - [ ] **U-1004** `vex run` for apps: debug build, install, launch and logs on any device (L)
 - [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart (XL)
 - [ ] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
@@ -281,6 +288,7 @@ Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker i
 - [ ] **U-1011** Debug error screen with the failing `.vx` line; release crash reports with symbols (M)
 - [ ] **U-1012** Editor integration: run, reload and DevTools from the VS Code and JetBrains plugins (M)
 - [ ] **U-1013** Upgrade command: applies the documented patches between `VEX_TEMPLATE_VERSION`s to an app's `ios/` and `android/`, editing only the lines each patch names (M)
+- [ ] **U-1014** Debug stats banner: a pill in a top corner of debug builds with frame time and frames per second, opening to a panel with renders, layout time and memory; timed from the framework's own frames, its own frames excluded, never waking an idle app; `AppConfig.debugBanner` to turn it off ([design](docs/design/debug-banner.md)) (M)
 
 **Phase 10 done when:** a new developer goes from install to an app on their phone with hot reload in under ten minutes, following only the docs.
 
@@ -378,6 +386,7 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-604 Direct native calls | Phase 11 |
 | V-196 Generic methods in interface extensions, and sub-interface defaults | U-207, U-905 (modifiers that take any value) |
 | V-197 Deprecation | U-1302 |
+| `runtime.version`, the Vex version at run time (approved in vex-lang) | U-1014 (the banner's header) |
 | V-198 Dynamic types: type ids, AnyHashable, `is` on generics | U-202, U-206 |
 | V-199 Derived field listing | U-203 (`State` fields kept across rebuilds) |
 | V-611 Local path dependencies | Examples and sample apps |

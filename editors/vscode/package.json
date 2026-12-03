@@ -1,0 +1,226 @@
+{
+  "name": "vex-ui",
+  "displayName": "Vex UI",
+  "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, and run them with logs and errors in the editor.",
+  "version": "0.1.0",
+  "publisher": "vex-language",
+  "author": "vex-language",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://ui.vexlang.org",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vex-language/vex-ui.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/vex-language/vex-ui/issues"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "vex",
+    "vex ui",
+    "ios",
+    "android",
+    "mobile"
+  ],
+  "extensionDependencies": [
+    "vex-language.vex"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:package.toml",
+    "workspaceContains:ios/*",
+    "workspaceContains:android/*",
+    "onDebugDynamicConfigurations:vex-ui"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "Vex UI",
+      "properties": {
+        "vexui.cli": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The Vex UI tools: a path to `vex-ui`, or a command line such as `vex ui`. When empty, `tools/vex-ui` inside the `ui` dependency in `package.toml` is used."
+        },
+        "vexui.createApp": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `create-app.sh` script used by **Vex UI: New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency in `package.toml`, is used."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "vexui.selectDevice",
+        "title": "Select Device",
+        "category": "Vex UI",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "vexui.launchEmulator",
+        "title": "Launch Emulator",
+        "category": "Vex UI"
+      },
+      {
+        "command": "vexui.newApp",
+        "title": "New App…",
+        "category": "Vex UI"
+      },
+      {
+        "command": "vexui.showLogs",
+        "title": "Show Logs",
+        "category": "Vex UI"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "vexui.selectDevice",
+          "when": "vexui.isAppProject"
+        },
+        {
+          "command": "vexui.launchEmulator",
+          "when": "vexui.isAppProject"
+        },
+        {
+          "command": "vexui.showLogs",
+          "when": "vexui.isAppProject"
+        }
+      ]
+    },
+    "debuggers": [
+      {
+        "type": "vex-ui",
+        "label": "Vex UI",
+        "languages": [
+          "vex"
+        ],
+        "when": "vexui.isAppProject",
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The app's entry file or project folder. A file inside a project runs that project.",
+                "default": "lib/main.vx"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "debug",
+                  "profile",
+                  "release"
+                ],
+                "enumDescriptions": [
+                  "A debug build, with checks and logs.",
+                  "An optimized build for measuring speed.",
+                  "The optimized build that ships."
+                ],
+                "description": "How the app is built.",
+                "default": "debug"
+              },
+              "deviceId": {
+                "type": "string",
+                "description": "The id of the device to run on, as `devices --json` lists it. Defaults to the device chosen in the status bar."
+              },
+              "platform": {
+                "type": "string",
+                "enum": [
+                  "ios",
+                  "android",
+                  "headless",
+                  "macos"
+                ],
+                "description": "Runs on a device of this platform when deviceId is not set: the chosen device if it matches, else the first ready one."
+              },
+              "oslog": {
+                "type": "boolean",
+                "description": "Also shows the app's unified log entries (iOS).",
+                "default": false
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "vex-ui",
+            "request": "launch",
+            "name": "Debug",
+            "program": "lib/main.vx",
+            "mode": "debug"
+          },
+          {
+            "type": "vex-ui",
+            "request": "launch",
+            "name": "Profile",
+            "program": "lib/main.vx",
+            "mode": "profile"
+          },
+          {
+            "type": "vex-ui",
+            "request": "launch",
+            "name": "Release",
+            "program": "lib/main.vx",
+            "mode": "release"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Vex UI: Run App",
+            "description": "Builds and runs the app on the device chosen in the status bar.",
+            "body": {
+              "type": "vex-ui",
+              "request": "launch",
+              "name": "Debug",
+              "program": "lib/main.vx",
+              "mode": "debug"
+            }
+          },
+          {
+            "label": "Vex UI: Run App on a Device",
+            "description": "Builds and runs the app on one device.",
+            "body": {
+              "type": "vex-ui",
+              "request": "launch",
+              "name": "Debug on device",
+              "program": "lib/main.vx",
+              "mode": "debug",
+              "deviceId": ""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "build": "npm run compile",
+    "watch": "tsc -watch -p .",
+    "lint": "eslint src test",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "npm run compile && npm run test:unit",
+    "test:unit": "node --test test/unit/*.test.mjs",
+    "package": "vsce package --skip-license",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "20.19.0",
+    "@types/vscode": "1.91.0",
+    "@vscode/vsce": "3.6.0",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.0"
+  }
+}
