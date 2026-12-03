@@ -14,11 +14,12 @@ pub fn app(root: View) {
 }
 
 /// Mounts the root view in a window described by [env] and commits the first
-/// frame.
+/// frame, after unmounting the tree of an earlier window.
 fn attach(env: NativeEnvironment) {
     guard let root = appRoot else {
         return
     }
+    renderer?.unmount()
     dirtyElements = []
     frameRequested = false
     let r = Renderer.make(env)
