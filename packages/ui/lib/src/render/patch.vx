@@ -83,6 +83,36 @@ extern struct NativeTextMetrics {
     lineCount: int32
 }
 
+/// An event a backend reports for one of its native views, or for the
+/// window when [id] is 0.
+internal extern struct NativeEvent {
+    /// The native view's id, with its generation.
+    id: uint32
+    /// The [EventKind].
+    kind: uint16
+    /// The [Phase] of a continuous event; 0 for a discrete one.
+    phase: uint8
+    flags: uint8
+    /// The location in the view.
+    x: float64
+    y: float64
+    /// The translation or scroll offset.
+    dx: float64
+    dy: float64
+    /// The velocity per second.
+    vx: float64
+    vy: float64
+    /// A slider value, a scale and the like.
+    value: float64
+    /// The selection or composition, as UTF-8 offsets.
+    start: int64
+    end: int64
+    /// A text field's edit serial, or the interned name of a platform event.
+    serial: int64
+    /// Monotonic seconds.
+    time: float64
+}
+
 /// The results of [vxui_reader_next].
 extern enum DecodeStatus: int32 {
     /// The buffer is malformed; [vxui_reader_error] says why.
@@ -191,6 +221,9 @@ extern fn vxui_frame(time: float)
 extern fn vxui_commit(b: PatchBuffer)
 /// Registers the closure that mounts the root when a backend attaches.
 internal extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
+/// Registers the closure that receives every event, with its text when it
+/// carries one, releasing the one it replaces.
+internal extern fn vxui_set_event_sink(sink: fn(NativeEvent, string?))
 /// Registers the closure that unmounts everything before the backend is released.
 internal extern fn vxui_set_shutdown_handler(handler: fn())
 /// Measures [len] bytes of UTF-8 [text] through the backend.

@@ -1,0 +1,62 @@
+import "../core"
+
+/// A primitive that responds to events reported for the native view it
+/// shows.
+///
+/// Handlers are never compared or sent to the backend: an event record only
+/// says whether a handler exists, and the router asks the element's current
+/// view when an event arrives, so a handler that captured new values in the
+/// last rebuild is the one that runs.
+internal interface Handler {
+    /// Returns the kinds of event this view responds to.
+    fn events() -> [EventKind]
+
+    /// Responds to [event], with [text] when it carries one; [element] is
+    /// this view's element.
+    fn handle(event: NativeEvent, text: string?, element: core.Element)
+}
+
+extension Renderer {
+    /// Routes [event] to the handler of the mounted view that owns its
+    /// native view, with [text] when it carries one.
+    ///
+    /// An event for a native view that is gone, or of a kind its view no
+    /// longer handles, is dropped and counted in [droppedEvents].
+    internal fn dispatch(event: NativeEvent, text: string?) {
+        guard let kind = EventKind(rawValue: event.kind), let e = hosts[event.id], e.mounted else {
+            droppedEvents += 1
+            return
+        }
+        if let h = e.view as? Handler, h.events().contains(kind) {
+            h.handle(event, text, e)
+            return
+        }
+        droppedEvents += 1
+    }
+
+    /// Switches the events of [e]'s native view on or off so they match the
+    /// handlers of its current view.
+    fn syncEvents(e: core.Element) {
+        let id = e.host
+        var wanted: [EventKind] = []
+        if let h = e.view as? Handler {
+            wanted = h.events()
+        }
+        let sent = switchedOn[id] ?? []
+        for kind in wanted {
+            if !sent.contains(kind) {
+                vxui_set_event(buffer, id, kind, true)
+            }
+        }
+        for kind in sent {
+            if !wanted.contains(kind) {
+                vxui_set_event(buffer, id, kind, false)
+            }
+        }
+        if wanted.isEmpty {
+            switchedOn.remove(id)
+        } else {
+            switchedOn[id] = wanted
+        }
+    }
+}

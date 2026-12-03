@@ -13,6 +13,7 @@ pub fn app(root: View) {
     appRoot = root
     render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
+    render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
 }
 
@@ -35,6 +36,10 @@ fn shutdown() {
     renderer?.unmount()
     renderer = nil
 }
+
+/// Returns the number of events dropped because their view was gone or no
+/// longer handled them.
+internal fn droppedEvents() -> int => renderer?.droppedEvents ?? 0
 
 /// Returns the name of the view type whose element owns the native view
 /// [id], or nil when no mounted element owns it.
