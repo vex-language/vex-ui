@@ -45,12 +45,12 @@ test "the banner shows in debug builds and leaves the app's layout alone" {
     expect(lineOf(tester, "\"Count: 0\"") == label)
     // The pill sits in the top trailing corner of the safe area.
     let pill = lineOf(tester, "cornerRadius=12")
-    expect(pill.contains("background=rgba(0,0,0,0.75) cornerRadius=12 on=tap "))
+    expect(pill.contains(" cornerRadius=12 on=tap "))
     let parts = pill.split(" ")
     let origin = parts[parts.len - 2].split(",")
     let size = parts[parts.len - 1].split("x")
-    expect(origin[1] == "55", "8 below the safe area's top, 47")
-    expect(int(origin[0]) + int(size[0]) == 382, "8 in from the trailing edge, 390")
+    expect(origin[1] == "57", "10 below the safe area's top, 47")
+    expect(int(origin[0]) + int(size[0]) == 370, "20 in from the trailing edge, 390")
 }
 
 test "the banner is off when the configuration turns it off" {

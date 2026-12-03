@@ -6,7 +6,7 @@ Two pieces of work that share their new primitives: a banner that debug builds s
 
 ## What it looks like
 
-A small rounded pill in the top trailing corner of the safe area, 8 points in from both edges, over everything the app shows:
+A small rounded pill in the top trailing corner of the safe area, 10 points below its top and 20 in from its trailing edge, over everything the app shows:
 
 ```text
 ● DEBUG  0.8ms · 60fps
@@ -27,7 +27,7 @@ Tapping the panel closes it again. Tapping `hide` removes the banner until the p
 
 - **Header.** `ui` and the framework's [version] constant, and nothing else. The mockup asked for the Vex version, which no API gives yet; vex-lang is adding `runtime.version` (see Language features missing), and the header shows it once it lands.
 - **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder. Its texts are in [hot reload](hot-reload.md) (U-1020).
-- **Look.** Text in the system monospaced font at 11 points, semibold for `DEBUG`, white on black at 75% opacity, so it reads the same over light and dark screens. The dot is the semantic success colour while frames run and the tertiary colour while the app is idle.
+- **Look.** Text in the system monospaced font at 10 points: `DEBUG` medium in near-white (`#F8FAFC`), the numbers regular in slate (`#94A3B8`), on dark slate (`#0F172A`) at 92% opacity, so it reads the same over light and dark screens. A 6-point green dot (`#34D399`) leads it.
 - **Hiding.** The design asked for a long press. The event system has a `longPress` event kind but no public modifier yet; adding one is gesture API that belongs to U-902. **Proposal:** the panel's `hide` button, a tap, until U-902 adds `onLongPress`, after which a long press on the pill hides it too.
 
 ## Turning it on and off
@@ -70,7 +70,7 @@ Alternatives for the name: `showDebugBanner` (reads as an action), `debugStats` 
   ```swift
   Stack {
       root
-      DebugBanner().paddingEdges(top: 8, trailing: 8).fill(alignment: .topTrailing)
+      DebugBanner().paddingEdges(top: 10, trailing: 20).fill(alignment: .topTrailing)
   }
   ```
 
