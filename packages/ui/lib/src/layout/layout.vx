@@ -144,6 +144,14 @@ internal struct LayoutNode: LayoutChild {
     stale = false
     /// Whether this node waits in its engine's list of dirty nodes.
     queued = false
+    /// Whether this node, while waiting in its engine's list, was measured from an empty cache below an ancestor measured for another node, so that [previousProposals] holds what it answered before the pass.
+    hasPrevious = false
+    /// The proposals this node answered before the pass, kept when [hasPrevious].
+    previousProposals: [Proposal] = []
+    /// The answers to [previousProposals].
+    previousAnswers: [Measured] = []
+    /// Whether the cache had dropped an answer before the pass, kept when [hasPrevious].
+    previousEvicted = false
     /// Whether this node must place its children again.
     needsPlace = true
     /// Whether this node has been placed at least once.
@@ -250,6 +258,17 @@ internal struct LayoutNode: LayoutChild {
         if let w = proposal.width { assert(w.isFinite, "a proposal must be finite") }
         if let h = proposal.height { assert(h.isFinite, "a proposal must be finite") }
         if stale {
+            if queued && !hasPrevious {
+                // Its parent's cache may rest on these answers until the engine compares them.
+                previousProposals.clear()
+                previousAnswers.clear()
+                for i, p in cachedProposals {
+                    previousProposals.push(p)
+                    previousAnswers.push(cachedAnswers[i])
+                }
+                previousEvicted = evicted
+                hasPrevious = true
+            }
             cachedProposals.clear()
             cachedAnswers.clear()
             cachedPlain.clear()
@@ -448,12 +467,16 @@ internal struct LayoutEngine {
 
     /// Measures [node], marked dirty, again, and then each ancestor whose child's answers changed, until one answers as before; that one is placed again where it was.
     ///
-    /// A node already measured again in this pass, below an ancestor this pass measured, needs nothing more: its ancestor's answers include its own, and the ancestors between them will place it.
+    /// A node measured again earlier in this pass, below an ancestor measured for another node, is compared with the answers it kept from before the pass, since its ancestors' caches may still hold answers that rest on them.
     fn resolve(node: LayoutNode) {
         node.queued = false
+        if !node.stale && !node.hasPrevious {
+            return
+        }
         var n = node
-        while n.stale {
+        while true {
             guard let p = n.parent else {
+                n.hasPrevious = false
                 return
             }
             if settles(n) {
@@ -461,7 +484,7 @@ internal struct LayoutEngine {
                 return
             }
             var up = p
-            if !p.stale {
+            if !p.stale && !p.hasPrevious {
                 let widened = widenColumn(n, column: p)
                 if widened == columnKept {
                     moved.push(n)
@@ -486,25 +509,33 @@ internal struct LayoutEngine {
         }
     }
 
-    /// Returns whether [node], marked dirty, gives the same answers as before to every proposal it was asked since its cache was last emptied, measuring it again for them.
+    /// Returns whether [node], marked dirty, gives the same answers as before the pass to every proposal it was asked since its cache was last emptied, measuring it again for them.
     fn settles(node: LayoutNode) -> bool {
         oldOwner = nil
-        if node.evicted || node.cachedProposals.isEmpty {
+        let early = node.hasPrevious
+        let evicted = if early { node.previousEvicted } else { node.evicted }
+        let proposals = if early { node.previousProposals } else { node.cachedProposals }
+        let answers = if early { node.previousAnswers } else { node.cachedAnswers }
+        if evicted || proposals.isEmpty {
+            node.hasPrevious = false
             return false
         }
         oldProposals.clear()
         oldAnswers.clear()
         oldOwner = node
-        for i, p in node.cachedProposals {
+        for i, p in proposals {
             oldProposals.push(p)
-            oldAnswers.push(node.cachedAnswers[i])
+            oldAnswers.push(answers[i])
         }
+        var same = true
         for i, p in oldProposals {
             if node.measure(p) != oldAnswers[i] {
-                return false
+                same = false
+                break
             }
         }
-        return true
+        node.hasPrevious = false
+        return same
     }
 
     /// Updates the cached answers of [column], a clean [Column], for a change of its child [child] that kept the child's heights and baselines, without measuring the other children; returns [columnKept] when the column's answers stayed the same, [columnSettled] when they did but the column must place all its children again, [columnWidened] when only its width changed, or [columnUnknown] when the column must be measured again.
