@@ -23,6 +23,10 @@ internal struct FrameStats {
 /// The weight of a new frame in the moving averages of [FrameLog].
 const averageWeight = 0.2
 
+/// The most app frames [FrameLog] keeps for its rates; more in one second
+/// count as this many.
+const ring = 256
+
 /// One second, in nanoseconds: the window of the rates in [FrameLog].
 internal const second = 1000000000
 
@@ -39,10 +43,14 @@ internal struct FrameLog {
     internal private(set) frameNanos = 0.0
     /// The average time of an app frame's layout, in nanoseconds.
     internal private(set) layoutNanos = 0.0
-    /// When each app frame of the last second ended, oldest first, with its
-    /// `body` runs.
-    times: [int] = []
-    runs: [int] = []
+    /// When each recent app frame ended and its `body` runs, in a ring of
+    /// [ring] slots, so recording a frame allocates nothing.
+    times: [int] = [for _ in 0..ring 0]
+    runs: [int] = [for _ in 0..ring 0]
+    /// The slot of the oldest frame kept.
+    head = 0
+    /// The number of frames kept.
+    count = 0
 
     /// Records [stats] of an app frame that ended at [now].
     internal fn record(stats: FrameStats, now: int) {
@@ -56,9 +64,15 @@ internal struct FrameLog {
             layoutNanos += (lay - layoutNanos) * averageWeight
         }
         frames += 1
-        times.push(now)
-        runs.push(stats.rebuilt)
         forget(now)
+        if count == ring {
+            head = (head + 1) % ring
+            count -= 1
+        }
+        let at = (head + count) % ring
+        times[at] = now
+        runs[at] = stats.rebuilt
+        count += 1
         if let hook = onAppFrame {
             hook()
         }
@@ -67,7 +81,7 @@ internal struct FrameLog {
     /// Returns the number of app frames that ended in the second before [now].
     internal fn framesPerSecond(now: int) -> int {
         forget(now)
-        return times.len
+        return count
     }
 
     /// Returns the number of `body` runs in the app frames of the second
@@ -75,21 +89,17 @@ internal struct FrameLog {
     internal fn rendersPerSecond(now: int) -> int {
         forget(now)
         var n = 0
-        for r in runs {
-            n += r
+        for i in 0..count {
+            n += runs[(head + i) % ring]
         }
         return n
     }
 
     /// Drops the frames that ended a second or more before [now].
     fn forget(now: int) {
-        var i = 0
-        while i < times.len && times[i] <= now - second {
-            i += 1
-        }
-        if i > 0 {
-            times = times.slice(i, times.len)
-            runs = runs.slice(i, runs.len)
+        while count > 0 && times[head] <= now - second {
+            head = (head + 1) % ring
+            count -= 1
         }
     }
 

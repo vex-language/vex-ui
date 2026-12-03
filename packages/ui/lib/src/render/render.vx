@@ -222,8 +222,7 @@ internal struct Renderer {
     fn run(banner: bool, build: fn()) {
         guard os.isDebug else {
             build()
-            recordOps()
-            layOut()
+            prepare()
             vxui_commit(buffer)
             vxui_ids_commit(ids)
             core.runEffects()
@@ -251,6 +250,13 @@ internal struct Renderer {
         if !banner {
             frameLog.record(stats, now: end)
         }
+    }
+
+    /// Records the element changes queued since the last frame, lays out,
+    /// and appends the frames that changed.
+    fn prepare() {
+        recordOps()
+        layOut()
     }
 
     /// Records the element changes queued since the last frame.
