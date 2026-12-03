@@ -32,6 +32,8 @@ internal struct Element {
     /// Where the element's native views stand while a frame's changes are
     /// recorded.
     internal placement: render.Placement = .placed
+    /// The tasks started by the element's handlers that are still waiting.
+    internal private(set) tasks: [Future<void>] = []
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
@@ -45,6 +47,25 @@ internal struct Element {
         for i in 0..news.len {
             news[i].adopt(olds[i])
         }
+    }
+
+    /// Runs [action] at once and, when it waits, keeps its task until it
+    /// finishes or the element is unmounted.
+    internal fn start(action: async fn()) {
+        let task = action()
+        if task.isDone {
+            return
+        }
+        tasks.removeWhere { it.isDone }
+        tasks.push(task)
+    }
+
+    /// Cancels the tasks still waiting; each stops at its next await.
+    fn cancelTasks() {
+        for t in tasks {
+            t.cancel()
+        }
+        tasks = []
     }
 
     fn toString() -> string {
@@ -182,12 +203,14 @@ extension Reconciler {
         reactive.tracking(element) { reconcileChildren(element, childViews(element)) }
     }
 
-    /// Marks [element] and its subtree as gone, children first. The caller
-    /// records the one [TreeOp.remove] for the subtree.
+    /// Marks [element] and its subtree as gone, children first, and cancels
+    /// their tasks. The caller records the one [TreeOp.remove] for the
+    /// subtree.
     internal fn unmount(element: Element) {
         for c in element.children {
             unmount(c)
         }
+        element.cancelTasks()
         element.mounted = false
     }
 }
