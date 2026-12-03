@@ -1,3 +1,5 @@
+import "vex:time"
+
 /// A composed view with local state for tests.
 struct Counter: View {
     title: string
@@ -361,4 +363,167 @@ test "the root view keeps its state across updates" {
 test "every view lists its state fields" {
     let views: [View] = [Counter("a"), Holder(), Counters(), TestLabel("x")]
     expect(views.map { it.fields().len } == [1, 1, 0, 0])
+}
+
+/// A composed view that shows a number and a shared value it reads through
+/// a binding.
+struct SharedRow: View {
+    n: int
+    shared: Binding<int>
+
+    fn body() -> View => TestLabel("{n}: {shared.value}")
+}
+
+/// A composed view with [rows] rows that all read one state.
+struct Rows: View {
+    rows: int
+    shared = State(0)
+
+    fn body() -> View => TestBox {
+        ForEach([for i in 0..rows i], id: fn(i) => i) { i in SharedRow(n: i, shared: shared) }
+    }
+}
+
+/// A composed view that reads its state [reads] times in one body run.
+struct Rereader: View {
+    reads: int
+    value = State(1)
+
+    fn body() -> View {
+        var total = 0
+        for _ in 0..reads {
+            total += value.value
+        }
+        return TestLabel("{total}")
+    }
+}
+
+test "a state read by 1,000 views records each once per frame" {
+    let r = Reconciler()
+    let start = time.nanos()
+    let root = r.mountRoot(Rows(rows: 1000))
+    guard let rows = root.view as? Rows else {
+        expect(false, "root is Rows")
+        return
+    }
+    for i in 1..11 {
+        rows.shared.value = i
+        r.rebuildDirty()
+        expect(rows.shared.box.readers.list.len == 1000)
+    }
+    expect(labels(root)[999] == "999: 10")
+    expect(find(root, "SharedRow").all { it.rebuilds == 11 })
+    expect(time.nanos() - start < 2_000_000_000)
+}
+
+test "repeated reads in one body record one reader" {
+    let r = Reconciler()
+    let root = r.mountRoot(Rereader(reads: 1000))
+    guard let view = root.view as? Rereader else {
+        expect(false, "root is a Rereader")
+        return
+    }
+    expect(labels(root) == ["1000"])
+    expect(view.value.box.readers.list.len == 1)
+    view.value.value = 2
+    r.rebuildDirty()
+    expect(labels(root) == ["2000"])
+    expect(view.value.box.readers.list.len == 1)
+}
+
+/// A composed view that shows a [SharedRow] of its shared state while
+/// [shown] is true.
+struct Shower: View {
+    shared = State(0)
+    shown = State(true)
+
+    fn body() -> View => TestBox {
+        if shown.value {
+            SharedRow(n: 0, shared: shared)
+        }
+    }
+}
+
+test "removed readers are dropped as new readers are recorded" {
+    let r = Reconciler()
+    let root = r.mountRoot(Shower())
+    let first = find(root, "SharedRow")[0]
+    guard let view = root.view as? Shower else {
+        expect(false, "root is a Shower")
+        return
+    }
+    for _ in 0..20 {
+        view.shown.value = false
+        r.rebuildDirty()
+        view.shown.value = true
+        r.rebuildDirty()
+    }
+    let readers = view.shared.box.readers.list
+    expect(!first.mounted)
+    expect(!readers.any { it.element === first })
+    expect(readers.len <= 8)
+    let current = find(root, "SharedRow")[0]
+    view.shared.value = 5
+    expect(current.dirty)
+    r.rebuildDirty()
+    expect(labels(root) == ["0: 5"])
+}
+
+/// A composed view that keeps a count in a [State] field, which a parent
+/// must not fill with its own state.
+struct Taker: View {
+    count: State<int>
+
+    fn body() -> View => TestLabel("{count.value}")
+}
+
+/// A composed view whose second state field is the one a [Taker] is given.
+struct Giver: View {
+    title = State("a")
+    count = State(0)
+
+    fn body() -> View => TestLabel(title.value)
+}
+
+/// Returns whether [element] owns [state]'s storage.
+fn owns<T>(element: Element, state: State<T>) -> bool {
+    if let owner = state.box.owner {
+        return owner === element
+    }
+    return false
+}
+
+test "a state belongs to the element that mounted it" {
+    let r = Reconciler()
+    let root = r.mountRoot(Holder())
+    let counter = find(root, "Counter")[0]
+    expect(owns(counter, count(counter)))
+    if let h = root.view as? Holder {
+        expect(owns(root, h.title))
+        h.title.value = "b"
+    }
+    r.rebuildDirty()
+    expect(owns(counter, count(counter)))
+}
+
+test "a state passed as a binding stays with its owner" {
+    let r = Reconciler()
+    let root = r.mountRoot(Settings())
+    if let settings = root.view as? Settings {
+        expect(owns(root, settings.wifi))
+    }
+}
+
+test "another view's state in a State field is reported by both views" {
+    let r = Reconciler()
+    let root = r.mountRoot(Giver())
+    guard let giver = root.view as? Giver else {
+        expect(false, "root is a Giver")
+        return
+    }
+    let taker = Taker(count: giver.count)
+    let user = Element(view: taker, typeId: taker.runtimeType)
+    expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
+    expect(giver.count.claim(root) == nil)
+    expect(owns(root, giver.count))
 }

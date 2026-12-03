@@ -20,7 +20,7 @@ pub interface AnyState {
 /// The state belongs to the view's element, not to the view: when a parent
 /// rebuilds and creates the view anew, the new view's state takes over the
 /// old one's value, and [initial] is used only when the view first appears.
-pub struct State<T>: Binding<T>, AnyState {
+pub struct State<T>: Binding<T>, AnyState, OwnedState {
     /// The value the state starts with when its view is first mounted.
     pub let initial: T
     storage: StateBox<T>? = nil
@@ -56,8 +56,70 @@ pub struct State<T>: Binding<T>, AnyState {
     }
 
     fn adopt(from: AnyState) {
-        if let old = from as? State<T> {
-            storage = old.box
+        guard let old = from as? State<T> else {
+            return
+        }
+        // A new view's state has no storage yet; one that has is another
+        // element's state, passed in where a binding belongs.
+        if let mine = storage, mine !== old.box, let owner = mine.owner, let user = old.box.owner, owner !== user {
+            panic(misplaced(owner, user))
+        }
+        storage = old.box
+    }
+
+    fn claim(element: Element) -> string? {
+        let b = box
+        guard let owner = b.owner else {
+            b.owner = element
+            return nil
+        }
+        if owner === element {
+            return nil
+        }
+        return misplaced(owner, element)
+    }
+
+    /// Returns the message for [user] holding this state, which belongs to
+    /// [owner], in one of its own state fields.
+    fn misplaced(owner: Element, user: Element) -> string {
+        let name = self.runtimeType.name
+        let suffix = name[5..]
+        let binding = "Binding{suffix}"
+        var field = ""
+        let users = user.view.fields()
+        for i in 0..users.len {
+            if users[i] === self {
+                field = " (its state field {i + 1})"
+            }
+        }
+        var source = "the {name} of {owner.typeId.name}"
+        let owners = owner.view.fields()
+        for i in 0..owners.len {
+            if let s = owners[i] as? State<T>, let theirs = s.storage, let mine = storage, theirs === mine {
+                source = "state field {i + 1} of {owner.typeId.name}"
+            }
+        }
+        return "{user.typeId.name} holds {source} in a {name} field{field}; pass it to {user.typeId.name} as a {binding}, not a {name}"
+    }
+}
+
+/// A state whose storage records the element it belongs to.
+interface OwnedState {
+    /// Makes [element] the owner of this state's storage, or returns the
+    /// message for storage another element owns already.
+    fn claim(element: Element) -> string?
+}
+
+/// Makes the element being mounted the owner of its view's states, and stops
+/// the program when one of them belongs to another element.
+///
+/// A [State] field is the view's own state: a parent that hands its state to
+/// a child must pass it as a [Binding], or the child's element would take it
+/// over on its next update.
+fn claimStates(element: Element) {
+    for s in element.view.fields() {
+        if let owned = s as? OwnedState, let problem = owned.claim(element) {
+            panic(problem)
         }
     }
 }
@@ -69,6 +131,9 @@ struct StateBox<T> {
     /// The number of changes so far.
     version: int = 0
     readers: Readers = Readers()
+    /// The element whose view first held this storage in a state field when
+    /// it was mounted.
+    owner: Element? = nil
 
     /// Records a change and marks the readers dirty.
     fn changed() {
@@ -84,15 +149,31 @@ struct Reader {
 }
 
 /// The elements that read a value during their latest body runs.
+///
+/// Entries from older runs and from unmounted elements are ignored, and
+/// dropped once the list has grown to twice the entries kept by the last
+/// drop, plus eight, so recording a reader costs amortized constant time and
+/// a value that is read but rarely written keeps only a few removed elements
+/// alive.
 struct Readers {
     list: [Reader] = []
+    /// The length at which [record] next drops the stale entries.
+    pruneAt = 8
 
     /// Records the element whose body is running, if any, as a reader.
     fn record() {
         guard let e = currentReader else {
             return
         }
-        list.removeWhere { it.element === e || it.run != it.element.rebuilds }
+        // A body's reads of one value come together, so a repeat is last;
+        // one that isn't only leaves a harmless duplicate.
+        if let last = list.last, last.element === e && last.run == e.rebuilds {
+            return
+        }
+        if list.len >= pruneAt {
+            list.removeWhere { it.run != it.element.rebuilds || !it.element.mounted }
+            pruneAt = list.len * 2 + 8
+        }
         list.push(Reader(element: e, run: e.rebuilds))
     }
 
@@ -118,6 +199,9 @@ var currentReader: Element? = nil
 fn tracking(element: Element, build: fn()) {
     let previous = currentReader
     if !(element.view is Primitive) {
+        if element.rebuilds == 0 {
+            claimStates(element)
+        }
         currentReader = element
     }
     build()

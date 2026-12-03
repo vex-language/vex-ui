@@ -95,6 +95,32 @@ struct Settings: View {
 
 `field` is a generic method added to the `Binding` interface (V-196).
 
+### Passing state to a child
+
+A parent passes its state to a child as a `Binding<T>`, never as a field of type `State<T>`:
+
+```swift
+struct Stepper: View {
+    count: Binding<int>                  // not State<int>
+    fn body() -> View => Button("+") { count.value += 1 }
+}
+
+struct Screen: View {
+    count = State(0)
+    fn body() -> View => Stepper(count: count)
+}
+```
+
+A `State` field is the view's own state: it is listed by `fields()`, so on every update the child's element points it at the storage it held before. Given the parent's state, the child would take that state over, and a parent that passes a different state later would find its own state sharing the child's old storage.
+
+Each state's storage remembers the element that mounted it. A view mounted with another element's state in a `State` field stops the program, and so does an update that hands a child another element's state:
+
+```
+Stepper holds state field 1 of Screen in a State<int> field (its state field 1); pass it to Stepper as a Binding<int>, not a State<int>
+```
+
+`fields()` lists values without their names, so the message names the fields by their position among the view's state fields. The check is meant for debug builds only (see [errors](errors.md)), but it runs in every build until the language can tell them apart (below).
+
 ## From a write to the screen
 
 1. **Write.** Assigning a state's value (or `update`) stores it, increases the box's version and marks every element that read the state during its last `body` as dirty.
@@ -159,3 +185,4 @@ These are public for package authors and documented as such; apps never use them
 ## Language features missing
 
 - **V-199**: listing a struct's fields whose type implements an interface, derived by the compiler and required by `View`. It is what lets a plain `State` field survive a parent rebuild. Without it, core falls back to state created by calls in `body`.
+- **A build mode constant**: code can test `os.target`, but not whether it is built with `--debug`, so checks meant for debug builds, such as a state passed in a `State` field, run in release builds too. Their cost is one owner per state and one listing of a view's state fields when it is mounted.

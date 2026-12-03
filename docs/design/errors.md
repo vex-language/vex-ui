@@ -41,6 +41,7 @@ Wrong use that the compiler can't catch is checked at run time:
 |---|---|---|
 | Duplicate keys among siblings | Stops, naming both views and their lines | Keeps the first, drops the rest, reports once to the error handler |
 | State written during `body` | Stops, naming the view and the state | Applies the write in the next frame |
+| A view holds another view's state in a `State` field | Stops, naming both views and the fields' positions | Nothing; the child takes the state over |
 | An element scheduled more than 30 frames in a row without settling | Stops, naming the element and the states that keep changing | Same: an endless update loop would freeze the app |
 | A same-typed sibling with state appears or disappears without a key | Warning in the log and DevTools | Nothing |
 | `PlatformView` factory returns no view, or a layout returns a negative size | Stops, naming the view | Draws nothing in its place, reports to the error handler |
