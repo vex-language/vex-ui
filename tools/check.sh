@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of each module folder, and the C runtime's tests with sanitizers.
+# tests of every module, and the C runtime's tests with sanitizers.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the Vex tests with the address and undefined
@@ -33,18 +33,14 @@ if [ -f "$pkg/runtime/ops.def" ]; then
 	}
 fi
 
-# Each folder with tests is a module, such as packages/ui/lib/src/core or
-# packages/ui/lib/testing, and is tested on its own; folders under examples/
-# are projects of their own and are tested by their own checks.
-dirs=$(printf '%s\n' "$files" | grep '_test\.vx$' | grep -v '^examples/' | xargs -n1 dirname | sort -u)
-for dir in $dirs; do
-	step "test $dir"
-	"$vex" test "$dir" || failed="$failed test:$dir"
-	if [ -n "$sanitize" ]; then
-		step "test $dir (sanitizers)"
-		"$vex" test "$dir" --sanitize=address,undefined || failed="$failed sanitize:$dir"
-	fi
-done
+# Vex tests: every project under the root, such as packages/ui and the
+# examples, and in each every module with tests in test/ or beside it.
+step "test"
+"$vex" test ./... || failed="$failed test"
+if [ -n "$sanitize" ]; then
+	step "test (sanitizers)"
+	"$vex" test ./... --sanitize=address,undefined || failed="$failed sanitize"
+fi
 
 # C tests: each runtime/tests/*_test.c is a program built with the runtime's
 # sources and run under the sanitizers.
