@@ -82,7 +82,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 ### Headless backend and testing
 - [x] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
 - [x] **U-217** View tester: find by text, label or id; tap, type, scroll; pump a frame; settle async work (L)
-- [ ] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
+- [x] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
 - [ ] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
 - [ ] **U-220** Benchmarks: rebuild, diff and layout cost for 100, 1,000 and 10,000 views, tracked in CI (M)
 - [ ] **U-221** Example: counter and todo list as headless tests (S)
