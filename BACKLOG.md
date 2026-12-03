@@ -26,7 +26,7 @@ Goal: a repo that builds, tests and checks itself on every push before any frame
 - [x] **U-003** License files, matching the language repo's choice (S)
 - [x] **U-004** CI workflow on macOS and Linux running `tools/check.sh --sanitize` (formatting, each module folder's tests, the C runtime's tests with sanitizers). Disabled during the beta, as in vex-lang: it runs only when started by hand, for one full run after the last PR of a batch (M)
 - [x] **U-005** Contributing guide: branches, commit style, design-doc process, one script that runs every check locally, and when CI runs while it is disabled (S)
-- [ ] **U-006** Move the state model note into `docs/design/state.md` as the starting draft for U-104 (S)
+- [x] **U-006** Move the state model note into `docs/design/state.md` as the starting draft for U-104 (S)
 
 **Phase 0 done when:** a trivial `package:ui` test passes with the local check script, and the disabled CI workflow passes when run by hand.
 
