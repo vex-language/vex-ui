@@ -3,9 +3,9 @@ import "vex:math"
 /// A width and a height, in points.
 pub struct Size: Equatable {
     /// The extent along the horizontal axis.
-    pub width: float
+    pub let width: float
     /// The extent along the vertical axis.
-    pub height: float
+    pub let height: float
 
     /// Returns the extent along [axis].
     fn length(axis: Axis) -> float => match axis {
@@ -23,17 +23,17 @@ pub struct Size: Equatable {
 /// A position, in points, with `x` growing towards the trailing edge in layout code and towards the right in physical frames.
 pub struct Point: Equatable {
     /// The horizontal position.
-    pub x: float
+    pub let x: float
     /// The vertical position, growing downwards.
-    pub y: float
+    pub let y: float
 }
 
 /// A rectangle given by its top-leading corner and its size.
 pub struct Rect: Equatable {
     /// The top-leading corner.
-    pub origin: Point
+    pub let origin: Point
     /// The width and height.
-    pub size: Size
+    pub let size: Size
 
     /// Returns the rectangle at [x], [y] with the size [width] by [height].
     pub static fn make(x: float, y: float, width: float, height: float) -> Rect =>
@@ -43,13 +43,13 @@ pub struct Rect: Equatable {
 /// Distances inset from each edge of a rectangle, leading and trailing rather than left and right.
 pub struct EdgeInsets: Equatable {
     /// The inset from the top edge.
-    pub top: float = 0
+    pub let top: float = 0
     /// The inset from the leading edge.
-    pub leading: float = 0
+    pub let leading: float = 0
     /// The inset from the bottom edge.
-    pub bottom: float = 0
+    pub let bottom: float = 0
     /// The inset from the trailing edge.
-    pub trailing: float = 0
+    pub let trailing: float = 0
 
     /// The sum of the leading and trailing insets.
     pub get horizontal -> float => leading + trailing
