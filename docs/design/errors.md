@@ -57,7 +57,7 @@ A runtime error stops the program: the language prints the message and the stack
 What the framework does around it:
 
 - **During development** (`vex run` on a device or simulator, U-1004), the device's output is streamed to the terminal, so the message and trace appear where the developer ran the command, with `.vx` lines. The command then offers to restart the app. With hot reload (U-1005), fixing the code and reloading restarts it.
-- **In debug builds on the device**, a native error screen replaces the app's window for the moment before it exits, showing the message, the first lines of the trace and the view whose `body` or action was running, so a developer testing away from the terminal sees what happened. This needs a hook in the runtime (below).
+- **In debug builds on the device**, a native error screen replaces the app's window for the moment before it exits, showing the message, the first lines of the trace and the view whose `body` or action was running, so a developer testing away from the terminal sees what happened. This uses the runtime's fatal error hook (V-517).
 - **In release builds**, the program exits as any crashed app does. The message, trace and the current view are written where crash reporting can collect them (U-1011), through the same hook.
 
 ## Where errors are reported
@@ -77,5 +77,5 @@ What the framework does around it:
 
 ## Language features missing
 
-- **A hook before a runtime error exits.** A way for a program to register a function the runtime calls with the message and the stack trace before it exits after a runtime error, on the thread that failed, with the guarantee that the program then exits whatever the function does. The framework uses it to show the debug error screen and to write the crash record in release builds. Without it, a debug build on a device vanishes with no message, and crash reports have no `.vx` trace.
-- **Stack traces in release builds for crash reports.** `vex build` leaves traces out for speed; crash reports need at least the `.vx` line and the calls leading to it. Either the hook gets a trace built from symbols after the fact (U-1011 uploads the symbols), or release app builds keep traces. This is decided with vex-lang alongside the hook.
+- **A hook before a runtime error exits: V-517.** `os.onFatalError { e in ... }` is called once, on the failing thread, with a `FatalError` holding the message, the failing `.vx` file and line, and the stack frames; the program then exits whatever the hook does. The framework registers it in `app(...)`, keeps the current view and action in a variable it updates as it runs bodies and handlers, and reads that variable in the hook to show the debug error screen or write the crash record.
+- **Release traces: V-518.** Plain builds record return addresses at a fatal error; `vex build --symbols` writes a `.vxsym` map and `vex symbolize` turns addresses back into `.vx` lines. The framework's release build keeps the `.vxsym` file and its crash reporting uploads it (U-1011), as for any native app's symbols.
