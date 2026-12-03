@@ -32,8 +32,7 @@ test "release builds report duplicate keys once per parent per frame" {
     first.value = [1, 1, 2, 2]
     h.pump()
     expect(log.len == 1)
-    expect(log[0].startsWith("TwoLists: duplicate key 1 "))
-    expect(log[0].endsWith("(body of TwoLists)"))
+    expect(log[0] == "TwoLists: duplicate key 1 among the children of TwoLists > Column > Column (test/testing/duplicate_keys_test.vx:11:9): TestText in ForEach at test/testing/duplicate_keys_test.vx:12:13 (child 1) and TestText in ForEach at test/testing/duplicate_keys_test.vx:12:13 (child 2); keys must be unique among siblings, such as an item's id (body of TwoLists)")
     // Later duplicates mount as new rows, so nothing disappears.
     expect(shown(h.window) == ["a1", "a1", "a2", "a2", "b1", "b2"])
 
@@ -48,5 +47,24 @@ test "release builds report duplicate keys once per parent per frame" {
     h.pump()
     expect(log.len == 3)
     expect(shown(h.window) == ["a2", "a1", "a1", "b3", "b3"])
+    h.shutdown()
+}
+
+/// A column of two texts given the same key.
+struct SameKeys: ui.View {
+    fn body() -> ui.View => ui.Column {
+        ui.Text("a").id(1)
+        ui.Text("b").id(1)
+    }
+}
+
+test "a duplicate key names the views by where they were created" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    let h = attachedWith(SameKeys(), config: logging(log))
+    expect(log == ["SameKeys: duplicate key 1 among the children of SameKeys > Column (test/testing/duplicate_keys_test.vx:55:29): Text at test/testing/duplicate_keys_test.vx:56:9 (child 1) and Text at test/testing/duplicate_keys_test.vx:57:9 (child 2); keys must be unique among siblings, such as an item's id (body of SameKeys)"])
     h.shutdown()
 }
