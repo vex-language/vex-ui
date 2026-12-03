@@ -55,7 +55,7 @@ A change to `editors/vscode/` also runs `tools/vscode-check.sh`, which needs Nod
 To try the extension, run `npm install` and `npm run compile` in `editors/vscode/`, then open an app project in an Extension Development Host, a window that loads the extension from the source folder:
 
 ```sh
-code --extensionDevelopmentPath="$PWD/editors/vscode" examples/counter
+code --extensionDevelopmentPath="$PWD/editors/vscode" path/to/my_app
 ```
 
 Or install the package into a separate profile:
