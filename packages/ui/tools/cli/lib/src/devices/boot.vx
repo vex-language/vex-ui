@@ -1,0 +1,84 @@
+import "../protocol"
+import "vex:process"
+import "vex:time"
+
+/// Runs [args] to its end and throws with its first line of errors when it
+/// fails.
+async fn must(args: [string]) throws -> process.Output {
+    let r = try await process.output(args)
+    if !r.success {
+        let why = if firstLine(r.stderr) != "" { firstLine(r.stderr) } else { firstLine(r.stdout) }
+        throw Error("{args.join(" ")} failed: {why}")
+    }
+    return r
+}
+
+/// Boots the iOS simulator [device], reporting progress to [out], and
+/// returns it booted. A booted simulator is returned at once.
+pub async fn bootSimulator(out: protocol.Output, device: Device) throws -> Device {
+    if device.state == "booted" {
+        return device
+    }
+    if device.state == "unavailable" {
+        throw Error("{device.name} is unavailable: {device.reason ?? ""}")
+    }
+    out.emit(protocol.event("booting").value("device", device.line().asJson))
+    out.say("Booting {device.name}...")
+    let r = try await process.output(["xcrun", "simctl", "boot", device.id])
+    if !r.success && !r.stderr.contains("current state: Booted") {
+        throw Error("simctl boot failed: {firstLine(r.stderr)}")
+    }
+    try await must(["xcrun", "simctl", "bootstatus", device.id])
+    try? await process.output(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device.id])
+    let booted = device.with(state: "booted")
+    out.emit(protocol.event("booted").value("device", booted.line().asJson))
+    return booted
+}
+
+/// Returns the serial of the running emulator of the virtual device [avd],
+/// or nil.
+async fn emulatorSerial(avd: string) -> string? {
+    let r = try? await process.output([adb(), "devices"], timeoutMs: 5000)
+    for e in parseAdbDevices(r?.stdout ?? "") {
+        if e.serial.startsWith("emulator-") && await avdName(e.serial) == avd {
+            return e.serial
+        }
+    }
+    return nil
+}
+
+/// Starts the Android emulator of the virtual device [avd], reporting
+/// progress to [out], and returns it once Android has finished booting.
+pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device {
+    let off = Device(id: avd, name: avd, platform: "android", kind: "emulator", state: "shutdown", reason: androidNote)
+    var serial = await emulatorSerial(avd)
+    if serial == nil {
+        let avds = try await process.output([emulator(), "-list-avds"], timeoutMs: 5000) catch {
+            throw Error("emulator not found: install the Android SDK emulator package or set ANDROID_HOME")
+        }
+        if !parseAvds(avds.stdout).contains(avd) {
+            throw Error("no Android virtual device named {avd}; vex-ui devices lists them")
+        }
+        out.emit(protocol.event("booting").value("device", off.line().asJson))
+        out.say("Starting {avd}...")
+        try process.start([emulator(), "-avd", avd], stdin: .discard, stdout: .discard, stderr: .discard)
+    }
+    let start = time.nanos()
+    while time.nanos() - start < 180_000_000_000 {
+        if serial == nil {
+            serial = await emulatorSerial(avd)
+        }
+        if let s = serial {
+            let r = try? await process.output([adb(), "-s", s, "shell", "getprop", "sys.boot_completed"], timeoutMs: 5000)
+            if r?.stdout?.trim() == "1" {
+                let version = try? await process.output([adb(), "-s", s, "shell", "getprop", "ro.build.version.release"], timeoutMs: 5000)
+                let d = Device(id: s, name: avd, platform: "android", kind: "emulator", state: "booted",
+                    osVersion: version?.stdout?.trim() ?? "", reason: androidNote)
+                out.emit(protocol.event("booted").value("device", d.line().asJson))
+                return d
+            }
+        }
+        await time.sleep(1000)
+    }
+    throw Error("{avd} didn't finish booting in 180 seconds")
+}
