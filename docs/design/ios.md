@@ -146,7 +146,7 @@ Colours: a semantic colour maps to the dynamic system colour (`label` to `labelC
 
 A `frame` record sets `bounds` to the size and `center` to the middle of the rectangle, not `frame`, so a transform added later (U-505) doesn't distort it. The root's frame is the host's.
 
-Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops builds without optimisation and is skipped in optimised ones (see Language features missing).
+Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds, which define `VEX_DEBUG` for package sources, and is skipped in release builds.
 
 ### Measuring (U-303)
 
@@ -225,10 +225,9 @@ build/ios/host/
 
 - `vex build --archive` with `vex_start`, `vex_poll` and `vex_wake_fd` (V-616, V-617); `--target ios-arm64`, `ios-sim-arm64`, `ios-sim-x64` and `--min-os`, `os.target == .ios` and `os.isSimulator` (V-300, merged at vex-lang 0d92906; checked on the iOS 26.4 simulator, not yet on a device or with `ios-sim-x64`).
 - A dependency's `[c]` and `[c.ios]` sections with `.m` sources, frameworks and flags (V-614, V-300); path dependencies (V-611).
+- `VEX_DEBUG=1` on package C and Objective-C sources in debug builds, and `vex test --target <ios target> --archive` with `vex_test_main` for U-309 (vex-lang a925cd8).
 - Plain `fn` callbacks kept by C and `extern struct`s, through the existing runtime; nothing new on the Vex side.
 
 ## Language features missing
 
-- **The build mode in package C (new).** A package's C can't tell a debug build from a release one: no macro marks it, and the only hint is clang's `__OPTIMIZE__`, which the backend uses for now to decide whether an unknown record stops the program. Needed: a define such as `VEX_DEBUG=1` on every package source in debug builds.
-- **Tests as a library (new).** `vex test` builds and runs a program on the Mac; U-309 needs the same tests built for a simulator or phone as an archive whose entry, such as `int vex_test_main(int argc, char **argv)`, runs them with `vex test`'s flags and output and returns the status, after `vex_start`. Needed: `vex test --target <ios target> --archive`.
 - **SDK packages (V-515).** `{ sdk = "ui" }` replaces the path dependency above.
