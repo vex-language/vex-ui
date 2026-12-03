@@ -1,0 +1,201 @@
+import ".." as ui
+import "vex:time"
+import "test/support"
+
+/// Attaches a headless backend to an app of [root] run with [config].
+fn attachedWith(root: ui.View, config: ui.AppConfig) -> HeadlessBackend {
+    ui.app(root, config: config)
+    let h = HeadlessBackend()
+    h.attach()
+    return h
+}
+
+/// Returns a configuration whose error handler logs each error and its
+/// source to [log].
+fn logging(log: [string]) -> ui.AppConfig => ui.AppConfig(onError: fn(e, source) { log.push("{source.view}: {e.message} ({source})") })
+
+/// A label whose tap fails at once, or after a wait when [late].
+struct Failing: ui.View {
+    taps: ui.Binding<int>
+    late = false
+
+    fn body() -> ui.View => support.TestTap("fail {taps.value}", action: async fn() {
+        taps.value += 1
+        if late {
+            await time.sleep(10)
+        }
+        throw Error("tap failed")
+    })
+}
+
+/// A label whose effects fail.
+struct FailingEffects: ui.View {
+    value: ui.Binding<int>
+
+    fn body() -> ui.View =>
+        support.TestText("v {value.value}")
+        .onAppear { throw Error("appear failed") }
+        .onChange(of: value.value) { old, new in throw Error("change failed") }
+        .task {
+            await time.sleep(10)
+            throw Error("task failed")
+        }
+}
+
+/// A label that fails when it disappears, shown while [shown].
+struct FailingExit: ui.View {
+    shown: ui.Binding<bool>
+
+    fn body() -> ui.View {
+        if !shown.value {
+            return ui.EmptyView()
+        }
+        return support.TestText("bye").onDisappear { throw Error("disappear failed") }
+    }
+}
+
+/// A label that logs the app's phase changes, shown while [shown], and
+/// counts them in [changes].
+struct PhaseLog: ui.View {
+    shown: ui.Binding<bool>
+    changes: ui.Binding<int>
+    log: [string]
+
+    fn body() -> ui.View {
+        if !shown.value {
+            return ui.EmptyView()
+        }
+        return support.TestText("changes {changes.value}").onPhaseChange { phase in
+            log.push("{phase}")
+            changes.value += 1
+            if phase == .inactive {
+                throw Error("phase failed")
+            }
+        }
+    }
+}
+
+test "an error thrown by an action goes to onError and the app goes on" {
+    let log: [string] = []
+    let taps = ui.State(0)
+    let h = attachedWith(Failing(taps: taps), logging(log))
+    h.tap(idOf("fail 0", h.window))
+    expect(log == ["Failing: tap failed (an action of Failing)"])
+    expect(h.pump())
+    expect(shown(h.window) == ["fail 1"])
+}
+
+test "an error thrown after an action waits goes to onError" {
+    let clock = time.testClock()
+    let log: [string] = []
+    let taps = ui.State(0)
+    let h = attachedWith(Failing(taps: taps, late: true), logging(log))
+    h.tap(idOf("fail 0", h.window))
+    expect(log.isEmpty)
+    clock.advance(10)
+    expect(log == ["Failing: tap failed (an action of Failing)"])
+}
+
+test "errors from effects and tasks name their source" {
+    let clock = time.testClock()
+    let log: [string] = []
+    let value = ui.State(1)
+    let h = attachedWith(FailingEffects(value: value), logging(log))
+    expect(log == ["FailingEffects: appear failed (onAppear of FailingEffects)"])
+    value.value = 2
+    h.pump()
+    expect(log.last == "FailingEffects: change failed (onChange of FailingEffects)")
+    clock.advance(10)
+    expect(log.last == "FailingEffects: task failed (a task of FailingEffects)")
+    expect(log.len == 3)
+}
+
+test "an error from onDisappear goes to onError" {
+    let log: [string] = []
+    let visible = ui.State(true)
+    let h = attachedWith(FailingExit(shown: visible), logging(log))
+    visible.value = false
+    h.pump()
+    expect(log == ["FailingExit: disappear failed (onDisappear of FailingExit)"])
+}
+
+test "a cancelled task reports nothing" {
+    let clock = time.testClock()
+    let log: [string] = []
+    let value = ui.State(1)
+    let h = attachedWith(FailingEffects(value: value), logging(log))
+    h.shutdown()
+    clock.advance(10)
+    expect(log == ["FailingEffects: appear failed (onAppear of FailingEffects)"])
+}
+
+test "without a handler an error is dropped and the app goes on" {
+    let taps = ui.State(0)
+    let h = attached(Failing(taps: taps))
+    h.tap(idOf("fail 0", h.window))
+    expect(h.pump())
+    expect(shown(h.window) == ["fail 1"])
+}
+
+test "the source's view is the composed view around the handler" {
+    let source: [ui.ErrorSource] = []
+    let taps = ui.State(0)
+    let h = attachedWith(Failing(taps: taps), ui.AppConfig(onError: fn(e, s) { source.push(s) }))
+    h.tap(idOf("fail 0", h.window))
+    expect(source.len == 1)
+    expect(source[0].view == "Failing")
+    var isAction = false
+    if source[0] case action(_) {
+        isAction = true
+    }
+    expect(isAction)
+}
+
+test "a phase change calls the shown views' handlers once" {
+    let log: [string] = []
+    let visible = ui.State(true)
+    let changes = ui.State(0)
+    let h = attached(PhaseLog(shown: visible, changes: changes, log: log))
+    expect(log.isEmpty, "attaching reports the first phase without a change")
+    h.setPhase(.background)
+    expect(log == ["AppPhase.background"])
+    h.setPhase(.background)
+    expect(log.len == 1, "an environment with the same phase changes nothing")
+    expect(h.pump(), "the handler's write requests a frame")
+    expect(shown(h.window) == ["changes 1"])
+    h.setPhase(.active)
+    expect(log == ["AppPhase.background", "AppPhase.active"])
+}
+
+test "a removed view's phase handler isn't called" {
+    let log: [string] = []
+    let visible = ui.State(true)
+    let changes = ui.State(0)
+    let h = attached(PhaseLog(shown: visible, changes: changes, log: log))
+    visible.value = false
+    h.pump()
+    h.setPhase(.background)
+    expect(log.isEmpty)
+}
+
+test "an error from a phase handler goes to onError" {
+    let log: [string] = []
+    let visible = ui.State(true)
+    let changes = ui.State(0)
+    let h = attachedWith(PhaseLog(shown: visible, changes: changes, log: []), logging(log))
+    h.setPhase(.inactive)
+    expect(log == ["PhaseLog: phase failed (onPhaseChange of PhaseLog)"])
+}
+
+test "a window attached in the background starts in that phase" {
+    let log: [string] = []
+    let visible = ui.State(true)
+    let changes = ui.State(0)
+    ui.app(PhaseLog(shown: visible, changes: changes, log: log))
+    let h = HeadlessBackend(phase: .background)
+    h.attach()
+    h.setPhase(.background)
+    expect(log.isEmpty)
+    h.setPhase(.active)
+    expect(log == ["AppPhase.active"])
+}
