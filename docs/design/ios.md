@@ -27,7 +27,7 @@ flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
 | `host.m` | U-301, U-306 | `vxui_ios_main`, the app and scene delegates, the root view controller, the run loop, the environment |
 | `tests/` | U-302, U-303 | The backend's simulator tests, built by `tools/ios-check.sh` |
 
-`[c.ios]` is accepted once `VEX_COMMIT` includes V-300; until then `tools/ios-check.sh` compiles these files itself. Each builds with `-Werror` and the deprecation errors of [platform versions](platform-versions.md), against the iOS 26 SDK with a deployment target of 18.0, so an API newer than 18.0 needs an `@available` check to compile.
+`[c.ios]` holds what every iOS target builds; a section such as `[c.ios-sim-arm64]` could add to one target, and none is needed. Package sources are compiled by `vex build` for the target with the package's flags only (V-614, V-300), so these files are built once per target and build mode and cached. Each builds with `-Werror` and the deprecation errors of [platform versions](platform-versions.md), against the iOS 26 SDK with a deployment target of 18.0, so an API newer than 18.0 needs an `@available` check to compile.
 
 ## The host (U-301)
 
@@ -47,7 +47,7 @@ int main(int argc, char *argv[]) {
 
 When the scene connects, the scene delegate makes a `UIWindow` for it with `VXUIViewController` as its root. That controller's view is the backend's root, id 0: a container that fills the whole window, safe area included, since layout places content inside the safe region itself. The first `viewIsAppearing:` builds the first environment and calls `vxui_attach`, which mounts the root and commits the first frame before the view is on screen, so the launch screen gives way to a complete first screen. `sceneDidDisconnect:` calls `vxui_detach`; a new scene attaches again and the core replays the tree.
 
-**Proposal:** the host lives in the package, not in the generated project. It is versioned and tested with the backend it drives, the template stays one line that never changes, and a framework update changes the host without regenerating anything by hand.
+**Proposal:** the host lives in the package, as `[c.ios]` sources, not in the generated project. It is versioned and tested with the backend it drives, the template stays one line that never changes, and a framework update changes the host without regenerating anything by hand.
 
 ### The run loop
 
@@ -172,7 +172,7 @@ Answers are finite and not negative, in points; the core caches and rounds them.
 ui = { path = "../../packages/ui" }
 ```
 
-For each processor the build calls `vex build --target ios-arm64 --archive --min-os 18.0` (and `ios-sim-arm64`, `ios-sim-x64`) (V-300, V-616). The archive holds the program, the runtime of `package:ui` from `[c]` and the iOS layer from `[c.ios]`, and exports `vex_start`, `vex_poll`, `vex_wake_fd` and `vxui_ios_main`; `vex build` prints the libraries and frameworks it needs. The two simulator archives are joined with `lipo`, and `xcodebuild -create-xcframework` wraps the device and simulator libraries into `build/ios/App.xcframework`.
+For each processor the build calls `vex build --target ios-arm64 --archive --min-os 18.0` (and `ios-sim-arm64`, `ios-sim-x64`) (V-300, V-616), which writes `lib<name>.a` and `<name>.h`; a program build for an iOS target is an error pointing to `--archive`. The archive holds the program, the runtime of `package:ui` from `[c]` and the iOS layer from `[c.ios]`, and exports `vex_start`, `vex_poll`, `vex_wake_fd` and `vxui_ios_main`; `vex build` prints the line to link it with (`-framework UIKit -framework QuartzCore -framework CoreGraphics -lm`), which goes into the xcconfig. Vex code tells iOS apart with `os.target == .ios` and the simulator with `os.isSimulator`; `os.run`, `os.output` and `vex:process` throw there. The two simulator archives are joined with `lipo`, and `xcodebuild -create-xcframework` wraps the device and simulator libraries into `build/ios/App.xcframework`.
 
 The migration is one line: `{ sdk = "ui", version = "0.2" }` resolves to the same package inside the installed extension, with the same `[c]` and `[c.ios]` sections, so nothing else in the build changes.
 
@@ -199,7 +199,7 @@ build/ios/host/
 
 ### The backend's tests (now)
 
-`tools/ios-check.sh` builds a small test app with `xcrun --sdk iphonesimulator clang` and no Xcode project: the C runtime, `platform/ios/` and `platform/ios/tests/*.m`, with the layer's flags. It writes the bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. The tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
+`tools/ios-check.sh` builds small test apps with `xcrun --sdk iphonesimulator clang` and no Xcode project. The first holds the C runtime, `platform/ios/` and the backend's tests, with the layer's flags. It writes each bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. A second app links the counter example, built with `vex build --target ios-sim-arm64 --archive`, and a few lines of host: it calls `vex_start`, attaches the backend to a window and checks that the real core's first frame, laid out from UIKit's measurements, reached the views. The backend's tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
 
 ### The view tests (U-309)
 
@@ -220,13 +220,12 @@ build/ios/host/
 
 ## Language features used
 
-- `vex build --archive` with `vex_start`, `vex_poll` and `vex_wake_fd` (V-616, V-617); `--target ios-arm64`, `ios-sim-arm64`, `ios-sim-x64` and `--min-os` (V-300).
+- `vex build --archive` with `vex_start`, `vex_poll` and `vex_wake_fd` (V-616, V-617); `--target ios-arm64`, `ios-sim-arm64`, `ios-sim-x64` and `--min-os`, `os.target == .ios` and `os.isSimulator` (V-300, merged at vex-lang 0d92906; checked on the iOS 26.4 simulator, not yet on a device or with `ios-sim-x64`).
 - A dependency's `[c]` and `[c.ios]` sections with `.m` sources, frameworks and flags (V-614, V-300); path dependencies (V-611).
 - Plain `fn` callbacks kept by C and `extern struct`s, through the existing runtime; nothing new on the Vex side.
 
 ## Language features missing
 
-- **iOS targets (V-300, in progress).** `[c.ios]` today gives "unknown target 'ios' ... use [c.macos], [c.linux], [c.windows]", and `vex build --target ios-sim-arm64` doesn't exist, so nothing here builds into an app until it lands; `tools/ios-check.sh` builds the layer without Vex meanwhile.
 - **The build mode in package C (new).** A package's C can't tell a debug build from a release one: no macro marks it, and the only hint is clang's `__OPTIMIZE__`, which the backend uses for now to decide whether an unknown record stops the program. Needed: a define such as `VEX_DEBUG=1` on every package source in debug builds.
 - **Tests as a library (new).** `vex test` builds and runs a program on the Mac; U-309 needs the same tests built for a simulator or phone as an archive whose entry, such as `int vex_test_main(int argc, char **argv)`, runs them with `vex test`'s flags and output and returns the status, after `vex_start`. Needed: `vex test --target <ios target> --archive`.
 - **SDK packages (V-515).** `{ sdk = "ui" }` replaces the path dependency above.
