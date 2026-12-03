@@ -10,7 +10,7 @@ internal struct TestText: core.Primitive, render.NativePrimitive {
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
+    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.TextLayout(text: text, cache: cache)
 
     fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
         var o: TestText? = nil
@@ -37,7 +37,7 @@ internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
 
     fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Stack(alignment: .topLeading)
+    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => lay.Stack(alignment: .topLeading, children: [])
 
     fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool => false
 }
@@ -45,19 +45,19 @@ internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
 /// A primitive for tests with no native view, whose [layout] places its
 /// children.
 internal struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
-    internal layout: lay.Layout
+    internal layout: lay.NodeLayout
     internal children: [core.View] = []
 
     fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => layout
+    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => layout
 }
 
 /// The view of layout.md's headless example.
 internal struct Reminder: core.View {
     fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
         TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
+            lay.Column(spacing: 8, alignment: .leading) {
                 TestText("Buy milk")
                 TestText("Due tomorrow")
             }
@@ -69,7 +69,7 @@ internal struct Reminder: core.View {
 internal struct Tally: core.View {
     internal count: reactive.Binding<int>
 
-    fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
+    fn body() -> core.View => lay.Column(spacing: 8, alignment: .leading) {
         TestText("Tally")
         TestText("Count: {count.value}")
     }
@@ -81,9 +81,9 @@ internal struct PanelRows: core.View {
     internal items: reactive.Binding<[string]>
 
     fn body() -> core.View => TestPanel {
-        TestLayout(lay.Column(alignment: .leading)) {
+        lay.Column(alignment: .leading) {
             TestText("header")
-            TestLayout(lay.Column(alignment: .leading)) {
+            lay.Column(alignment: .leading) {
                 core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
             }
             TestText("footer")
@@ -95,7 +95,7 @@ internal struct PanelRows: core.View {
 internal struct FlatRows: core.View {
     internal items: reactive.Binding<[string]>
 
-    fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
+    fn body() -> core.View => lay.Column(alignment: .leading) {
         core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
     }
 }
@@ -105,10 +105,10 @@ internal struct FlatRows: core.View {
 internal struct Extras: core.View {
     internal shown: reactive.Binding<bool>
 
-    fn body() -> core.View => TestLayout(lay.Column()) {
+    fn body() -> core.View => lay.Column {
         TestText("top")
         if shown.value {
-            TestLayout(lay.Row()) {
+            lay.Row {
                 TestText("a")
                 TestText("b")
             }

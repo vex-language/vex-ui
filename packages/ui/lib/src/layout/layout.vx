@@ -1,3 +1,5 @@
+import "../core"
+
 /// The space a parent offers a child; `nil` on an axis means no limit.
 ///
 /// On each axis `nil` asks for the child's ideal length, `0` for its minimum, and a positive length for what it wants given that much.
@@ -54,16 +56,47 @@ pub interface LayoutChild {
     fn place(frame: Rect)
 }
 
-/// Answers the measure and place questions for a node's children; built-in layouts, modifiers and leaves are all written against it.
-pub interface Layout {
+/// A view with children that answers the measure and place questions for them.
+///
+/// [Column], [Row], [Stack] and [Spacer] are written against it, and apps and packages write their own layouts the same way.
+pub interface Layout: core.View {
+    /// The child views, filled by a builder block.
+    get children -> [core.View]
     /// Returns the size wanted for [proposal], measuring [children] as needed.
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured
     /// Places each of [children] within [size].
     fn place(size: Size, children: [LayoutChild])
 }
 
+/// The measure and place rules of one layout node, met by the built-in layouts, the modifier layouts and the leaves.
+internal interface NodeLayout {
+    /// Returns the size wanted for [proposal], measuring [children] as needed.
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured
+    /// Places each of [children] within [size].
+    fn place(size: Size, children: [LayoutChild])
+}
+
+/// The rules of a [Layout] written outside the package, which answers through [layout].
+struct CustomLayout: NodeLayout {
+    layout: Layout
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => layout.measure(proposal, children)
+
+    fn place(size: Size, children: [LayoutChild]) {
+        layout.place(size, children)
+    }
+}
+
+/// Returns the rules a layout node follows for [layout].
+internal fn nodeLayout(layout: Layout) -> NodeLayout {
+    if let n = layout as? NodeLayout {
+        return n
+    }
+    return CustomLayout(layout: layout)
+}
+
 /// A layout with no content, which answers zero on both axes.
-internal struct EmptyLayout: Layout {
+internal struct EmptyLayout: NodeLayout {
     /// Returns a zero size.
     internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
         Measured(size: Size(width: 0, height: 0))
@@ -78,7 +111,7 @@ const cacheSize = 4
 /// A node of the layout tree: one view's layout, its children, its cached answers and its placed frame.
 internal struct LayoutNode: LayoutChild {
     /// The layout that answers for this node and places its children.
-    internal layout: Layout = EmptyLayout()
+    internal layout: NodeLayout = EmptyLayout()
     /// Whether this node has a native view, so that its descendants' frames are relative to it.
     internal hasNativeView = false
     /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
@@ -165,7 +198,7 @@ internal struct LayoutNode: LayoutChild {
     }
 
     /// Replaces this node's layout with [newLayout] and marks this node dirty.
-    internal fn update(newLayout: Layout) {
+    internal fn update(newLayout: NodeLayout) {
         layout = newLayout
         attach()
         markDirty()

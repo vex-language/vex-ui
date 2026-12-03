@@ -3,14 +3,14 @@ import "../layout"
 import "../reactive"
 import "vex:math"
 
-/// A primitive that takes part in layout through a [Layout] of its own.
+/// A primitive that takes part in layout through a layout of its own.
 ///
 /// Primitives that don't implement it, such as [Group] and [Identified],
 /// pass their children to the nearest layout above them.
 internal interface LayoutPrimitive {
     /// Returns the layout that measures this view and places its children,
     /// measuring text through [cache].
-    fn makeLayout(cache: layout.TextCache) -> layout.Layout
+    fn makeLayout(cache: layout.TextCache) -> layout.NodeLayout
 }
 
 /// A primitive shown by a native view of its own.
@@ -58,7 +58,7 @@ struct BackendMeasurer: layout.Measurer {
 
 /// The window's layout: it proposes the safe area to each child and centres
 /// the child in it.
-struct WindowLayout: layout.Layout {
+struct WindowLayout: layout.NodeLayout {
     /// The safe area insets.
     insets: layout.EdgeInsets
 
@@ -208,8 +208,8 @@ internal struct Renderer {
             let node = layout.LayoutNode(layout: n.makeLayout(text), hasNativeView: true)
             node.nativeId = id
             e.node = node
-        } else if let l = e.view as? LayoutPrimitive {
-            e.node = layout.LayoutNode(layout: l.makeLayout(text))
+        } else if let l = layoutOf(e.view, cache: text) {
+            e.node = layout.LayoutNode(layout: l)
         }
     }
 
@@ -223,8 +223,8 @@ internal struct Renderer {
             if n.patch(e.host, old, buffer) {
                 node.update(n.makeLayout(text))
             }
-        } else if let l = e.view as? LayoutPrimitive {
-            node.update(l.makeLayout(text))
+        } else if let l = layoutOf(e.view, cache: text) {
+            node.update(l)
         }
     }
 
@@ -290,6 +290,19 @@ internal struct Renderer {
         }
         windowRestructured = true
     }
+}
+
+/// Returns the layout of [view] when it is a [layout.Layout] or a
+/// [LayoutPrimitive], or nil when its children take part in its parent's
+/// layout.
+fn layoutOf(view: core.View, cache: layout.TextCache) -> layout.NodeLayout? {
+    if let l = view as? layout.Layout {
+        return layout.nodeLayout(l)
+    }
+    if let p = view as? LayoutPrimitive {
+        return p.makeLayout(cache)
+    }
+    return nil
 }
 
 /// Returns the id of the native view that [e]'s native views go into: its

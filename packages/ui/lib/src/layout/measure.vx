@@ -142,7 +142,7 @@ internal struct TextCache {
 }
 
 /// A leaf layout that measures text through a [TextCache], wrapping at the width offered.
-internal struct TextLayout: Layout {
+internal struct TextLayout: NodeLayout {
     /// The text, with paragraphs separated by `\n`.
     internal text: string
     /// The resolved font.

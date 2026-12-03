@@ -84,7 +84,7 @@ test "padding shifts baselines" {
 test "an offset moves towards trailing without changing any size" {
     let leaf = box(40, height: 20)
     let next = box(40, height: 20)
-    let row = LayoutNode(layout: Row()) {
+    let row = LayoutNode(layout: Row(children: [])) {
         leaf.offset(x: 4, y: -2)
         next
     }
@@ -92,7 +92,7 @@ test "an offset moves towards trailing without changing any size" {
     expect(leaf.windowFrame.origin == Point(x: 4, y: -2))
     expect(next.windowFrame.origin.x == 40.0)
     expect(row.windowFrame.size == Size(width: 80, height: 20))
-    laidOut(topLeading(LayoutNode(layout: Row(), children: [leaf.offset(x: 4), next])), width: 200, height: 100, direction: .rightToLeft)
+    laidOut(topLeading(LayoutNode(layout: Row(children: []), children: [leaf.offset(x: 4), next])), width: 200, height: 100, direction: .rightToLeft)
     expect(leaf.windowFrame.origin.x == 156.0, "flipped right to left")
 }
 
@@ -102,12 +102,12 @@ test "flex and priority pass through other modifiers" {
     expect(node.priority == 2)
     let spacer = LayoutNode(layout: Spacer()).padding(1)
     expect(spacer.grow == 1.0)
-    expect(LayoutNode(layout: Column(), children: [box(1, height: 1).flex()]).grow == 0.0)
+    expect(LayoutNode(layout: Column(children: []), children: [box(1, height: 1).flex()]).grow == 0.0)
 }
 
 test "a spacer behind a modifier still stretches along the row" {
     let b = box(10, height: 10)
-    let row = LayoutNode(layout: Row()) {
+    let row = LayoutNode(layout: Row(children: [])) {
         LayoutNode(layout: Spacer()).padding(0)
         b
     }
@@ -118,11 +118,11 @@ test "a spacer behind a modifier still stretches along the row" {
 test "a subtree can force its own direction" {
     let a = box(30, height: 10)
     let b = box(30, height: 10)
-    let inner = LayoutNode(layout: Row()) {
+    let inner = LayoutNode(layout: Row(children: [])) {
         a
         b
     }
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) {
         inner.layoutDirection(.leftToRight)
     }
     laidOut(root, width: 200, height: 100, direction: .rightToLeft)
@@ -140,7 +140,7 @@ test "modifiers apply in the order written" {
 test "a dirty mark under a fixed frame stops at the frame" {
     let leaf = box(10, height: 10)
     let framed = leaf.frame(width: 50, height: 50)
-    let column = LayoutNode(layout: Column()) {
+    let column = LayoutNode(layout: Column(children: [])) {
         framed
         box(20, height: 20)
     }

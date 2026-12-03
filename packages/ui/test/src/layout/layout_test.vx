@@ -2,7 +2,7 @@ import "vex:math"
 import "vex:time"
 
 /// A test leaf that is [width] wide at most, [minWidth] at least, and [height] tall, with an optional baseline.
-struct ProbeLayout: Layout {
+struct ProbeLayout: NodeLayout {
     minWidth: float
     width: float
     height: float
@@ -18,7 +18,7 @@ struct ProbeLayout: Layout {
 }
 
 /// A test leaf that takes every length offered, and [ideal] when offered none.
-struct GreedyLayout: Layout {
+struct GreedyLayout: NodeLayout {
     ideal: float = 0
 
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
@@ -68,11 +68,11 @@ test "a repeated proposal is answered from the cache" {
 
 test "a second pass with nothing dirty measures nothing" {
     let leaf = box(40, height: 20)
-    let column = LayoutNode(layout: Column(spacing: 4)) {
+    let column = LayoutNode(layout: Column(spacing: 4, children: [])) {
         leaf
         box(60, height: 20)
     }
-    let root = LayoutNode(layout: Stack()) { column }
+    let root = LayoutNode(layout: Stack(children: [])) { column }
     let engine = laidOut(root)
     let measures = column.measureCount + leaf.measureCount
     let places = leaf.placeCount
@@ -83,11 +83,11 @@ test "a second pass with nothing dirty measures nothing" {
 
 test "frames are relative to the nearest native ancestor" {
     let inner = box(20, height: 10)
-    let card = LayoutNode(layout: Stack(alignment: .topLeading), hasNativeView: true) {
+    let card = LayoutNode(layout: Stack(alignment: .topLeading, children: []), hasNativeView: true) {
         inner
     }
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
-        LayoutNode(layout: Column(alignment: .leading)) {
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) {
+        LayoutNode(layout: Column(alignment: .leading, children: [])) {
             box(100, height: 30)
             card
         }
@@ -104,7 +104,7 @@ test "the first pass reports every native frame" {
     let a = box(10, height: 10)
     let b = box(10, height: 10)
     let hidden = box(10, height: 10, native: false)
-    let root = LayoutNode(layout: Row()) {
+    let root = LayoutNode(layout: Row(children: [])) {
         a
         b
         hidden
@@ -119,8 +119,8 @@ test "edges are rounded to the pixel grid at 2x and 3x" {
         let a = box(10.4, height: 10.3)
         let b = box(10.4, height: 10.3)
         let c = box(10.4, height: 10.3)
-        let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
-            LayoutNode(layout: Row(alignment: .top)) {
+        let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) {
+            LayoutNode(layout: Row(alignment: .top, children: [])) {
                 a
                 b
                 c
@@ -144,11 +144,11 @@ test "edges are rounded to the pixel grid at 2x and 3x" {
 test "marking a node dirty measures it and its ancestors again" {
     let leaf = box(40, height: 20)
     let sibling = box(60, height: 20)
-    let column = LayoutNode(layout: Column(alignment: .leading)) {
+    let column = LayoutNode(layout: Column(alignment: .leading, children: [])) {
         leaf
         sibling
     }
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) { column }
     let engine = laidOut(root)
     let columnMeasures = column.measureCount
     let siblingMeasures = sibling.measureCount
@@ -165,12 +165,12 @@ test "marking a node dirty measures it and its ancestors again" {
 
 test "dirty marks stop at a layout boundary" {
     let leaf = box(40, height: 20)
-    let boundary = LayoutNode(layout: Stack(), isFixed: true) { leaf }
-    let column = LayoutNode(layout: Column()) {
+    let boundary = LayoutNode(layout: Stack(children: []), isFixed: true) { leaf }
+    let column = LayoutNode(layout: Column(children: [])) {
         boundary
         box(60, height: 20)
     }
-    let root = LayoutNode(layout: Stack()) { column }
+    let root = LayoutNode(layout: Stack(children: [])) { column }
     let engine = laidOut(root)
     let columnMeasures = column.measureCount
     let boundaryMeasures = boundary.measureCount
@@ -185,8 +185,8 @@ test "dirty marks stop at a layout boundary" {
 }
 
 test "replacing children lays them out" {
-    let column = LayoutNode(layout: Column(alignment: .leading))
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let column = LayoutNode(layout: Column(alignment: .leading, children: []))
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) { column }
     let engine = laidOut(root)
     let added = box(30, height: 15)
     column.replaceChildren([box(10, height: 5), added])
@@ -198,7 +198,7 @@ test "replacing children lays them out" {
 
 test "a window resize lays out again" {
     let leaf = box(40, height: 20)
-    let root = LayoutNode(layout: Stack()) { leaf }
+    let root = LayoutNode(layout: Stack(children: [])) { leaf }
     let engine = laidOut(root, width: 100, height: 100)
     expect(leaf.windowFrame.origin == Point(x: 30, y: 40))
     engine.size = Size(width: 200, height: 100)
@@ -210,7 +210,7 @@ test "a window resize lays out again" {
 test "a custom layout gets right-to-left for free" {
     let a = box(30, height: 10)
     let b = box(50, height: 10)
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) {
         LayoutNode(layout: DiagonalLayout()) {
             a
             b
@@ -222,7 +222,7 @@ test "a custom layout gets right-to-left for free" {
 }
 
 /// A custom test layout that places each child below and trailing of the one before.
-struct DiagonalLayout: Layout {
+struct DiagonalLayout: NodeLayout {
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         var w = 0.0
         var h = 0.0
@@ -249,9 +249,9 @@ struct DiagonalLayout: Layout {
 test "a thousand rows lay out and relayout quickly" {
     var rows: [LayoutNode] = []
     for i in 0..1000 { rows.push(box(float(i % 300), height: 20)) }
-    let column = LayoutNode(layout: Column(spacing: 2, alignment: .leading))
+    let column = LayoutNode(layout: Column(spacing: 2, alignment: .leading, children: []))
     column.replaceChildren(rows)
-    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading, children: [])) { column }
     let engine = LayoutEngine(root: root, size: Size(width: 390, height: 844))
     let first = time.nanos()
     expect(engine.layout().len == 1000)

@@ -1,7 +1,7 @@
 import "vex:math"
 
 /// A modifier layout that proposes its proposal less [insets] and answers its child's size plus [insets].
-pub struct PaddingLayout: Layout {
+pub struct PaddingLayout: NodeLayout {
     /// The space added on each edge.
     pub insets: EdgeInsets
 
@@ -28,7 +28,7 @@ pub struct PaddingLayout: Layout {
 }
 
 /// A modifier layout that fixes the width, the height or both, and places its child in that space by [alignment].
-pub struct FrameLayout: Layout {
+pub struct FrameLayout: NodeLayout {
     /// The fixed width, or `nil` to use the child's.
     pub width: float? = nil
     /// The fixed height, or `nil` to use the child's.
@@ -50,7 +50,7 @@ pub struct FrameLayout: Layout {
 }
 
 /// A modifier layout that keeps its proposal and its answer within limits on each axis.
-pub struct FrameLimitsLayout: Layout {
+pub struct FrameLimitsLayout: NodeLayout {
     /// The least width.
     pub minWidth: float? = nil
     /// The greatest width.
@@ -91,7 +91,7 @@ pub struct FrameLimitsLayout: Layout {
 }
 
 /// A modifier layout that takes the whole proposal on [axes] when it is finite.
-pub struct FillLayout: Layout {
+pub struct FillLayout: NodeLayout {
     /// The axes to fill.
     pub axes: Axes = .both
     /// Where the child sits in the filled space.
@@ -112,7 +112,7 @@ pub struct FillLayout: Layout {
 }
 
 /// A modifier layout that proposes no limit on [axes], so its child takes its ideal length there even when it is larger than offered.
-pub struct FixedSizeLayout: Layout {
+pub struct FixedSizeLayout: NodeLayout {
     /// The axes on which the child takes its ideal length.
     pub axes: Axes = .both
 
@@ -134,7 +134,7 @@ pub struct FixedSizeLayout: Layout {
 }
 
 /// A modifier layout that answers the largest ([ContentMode.fit]) or smallest ([ContentMode.fill]) size with [ratio] around its proposal.
-pub struct AspectRatioLayout: Layout {
+pub struct AspectRatioLayout: NodeLayout {
     /// The width divided by the height.
     pub ratio: float
     /// Whether the size fits inside the proposal or covers it.
@@ -180,7 +180,7 @@ pub struct AspectRatioLayout: Layout {
 }
 
 /// A modifier layout that moves its child after it is placed, without changing any size; positive [x] points towards the trailing edge.
-pub struct OffsetLayout: Layout {
+pub struct OffsetLayout: NodeLayout {
     /// The distance towards the trailing edge.
     pub x: float = 0
     /// The distance downwards.
@@ -198,7 +198,7 @@ pub struct OffsetLayout: Layout {
 }
 
 /// A modifier layout that passes its proposal and frame straight to its child, for modifiers that only set values read elsewhere.
-struct ForwardLayout: Layout {
+struct ForwardLayout: NodeLayout {
     /// Returns the child's answer unchanged.
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => only(children).measure(proposal)
 
@@ -269,7 +269,7 @@ extension LayoutNode {
         LayoutNode(layout: ForwardLayout(), direction: direction, isModifier: true, children: [self])
 
     /// Returns a modifier node with [modifier] wrapping this node.
-    fn wrap(modifier: Layout) -> LayoutNode => LayoutNode(layout: modifier, isModifier: true, children: [self])
+    fn wrap(modifier: NodeLayout) -> LayoutNode => LayoutNode(layout: modifier, isModifier: true, children: [self])
 }
 
 /// Returns the single child of a modifier layout.

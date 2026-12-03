@@ -92,7 +92,7 @@ test "mounting records views, inserts and frames, with no native view for layout
 
 test "a new native subtree is filled before it is inserted" {
     let r = rendering(support.TestPanel {
-        support.TestLayout(lay.Column()) {
+        lay.Column {
             support.TestText("a")
             support.TestText("b")
         }
@@ -155,7 +155,7 @@ test "several writes before a frame ask the runtime for one frame" {
 test "writes during the flush go to the next frame" {
     let source = reactive.State(1)
     let copy = reactive.State(0)
-    let r = rendering(support.TestLayout(lay.Column()) {
+    let r = rendering(lay.Column {
         support.Show(value: copy)
         support.Echo(source: source, copy: copy)
     })

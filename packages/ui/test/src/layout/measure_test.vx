@@ -74,11 +74,11 @@ test "headless text gives whole-number frames, left to right and right to left" 
         let cache = headless()
         let title = label("Buy milk", cache: cache)
         let due = label("Due tomorrow", cache: cache)
-        let column = LayoutNode(layout: Column(spacing: 8, alignment: .leading)) {
+        let column = LayoutNode(layout: Column(spacing: 8, alignment: .leading, children: [])) {
             title
             due
         }
-        let root = LayoutNode(layout: Stack()) {
+        let root = LayoutNode(layout: Stack(children: [])) {
             column.padding(16).fill(alignment: .topLeading)
         }
         let engine = LayoutEngine(root: root, size: Size(width: 390, height: 797), direction: direction)
@@ -92,7 +92,7 @@ test "text in a narrow row wraps and stays on whole numbers" {
     let cache = headless()
     let title = label("Pick up the dry cleaning", cache: cache)
     let date = label("Tomorrow", cache: cache)
-    let row = LayoutNode(layout: Row(spacing: 12, alignment: .firstBaseline)) {
+    let row = LayoutNode(layout: Row(spacing: 12, alignment: .firstBaseline, children: [])) {
         title.flex()
         date.layoutPriority(1)
     }
