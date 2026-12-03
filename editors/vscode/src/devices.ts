@@ -25,7 +25,7 @@ export class Devices implements vscode.Disposable {
   constructor(
     private readonly state: vscode.Memento,
     private readonly log: vscode.LogOutputChannel,
-    private readonly cli: () => { cli?: CliCommand; cwd?: string },
+    private readonly cli: () => { cli?: CliCommand; cwd?: string; env?: NodeJS.ProcessEnv },
   ) {
     this.item.name = "Vex UI Device";
     this.item.command = "vexui.selectDevice";
@@ -147,7 +147,7 @@ export class Devices implements vscode.Disposable {
 
   /** Runs a command that starts a device, with progress, and reports whether it succeeded. */
   private async startDevice(device: Device | undefined, args: string[], title: string): Promise<boolean> {
-    const { cli, cwd } = this.cli();
+    const { cli, cwd, env } = this.cli();
     if (!cli) return false;
     this.log.info(`${title}: ${[cli.command, ...cli.args, ...args, "--json"].join(" ")}`);
     const result = await vscode.window.withProgress(
@@ -156,7 +156,7 @@ export class Devices implements vscode.Disposable {
         runCli(
           cli,
           [...args, "--json"],
-          cwd,
+          { cwd, env },
           (event) => {
             const message = progressMessage(event);
             if (message) {
@@ -203,7 +203,7 @@ export class Devices implements vscode.Disposable {
 
   private watch(): void {
     if (this.disposed || this.watcher) return;
-    const { cli, cwd } = this.cli();
+    const { cli, cwd, env } = this.cli();
     if (!cli) {
       this.problem = "Vex UI tools not found";
       this.render();
@@ -211,7 +211,7 @@ export class Devices implements vscode.Disposable {
     }
     this.log.info(`Watching devices: ${[cli.command, ...cli.args, "devices", "--watch", "--json"].join(" ")}`);
     let refused = false;
-    const watcher = new CliProcess(cli, ["devices", "--watch", "--json"], { cwd }, {
+    const watcher = new CliProcess(cli, ["devices", "--watch", "--json"], { cwd, env }, {
       onEvent: (event) => {
         this.failures = 0;
         this.problem = undefined;

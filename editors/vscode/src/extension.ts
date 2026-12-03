@@ -2,17 +2,26 @@ import * as vscode from "vscode";
 import { CliCommand } from "./cli";
 import { Devices } from "./devices";
 import { newApp } from "./newApp";
-import { isAppProject, resolveCli } from "./project";
+import { expandHome, isAppProject, resolveCli } from "./project";
 
 /** Returns the first workspace folder that is an app project. */
 export function appRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.find((f) => f.uri.scheme === "file" && isAppProject(f.uri.fsPath))?.uri.fsPath;
 }
 
-/** Returns the command that runs the Vex UI tools, and the folder to run it in. */
-export function cliFor(root: string | undefined): { cli?: CliCommand; cwd?: string } {
+/** How to run the Vex UI tools for a project: the command, the folder and the environment. */
+export interface CliContext {
+  cli?: CliCommand;
+  cwd?: string;
+  env: NodeJS.ProcessEnv;
+}
+
+/** Returns how to run the Vex UI tools for the project in [root], passing the `vex.path` setting on as `VEX`. */
+export function cliFor(root: string | undefined): CliContext {
   const setting = vscode.workspace.getConfiguration("vexui").get<string>("cli", "");
-  return { cli: resolveCli(root, setting), cwd: root };
+  const vex = vscode.workspace.getConfiguration("vex").get<string>("path", "").trim();
+  const env = vex === "" ? process.env : { ...process.env, VEX: expandHome(vex) };
+  return { cli: resolveCli(root, setting), cwd: root, env };
 }
 
 let devices: Devices | undefined;
@@ -42,7 +51,7 @@ export function activate(context: vscode.ExtensionContext): void {
     manifests.onDidChange(refresh),
     vscode.workspace.onDidChangeWorkspaceFolders(refresh),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("vexui.cli")) devices?.restart();
+      if (e.affectsConfiguration("vexui.cli") || e.affectsConfiguration("vex.path")) devices?.restart();
     }),
     vscode.commands.registerCommand("vexui.selectDevice", () => getDevices().pick()),
     vscode.commands.registerCommand("vexui.launchEmulator", () => getDevices().launchEmulator()),

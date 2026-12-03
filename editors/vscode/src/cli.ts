@@ -141,14 +141,14 @@ export interface CliResult {
 export function runCli(
   cli: CliCommand,
   args: string[],
-  cwd: string | undefined,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv },
   onEvent?: (event: Record<string, unknown>) => void,
   onText?: (text: string) => void,
 ): Promise<CliResult> {
   return new Promise((resolve) => {
     const events: Record<string, unknown>[] = [];
     let refusal: string | undefined;
-    new CliProcess(cli, args, { cwd }, {
+    new CliProcess(cli, args, options, {
       onEvent(event) {
         events.push(event);
         onEvent?.(event);

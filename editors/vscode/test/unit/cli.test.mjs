@@ -75,19 +75,19 @@ test("stop sends SIGINT and the run ends with exited", async () => {
 });
 
 test("runCli collects boot progress and the exit code", async () => {
-  const ok = await runCli(fakeCli, ["devices", "boot", "SIM-IPAD", "--json"], undefined);
+  const ok = await runCli(fakeCli, ["devices", "boot", "SIM-IPAD", "--json"], {});
   assert.equal(ok.code, 0);
   assert.deepEqual(ok.events.map((e) => [e.event, e.device.state]), [
     ["booting", "shutdown"],
     ["booted", "booted"],
   ]);
-  const bad = await runCli(fakeCli, ["devices", "boot", "nope", "--json"], undefined);
+  const bad = await runCli(fakeCli, ["devices", "boot", "nope", "--json"], {});
   assert.equal(bad.code, 1);
   assert.equal(bad.events[0].message, "unknown device nope");
 });
 
 test("reports a command that can't start", async () => {
-  const result = await runCli({ command: "/nonexistent/vex-ui", args: [] }, ["devices"], undefined);
+  const result = await runCli({ command: "/nonexistent/vex-ui", args: [] }, ["devices"], {});
   assert.equal(result.code, null);
   assert.match(result.error, /ENOENT/);
 });
