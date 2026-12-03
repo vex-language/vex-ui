@@ -158,6 +158,8 @@ internal struct LayoutNode: LayoutChild {
     scale = 1.0
     /// The nearest ancestor with a native view, set when placed.
     host: LayoutNode? = nil
+    /// The window position of [host]'s frame when [hostFrame] was worked out.
+    hostOrigin = Point(x: 0, y: 0)
     /// The unrounded top-left corner in window coordinates.
     windowOrigin = Point(x: 0, y: 0)
     /// The unrounded size given by the last placement.
@@ -302,7 +304,8 @@ internal struct LayoutNode: LayoutChild {
 
     /// Stores a new placement, records a changed frame, and places the children when anything changed or they need it.
     fn apply(origin: Point, newSize: Size, dir: LayoutDirection, newScale: float, newHost: LayoutNode?, newEngine: LayoutEngine?) {
-        if placed && !needsPlace && origin == windowOrigin && newSize == size && dir == resolvedDirection && newScale == scale {
+        let base = newHost?.windowFrame?.origin ?? Point(x: 0, y: 0)
+        if placed && !needsPlace && origin == windowOrigin && newSize == size && dir == resolvedDirection && newScale == scale && base == hostOrigin {
             return
         }
         let oldSize = size
@@ -318,7 +321,7 @@ internal struct LayoutNode: LayoutChild {
         let x1 = snap(origin.x + newSize.width, scale: newScale)
         let y1 = snap(origin.y + newSize.height, scale: newScale)
         windowFrame = Rect.make(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
-        let base = newHost?.windowFrame?.origin ?? Point(x: 0, y: 0)
+        hostOrigin = base
         let relative = Rect.make(x: x0 - base.x, y: y0 - base.y, width: x1 - x0, height: y1 - y0)
         if relative != hostFrame {
             hostFrame = relative
