@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+/build/
+/app/build/
+.kotlin/
+.cxx/
+/captures/
+
+# The wrapper scripts and jar are written when the project is set up
+/gradlew
+/gradlew.bat
+gradle-wrapper.jar
+
+# Written for this machine, never committed
+/local.properties
+/vex.properties
+
+# Signing keys and their passwords
+*.jks
+*.keystore
+keystore.properties
+
+# Android Studio
+.idea/
+*.iml

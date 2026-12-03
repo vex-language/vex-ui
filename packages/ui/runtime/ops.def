@@ -43,7 +43,7 @@
 #define VXUI_COLOR(name, number, since)
 #endif
 
-VXUI_VERSION(1, 1)
+VXUI_VERSION(1, 2)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -139,6 +139,8 @@ VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
 VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
 // A field's input method began, changed or ended uncommitted text; carries its range.
 VXUI_EVENT(composition, 9, TEXT_FIELD, 0x10001)
+// The keyboard is about to show (began), move (changed) or hide (ended), sent to id 0 before the environment that holds its overlap: value is the overlap, dx the duration in seconds and flags the platform's animation curve.
+VXUI_EVENT(keyboard, 10, 0, 0x10002)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
