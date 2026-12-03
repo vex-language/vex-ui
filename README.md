@@ -10,8 +10,9 @@ Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 |---|---|
 | `packages/ui/` | `package:ui`, the framework, with its `package.toml` |
 | `packages/ui/lib/ui.vx` | The root module, `package:ui`: it re-exports the modules under `lib/src/` |
-| `packages/ui/lib/src/` | The framework's own modules, importable only inside the package: `core/` (views, elements, the diff, the app), `state/` (`State`, `Binding`), `layout/` and `render/` (patch records and the C declarations); each module's tests sit beside its sources |
+| `packages/ui/lib/src/` | The framework's own modules, importable only inside the package: `core/` (views, elements, the diff, the app), `state/` (`State`, `Binding`), `layout/` and `render/` (patch records and the C declarations) |
 | `packages/ui/lib/<folder>/` | Public modules, imported as `package:ui/<folder>`, such as `testing/` |
+| `packages/ui/test/` | The tests, mirroring `lib/`: `test/src/state/` tests `lib/src/state` and sees its private names |
 | `packages/ui/runtime/` | The C runtime: patch buffer, decoder, native ids and backend entry points |
 | `packages/ui/platform/ios/`, `packages/ui/platform/android/` | The platform layers that apply patches to native views |
 | `examples/` | Example apps, each a project depending on `packages/ui` |
@@ -26,10 +27,11 @@ The C runtime and platform layers live inside the package because a package's `[
 The framework builds with the Vex compiler from the commit in `VEX_COMMIT`. `tools/vex.sh` builds that compiler the first time (Go is needed) and runs it:
 
 ```sh
-tools/vex.sh test packages/ui/lib/src/core
+tools/vex.sh test packages/ui                 # every module
+tools/vex.sh test packages/ui/lib/src/core    # one module
 ```
 
-`tools/check.sh` runs every check a change must pass: formatting, the tests of each module folder, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
+`tools/check.sh` runs every check a change must pass: formatting, the tests of every module, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
 
 ## License
 
