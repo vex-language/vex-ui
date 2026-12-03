@@ -85,9 +85,11 @@ struct Reader {
 
 /// The elements that read a value during their latest body runs.
 ///
-/// Entries from older runs are ignored, and dropped once the list has grown
-/// to twice the entries kept by the last drop, plus eight, so recording a
-/// reader costs amortized constant time.
+/// Entries from older runs and from unmounted elements are ignored, and
+/// dropped once the list has grown to twice the entries kept by the last
+/// drop, plus eight, so recording a reader costs amortized constant time and
+/// a value that is read but rarely written keeps only a few removed elements
+/// alive.
 struct Readers {
     list: [Reader] = []
     /// The length at which [record] next drops the stale entries.
@@ -104,7 +106,7 @@ struct Readers {
             return
         }
         if list.len >= pruneAt {
-            list.removeWhere { it.run != it.element.rebuilds }
+            list.removeWhere { it.run != it.element.rebuilds || !it.element.mounted }
             pruneAt = list.len * 2 + 8
         }
         list.push(Reader(element: e, run: e.rebuilds))

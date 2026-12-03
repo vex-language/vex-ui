@@ -430,3 +430,41 @@ test "repeated reads in one body record one reader" {
     expect(labels(root) == ["2000"])
     expect(view.value.box.readers.list.len == 1)
 }
+
+/// A composed view that shows a [SharedRow] of its shared state while
+/// [shown] is true.
+struct Shower: View {
+    shared = State(0)
+    shown = State(true)
+
+    fn body() -> View => TestBox {
+        if shown.value {
+            SharedRow(n: 0, shared: shared)
+        }
+    }
+}
+
+test "removed readers are dropped as new readers are recorded" {
+    let r = Reconciler()
+    let root = r.mountRoot(Shower())
+    let first = find(root, "SharedRow")[0]
+    guard let view = root.view as? Shower else {
+        expect(false, "root is a Shower")
+        return
+    }
+    for _ in 0..20 {
+        view.shown.value = false
+        r.rebuildDirty()
+        view.shown.value = true
+        r.rebuildDirty()
+    }
+    let readers = view.shared.box.readers.list
+    expect(!first.mounted)
+    expect(!readers.any { it.element === first })
+    expect(readers.len <= 8)
+    let current = find(root, "SharedRow")[0]
+    view.shared.value = 5
+    expect(current.dirty)
+    r.rebuildDirty()
+    expect(labels(root) == ["0: 5"])
+}
