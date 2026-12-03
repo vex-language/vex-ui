@@ -345,6 +345,6 @@ V-515 changes, all in its manifest and dispatch:
 
 Other vex-lang changes:
 
-- **Target names and library outputs (V-300, V-400).** `ios-arm64`, `ios-sim-arm64`, `ios-sim-x64`, `android-arm64`, `android-armv7` and `android-x64`, and `vex build --archive` (static library) and `--shared` (shared library) whose entry point the host calls instead of a process `main`.
-- **C sources of packages.** The `[c]` section of a dependency built into the program for every target, `.m` files included for iOS; packages.md lists it as not done yet. `package:ui`'s C runtime needs it.
-- **`vex:process`.** Starting a program with arguments, environment and working folder, streaming its output, sending it input and reading its exit status. The extension drives `xcodebuild`, Gradle, `simctl`, `devicectl`, `adb` and `"$VEX"` with it; the standard library has nothing for it today.
+- **Target names (V-300, V-400) and library outputs (V-616).** `ios-arm64`, `ios-sim-arm64`, `ios-sim-x64`, `android-arm64`, `android-armv7` and `android-x64`, and `vex build --archive` (static library) and `--shared` (shared library) whose entry point the host calls instead of a process `main`.
+- **C sources of packages (V-614).** The `[c]` section of a dependency built into the program for every target, `.m` files included for iOS; packages.md lists it as not done yet. `package:ui`'s C runtime needs it.
+- **`vex:process` (V-615).** Starting a program with arguments, environment and working folder, streaming its output, sending it input and reading its exit status. The extension drives `xcodebuild`, Gradle, `simctl`, `devicectl`, `adb` and `"$VEX"` with it; the standard library has nothing for it today.
