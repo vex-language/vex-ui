@@ -1,0 +1,499 @@
+// Tests of the UIKit backend on a simulator: patch buffers encoded with the
+// runtime's writer are committed to a real window, and the views checked.
+#import "../vxui_ios.h"
+
+#include "../../../runtime/tests/check.h"
+
+#include <math.h>
+#include <string.h>
+
+static UIView *root;
+static vxui_buffer *buf;
+
+// Returns the id of index [index] and generation [generation].
+static uint32_t id_of(uint32_t index, uint32_t generation) {
+    return index | (generation << 24);
+}
+
+static void attach(void) {
+    CGSize s = root.bounds.size;
+    vxui_environment env = {s.width, s.height, root.traitCollection.displayScale, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0};
+    vxui_attach(vxui_ios_backend(root), &env, "en");
+    buf = vxui_buffer_new();
+}
+
+static void detach(void) {
+    vxui_shutdown();
+    vxui_buffer_free(buf);
+    buf = NULL;
+}
+
+static bool same(double a, double b) {
+    return fabs(a - b) < 0.001;
+}
+
+static bool same_rect(CGRect a, CGRect b) {
+    return same(a.origin.x, b.origin.x) && same(a.origin.y, b.origin.y) && same(a.size.width, b.size.width) &&
+           same(a.size.height, b.size.height);
+}
+
+// Returns the dump without its window line.
+static NSString *tree(void) {
+    NSString *d = vxui_ios_dump();
+    NSRange nl = [d rangeOfString:@"\n"];
+    return nl.location == NSNotFound ? @"" : [d substringFromIndex:nl.location + 1];
+}
+
+static void test_kinds(void) {
+    attach();
+    uint16_t kinds[] = {VXUI_KIND_container, VXUI_KIND_label, VXUI_KIND_button,
+                        VXUI_KIND_image,     VXUI_KIND_textField, VXUI_KIND_scroll};
+    for (uint32_t i = 0; i < 6; i++) {
+        vxui_create(buf, i + 1, kinds[i]);
+        vxui_insert(buf, i + 1, 0, 0);
+    }
+    vxui_commit(buf);
+    CHECK([vxui_ios_view(1) isMemberOfClass:[VXUIContainerView class]]);
+    UILabel *l = (UILabel *)vxui_ios_view(2);
+    CHECK([l isKindOfClass:[UILabel class]]);
+    CHECK(l.font.pointSize == 16 && l.numberOfLines == 0);
+    CHECK([l.textColor isEqual:[UIColor labelColor]]);
+    CHECK(l.backgroundColor == nil || CGColorGetAlpha(l.backgroundColor.CGColor) == 0);
+    UIButton *b = (UIButton *)vxui_ios_view(3);
+    CHECK([b isKindOfClass:[UIButton class]]);
+    CHECK([b.configuration.baseForegroundColor isEqual:[UIColor labelColor]]);
+    CHECK([vxui_ios_view(4) isKindOfClass:[UIImageView class]]);
+    UITextField *f = (UITextField *)vxui_ios_view(5);
+    CHECK([f isKindOfClass:[UITextField class]]);
+    CHECK(f.font.pointSize == 16 && f.borderStyle == UITextBorderStyleRoundedRect);
+    CHECK([vxui_ios_view(6) isKindOfClass:[UIScrollView class]]);
+    CHECK(root.subviews.count == 6);
+    for (uint32_t i = 0; i < root.subviews.count; i++) CHECK(root.subviews[i] == vxui_ios_view(i + 1));
+    CHECK([tree() isEqualToString:@"  container 0,0 0x0\n  label 0,0 0x0\n  button 0,0 0x0\n  image 0,0 0x0\n"
+                                  @"  textField 0,0 0x0\n  scroll 0,0 0x0"]);
+    detach();
+    CHECK(root.subviews.count == 0);
+}
+
+static void test_properties(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Buy milk");
+    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){1, 0, 0, 1, 0});
+    vxui_set_color(buf, 1, VXUI_PROP_background, (vxui_color){0, 0, 0, 0, VXUI_COLOR_surface});
+    vxui_set_bool(buf, 1, VXUI_PROP_hidden, true);
+    vxui_set_string(buf, 1, VXUI_PROP_accessibilityLabel, "Item");
+    vxui_set_float(buf, 1, VXUI_PROP_fontSize, 20);
+    vxui_create(buf, 2, VXUI_KIND_button);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Save");
+    vxui_set_bool(buf, 2, VXUI_PROP_enabled, false);
+    vxui_set_color(buf, 2, VXUI_PROP_color, (vxui_color){0, 0, 0, 0, VXUI_COLOR_accent});
+    vxui_set_float(buf, 2, VXUI_PROP_fontSize, 18);
+    vxui_create(buf, 3, VXUI_KIND_textField);
+    vxui_set_string(buf, 3, VXUI_PROP_placeholder, "Name");
+    vxui_set_string(buf, 3, VXUI_PROP_text, "Ada");
+    vxui_create(buf, 4, VXUI_KIND_image);
+    vxui_set_string(buf, 4, VXUI_PROP_asset, "missing");
+    vxui_set_string(buf, 4, VXUI_PROP_url, "https://example.com/a.png");
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    UILabel *l = (UILabel *)vxui_ios_view(1);
+    CHECK([l.text isEqualToString:@"Buy milk"]);
+    CHECK([l.textColor isEqual:[UIColor colorWithRed:1 green:0 blue:0 alpha:1]]);
+    CHECK([l.backgroundColor isEqual:[UIColor secondarySystemBackgroundColor]]);
+    CHECK(l.hidden && [l.accessibilityLabel isEqualToString:@"Item"] && l.font.pointSize == 20);
+    UIButton *b = (UIButton *)vxui_ios_view(2);
+    [b layoutIfNeeded];
+    CHECK([b.titleLabel.text isEqualToString:@"Save"]);
+    CHECK(b.titleLabel.font.pointSize == 18);
+    CHECK(!b.enabled);
+    CHECK([b.configuration.baseForegroundColor isEqual:[UIColor tintColor]]);
+    UITextField *f = (UITextField *)vxui_ios_view(3);
+    CHECK([f.text isEqualToString:@"Ada"] && [f.placeholder isEqualToString:@"Name"]);
+    VXUIImageView *i = (VXUIImageView *)vxui_ios_view(4);
+    CHECK(i.image == nil && [i.asset isEqualToString:@"missing"]);
+    CHECK([tree() isEqualToString:@"  label \"Buy milk\" accessibilityLabel=\"Item\" background=semantic(6) "
+                                  @"color=rgba(1,0,0,1) fontSize=20 hidden=true 0,0 0x0\n"
+                                  @"  button \"Save\" color=semantic(4) enabled=false fontSize=18 0,0 0x0\n"
+                                  @"  textField \"Ada\" placeholder=\"Name\" 0,0 0x0\n"
+                                  @"  image asset=\"missing\" url=\"https://example.com/a.png\" 0,0 0x0"]);
+
+    // Setting a property back to its default shows the default and is still printed.
+    vxui_set_bool(buf, 1, VXUI_PROP_hidden, false);
+    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){0, 0, 0, 0, VXUI_COLOR_label});
+    vxui_set_color(buf, 1, VXUI_PROP_background, (vxui_color){0.5f, 0.25f, 0, 0.75f, 0});
+    vxui_commit(buf);
+    CHECK(!l.hidden && [l.textColor isEqual:[UIColor labelColor]]);
+    CHECK([[tree() componentsSeparatedByString:@"\n"][0]
+        isEqualToString:@"  label \"Buy milk\" accessibilityLabel=\"Item\" background=rgba(0.5,0.25,0,0.75) "
+                        @"color=semantic(1) fontSize=20 hidden=false 0,0 0x0"]);
+    detach();
+}
+
+static void test_structure(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_container);
+    vxui_insert(buf, 1, 0, 0);
+    for (uint32_t i = 2; i <= 4; i++) vxui_create(buf, i, VXUI_KIND_label);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_insert(buf, 3, 1, 0);
+    vxui_insert(buf, 4, 1, 2);
+    vxui_commit(buf);
+    UIView *c = vxui_ios_view(1);
+    CHECK(c.subviews.count == 3 && c.subviews[0] == vxui_ios_view(4) && c.subviews[1] == vxui_ios_view(2) &&
+          c.subviews[2] == vxui_ios_view(3));
+    vxui_move(buf, 3, 1, 4);
+    vxui_commit(buf);
+    CHECK(c.subviews[0] == vxui_ios_view(3) && c.subviews[1] == vxui_ios_view(4) && c.subviews[2] == vxui_ios_view(2));
+    vxui_move(buf, 4, 1, 0);
+    vxui_commit(buf);
+    CHECK(c.subviews[0] == vxui_ios_view(3) && c.subviews[1] == vxui_ios_view(2) && c.subviews[2] == vxui_ios_view(4));
+
+    // A nested container moves with its children.
+    vxui_create(buf, 5, VXUI_KIND_container);
+    vxui_create(buf, 6, VXUI_KIND_label);
+    vxui_insert(buf, 6, 5, 0);
+    vxui_insert(buf, 5, 0, 1);
+    vxui_commit(buf);
+    CHECK(root.subviews[0] == vxui_ios_view(5) && vxui_ios_view(6).superview == vxui_ios_view(5));
+
+    // Destroying a container forgets its descendants; their indexes come back with a new generation.
+    UIView *old = vxui_ios_view(2);
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    CHECK(c.superview == nil && root.subviews.count == 1);
+    CHECK(vxui_ios_view(1) == nil && vxui_ios_view(2) == nil && vxui_ios_view(3) == nil && vxui_ios_view(4) == nil);
+    CHECK(vxui_ios_view(5) != nil && vxui_ios_view(6) != nil);
+    vxui_create(buf, id_of(2, 1), VXUI_KIND_label);
+    vxui_insert(buf, id_of(2, 1), 5, 6);
+    vxui_commit(buf);
+    UIView *reused = vxui_ios_view(id_of(2, 1));
+    CHECK(reused != nil && reused != old && vxui_ios_view(2) == nil);
+    CHECK(reused.tag == (NSInteger)id_of(2, 1) && vxui_ios_view(5).subviews[0] == reused);
+    detach();
+}
+
+static void test_frames(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_container);
+    vxui_create(buf, 2, VXUI_KIND_label);
+    vxui_create(buf, 3, VXUI_KIND_scroll);
+    vxui_create(buf, 4, VXUI_KIND_label);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_insert(buf, 3, 0, 0);
+    vxui_insert(buf, 4, 3, 0);
+    vxui_set_frame(buf, 1, 10, 20, 300, 200);
+    vxui_set_frame(buf, 2, 16, 8, 100.5, 20.25);
+    vxui_set_frame(buf, 3, 0, 300, 390, 400);
+    vxui_set_frame(buf, 4, 0, 600, 390, 20);
+    vxui_commit(buf);
+    UIView *l = vxui_ios_view(2);
+    CHECK(same_rect(vxui_ios_view(1).frame, CGRectMake(10, 20, 300, 200)));
+    CHECK(same_rect(l.frame, CGRectMake(16, 8, 100.5, 20.25)));
+    CHECK(same_rect([l convertRect:l.bounds toView:root], CGRectMake(26, 28, 100.5, 20.25)));
+
+    // A scroll view keeps its offset when its frame changes, and places children on its content.
+    UIScrollView *s = (UIScrollView *)vxui_ios_view(3);
+    s.contentSize = CGSizeMake(390, 1000);
+    s.contentOffset = CGPointMake(0, 50);
+    vxui_set_frame(buf, 3, 0, 280, 390, 420);
+    vxui_commit(buf);
+    CHECK(same(s.contentOffset.y, 50) && same_rect(s.frame, CGRectMake(0, 280, 390, 420)));
+    CHECK(same_rect(vxui_ios_view(4).frame, CGRectMake(0, 600, 390, 20)));
+    CHECK([tree() isEqualToString:@"  container 10,20 300x200\n    label 16,8 100.5x20.25\n  scroll 0,280 390x420\n"
+                                  @"    label 0,600 390x20"]);
+
+    // A transform doesn't change the frame a record sets.
+    l.transform = CGAffineTransformMakeScale(2, 2);
+    vxui_set_frame(buf, 2, 4, 4, 50, 10);
+    vxui_commit(buf);
+    CHECK(same(l.bounds.size.width, 50) && same(l.center.x, 29) && same(l.center.y, 9));
+    detach();
+}
+
+static void test_text_serial(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "a");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_commit(buf);
+    VXUITextField *f = (VXUITextField *)vxui_ios_view(1);
+    CHECK([f.text isEqualToString:@"a"]);
+    // The user has made edit 2, which the core hasn't seen.
+    f.text = @"ab";
+    f.serial = 2;
+    vxui_set_int(buf, 1, VXUI_PROP_textSerial, 1);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "A");
+    vxui_commit(buf);
+    CHECK([f.text isEqualToString:@"ab"] && f.textSerial == 1);
+    vxui_set_int(buf, 1, VXUI_PROP_textSerial, 2);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "AB");
+    vxui_commit(buf);
+    CHECK([f.text isEqualToString:@"AB"]);
+    CHECK([tree() isEqualToString:@"  textField \"AB\" textSerial=2 0,0 0x0"]);
+    detach();
+}
+
+// Returns the selection of [f] as UTF-16 offsets.
+static NSRange selected(UITextField *f) {
+    UITextRange *r = f.selectedTextRange;
+    NSInteger start = [f offsetFromPosition:f.beginningOfDocument toPosition:r.start];
+    NSInteger end = [f offsetFromPosition:f.beginningOfDocument toPosition:r.end];
+    return NSMakeRange((NSUInteger)start, (NSUInteger)(end - start));
+}
+
+static void test_text_kept(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "hello");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 40);
+    vxui_commit(buf);
+    UITextField *f = (UITextField *)vxui_ios_view(1);
+    [f becomeFirstResponder];
+    vxui_set_range(buf, 1, VXUI_PROP_selection, 1, 3);
+    vxui_commit(buf);
+    CHECK(NSEqualRanges(selected(f), NSMakeRange(1, 2)));
+
+    // The text the field already shows leaves the selection alone.
+    vxui_set_string(buf, 1, VXUI_PROP_text, "hello");
+    vxui_commit(buf);
+    CHECK([f.text isEqualToString:@"hello"] && NSEqualRanges(selected(f), NSMakeRange(1, 2)));
+
+    // Marked text of an input method survives a text set during the composition.
+    f.selectedTextRange = [f textRangeFromPosition:f.endOfDocument toPosition:f.endOfDocument];
+    [f setMarkedText:@"\u304b" selectedRange:NSMakeRange(1, 0)];
+    CHECK(f.markedTextRange != nil);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "HELLO");
+    vxui_commit(buf);
+    CHECK(f.markedTextRange != nil && [f.text isEqualToString:@"hello\u304b"]);
+    [f unmarkText];
+    [f resignFirstResponder];
+    detach();
+}
+
+static void test_selection(void) {
+    // "h", "é" (2 bytes), "llo ", then a thumb with a skin tone: two scalars of 4 bytes, one character.
+    NSString *s = @"héllo \U0001F44D\U0001F3FD!";
+    CHECK(vxui_ios_utf16_index(s, 0) == 0);
+    CHECK(vxui_ios_utf16_index(s, 1) == 1);
+    CHECK(vxui_ios_utf16_index(s, 2) == 1);
+    CHECK(vxui_ios_utf16_index(s, 3) == 2);
+    CHECK(vxui_ios_utf16_index(s, 7) == 6);
+    CHECK(vxui_ios_utf16_index(s, 11) == 6);
+    CHECK(vxui_ios_utf16_index(s, 15) == 10);
+    CHECK(vxui_ios_utf16_index(s, 100) == s.length);
+    CHECK(vxui_ios_utf8_offset(s, 2) == 3);
+    CHECK(vxui_ios_utf8_offset(s, 10) == 15);
+
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "h\xc3\xa9llo \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd!");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 40);
+    vxui_commit(buf);
+    UITextField *f = (UITextField *)vxui_ios_view(1);
+    [f becomeFirstResponder];
+    vxui_set_range(buf, 1, VXUI_PROP_selection, 3, 11);
+    vxui_commit(buf);
+    UITextRange *r = f.selectedTextRange;
+    CHECK([f offsetFromPosition:f.beginningOfDocument toPosition:r.start] == 2);
+    CHECK([f offsetFromPosition:f.beginningOfDocument toPosition:r.end] == 6);
+    CHECK([tree() hasPrefix:@"  textField \"héllo \U0001F44D\U0001F3FD!\" selection=3..7 "]);
+    [f resignFirstResponder];
+    detach();
+}
+
+static void test_events_recorded(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, true);
+    vxui_set_event(buf, 1, VXUI_EVENT_longPress, true);
+    vxui_commit(buf);
+    CHECK(vxui_ios_events_on(1) == ((1u << VXUI_EVENT_tap) | (1u << VXUI_EVENT_longPress)));
+    vxui_set_event(buf, 1, VXUI_EVENT_longPress, false);
+    vxui_intern(buf, 7, "zoom");
+    vxui_commit(buf);
+    CHECK([tree() isEqualToString:@"  button on=tap 0,0 0x0"]);
+    CHECK([vxui_ios_interned(7) isEqualToString:@"zoom"]);
+    detach();
+}
+
+typedef struct {
+    const char *text;
+    double size;
+    uint16_t weight;
+    double width; // 0 for one line per paragraph
+    int32_t limit;
+    int32_t lines;
+} text_case;
+
+static void test_measure_text(void) {
+    attach();
+    text_case cases[] = {
+        {"Buy milk", 16, 400, 0, 0, 1},
+        {"Buy milk", 12, 400, 0, 0, 1},
+        {"Buy milk", 28, 700, 0, 0, 1},
+        {"a\nb\nc", 16, 400, 0, 0, 3},
+        {"The quick brown fox jumps over the lazy dog, twice over and again", 16, 400, 120, 0, 0},
+        {"The quick brown fox jumps over the lazy dog, twice over and again", 17, 400, 200, 2, 2},
+        {"\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xd8\xa7\xd9\x84\xd8\xb9\xd8\xb1\xd8\xa8\xd9\x8a\xd8\xa9 "
+         "\xf0\x9f\x91\x8d",
+         16, 400, 0, 0, 1},
+        {"", 16, 400, 0, 0, 1},
+    };
+    uint32_t next = 1;
+    for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        text_case c = cases[k];
+        vxui_text_request req = {c.size, 0, c.weight, 0, c.width > 0, c.limit, c.width};
+        vxui_text_metrics m = vxui_measure_text(req, c.text, (int64_t)strlen(c.text));
+        UIFont *font = vxui_ios_font(c.size, 0, c.weight, false);
+        CHECK(isfinite(m.width) && isfinite(m.height) && m.width >= 0 && m.height > 0);
+        CHECK(m.first_baseline > 0 && m.first_baseline <= m.last_baseline && m.last_baseline <= m.height);
+        if (c.width > 0) CHECK(m.width <= c.width);
+        if (c.lines > 0) CHECK(m.line_count == c.lines);
+        if (c.width > 0 && c.limit == 0) CHECK(m.line_count > 1);
+        CHECK(fabs(m.height - font.lineHeight * m.line_count) < 1);
+
+        // A label on screen at the measured size wants exactly that size, so it draws the text whole.
+        if (strlen(c.text) == 0 || c.limit > 0 || c.weight != 400) continue;
+        uint32_t id = next++;
+        vxui_create(buf, id, VXUI_KIND_label);
+        vxui_set_string(buf, id, VXUI_PROP_text, c.text);
+        vxui_set_float(buf, id, VXUI_PROP_fontSize, c.size);
+        vxui_insert(buf, id, 0, 0);
+        vxui_set_frame(buf, id, 0, 0, m.width, m.height);
+        vxui_commit(buf);
+        UILabel *l = (UILabel *)vxui_ios_view(id);
+        CGSize want = [l sizeThatFits:CGSizeMake(c.width > 0 ? c.width : CGFLOAT_MAX, CGFLOAT_MAX)];
+        CHECK(same(want.width, m.width) && same(want.height, m.height));
+        CGRect drawn = [l textRectForBounds:l.bounds limitedToNumberOfLines:0];
+        CHECK(drawn.size.width <= m.width + 0.001 && drawn.size.height <= m.height + 0.001);
+        CGSize atWidth = [l sizeThatFits:CGSizeMake(m.width, CGFLOAT_MAX)];
+        CHECK(same(atWidth.height, m.height));
+    }
+
+    // A line limit measures what a label limited to those lines draws.
+    UILabel *limited = [UILabel new];
+    limited.font = vxui_ios_font(17, 0, 400, false);
+    limited.numberOfLines = 2;
+    limited.lineBreakMode = NSLineBreakByTruncatingTail;
+    limited.text = @(cases[5].text);
+    CGSize want = [limited sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)];
+    vxui_text_request req = {17, 0, 400, 0, 1, 2, 200};
+    vxui_text_metrics m = vxui_measure_text(req, cases[5].text, (int64_t)strlen(cases[5].text));
+    CHECK(same(want.width, m.width) && same(want.height, m.height));
+    detach();
+}
+
+// Returns a description buffer holding the text [text] and, when [size] isn't 0, the font size.
+static vxui_buffer *description(const char *text, double size) {
+    vxui_buffer *d = vxui_buffer_new();
+    if (text != NULL) vxui_set_string(d, 0, VXUI_PROP_text, text);
+    if (size != 0) vxui_set_float(d, 0, VXUI_PROP_fontSize, size);
+    return d;
+}
+
+static vxui_size measure(uint16_t kind, vxui_buffer *d, double width, double height) {
+    vxui_size p = {width, height};
+    vxui_size s = vxui_measure_control(kind, vxui_buffer_data(d), vxui_buffer_size(d), p);
+    vxui_buffer_free(d);
+    return s;
+}
+
+static void test_measure_control(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Save");
+    vxui_create(buf, 2, VXUI_KIND_button);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Save");
+    vxui_set_float(buf, 2, VXUI_PROP_fontSize, 24);
+    vxui_create(buf, 3, VXUI_KIND_textField);
+    vxui_set_string(buf, 3, VXUI_PROP_placeholder, "Your name");
+    for (uint32_t i = 1; i <= 3; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    vxui_size small = measure(VXUI_KIND_button, description("Save", 0), -1, -1);
+    CGSize want = [vxui_ios_view(1) sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(small.width > 0 && same(small.width, want.width) && same(small.height, want.height));
+    vxui_size large = measure(VXUI_KIND_button, description("Save", 24), -1, -1);
+    want = [vxui_ios_view(2) sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(same(large.width, want.width) && same(large.height, want.height));
+    CHECK(large.width > small.width && large.height > small.height);
+
+    vxui_buffer *d = vxui_buffer_new();
+    vxui_set_string(d, 0, VXUI_PROP_placeholder, "Your name");
+    vxui_size field = measure(VXUI_KIND_textField, d, 200, -1);
+    want = [vxui_ios_view(3) sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)];
+    CHECK(same(field.width, 200) && field.height > 0 && same(field.height, want.height));
+    d = vxui_buffer_new();
+    vxui_set_string(d, 0, VXUI_PROP_placeholder, "Your name");
+    vxui_size natural = measure(VXUI_KIND_textField, d, -1, -1);
+    want = [vxui_ios_view(3) sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(same(natural.width, want.width) && natural.width < 200);
+
+    d = vxui_buffer_new();
+    vxui_set_string(d, 0, VXUI_PROP_url, "https://example.com/a.png");
+    vxui_size url = measure(VXUI_KIND_image, d, 100, -1);
+    CHECK(url.width == 100 && url.height == 0);
+    vxui_size none = measure(VXUI_KIND_image, description(NULL, 0), 100, 100);
+    CHECK(none.width == 0 && none.height == 0);
+    detach();
+}
+
+static void run(void) {
+    RUN(test_kinds);
+    RUN(test_properties);
+    RUN(test_structure);
+    RUN(test_frames);
+    RUN(test_text_serial);
+    RUN(test_text_kept);
+    RUN(test_selection);
+    RUN(test_events_recorded);
+    RUN(test_measure_text);
+    RUN(test_measure_control);
+    exit(finish());
+}
+
+// Puts a window on the scene, runs the tests once it is on screen and exits.
+@interface TestScene : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+
+@implementation TestScene
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)options {
+    UIViewController *vc = [UIViewController new];
+    vc.view = [VXUIContainerView new];
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    self.window.rootViewController = vc;
+    [self.window makeKeyAndVisible];
+    root = vc.view;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        run();
+    });
+}
+@end
+
+@interface TestApp : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation TestApp
+- (UISceneConfiguration *)application:(UIApplication *)application
+    configurationForConnectingSceneSession:(UISceneSession *)session
+                                   options:(UISceneConnectionOptions *)options {
+    UISceneConfiguration *c = [UISceneConfiguration configurationWithName:nil sessionRole:session.role];
+    c.delegateClass = [TestScene class];
+    return c;
+}
+@end
+
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([TestApp class]));
+    }
+}
