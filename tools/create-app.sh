@@ -62,9 +62,7 @@ ui=$(cd "$ui" && pwd)
 display=$(echo "$name" | tr _ ' ' | awk '{ for (i = 1; i <= NF; i++) $i = toupper(substr($i, 1, 1)) substr($i, 2); print }')
 
 if [ -z "${VEX_ROOT:-}" ]; then
-	"$root/tools/vex.sh" version >/dev/null
-	common=$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd)
-	VEX_ROOT="$common/vex-toolchain/$(tr -d ' \n' <"$root/VEX_COMMIT")"
+	VEX_ROOT=$("$root/tools/vex.sh" --root)
 fi
 [ -x "$VEX_ROOT/bin/vex" ] || { echo "create-app: no vex at $VEX_ROOT/bin/vex" >&2; exit 1; }
 
