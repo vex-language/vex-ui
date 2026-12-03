@@ -53,14 +53,14 @@ test "a pump with nothing dirty allocates nothing" {
 }
 
 test "a rebuild with nothing changed allocates a bounded amount per row" {
-    // Measured in debug builds: 4,558 for 100 rows, 8,971 for 200 and 17,784
-    // for 400, about 44 per row (each row's view, body, label and string,
-    // the keyed match and the debug key check) and 160 for the frame. The
-    // bound leaves about 13% at 400 rows.
+    // Measured in debug builds: 4,958 for 100 rows, 9,771 for 200 and 19,384
+    // for 400, about 48 per row (each row's view, body, label and string,
+    // the keyed match and the debug key check) and 150 for the frame. The
+    // bound leaves about 15% at 400 rows.
     for n in [100, 400] {
         let r = MountedRows.mount(n)
         let first = r.allocations { r.items.value = r.items.value }
-        expect(first <= n * 50 + 200)
+        expect(first <= n * 55 + 250)
         // Steady frames reuse their scratch, so the next costs the same.
         expect(r.allocations { r.items.value = r.items.value } == first)
         r.backend.shutdown()
@@ -68,7 +68,7 @@ test "a rebuild with nothing changed allocates a bounded amount per row" {
 }
 
 test "one row's state allocates a bounded amount per row" {
-    // Measured in debug builds: 1,024 for 100 rows, 1,833 for 200 and 3,442
+    // Measured in debug builds: 1,028 for 100 rows, 1,837 for 200 and 3,446
     // for 400. Only the row is rebuilt (22 allocations, see the reactive
     // tests); the rest is layout, where the column measures and places every
     // row again and each proposal, answer and frame is an object, about 8

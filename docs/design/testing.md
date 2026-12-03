@@ -116,7 +116,7 @@ on an idle Apple Silicon Mac, or take `bench-results.jsonl` from the artifact of
 
 ### Allocation tests
 
-Time is too noisy for `vex test`, but allocation counts are exact, so tests guard them with fixed bounds: a pump with nothing dirty allocates nothing; one state write rebuilds the same 22 objects whatever the number of siblings; a rebuild with nothing changed, and a frame for one row's state, stay under a bound per row; and a second frame of each allocates exactly as much as the first. Each bound is the count measured in debug builds plus about 13%, with the measurement written beside it.
+Time is too noisy for `vex test`, but allocation counts are exact, so tests guard them with fixed bounds: a pump with nothing dirty allocates nothing; one state write rebuilds the same 22 objects whatever the number of siblings; a rebuild with nothing changed, and a frame for one row's state, stay under a bound per row; and a second frame of each allocates exactly as much as the first. Each bound is the count measured in debug builds plus 13 to 15%, with the measurement written beside it.
 
 ## Running the tests
 
