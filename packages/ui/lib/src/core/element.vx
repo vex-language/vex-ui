@@ -122,6 +122,8 @@ internal interface Reading {
 struct Child {
     view: View
     key: AnyHashable? = nil
+    /// Where the [ForEach] that gave the child was created, if one did.
+    list: SourceLocation? = nil
 }
 
 /// A key given to a child of a keyed [Group] or [ForEach]: the group's key
@@ -143,34 +145,38 @@ fn flatten(views: [View]) -> [Child] {
     return out
 }
 
-fn flattenInto(view: View, out: [Child]) {
+/// Adds [view] to [out] as [flatten] does, recording [list], the site of the
+/// innermost [ForEach] around it, in each child.
+fn flattenInto(view: View, out: [Child], list: SourceLocation? = nil) {
     if view is EmptyView {
         return
     }
     if let g = view as? Group {
         for c in g.children {
-            flattenInto(c, out)
+            flattenInto(c, out, list: list)
         }
     } else if view is ForEach {
-        flattenInto(view.body(), out)
+        let site = (view as? Located)?.origin ?? list
+        flattenInto(view.body(), out, list: site)
     } else if let i = view as? Identified {
-        flattenKeyed(i.content, i.key, out)
+        flattenKeyed(i.content, i.key, out, list: list)
     } else {
-        out.push(Child(view: view))
+        out.push(Child(view: view, list: list))
     }
 }
 
 /// Adds [view] to [out] with [key], or, for a view that flattens to several,
 /// each of them with a [ScopedKey] under [key].
-fn flattenKeyed(view: View, key: AnyHashable, out: [Child]) {
+fn flattenKeyed(view: View, key: AnyHashable, out: [Child], list: SourceLocation?) {
     if view is EmptyView || view is Group || view is ForEach {
-        let inner = flatten([view])
+        var inner: [Child] = []
+        flattenInto(view, inner, list: list)
         for i in 0..inner.len {
             let sub = inner[i].key ?? AnyHashable(i)
-            out.push(Child(view: inner[i].view, key: ScopedKey(outer: key, inner: sub)))
+            out.push(Child(view: inner[i].view, key: ScopedKey(outer: key, inner: sub), list: inner[i].list))
         }
     } else {
-        out.push(Child(view: view, key: key))
+        out.push(Child(view: view, key: key, list: list))
     }
 }
 

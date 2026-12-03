@@ -4,7 +4,7 @@ import "../render"
 
 /// A control that runs [action] when tapped, showing [title], or any views
 /// when made with [Button.content].
-pub struct Button: core.Primitive, core.Parent, render.NativePrimitive, render.Handler {
+pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimitive, render.Handler {
     /// The text shown on the button.
     pub title: string
     /// The views shown on the button, for [Button.content].
@@ -13,10 +13,12 @@ pub struct Button: core.Primitive, core.Parent, render.NativePrimitive, render.H
     /// of the button's view, cancelled when the view goes; an error it throws
     /// goes to the app's [core.AppConfig.onError].
     pub action: async fn() throws
+    /// Where the button was created, or nil for [Button.content].
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns a button that shows [label], any views, and runs [action] when
     /// tapped.
-    pub static fn content(action: async fn() throws, label: [core.View]) -> Button => Button(title: "", label: label, action: action)
+    pub static fn content(action: async fn() throws, label: [core.View]) -> Button => Button(title: "", label: label, action: action, origin: nil)
 
     fn childViews() -> [core.View] => label
 
