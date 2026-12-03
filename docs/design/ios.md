@@ -64,6 +64,7 @@ static void pump(void) {
 
 // At beforeWaiting, ordered before Core Animation's commit.
 static void observe(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
+    if (!vxui_ios_take_delivered() && !vxui_frame_requested()) return;
     pump();
     if (vxui_frame_requested()) {
         vxui_frame(CACurrentMediaTime());
@@ -72,9 +73,9 @@ static void observe(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
 }
 ```
 
-- **Frame observer.** A `CFRunLoopObserver` for `kCFRunLoopBeforeWaiting`, order 1999000, just before Core Animation's commit observer (2000000), so the frame's views are committed in the same turn and drawn in the next display refresh. `request_frame` calls `CFRunLoopWakeUp` on the main loop, so a request made off a loop source (a pump, a timer) still reaches the observer at once. The flag is the runtime's (`vxui_frame_requested`), so the backend keeps none.
-- **Pump timer.** A `CFRunLoopTimer` in the common modes, re-armed after every pump with the delay `vex_poll` returns, for `time.sleep` and timeouts. Events need no pump of their own: they arrive from loop sources in the same turn, and the observer pumps before it runs the frame.
-- **Wake descriptor.** `vex_wake_fd()` (V-617) wrapped in a `CFFileDescriptor` whose run loop source is in the common modes; its callback pumps and enables the read callback again. Isolate results, channel messages and `async fn` callbacks from C threads then wake the loop with no polling.
+- **Frame observer.** A `CFRunLoopObserver` for `kCFRunLoopBeforeWaiting`, order 1999000, just before Core Animation's commit observer (2000000), so the frame's views are committed in the same turn and drawn in the next display refresh. `request_frame` calls `CFRunLoopWakeUp` on the main loop, so a request made off a loop source (a pump, a timer) still reaches the observer at once. The flag is the runtime's (`vxui_frame_requested`), so the backend keeps none. The observer pumps only in a turn that delivered an event or requested a frame: UIKit turns the loop for its own work about a hundred times a second on the simulator, and an idle app must not call `vex_poll` each time.
+- **Pump timer.** A `CFRunLoopTimer` in the common modes, re-armed after every pump with the delay `vex_poll` returns, for `time.sleep` and timeouts. Events need no pump of their own: they arrive from loop sources in the same turn, mark it, and the observer pumps before it runs the frame. The host also pumps after attaching and after each environment report.
+- **Wake descriptor.** `vex_wake_fd()` (V-617) watched by a `dispatch_source` of type read on the main queue, which the run loop serves in the common modes; its handler pumps, and `vex_poll` drains the descriptor. A `CFFileDescriptor` run loop source never fires for it (it is a kqueue), which the simulator tests showed. Isolate results, channel messages and `async fn` callbacks from C threads then wake the loop with no polling.
 - **Resizing.** `viewWillTransitionToSize:withTransitionCoordinator:` reports the new environment and calls `vxui_frame` inside the coordinator's animation block, so a rotation never shows a frame of the old layout.
 
 **Proposal:** frames run from the observer, not from a `CADisplayLink`. A display link fires at the next refresh and its changes are drawn at the one after, a frame of latency for every tap; the observer commits in the same turn as the event. Several turns between two refreshes can run several frames, each doing only what changed since the last.

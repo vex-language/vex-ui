@@ -3,9 +3,10 @@
 # and reports the results. Needs a Mac with Xcode and an iOS simulator
 # runtime.
 #
-# Two apps run: the backend's tests, which link the C runtime and the layer
-# and feed them patch buffers, and the counter example, built by vex build
-# as a simulator archive, run on the backend.
+# Three apps run: the backend's tests, which link the C runtime and the layer
+# and feed them patch buffers, and two Vex programs built by vex build as
+# simulator archives and run by the host: the counter example, and the
+# ticker test app, whose texts change from a timer and a worker isolate.
 #
 # Usage: tools/ios-check.sh
 #   VEXUI_SIMULATOR  the simulator to run on, by UDID; else a booted iPhone,
@@ -40,24 +41,35 @@ bundle() {
 }
 
 printf '== build BackendTests\n'
-mkdir -p "$out/BackendTests" "$out/CounterTests"
+mkdir -p "$out/BackendTests"
 for f in "$pkg"/runtime/*.c; do
 	# shellcheck disable=SC2086
 	$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
 done
 for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
+	# The host needs a Vex program, which only CounterTests links.
+	[ "$(basename "$f")" = host.m ] && continue
 	# shellcheck disable=SC2086
 	$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
 done
 bundle BackendTests
 
-printf '== build CounterTests\n'
 target=ios-sim-arm64
 [ "$arch" = x86_64 ] && target=ios-sim-x64
-(cd "$root/examples/counter" && "$root/tools/vex.sh" build --target "$target" --archive -o "$out/libcounter.a" >/dev/null)
-# shellcheck disable=SC2086
-$cc $common $objc -c "$ios/tests/counter_test.m" -o "$out/CounterTests/counter_test.m.o"
-bundle CounterTests "$out/libcounter.a"
+# Builds the app <name> from the Vex project <dir>, built by vex build as a
+# simulator archive, and the test <source> that runs it.
+vex_app() {
+	name=$1
+	printf '== build %s\n' "$name"
+	mkdir -p "$out/$name"
+	(cd "$2" && "$root/tools/vex.sh" build --target "$target" --archive -o "$out/$name/lib.a" >/dev/null)
+	# shellcheck disable=SC2086
+	$cc $common $objc -c "$3" -o "$out/$name/test.m.o"
+	mv "$out/$name/lib.a" "$out/lib$name.a"
+	bundle "$name" "$out/lib$name.a"
+}
+vex_app CounterTests "$root/examples/counter" "$ios/tests/counter_test.m"
+vex_app TickerTests "$ios/tests/ticker" "$ios/tests/ticker_test.m"
 
 device=${VEXUI_SIMULATOR:-}
 if [ -z "$device" ]; then
@@ -94,6 +106,7 @@ run() {
 }
 run BackendTests
 run CounterTests
+run TickerTests
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2
