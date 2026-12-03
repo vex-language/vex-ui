@@ -1,3 +1,5 @@
+import "vex:math"
+
 extension LayoutNode {
     /// Returns this node with grow factor [grow], set directly for tests that leave modifiers out.
     fn growing(grow: float = 1) -> LayoutNode {
@@ -228,4 +230,29 @@ test "a stack mirrors its alignment right to left" {
     laidOut(topLeading(stack), width: 200, height: 100, direction: .rightToLeft)
     expect(back.windowFrame.origin.x == 120.0)
     expect(front.windowFrame.origin.x == 160.0)
+}
+
+/// A test leaf that answers zero when offered nothing and at least [least] when offered any width.
+struct StepLayout: NodeLayout {
+    least: float
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let w = proposal.width ?? least
+        return Measured(size: Size(width: if w > 0.0 { math.max(w, least) } else { 0.0 }, height: 10))
+    }
+
+    fn place(size: Size, children: [LayoutChild]) {}
+}
+
+test "a grow child that answers more than its share overflows the row" {
+    let step = LayoutNode(layout: StepLayout(least: 70), hasNativeView: true).growing()
+    let greedy = LayoutNode(layout: GreedyLayout(), hasNativeView: true).growing()
+    let row = LayoutNode(layout: Row(children: [])) {
+        step
+        greedy
+    }
+    expect(row.measure(Proposal(width: 100, height: 10)).size.width == 120.0, "the row keeps the child's bigger answer")
+    laidOut(row, width: 100, height: 10)
+    expect(step.windowFrame.size.width == 70.0)
+    expect(greedy.windowFrame == Rect.make(x: 70, y: 0, width: 50, height: 10), "the sibling gets the share left after the recorded one, so the row overflows by 20")
 }
