@@ -4,7 +4,7 @@
 const abiVersion = 65536
 
 /// A patch operation.
-extern enum Op: uint16 {
+pub extern enum Op: uint16 {
     /// Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
     create = 1
     /// Destroys the view [id] and its descendants.
@@ -24,7 +24,7 @@ extern enum Op: uint16 {
 }
 
 /// The kind of value a record carries.
-extern enum ValueKind: uint8 {
+pub extern enum ValueKind: uint8 {
     /// No payload.
     none = 0
     /// A signed 64-bit integer.
@@ -44,7 +44,7 @@ extern enum ValueKind: uint8 {
 }
 
 /// A kind of native view.
-extern enum NativeKind: uint16 {
+pub extern enum NativeKind: uint16 {
     /// A plain view that holds children.
     container = 1
     /// A text label.
@@ -62,7 +62,7 @@ extern enum NativeKind: uint16 {
 }
 
 /// A property of a native view.
-extern enum Prop: uint16 {
+pub extern enum Prop: uint16 {
     /// The text a label, button or text field shows.
     text = 1
     /// The background colour.
@@ -78,7 +78,7 @@ extern enum Prop: uint16 {
 }
 
 /// A kind of event a backend sends.
-extern enum EventKind: uint16 {
+pub extern enum EventKind: uint16 {
     /// A tap or click.
     tap = 1
     /// A long press, with phases.
@@ -98,7 +98,7 @@ extern enum EventKind: uint16 {
 }
 
 /// The phase of a continuous event.
-extern enum Phase: uint8 {
+pub extern enum Phase: uint8 {
     /// A continuous event started.
     began = 1
     /// A continuous event moved on.
@@ -110,7 +110,7 @@ extern enum Phase: uint8 {
 }
 
 /// A colour the platform resolves, so it follows light and dark.
-extern enum SemanticColor: uint32 {
+pub extern enum SemanticColor: uint32 {
     /// The colour of primary text.
     label = 1
     /// The colour of secondary text.

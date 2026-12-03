@@ -7,14 +7,14 @@ import "vex:math"
 ///
 /// Primitives that don't implement it, such as [Group] and [Identified],
 /// pass their children to the nearest layout above them.
-interface LayoutPrimitive {
+pub interface LayoutPrimitive {
     /// Returns the layout that measures this view and places its children,
     /// measuring text through [cache].
     fn makeLayout(cache: layout.TextCache) -> layout.Layout
 }
 
 /// A primitive shown by a native view of its own.
-interface NativePrimitive: LayoutPrimitive {
+pub interface NativePrimitive: LayoutPrimitive {
     /// The kind of native view that shows this primitive.
     get nativeKind -> NativeKind
 

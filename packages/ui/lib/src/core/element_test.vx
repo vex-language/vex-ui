@@ -1,5 +1,5 @@
 /// Returns the recorded operations as text, and clears them.
-pub fn take(r: Reconciler) -> [string] {
+fn take(r: Reconciler) -> [string] {
     let out = r.ops.map { str(it) }
     r.ops = []
     return out

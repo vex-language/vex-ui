@@ -1,11 +1,11 @@
 /// A leaf primitive for tests, standing in for a text label.
-pub struct TestLabel: Primitive {
-    pub text: string
+struct TestLabel: Primitive {
+    text: string
 }
 
 /// A primitive with children for tests, standing in for a column.
-pub struct TestBox: Primitive, Parent {
-    pub children: [View] = []
+struct TestBox: Primitive, Parent {
+    children: [View] = []
 
     fn childViews() -> [View] => children
 }

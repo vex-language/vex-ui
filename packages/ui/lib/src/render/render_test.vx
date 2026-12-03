@@ -3,8 +3,8 @@ import "../layout"
 import "../state"
 
 /// A text leaf for tests, shown by a label.
-pub struct TestText: core.Primitive, NativePrimitive {
-    pub text: string
+struct TestText: core.Primitive, NativePrimitive {
+    text: string
     hidden = false
 
     get nativeKind -> NativeKind => .label
@@ -29,8 +29,8 @@ pub struct TestText: core.Primitive, NativePrimitive {
 }
 
 /// A container for tests, shown by a native view, that layers its children.
-pub struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
-    pub children: [core.View] = []
+struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
+    children: [core.View] = []
 
     get nativeKind -> NativeKind => .container
 
@@ -43,9 +43,9 @@ pub struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
 
 /// A primitive for tests with no native view, whose [arrangement] places its
 /// children.
-pub struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
-    pub arrangement: layout.Layout
-    pub children: [core.View] = []
+struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
+    arrangement: layout.Layout
+    children: [core.View] = []
 
     fn childViews() -> [core.View] => children
 
@@ -53,7 +53,7 @@ pub struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
 }
 
 /// The view of layout.md's headless example.
-pub struct Reminder: core.View {
+struct Reminder: core.View {
     fn body() -> core.View => TestLayout(layout.FillLayout(alignment: .topLeading)) {
         TestLayout(layout.PaddingLayout(insets: layout.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
             TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
@@ -65,8 +65,8 @@ pub struct Reminder: core.View {
 }
 
 /// A composed view with a title and a count read through a binding.
-pub struct Tally: core.View {
-    pub count: state.Binding<int>
+struct Tally: core.View {
+    count: state.Binding<int>
 
     fn body() -> core.View => TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
@@ -76,8 +76,8 @@ pub struct Tally: core.View {
 
 /// A composed view that lists keyed rows inside a panel, between a header
 /// and a footer, with the rows inside a column of their own.
-pub struct PanelRows: core.View {
-    pub items: state.Binding<[string]>
+struct PanelRows: core.View {
+    items: state.Binding<[string]>
 
     fn body() -> core.View => TestPanel {
         TestLayout(layout.Column(alignment: .leading)) {
@@ -91,8 +91,8 @@ pub struct PanelRows: core.View {
 }
 
 /// A composed view that lists keyed rows straight in the window.
-pub struct FlatRows: core.View {
-    pub items: state.Binding<[string]>
+struct FlatRows: core.View {
+    items: state.Binding<[string]>
 
     fn body() -> core.View => TestLayout(layout.Column(alignment: .leading)) {
         core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
@@ -101,8 +101,8 @@ pub struct FlatRows: core.View {
 
 /// A composed view that shows a row of two labels, and a panel, while
 /// [shown].
-pub struct Extras: core.View {
-    pub shown: state.Binding<bool>
+struct Extras: core.View {
+    shown: state.Binding<bool>
 
     fn body() -> core.View => TestLayout(layout.Column()) {
         TestText("top")
@@ -118,9 +118,9 @@ pub struct Extras: core.View {
 }
 
 /// A composed view whose body copies [source] into [copy] while it runs.
-pub struct Echo: core.View {
-    pub source: state.Binding<int>
-    pub copy: state.Binding<int>
+struct Echo: core.View {
+    source: state.Binding<int>
+    copy: state.Binding<int>
 
     fn body() -> core.View {
         let v = source.value
@@ -132,8 +132,8 @@ pub struct Echo: core.View {
 }
 
 /// A composed view that shows [value].
-pub struct Show: core.View {
-    pub value: state.Binding<int>
+struct Show: core.View {
+    value: state.Binding<int>
 
     fn body() -> core.View => TestText("copy {value.value}")
 }
@@ -191,7 +191,7 @@ fn trace(b: PatchBuffer) -> [string] {
 }
 
 /// Returns the records of [lines] whose op is [op].
-pub fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
+fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
 
 /// Applies the insert and move records of [lines] for the children of the
 /// native view [parent] to [children], its child ids in order.

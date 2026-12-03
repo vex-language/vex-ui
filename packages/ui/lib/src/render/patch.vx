@@ -2,7 +2,7 @@
 // declared for the core. The numbers they take come from ops.vx.
 
 /// A patch buffer in C memory: one frame's records, reset after each commit.
-extern type PatchBuffer as "vxui_buffer" release "vxui_buffer_free"
+pub extern type PatchBuffer as "vxui_buffer" release "vxui_buffer_free"
 
 /// A reader over one patch buffer, which checks every record it returns.
 extern type PatchReader as "vxui_reader" release "vxui_reader_free"
@@ -121,9 +121,9 @@ extern fn vxui_set_int(b: PatchBuffer, id: uint32, prop: Prop, v: int)
 /// Appends a set of the float property [prop] of [id].
 extern fn vxui_set_float(b: PatchBuffer, id: uint32, prop: Prop, v: float)
 /// Appends a set of the boolean property [prop] of [id].
-extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
+pub extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
 /// Appends a set of the string property [prop] of [id].
-extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
+pub extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
 /// Appends a set of the colour property [prop] of [id].
 extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
