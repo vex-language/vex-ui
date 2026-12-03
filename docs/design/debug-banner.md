@@ -15,7 +15,7 @@ A small rounded pill in the top trailing corner of the safe area, 10 points belo
 Tapping it opens a panel in the same place:
 
 ```text
-● DEBUG          ui 0.1.0
+● DEBUG          vex 0.1.0
 frame     0.8 ms
 renders   2 /s
 layout    0.1 ms
@@ -25,7 +25,7 @@ memory    12 MB
 
 Tapping the panel closes it again. Tapping `hide` removes the banner until the process ends.
 
-- **Header.** `ui` and the framework's [version] constant, and nothing else. The mockup asked for the Vex version, which no API gives yet; vex-lang is adding `runtime.version` (see Language features missing), and the header shows it once it lands.
+- **Header.** `vex` and `runtime.version`, the version of the toolchain that built the app (vex-lang #257).
 - **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder. Its texts are in [hot reload](hot-reload.md) (U-1020).
 - **Look.** Text in the system monospaced font at 10 points: `DEBUG` medium in near-white (`#F8FAFC`), the numbers regular in slate (`#94A3B8`), on dark slate (`#0F172A`) at 92% opacity, so it reads the same over light and dark screens. A 6-point green dot (`#34D399`) leads it.
 - **Hiding.** The design asked for a long press. The event system has a `longPress` event kind but no public modifier yet; adding one is gesture API that belongs to U-902. **Proposal:** the panel's `hide` button, a tap, until U-902 adds `onLongPress`, after which a long press on the pill hides it too.
@@ -247,9 +247,9 @@ Then one screenshot of the template app on the simulator, with the banner closed
 
 - `os.isDebug` as a constant that removes the code behind it from release builds.
 - `time.nanos()` for stage times, `time.sleep` in a task for refreshes, and the test clock (V-516) for the idle tests.
-- `runtime.stats()` from `vex:runtime` for `heapBytes`.
+- `runtime.stats()` from `vex:runtime` for `heapBytes`, and `runtime.version` for the header.
 - Structs with defaults, enums, extension methods on `View`, builder blocks.
 
 ## Language features missing
 
-- **The Vex version at run time.** No constant gives the version of the toolchain a program was built with, so the header shows only the framework's version. `runtime.version` is approved in vex-lang and coming; the header adds it then.
+None: `runtime.version` (vex-lang #257) gives the toolchain's version for the header.

@@ -3,6 +3,7 @@ import "../src/core"
 import "../src/debug"
 import "../src/render"
 import "vex:os"
+import "vex:runtime"
 import "vex:time"
 
 /// A count and a button that adds one to it.
@@ -69,7 +70,7 @@ test "tapping the banner opens and closes the panel" {
     tester.tap(banner)
     expect(tester.find(text: "frame").exists)
     expect(tester.find(text: "memory").exists)
-    expect(tester.find(text: "ui {version}").exists)
+    expect(tester.find(text: "vex {runtime.version}").exists)
     expect(!tester.find(text: "reload").exists)
     tester.tap(banner)
     expect(!tester.find(text: "frame").exists)

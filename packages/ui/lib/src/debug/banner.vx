@@ -67,7 +67,7 @@ struct DebugBanner: core.View {
                     dot
                     title
                     layout.Spacer(minLength: 24)
-                    views.Text("ui {core.version}").foregroundColor(muted)
+                    views.Text("vex {runtime.version}").foregroundColor(muted)
                 }
                 row("frame", text.frame)
                 row("renders", text.renders)

@@ -399,7 +399,6 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-604 Direct native calls | Phase 11 |
 | V-196 Generic methods in interface extensions, and sub-interface defaults | U-207, U-905 (modifiers that take any value) |
 | V-197 Deprecation | U-1302 |
-| `runtime.version`, the Vex version at run time (approved in vex-lang) | U-1014 (the banner's header) |
 | V-198 Dynamic types: type ids, AnyHashable, `is` on generics | U-202, U-206 |
 | V-199 Derived field listing | U-203 (`State` fields kept across rebuilds) |
 | V-611 Local path dependencies | Examples and sample apps |
