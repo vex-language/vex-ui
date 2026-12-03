@@ -8,6 +8,22 @@ import "vex:time"
 /// restart.
 pub const reloadFallback = "hot reload doesn't keep state yet"
 
+/// Returns the host's note in [notes] about the swap of request [id], with
+/// `reloaded` or `reloadFailed` set to it, or nil while there is none.
+pub fn swapResult(notes: [json.Json], id: int) -> json.Json? {
+    for n in notes {
+        if n.get("reloaded")?.asInt == id || n.get("reloadFailed")?.asInt == id {
+            return n
+        }
+    }
+    return nil
+}
+
+/// Returns the control file's text asking the app to load the library
+/// [file] for request [id].
+pub fn loadRequest(id: int, file: string) -> string =>
+    json.write(.object(["state": .text("load"), "id": .integer(id), "path": .text(file)])) + "\n"
+
 /// A request read from the command channel.
 pub struct Request {
     /// `reload`, `restart` or `stop`.
@@ -238,6 +254,15 @@ pub fn reportRestarted(s: Session, r: Request, timing: Timing, pid: int?, fallba
     let ms = timing.total
     let note = if let f = fallback { " ({f})" } else { "" }
     s.out.say("Restarted in {ms / 1000}.{(ms % 1000) / 100} s{note}.")
+}
+
+/// Reports that request [r] swapped the app's code in its running process,
+/// [pid], as [kind] asked.
+pub fn reportSwapped(s: Session, r: Request, timing: Timing, pid: int?) {
+    s.out.emit(protocol.event("reloaded").number("id", r.id).text("kind", r.kind).number("pid", pid).value("ms", timing.asJson()))
+    let ms = timing.total
+    let what = if r.kind == "reload" { "Reloaded" } else { "Restarted" }
+    s.out.say("{what} in {ms / 1000}.{(ms % 1000) / 100} s (same process).")
 }
 
 /// Reports compile error [d] of request [r], which unlike `error` doesn't

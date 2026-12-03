@@ -1,6 +1,7 @@
 import "../protocol"
 import "vex:datetime"
 import "vex:fs"
+import "vex:json"
 import "vex:os"
 import "vex:process"
 import "vex:time"
@@ -45,6 +46,8 @@ pub struct Session {
     /// When the newest launch reported its first frame, in nanoseconds;
     /// 0 until then.
     pub frameAt = 0
+    /// The host's notes about library swaps, oldest first, until taken.
+    pub swapNotes: [json.Json] = []
 
     /// Starts watching a new launch: [p] with the pumps of its output.
     pub fn adopt(p: process.Process, out: Future<void>, err: Future<void>) -> Launch {
@@ -82,6 +85,8 @@ pub struct Session {
         if text.startsWith(hostNote) {
             if text.contains("\"frame\"") {
                 frameAt = time.nanos()
+            } else if let note = try? json.parse(text.substring(hostNote.len, text.len)) {
+                swapNotes.push(note)
             }
             return
         }
