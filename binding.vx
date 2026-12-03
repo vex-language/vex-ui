@@ -1,0 +1,41 @@
+/// A value that lives elsewhere, read and written through [value].
+///
+/// A control that changes a value takes a binding, so the value stays with
+/// whoever owns it. Reading [value] inside a view's body is a read of the
+/// state behind the binding, so the view updates when that state changes.
+pub interface Binding<T> {
+    /// The current value.
+    get value -> T
+    /// Replaces the current value.
+    set value(v: T)
+}
+
+pub extension Binding {
+    /// Returns a binding to the part of this binding's value that [get]
+    /// reads; a write replaces the whole value with what [set] returns for
+    /// the current value and the new part.
+    fn field<U>(get: fn(T) -> U, set: fn(T, U) -> T) -> Binding<U> => FieldBinding(base: self, read: get, write: set)
+}
+
+/// A binding to part of the value of [base].
+struct FieldBinding<T, U>: Binding<U> {
+    base: Binding<T>
+    read: fn(T) -> U
+    write: fn(T, U) -> T
+
+    get value -> U => read(base.value)
+    set value(v: U) {
+        base.value = write(base.value, v)
+    }
+}
+
+/// Returns a binding whose value is always [value] and ignores writes.
+pub fn constant<T>(value: T) -> Binding<T> => ConstantBinding(fixed: value)
+
+/// A binding that never changes.
+struct ConstantBinding<T>: Binding<T> {
+    fixed: T
+
+    get value -> T => fixed
+    set value(v: T) {}
+}
