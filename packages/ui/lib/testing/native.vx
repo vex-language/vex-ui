@@ -69,6 +69,25 @@ extern struct NativeTextMetrics {
     lineCount: int32
 }
 
+/// An event as the backend reports it.
+extern struct NativeEvent {
+    id: uint32
+    kind: uint16
+    phase: uint8
+    flags: uint8
+    x: float64
+    y: float64
+    dx: float64
+    dy: float64
+    vx: float64
+    vy: float64
+    value: float64
+    start: int64
+    end: int64
+    serial: int64
+    time: float64
+}
+
 /// The results of [vxui_reader_next].
 extern enum DecodeStatus: int32 {
     error = -1
@@ -86,6 +105,8 @@ extern fn vxui_headless_attach(
     env: NativeEnvironment,
     locale: string
 )
+/// Delivers [e] to the core with [len] bytes of [text], or none for nil.
+extern fn vxui_headless_send_event(e: NativeEvent, text: string?, len: int)
 /// Detaches the backend, which is then released; the core keeps its tree.
 extern fn vxui_detach()
 /// Lets the core unmount everything, then releases the backend.

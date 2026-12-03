@@ -93,3 +93,9 @@ const char *vxui_headless_prop_name(uint16_t prop) {
     const vxui_prop_info *info = vxui_prop_lookup(prop);
     return info != NULL ? info->name : NULL;
 }
+
+// Delivers [e] as a platform backend does, with [len] bytes of UTF-8 [text],
+// or no text when [text] is NULL.
+void vxui_headless_send_event(vxui_event e, const char *text, int64_t len) {
+    vxui_send_event(&e, text, text != NULL && len > 0 ? (size_t)len : 0);
+}
