@@ -1,0 +1,55 @@
+/// A colour: fixed components in the sRGB colour space, or a semantic colour
+/// the platform resolves, so it follows light and dark mode with no rebuild.
+pub struct Color: Equatable {
+    /// The red component, from 0 to 1.
+    pub red: float
+    /// The green component, from 0 to 1.
+    pub green: float
+    /// The blue component, from 0 to 1.
+    pub blue: float
+    /// How opaque the colour is, from 0 (transparent) to 1 (opaque).
+    pub alpha: float = 1
+    /// The [SemanticColor] the platform resolves in place of the components,
+    /// or 0 for a fixed colour.
+    semantic = 0
+
+    /// The colour of primary text.
+    pub static let primary = Color.resolved(.label)
+    /// The colour of supporting text, such as subtitles.
+    pub static let secondary = Color.resolved(.secondaryLabel)
+    /// The colour of placeholder text and disabled content.
+    pub static let tertiary = Color.resolved(.tertiaryLabel)
+    /// The colour of a screen's background.
+    pub static let background = Color.resolved(.background)
+    /// The colour of cards, grouped rows and sheets over the background.
+    pub static let surface = Color.resolved(.surface)
+    /// The colour of dividers and hairline borders.
+    pub static let separator = Color.resolved(.separator)
+    /// The app's accent colour.
+    pub static let accent = Color.resolved(.accent)
+    /// The colour of errors and destructive actions.
+    pub static let error = Color.resolved(.error)
+    /// The colour of confirmations and completed states.
+    pub static let success = Color.resolved(.success)
+    /// The colour of states that need attention but aren't errors.
+    pub static let warning = Color.resolved(.warning)
+    /// Opaque white, the same in light and dark mode.
+    pub static let white = Color(red: 1, green: 1, blue: 1)
+    /// Opaque black, the same in light and dark mode.
+    pub static let black = Color(red: 0, green: 0, blue: 0)
+    /// Fully transparent.
+    pub static let clear = Color(red: 0, green: 0, blue: 0, alpha: 0)
+
+    /// Returns the opaque colour of a 24-bit RGB [value], such as `0xEA580C`.
+    pub static fn hex(value: int) -> Color => Color(
+        red: float((value >> 16) & 255) / 255.0,
+        green: float((value >> 8) & 255) / 255.0,
+        blue: float(value & 255) / 255.0
+    )
+
+    /// Returns the semantic colour [s].
+    static fn resolved(s: SemanticColor) -> Color => Color(red: 0, green: 0, blue: 0, semantic: s.rawValue)
+}
+
+/// Returns [c] as a patch record carries it.
+internal fn patchColor(c: Color) -> PatchColor => PatchColor(r: c.red, g: c.green, b: c.blue, a: c.alpha, semantic: c.semantic)
