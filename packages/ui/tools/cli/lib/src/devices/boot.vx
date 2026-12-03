@@ -1,4 +1,5 @@
 import "../protocol"
+import "vex:fs"
 import "vex:process"
 import "vex:time"
 
@@ -51,6 +52,8 @@ async fn emulatorSerial(avd: string) -> string? {
 /// progress to [out], and returns it once Android has finished booting.
 pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device {
     let off = Device(id: avd, name: avd, platform: "android", kind: "emulator", state: "shutdown", reason: androidNote)
+    let log = tempPath("emulator").replace(".json", ".log")
+    var emu: process.Process? = nil
     var serial = await emulatorSerial(avd)
     if serial == nil {
         let avds = try await process.output([emulator(), "-list-avds"], timeoutMs: 5000) catch {
@@ -61,10 +64,20 @@ pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device 
         }
         out.emit(protocol.event("booting").value("device", off.line().asJson))
         out.say("Starting {avd}...")
-        try process.start([emulator(), "-avd", avd], stdin: .discard, stdout: .discard, stderr: .discard)
+        // The emulator outlives this program, so its output goes to a file
+        // rather than a pipe that would close under it.
+        let child = try process.start(["/bin/sh", "-c", "exec \"$0\" -avd \"$1\" >\"$2\" 2>&1", emulator(), avd, log],
+            stdin: .discard)
+        emu = child
     }
     let start = time.nanos()
     while time.nanos() - start < 180_000_000_000 {
+        if let p = emu, p.hasExited {
+            let text = try fs.read(log) catch { "" }
+            let fatal = text.lines().filter(fn(l) => l.contains("FATAL") || l.contains("ERROR"))
+            try fs.remove(log) catch {}
+            throw Error("the emulator stopped: {fatal.first?.trim() ?? firstLine(text)}")
+        }
         if serial == nil {
             serial = await emulatorSerial(avd)
         }
