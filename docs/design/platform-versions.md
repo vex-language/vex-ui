@@ -16,7 +16,7 @@ android-target = ...     # targetSdk of every app
 android-compile = ...    # compileSdk
 ```
 
-`vex` reads the table for every app that depends on the package (the highest value wins when several packages declare one) and passes the levels to the native projects through `ios/Vex/Generated.xcconfig` and `android/vex.properties` ([app commands](tool.md), Versions and platform levels); neither the app template nor these docs repeat the numbers. Until vex-lang accepts the table in `package.toml`, it lives in `packages/ui/platforms.toml`, read by the framework's interim scripts.
+`vex` reads the table for every app that depends on the package (the highest value wins when several packages declare one) and passes the levels to the native projects through `ios/Vex/Generated.xcconfig` and `android/vex.properties` ([app commands](tool.md), Versions and platform levels); neither the app template nor these docs repeat the numbers. `vex check` prints a note naming each package when they ask for different values, and `vex build --print-app-info --json` prints the resolved levels for other tools.
 
 The toolchain floors (the Xcode and iOS SDK versions, the NDK major, the JDK, and the Gradle and Android Gradle plugin versions the template pins) are checked by the extension (U-1210) and follow the same rules.
 
@@ -46,5 +46,5 @@ The toolchain floors (the Xcode and iOS SDK versions, the NDK major, the JDK, an
 ## Tasks
 
 - U-112: this document.
-- U-1210: `platforms.toml`, the checks in `vex build`, `vex run`, `vex test --device` and `vex doctor`, and the build errors for minimums below the floor.
+- U-1210: the `[platforms]` table, the checks in `vex build`, `vex run`, `vex test --device` and `vex doctor`, and the build errors for minimums below the floor.
 - U-1201 reads the minimums from the table; Phases 3 and 4 build the platform layers with deprecations as errors.
