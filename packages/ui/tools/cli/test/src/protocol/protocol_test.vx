@@ -1,0 +1,19 @@
+test "a line keeps its fields in order and leaves out nil values" {
+    let line = event("log").text("stream", "stdout").text("file", nil).number("pid", 42).number("code", nil).flag("stopped", true)
+    expect(line.toString() == r"""
+        {"event":"log","stream":"stdout","pid":42,"stopped":true}
+        """)
+}
+
+test "text is escaped onto one line" {
+    let line = event("log").text("text", "a \"b\"\n\tc\u{1}")
+    expect(line.toString() == r"""
+        {"event":"log","text":"a \"b\"\n\tc\u0001"}
+        """)
+}
+
+test "the header names the protocol, the version and the command" {
+    expect(header("devices").toString() == r"""
+        {"protocol":1,"version":"0.1.0","command":"devices"}
+        """)
+}
