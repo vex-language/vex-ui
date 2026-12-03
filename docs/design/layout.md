@@ -276,7 +276,7 @@ Flow(spacing: 6) {
 
 ## 8. Performance and testing
 
-Targets, measured by the benchmarks of U-220 and checked in CI (a regression of more than 10% fails):
+Targets, measured by the benchmarks of U-220 and compared with their baseline in CI ([testing](testing.md#baseline)):
 
 | Case | Mid-range phone (iPhone 12, Pixel 6a) | Headless on a Mac |
 |---|---|---|

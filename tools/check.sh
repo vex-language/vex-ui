@@ -37,6 +37,7 @@ fi
 # builds.
 step check
 "$vex" check $pkg || failed="$failed check"
+"$vex" check tools/bench_compare.vx || failed="$failed check"
 
 # Vex tests: every project under the root, such as packages/ui and the
 # examples, and in each every module with tests in test/ or beside it.

@@ -89,7 +89,34 @@ Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
 
 A change that makes a benchmark more than 10 per cent worse says why in its pull request.
 
-`tools/bench.sh` runs the core benchmarks in `packages/ui/bench` with `vex run`, as a release program, and prints the median of several runs of each, in milliseconds; `tools/bench.sh --debug` builds them for a profiler. `tools/check.sh` type-checks them with the package, but doesn't run them until CI keeps their baselines.
+`tools/bench.sh` runs the core benchmarks in `packages/ui/bench` with `vex run`, as a release program, and prints for each the median, 90th percentile, fastest and slowest of several runs, in milliseconds, and the median objects allocated per run, counted by `vex:runtime`; `tools/bench.sh --debug` builds them for a profiler. `tools/check.sh` type-checks them with the package.
+
+### Baseline
+
+`tools/bench.sh --json` prints one line of JSON per benchmark and size instead of the table:
+
+```json
+{"name":"one row's state","size":1000,"runs":15,"medianNs":111000,"p90Ns":137000,"minNs":103000,"maxNs":944000,"allocations":8234,"allocatedBytes":392512}
+```
+
+`packages/ui/bench/baseline.jsonl` holds these lines for a full run, and `tools/bench-compare.sh results.jsonl` compares a run with it, printing both for each benchmark. It exits with status 1 when a benchmark regressed:
+
+- **Time:** the median got more than twice as slow (`--time-factor`) and by more than 0.05 ms. Times move by tens of per cent between runs and machines, so only a large change counts.
+- **Allocations:** the median count grew by more than 1% (`--alloc-tolerance`). Counts are exact; frames that lay out text move by a few hundredths of a per cent between runs.
+
+A benchmark missing from either side, or one that allocates less, is noted without failing. The `bench` job of the CI workflow runs the comparison on macOS (Apple Silicon, like the machine the baseline was recorded on) and keeps the results and the comparison as the `bench-results` artifact.
+
+To update the baseline, after a change that makes the core faster, allocate less, or more for a reason the pull request gives:
+
+```sh
+tools/bench.sh --json > packages/ui/bench/baseline.jsonl
+```
+
+on an idle Apple Silicon Mac, or take `bench-results.jsonl` from the artifact of a CI run, and commit it in its own commit.
+
+### Allocation tests
+
+Time is too noisy for `vex test`, but allocation counts are exact, so tests guard them with fixed bounds: a pump with nothing dirty allocates nothing; one state write rebuilds the same 22 objects whatever the number of siblings; a rebuild with nothing changed, and a frame for one row's state, stay under a bound per row; and a second frame of each allocates exactly as much as the first. Each bound is the count measured in debug builds plus 13 to 15%, with the measurement written beside it.
 
 ## Running the tests
 

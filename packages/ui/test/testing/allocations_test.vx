@@ -1,0 +1,83 @@
+import ".." as ui
+import "vex:runtime"
+import "test/support"
+
+/// The per-row counts of [CountList], by row id.
+var rowCounts: [ui.State<int>] = []
+
+/// A row showing its id and its own count.
+struct CountRow: ui.View {
+    id: int
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => support.TestText("row {id} {count.value}")
+}
+
+/// A keyed list of [CountRow]s in a column.
+struct CountList: ui.View {
+    items: ui.Binding<[int]>
+
+    fn body() -> ui.View => ui.Column {
+        ui.ForEach(items.value, id: fn(i) => i) { i in CountRow(id: i, count: rowCounts[i]) }
+    }
+}
+
+/// A [CountList] of [n] rows, mounted on a headless backend.
+struct MountedRows {
+    items: ui.State<[int]>
+    backend: HeadlessBackend
+
+    static fn mount(n: int) -> MountedRows {
+        rowCounts = [for i in 0..n ui.State(0)]
+        let items = ui.State([for i in 0..n i])
+        ui.app(CountList(items: items))
+        let h = HeadlessBackend()
+        h.attach()
+        return MountedRows(items: items, backend: h)
+    }
+
+    /// Returns the objects allocated by [change] and the frame after it.
+    fn allocations(change: fn()) -> int {
+        let before = runtime.stats()
+        change()
+        backend.pump()
+        return runtime.stats().since(before).allocations
+    }
+}
+
+test "a pump with nothing dirty allocates nothing" {
+    let r = MountedRows.mount(100)
+    expect(r.allocations {} == 0)
+    expect(r.allocations {} == 0)
+    r.backend.shutdown()
+}
+
+test "a rebuild with nothing changed allocates a bounded amount per row" {
+    // Measured in debug builds: 4,958 for 100 rows, 9,771 for 200 and 19,384
+    // for 400, about 48 per row (each row's view, body, label and string,
+    // the keyed match and the debug key check) and 150 for the frame. The
+    // bound leaves about 15% at 400 rows.
+    for n in [100, 400] {
+        let r = MountedRows.mount(n)
+        let first = r.allocations { r.items.value = r.items.value }
+        expect(first <= n * 55 + 250)
+        // Steady frames reuse their scratch, so the next costs the same.
+        expect(r.allocations { r.items.value = r.items.value } == first)
+        r.backend.shutdown()
+    }
+}
+
+test "one row's state allocates a bounded amount per row" {
+    // Measured in debug builds: 1,028 for 100 rows, 1,837 for 200 and 3,446
+    // for 400. Only the row is rebuilt (22 allocations, see the reactive
+    // tests); the rest is layout, where the column measures and places every
+    // row again and each proposal, answer and frame is an object, about 8
+    // per row. The bound leaves about 13% at 400 rows.
+    for n in [100, 400] {
+        let r = MountedRows.mount(n)
+        let first = r.allocations { rowCounts[n / 2].value += 1 }
+        expect(first <= n * 9 + 300)
+        expect(r.allocations { rowCounts[n / 3].value += 1 } == first)
+        r.backend.shutdown()
+    }
+}

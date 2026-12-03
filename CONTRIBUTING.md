@@ -44,6 +44,8 @@ It checks the formatting of every `.vx` file, runs the tests of every module wit
 
 CI is off during the beta. The [CI workflow](.github/workflows/ci.yml) is started by hand for one full run after the last pull request of a batch, so the local checks are what keep `main` working.
 
+A change to the core that may affect speed or allocations also runs `tools/bench.sh --json > results.jsonl` and `tools/bench-compare.sh results.jsonl`, which compares it with the stored baseline; [testing](docs/design/testing.md#baseline) says how to update it.
+
 ## Code style
 
 - Vex code is formatted with `vex fmt`.

@@ -1,6 +1,7 @@
 # Disabled during the beta: checks run locally with tools/check.sh, and this
 # workflow is started by hand for one full run after the last PR of a batch.
-# To turn it on, add push and pull_request triggers.
+# To turn it on, add push and pull_request triggers. The bench job compares
+# the benchmarks with their baseline.
 name: CI
 
 on:
@@ -26,3 +27,31 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y clang
       - name: Check
         run: tools/check.sh --sanitize
+
+  # The benchmarks of packages/ui/bench, run as a release program and
+  # compared with packages/ui/bench/baseline.jsonl, which was recorded on
+  # Apple Silicon. The results are kept as an artifact, from which the
+  # baseline can be updated.
+  bench:
+    name: bench
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the Go version vex is built with
+        run: curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go.mod"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ runner.temp }}/vex-go.mod
+      - name: Run the benchmarks
+        run: tools/bench.sh --json > bench-results.jsonl
+      - name: Compare with the baseline
+        shell: bash
+        run: tools/bench-compare.sh bench-results.jsonl | tee bench-compare.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: |
+            bench-results.jsonl
+            bench-compare.txt
+          if-no-files-found: ignore

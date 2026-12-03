@@ -7,8 +7,10 @@ import "../lib/src/layout" as lay
 import "../lib/src/reactive"
 import "../lib/src/render"
 import "package:ui/testing" as headless
+import "vex:json"
 import "vex:os"
 import "vex:random"
+import "vex:runtime"
 import "vex:time"
 
 /// A label leaf, shown by a native label.
@@ -156,32 +158,100 @@ fn reset(n: int, extra: int = 0) {
     reactive.dirtyElements = []
 }
 
-/// Returns the milliseconds since [start], from [time.nanos].
-fn since(start: int) -> float => float(time.nanos() - start) / 1e6
+/// The timings and allocation counts of a benchmark's runs.
+struct Samples {
+    /// Each run's time, in nanoseconds.
+    ns: [int] = []
+    /// The objects each run allocated.
+    allocations: [int] = []
+    /// The bytes each run allocated.
+    bytes: [int] = []
+
+    /// Runs [work] once, timed and counted, and keeps the result unless the
+    /// run is a [warmup].
+    fn run(warmup: bool, work: fn()) {
+        let before = runtime.stats()
+        let start = time.nanos()
+        work()
+        let took = time.nanos() - start
+        let used = runtime.stats().since(before)
+        if !warmup {
+            ns.push(took)
+            allocations.push(used.allocations)
+            bytes.push(used.allocatedBytes)
+        }
+    }
+}
+
+/// One line of the machine-readable output: the summary of a benchmark's
+/// runs at one size. [name] and [size] identify it in a baseline.
+struct BenchResult: Codable {
+    name: string
+    size: int
+    runs: int
+    medianNs: int
+    p90Ns: int
+    minNs: int
+    maxNs: int
+    /// The median of the objects allocated per run.
+    allocations: int
+    /// The median of the bytes allocated per run.
+    allocatedBytes: int
+}
 
 /// Returns the median of [xs].
-fn median(xs: [float]) -> float {
+fn median(xs: [int]) -> int {
     let s = xs.sorted()
     let m = s.len / 2
     if s.len % 2 == 1 {
         return s[m]
     }
-    return (s[m - 1] + s[m]) / 2.0
+    return (s[m - 1] + s[m]) / 2
 }
 
-/// Prints the median, fastest and slowest of [samples], the runs of [name]
-/// at [size].
-fn report(name: string, size: int, samples: [float]) {
-    let ms = median(samples)
-    let s = samples.sorted()
-    println("{name.padEnd(42)} {"{size}".padStart(6)} {format(ms).padStart(10)} ms   {format(s[0]).padStart(10)} {format(s[s.len - 1]).padStart(10)}")
+/// Returns the nearest-rank 90th percentile of [xs].
+fn p90(xs: [int]) -> int {
+    let s = xs.sorted()
+    return s[(s.len * 9 + 9) / 10 - 1]
 }
 
-/// Returns [ms] with three decimals.
-fn format(ms: float) -> string {
-    let whole = int(ms * 1000.0 + 0.5)
-    let frac = "{whole % 1000}".padStart(3, "0")
-    return "{whole / 1000}.{frac}"
+/// Whether results print as JSON lines rather than a table.
+var asJson = false
+
+/// Prints the summary of [samples], the runs of [name] at [size], as a table
+/// row or, with `--json`, as one line of JSON.
+fn report(name: string, size: int, samples: Samples) {
+    let s = samples.ns.sorted()
+    let r = BenchResult(
+        name: name,
+        size: size,
+        runs: s.len,
+        medianNs: median(s),
+        p90Ns: p90(s),
+        minNs: s[0],
+        maxNs: s[s.len - 1],
+        allocations: median(samples.allocations),
+        allocatedBytes: median(samples.bytes)
+    )
+    if asJson {
+        println(json.encode(r))
+        return
+    }
+    println("{name.padEnd(42)} {"{size}".padStart(6)} {format(r.medianNs).padStart(10)} {format(r.p90Ns).padStart(10)} {format(r.minNs).padStart(10)} {format(r.maxNs).padStart(10)} {"{r.allocations}".padStart(9)}")
+}
+
+/// Returns [ns] in milliseconds with three decimals.
+fn format(ns: int) -> string {
+    let us = (ns + 500) / 1000
+    let frac = "{us % 1000}".padStart(3, "0")
+    return "{us / 1000}.{frac}"
+}
+
+/// Prints [line] in the table, and nothing with `--json`.
+fn heading(line: string) {
+    if !asJson {
+        println(line)
+    }
 }
 
 /// A scenario that changes a mounted list; the frame that follows the
@@ -240,55 +310,41 @@ struct Mounted {
         }
     }
 }
-
-/// Returns the timings of [runs] runs of [change] on a list of [n] rows.
-fn measureChange(change: Change, n: int, runs: int, diffOnly: bool) -> [float] {
+/// Returns the samples of [runs] runs of [change] on a list of [n] rows.
+fn measureChange(change: Change, n: int, runs: int, diffOnly: bool) -> Samples {
     reset(n)
     let m = Mounted.mount(diffOnly)
-    var samples: [float] = []
+    let samples = Samples()
     for r in 0..runs + 1 {
         change.apply(r)
-        let start = time.nanos()
-        m.frame()
-        let ms = since(start)
         // The first run warms the text cache and the allocator.
-        if r > 0 {
-            samples.push(ms)
-        }
+        samples.run(warmup: r == 0) { m.frame() }
     }
     m.unmount()
     return samples
 }
 
-/// Returns the timings of mounting [n] rows, whole or through the
+/// Returns the samples of mounting [n] rows, whole or through the
 /// reconciler alone.
-fn measureMount(n: int, runs: int, diffOnly: bool) -> [float] {
-    var samples: [float] = []
+fn measureMount(n: int, runs: int, diffOnly: bool) -> Samples {
+    let samples = Samples()
     for r in 0..runs + 1 {
         reset(n)
-        var ms = 0.0
         if diffOnly {
             let rc = core.Reconciler()
-            let start = time.nanos()
-            rc.mountRoot(BenchList(items: items, tick: tick))
-            ms = since(start)
+            samples.run(warmup: r == 0) { rc.mountRoot(BenchList(items: items, tick: tick)) }
         } else {
             core.app(BenchList(items: items, tick: tick))
-            let start = time.nanos()
-            attachNull()
-            ms = since(start)
+            samples.run(warmup: r == 0) { attachNull() }
             shutdownBackend()
-        }
-        if r > 0 {
-            samples.push(ms)
         }
     }
     return samples
 }
 
-/// Returns the timings of inserting [k] rows into [n], spread evenly or as
+/// Returns the samples of inserting [k] rows into [n], spread evenly or as
 /// one block in the middle, whole or through the reconciler alone.
-fn measureInsert(n: int, k: int, spread: bool, runs: int, diffOnly: bool) -> [float] {
+fn measureInsert(n: int, k: int, spread: bool, runs: int, diffOnly: bool) -> Samples {
     reset(n, extra: k)
     let before = [for i in 0..n i]
     var after: [int] = []
@@ -304,15 +360,10 @@ fn measureInsert(n: int, k: int, spread: bool, runs: int, diffOnly: bool) -> [fl
         after = [...before[0..n / 2], ...[for i in 0..k n + i], ...before[n / 2..n]]
     }
     let m = Mounted.mount(diffOnly)
-    var samples: [float] = []
+    let samples = Samples()
     for r in 0..runs + 1 {
         items.value = after
-        let start = time.nanos()
-        m.frame()
-        let ms = since(start)
-        if r > 0 {
-            samples.push(ms)
-        }
+        samples.run(warmup: r == 0) { m.frame() }
         items.value = before
         m.frame()
     }
@@ -344,57 +395,44 @@ fn layoutTree(n: int) -> LayoutTree {
     return LayoutTree(engine: engine, leaves: leaves, cache: cache)
 }
 
-/// Returns the timings of a layout pass over [n] labels: the first pass, a
+/// Returns the samples of a layout pass over [n] labels: the first pass, a
 /// pass after the window's width changed, which measures and places every
 /// node again, or a pass after one label's text changed.
-fn measureLayout(n: int, runs: int, kind: string) -> [float] {
-    var samples: [float] = []
+fn measureLayout(n: int, runs: int, kind: string) -> Samples {
+    let samples = Samples()
     var t = layoutTree(n)
     t.engine.layout()
     for r in 0..runs + 1 {
-        var ms = 0.0
         if kind == "first" {
             t = layoutTree(n)
-            let start = time.nanos()
-            t.engine.layout()
-            ms = since(start)
+            samples.run(warmup: r == 0) { t.engine.layout() }
         } else if kind == "width" {
             // A width not used before, so no node answers from its cache.
             t.engine.size = lay.Size(width: 300.0 + float(r), height: 844)
-            let start = time.nanos()
-            t.engine.layout()
-            ms = since(start)
+            samples.run(warmup: r == 0) { t.engine.layout() }
         } else {
             let leaf = t.leaves[(r * 7919) % n]
-            let start = time.nanos()
-            leaf.update(lay.TextLayout(text: "row changed {r}", cache: t.cache))
-            t.engine.layout()
-            ms = since(start)
-        }
-        if r > 0 {
-            samples.push(ms)
+            samples.run(warmup: r == 0) {
+                leaf.update(lay.TextLayout(text: "row changed {r}", cache: t.cache))
+                t.engine.layout()
+            }
         }
     }
     return samples
 }
 
-/// Returns the timings of whole frames with the headless backend of
+/// Returns the samples of whole frames with the headless backend of
 /// package:ui/testing, which decodes and prints every record, for [change]
 /// on [n] rows.
-fn measureHeadless(change: Change, n: int, runs: int) -> [float] {
+fn measureHeadless(change: Change, n: int, runs: int) -> Samples {
     reset(n)
     core.app(BenchList(items: items, tick: tick))
     let h = headless.HeadlessBackend()
     h.attach()
-    var samples: [float] = []
+    let samples = Samples()
     for r in 0..runs + 1 {
         change.apply(r)
-        let start = time.nanos()
-        h.pump()
-        let ms = since(start)
-        if r > 0 {
-            samples.push(ms)
-        }
+        samples.run(warmup: r == 0) { h.pump() }
     }
     h.shutdown()
     return samples
@@ -404,7 +442,9 @@ fn main() {
     var sizes: [int] = []
     var only = ""
     for a in os.args() {
-        if a.len > 0 && a[0..1] >= "0" && a[0..1] <= "9" {
+        if a == "--json" {
+            asJson = true
+        } else if a.len > 0 && a[0..1] >= "0" && a[0..1] <= "9" {
             sizes.push(int(a))
         } else {
             only = a
@@ -413,17 +453,17 @@ fn main() {
     if sizes.isEmpty {
         sizes = [100, 1000, 10000]
     }
-    let rng = random.Random(seed: 42)
-    println("{if os.isDebug { "debug" } else { "release" }} build; median, fastest and slowest run, in ms")
+    let want = fn(name: string) -> bool => only == "" || name.contains(only)
+    heading("{if os.isDebug { "debug" } else { "release" }} build; time in ms: median, 90th percentile, fastest and slowest run; median allocations per run")
     for n in sizes {
         let runs = if n >= 10000 { 9 } else if n >= 1000 { 15 } else { 31 }
-        println("\n== {n} rows ({n} composed views, {n} labels), {runs} runs")
-        let want = fn(name: string) -> bool => only == "" || name.contains(only)
+        heading("\n== {n} rows ({n} composed views, {n} labels), {runs} runs")
         if want("mount") {
             report("mount", n, measureMount(n, runs, diffOnly: false))
             report("mount, reconcile only", n, measureMount(n, runs, diffOnly: true))
         }
-        for c in changes(n, rng) {
+        // Seeded by the size, so a shuffle is the same whichever sizes run.
+        for c in changes(n, random.Random(seed: n)) {
             if want(c.name) {
                 report(c.name, n, measureChange(c, n, runs, diffOnly: false))
                 report("{c.name}, reconcile only", n, measureChange(c, n, runs, diffOnly: true))
@@ -437,13 +477,13 @@ fn main() {
     }
     if want5000(only) {
         let n = 5000
-        println("\n== insert 1000 rows into {n}")
+        heading("\n== insert 1000 rows into {n}")
         report("insert block", n, measureInsert(n, 1000, spread: false, runs: 11, diffOnly: false))
         report("insert block, reconcile only", n, measureInsert(n, 1000, spread: false, runs: 11, diffOnly: true))
         report("insert spread", n, measureInsert(n, 1000, spread: true, runs: 11, diffOnly: false))
         report("insert spread, reconcile only", n, measureInsert(n, 1000, spread: true, runs: 11, diffOnly: true))
-        println("\n== headless backend of package:ui/testing, {n} rows")
-        for c in changes(n, rng) {
+        heading("\n== headless backend of package:ui/testing, {n} rows")
+        for c in changes(n, random.Random(seed: n)) {
             report("{c.name}, headless", n, measureHeadless(c, n, 5))
         }
     }
