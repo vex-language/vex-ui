@@ -1,6 +1,9 @@
 import "../core"
 import "vex:math"
 
+/// Whether the latest [Column.measure] or [Column.place] gave every child the answer to its ideal height at the column's width, with no flex or shrinking; read by [LayoutNode] right after the call.
+var columnWasPlain = false
+
 /// A layout that places its children from top to bottom.
 pub struct Column: core.Primitive, Layout, NodeLayout {
     /// The space between each pair of children.
@@ -21,6 +24,7 @@ pub struct Column: core.Primitive, Layout, NodeLayout {
             if let b = m.lastBaseline { last = y + b }
             y += m.size.height + spacing
         }
+        columnWasPlain = a.plain
         return Measured(size: Size(width: a.cross, height: a.main), firstBaseline: first, lastBaseline: last)
     }
 
@@ -34,6 +38,7 @@ pub struct Column: core.Primitive, Layout, NodeLayout {
             c.place(Rect(origin: Point(x: x, y: y), size: s))
             y += s.height + spacing
         }
+        columnWasPlain = a.plain
     }
 }
 
@@ -145,6 +150,8 @@ struct Arrangement {
     answers: [Measured]
     main: float
     cross: float
+    /// Whether every answer is the child's ideal length along the axis, with no flex child and nothing shrunk.
+    plain: bool
 }
 
 /// Sizes [children] along [axis] to fit [proposal], following the flex rules, and returns their answers.
@@ -160,7 +167,7 @@ fn arrange(axis: Axis, spacing: float, proposal: Proposal, children: [LayoutChil
     var answers: [Measured] = []
     guard let offered = proposal.length(axis) else {
         for c in children { answers.push(c.measure(Proposal.make(axis, main: nil, cross: cross))) }
-        return finish(axis, answers: answers, gaps: gaps, offered: nil, hasFlex: hasFlex)
+        return finish(axis, answers: answers, gaps: gaps, offered: nil, hasFlex: hasFlex, plain: true)
     }
     let available = offered - gaps
     var base: [Measured] = []
@@ -236,18 +243,20 @@ fn arrange(axis: Axis, spacing: float, proposal: Proposal, children: [LayoutChil
             if excess <= 0.0 { break }
         }
     }
+    var plain = !hasFlex
     for i, c in children {
         if offers[i] == baseOffers[i] {
             answers.push(base[i])
         } else {
+            plain = false
             answers.push(c.measure(Proposal.make(axis, main: offers[i], cross: cross)))
         }
     }
-    return finish(axis, answers: answers, gaps: gaps, offered: offered, hasFlex: hasFlex)
+    return finish(axis, answers: answers, gaps: gaps, offered: offered, hasFlex: hasFlex, plain: plain)
 }
 
 /// Returns the arrangement of [answers]: their lengths and spacing on the main axis, the proposal when flex children fill it, and the largest child across.
-fn finish(axis: Axis, answers: [Measured], gaps: float, offered: float?, hasFlex: bool) -> Arrangement {
+fn finish(axis: Axis, answers: [Measured], gaps: float, offered: float?, hasFlex: bool, plain: bool) -> Arrangement {
     var main = gaps
     var cross = 0.0
     let crossAxis = axis.cross
@@ -256,7 +265,7 @@ fn finish(axis: Axis, answers: [Measured], gaps: float, offered: float?, hasFlex
         cross = math.max(cross, m.size.length(crossAxis))
     }
     if hasFlex, let offered { main = math.max(main, offered) }
-    return Arrangement(answers: answers, main: main, cross: cross)
+    return Arrangement(answers: answers, main: main, cross: cross, plain: plain)
 }
 
 /// The vertical offsets of a row's children and the row's height.
