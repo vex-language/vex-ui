@@ -1,6 +1,9 @@
 // Runs the counter example, built by vex build as a simulator archive, on
-// the UIKit backend: the first frame of the real core must reach the views.
+// the UIKit backend: the real core's frames must reach the views, and a
+// tap must come back to it.
 #import "../vxui_ios.h"
+
+#import <QuartzCore/QuartzCore.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +45,14 @@ static void run(UIView *root) {
     CHECK(label.bounds.size.width >= want.width && label.bounds.size.height >= want.height);
     CHECK(CGRectGetMinY(button.frame) >= CGRectGetMaxY(label.frame));
     CHECK(CGRectGetMinY(label.frame) >= safe.top && CGRectGetMaxY(button.frame) <= s.height - safe.bottom);
+
+    // A tap goes through the button's action to the core, whose frame shows the new count.
+    [button sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    vex_poll();
+    CHECK(vxui_frame_requested());
+    vxui_frame(CACurrentMediaTime());
+    CHECK([label.text isEqualToString:@"Count: 1"]);
+    printf("%s\n", vxui_ios_dump().UTF8String);
     printf("%d checks, %d failed\n", checks_run, checks_failed);
     exit(checks_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE);
 }

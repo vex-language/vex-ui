@@ -22,11 +22,12 @@
 @property(nonatomic, copy) NSString *url;
 @end
 
-// A text field with the serial of the user's latest edit and the serial the
-// core last saw.
+// A text field with the serial of the user's latest edit, the serial the
+// core last saw, and whether an input method holds uncommitted text.
 @interface VXUITextField : UITextField
 @property(nonatomic) int64_t serial;
 @property(nonatomic) int64_t textSerial;
+@property(nonatomic) BOOL composing;
 @end
 
 // Returns the backend, with [root] as the view of id 0.
@@ -41,6 +42,13 @@ uint64_t vxui_ios_props_set(uint32_t id);
 uint32_t vxui_ios_events_on(uint32_t id);
 // Returns the name interned as [number], or nil.
 NSString *vxui_ios_interned(uint32_t number);
+// Returns whether a patch buffer is being applied, when callbacks send nothing.
+bool vxui_ios_applying(void);
+
+// Makes the shared target and delegate receive the callbacks of the field [f].
+void vxui_ios_watch_field(UITextField *f);
+// Attaches or removes what reports the event [event] of [v] of [kind].
+void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
 
 // Returns a new view of [kind] showing every property's default, or nil
 // when the kind is unknown.
