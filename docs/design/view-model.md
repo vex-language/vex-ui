@@ -82,7 +82,7 @@ An *element* is the framework's record of one place in the tree. It lives from t
 - the view's state (U-104);
 - its child elements;
 - the id of its top-level native view, if it has one (an element owns zero or one);
-- its effects and tasks (U-207), its environment (U-208) and its layout results (U-106).
+- its effects and tasks (see Lifecycle effects), its environment (U-208) and its layout results (U-106).
 
 Elements are internal: apps never see them. Package hooks reach them through the state model's tracking scopes.
 
@@ -153,6 +153,63 @@ Alternative: the compiler could give each child of a builder block a hidden key 
 
 - A view's `body` runs when one of its state values changes, and then the bodies of its children run as their new views are matched. Core doesn't skip a child whose inputs are unchanged; the state package's `Pure` adds that where it pays (U-706).
 - Updates from one event, or one frame of async work, are batched: each dirty element's `body` runs at most once per frame, parents before children, so a child its parent is about to remove never runs (U-204).
+
+## Lifecycle effects
+
+Status: proposed (2026-12-03), U-207. The names below need approval.
+
+Work that starts when a view appears, stops when it goes, or follows a value is an *effect*, attached with a modifier. Effects belong to the element, so they last across rebuilds; the view only describes them.
+
+```swift
+struct Profile: View {
+    userId: int
+    user = State<Loadable<User>>(.loading)
+
+    fn body() -> View => UserCard(user.value)
+        .onAppear { analytics.log("profile shown") }
+        .onDisappear { analytics.log("profile left") }
+        .taskFor(userId) {
+            user.value = .loading
+            if let u = try? await api.user(userId) {
+                user.value = .loaded(u)
+            }
+        }
+        .onChange(of: userId) { old, new in analytics.log("{old} -> {new}") }
+}
+```
+
+| Modifier | Runs |
+|---|---|
+| `.onAppear(action: fn())` | once, after the commit of the frame that mounted the element |
+| `.onDisappear(action: fn())` | once, after the commit of the frame that unmounted it, if it had appeared |
+| `.task(action: async fn())` | started where `onAppear` runs, as a task tied to the element; cancelled when the element is unmounted |
+| `.taskFor<T: Equatable>(value: T, action: async fn())` | as `.task`, and after each frame in which `value` changed, the running task is cancelled and a new one started |
+| `.onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T))` | with the old and the new value, after each frame in which `of` changed, compared with `==`; never on appear unless `initial`, which calls it once with the first value as both |
+
+- **When.** The reconciler queues effects as it mounts, updates and unmounts elements; the renderer runs the queue right after it commits the frame's patch buffer, so an effect sees its view on screen. Nothing runs during `body` or during the diff: an effect that wrote state or started a task while siblings are being matched would run inside a reconcile that is still using its scratch lists.
+- **Order.** Disappearances first, children before parents (the order they are unmounted); then changes, then appearances, parents before children (tree order). A modifier wraps the view it is called on, so in `Text("a").onAppear { A }.onAppear { B }` the outer `B` runs first.
+- **Same frame.** An element mounted and unmounted before the queue runs neither appears nor disappears, and its task never starts. A change to an element unmounted before the queue runs is dropped.
+- **State.** An effect may write state. Writes mark readers dirty and request the next frame; the frame that ran the effect is already committed.
+- **The action that runs** is the one in the element's view when the queue runs, so it sees the values of the latest `body`.
+- **Shutdown** unmounts the tree and runs the disappearances at once; a detached window (U-108) keeps its tree, so nothing disappears.
+- **Wrappers.** Each effect is a primitive with one child and no native view or layout, so the renderer folds it away: its content takes part in its parent's layout as if written there. Adding or removing an effect around a view changes the element's type, which remounts it, as for any modifier.
+
+Tasks follow the language's cancellation rules, and the framework adds nothing to them:
+
+- Cancelling is done in the unmount path, children first, before the renderer frees the element's native ids. The task stops at its next `await` on a future or timer, which happens on the loop's next turn: so its `defer` blocks run after the frame's `onDisappear` actions, and after a restarted `.taskFor` task has started. They still read the view's state, which the element no longer updates.
+- Work between two awaits runs to its end; an `await` inside a `defer` returns at once, so cleanup there can't wait.
+- Tasks the task started are cancelled with it.
+- Cancelling a task that already finished does nothing, so removing a view whose task is done is always safe.
+- Non-async code must not `run()` a cancelled future, which stops the program; check `isCancelled` first.
+
+Alternatives:
+
+| Option | Why not chosen |
+|---|---|
+| `.task(id: value)` as a second form of `.task` | Vex has no overloading; the conventions give each form its own name. |
+| `.task { }.id(value)` instead of `.taskFor` | Works today, but resets the state of the whole view, not only the task. |
+| Effects on lifecycle events from the backend | Appear and disappear are tree changes the core already knows; the events doc gives lifecycle no event kinds. |
+| Appear children first | Parents first matches the order elements are mounted, and lets a parent's appear set up what its children read. |
 
 ## The app
 
