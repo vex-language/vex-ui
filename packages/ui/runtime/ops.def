@@ -135,6 +135,8 @@ VXUI_EVENT(focus, 6, TEXT_FIELD, 0x10000)
 VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
 // An event of a platform view, named by an interned number.
 VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
+// A field's input method began, changed or ended uncommitted text; carries its range.
+VXUI_EVENT(composition, 9, TEXT_FIELD, 0x10001)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)

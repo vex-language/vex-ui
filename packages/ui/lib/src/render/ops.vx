@@ -107,6 +107,8 @@ internal extern enum EventKind: uint16 {
     scroll = 7
     /// An event of a platform view, named by an interned number.
     platform = 8
+    /// A field's input method began, changed or ended uncommitted text; carries its range.
+    composition = 9
 }
 
 /// The phase of a continuous event.

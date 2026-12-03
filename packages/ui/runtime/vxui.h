@@ -75,6 +75,9 @@ typedef enum {
 // The event flag bit of an event record that switches the event on.
 #define VXUI_EVENT_ON 1u
 
+// The flag bit of a textChange event sent while a composition is open.
+#define VXUI_EVENT_COMPOSING 1u
+
 // The bits of an id that index the id table; the top 8 bits are its generation.
 #define VXUI_ID_INDEX 0xffffffu
 
@@ -345,7 +348,7 @@ typedef struct {
     uint32_t id;    // native id with generation; 0 for the window
     uint16_t kind;  // vxui_event_kind
     uint8_t phase;  // vxui_phase; 0 if discrete
-    uint8_t flags;
+    uint8_t flags;  // textChange: VXUI_EVENT_COMPOSING while a composition is open
     double x, y;    // location in the view
     double dx, dy;  // translation, scroll offset
     double vx, vy;  // velocity per second
