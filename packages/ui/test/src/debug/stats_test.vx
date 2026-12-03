@@ -1,0 +1,42 @@
+import "../render"
+
+test "times have one decimal under 10 ms and none above" {
+    expect(formatMillis(0) == "<0.1ms")
+    expect(formatMillis(49000) == "<0.1ms")
+    expect(formatMillis(50000) == "0.1ms")
+    expect(formatMillis(800000) == "0.8ms")
+    expect(formatMillis(1000000) == "1.0ms")
+    expect(formatMillis(9440000) == "9.4ms")
+    expect(formatMillis(9960000) == "10ms")
+    expect(formatMillis(16400000) == "16ms")
+    expect(formatMillis(123600000) == "124ms")
+}
+
+test "memory has one decimal under 10 MB and none above" {
+    expect(formatMegabytes(0) == "0.0 MB")
+    expect(formatMegabytes(8808038) == "8.4 MB")
+    expect(formatMegabytes(10485760) == "10 MB")
+    expect(formatMegabytes(12582912) == "12 MB")
+}
+
+test "an idle log reads idle, an active one its rates" {
+    let log = render.FrameLog()
+    let empty = BannerText.of(log, now: 0, heapBytes: 0)
+    expect(empty.frame == "-" && empty.pill == "- · idle" && empty.renders == "idle")
+    log.record(render.FrameStats(rebuilt: 2, buildNanos: 300000, diffNanos: 200000, layoutNanos: 100000, commitNanos: 200000), now: 1000)
+    log.record(render.FrameStats(rebuilt: 1, buildNanos: 300000, diffNanos: 200000, layoutNanos: 100000, commitNanos: 200000), now: 2000)
+    let text = BannerText.of(log, now: 3000, heapBytes: 12582912)
+    expect(text.pill == "0.8ms · 2fps")
+    expect(text.renders == "3 /s")
+    expect(text.layout == "0.1ms")
+    expect(text.memory == "12 MB")
+    let later = BannerText.of(log, now: 2000 + render.second, heapBytes: 0)
+    expect(later.pill == "0.8ms · idle" && later.renders == "idle")
+}
+
+test "the frame time is a moving average" {
+    let log = render.FrameLog()
+    log.record(render.FrameStats(buildNanos: 1000000), now: 0)
+    log.record(render.FrameStats(buildNanos: 2000000), now: 1)
+    expect(log.frameNanos == 1200000.0)
+}

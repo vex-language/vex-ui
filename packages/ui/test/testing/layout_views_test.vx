@@ -185,3 +185,37 @@ test "a custom layout places views through the element tree" {
           label (TestText) "abcd" 18,69 32x20
         """)
 }
+
+/// A composed view that shows a text, or nothing once [gone].
+struct Vanishing: View {
+    gone: Binding<bool>
+
+    fn body() -> View {
+        if gone.value {
+            return EmptyView()
+        }
+        return Text("here")
+    }
+}
+
+test "a modifier over a view that comes to show nothing takes no space" {
+    let gone = State(false)
+    let h = attached(Column {
+        Vanishing(gone: gone).padding(8).frameLimits(minWidth: 10)
+        Text("after")
+    })
+    expect(h.printout().contains("\"here\""))
+    gone.value = true
+    h.pump()
+    expect(!h.printout().contains("\"here\""))
+    expect(h.printout().contains("\"after\""))
+}
+
+test "a modifier over a view that shows nothing from the start takes no space" {
+    let gone = State(true)
+    let h = attached(Vanishing(gone: gone).padding(8))
+    expect(views(h).isEmpty)
+    gone.value = false
+    h.pump()
+    expect(h.printout().contains("label (Text) \"here\""))
+}

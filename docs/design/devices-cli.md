@@ -127,6 +127,7 @@ vex-ui run --device 9526FF02-5C4C-475F-8DAF-6CFD3252F865 --mode debug --json exa
 | `error` | `message`; `file`, `line`, `column` for a compile error; `details`, the last lines of the failing tool's output |
 
 - Event order is fixed: `building`, `booting` and `booted` when needed, `installing`, `launching`, `launched`, any `log`s, and `exited`; or an `error` at any point, after which the command ends with status 1. A build that fails prints one `error` per compile error found, then a final `error` naming the step (`xcodebuild failed with exit code 65`).
+- When `xcodebuild` fails because vex rewrote a build settings file that Xcode had already read (vex's `... changed, and Xcode read the old one before this build began; build again`), the build runs once more, with a `building` event whose `text` says so, and fails only if that second build does.
 - `--mode` is `debug` by default. `debug` builds the `Debug` configuration, `profile` and `release` build `Release`; `profile` will differ from `release` once the framework has profiling hooks (U-1010).
 - Compile errors are read from the build's output in the compiler's format, `error: <message>` followed by ` --> <file>:<line>:<column>`, and in clang's, `<file>:<line>:<column>: error: <message>`. A relative `file` is made absolute against the folder the compiler ran in, so an editor can open it.
 - `log` lines carry the app's output only, never the build's or the tools'.

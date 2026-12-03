@@ -39,7 +39,7 @@ vex test              # every *_test.vx file under test/
 vex test -filter Add  # only the tests whose names contain "Add"
 ```
 
-The tests in `integration_test/` need the device test runner, which isn't available yet; `vex test` doesn't run them.
+The tests in `integration_test/` drive the whole app. `vex test` leaves them out, since they are meant for devices; until the device runner exists, `vex test integration_test` runs them on this computer.
 
 ## iOS
 
@@ -66,13 +66,13 @@ Signing, the team, capabilities, entitlements and schemes are set in Xcode like 
 |---|---|
 | Name under the icon | iOS: `CFBundleDisplayName` in `ios/Runner/Info.plist`. Android: `app_name` in `android/app/src/main/res/values/strings.xml` |
 | App id | iOS: Runner's Bundle Identifier in Xcode (`PRODUCT_BUNDLE_IDENTIFIER`). Android: `applicationId` in `android/app/build.gradle.kts` |
-| Version and build number | `version = "1.0.0+1"` in `package.toml`: the store version, then the build number after `+`. Both platforms read it; to set either yourself, assign `MARKETING_VERSION` or `CURRENT_PROJECT_VERSION` in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `versionName` or `versionCode` in `android/app/build.gradle.kts` |
+| Version and build number | `version = "1.0.0+1"` in `package.toml`: the store version, then the build number after `+`. Both platforms read it; to set either yourself, write it in `ios/Runner/Info.plist` in place of `$(MARKETING_VERSION)` or `$(CURRENT_PROJECT_VERSION)`, or as `versionName` or `versionCode` in `android/app/build.gradle.kts` |
 | Icon | iOS: `ios/Runner/Assets.xcassets/AppIcon.appiconset`, one opaque 1024 by 1024 image. Android: the `mipmap-*` folders in `android/app/src/main/res`, with the adaptive icon's background, foreground and monochrome layers. The source image is `assets/icon.png` |
 | Launch screen | iOS: `ios/Runner/Base.lproj/LaunchScreen.storyboard`. Android: the theme in `res/values/themes.xml` |
-| Minimum OS | Set by the SDK; to raise it, assign `IPHONEOS_DEPLOYMENT_TARGET` after the includes in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `minSdk` in `android/app/build.gradle.kts`. A value below the SDK's minimum is an error |
+| Minimum OS | Set by the SDK; to raise it, add `ios = "26.0"` or `android-min = 31` to an `[app]` table in `package.toml`, or assign `IPHONEOS_DEPLOYMENT_TARGET` after the includes in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `minSdk` in `android/app/build.gradle.kts`. A value below the SDK's minimum is an error |
 
 ## Upgrading Vex UI
 
-The tools never rewrite a committed file in `ios/` or `android/`. The files that depend on your machine or the build (`ios/Vex/Generated.xcconfig`, `ios/Vex/Versions.xcconfig`, the library in `ios/Vex/`, `android/vex.properties`) are written again by each build and never committed.
+The tools never rewrite a committed file in `ios/` or `android/`. The files that depend on your machine or the build (`ios/Vex/Generated.xcconfig`, the library in `ios/Vex/`, `android/vex.properties`) are written again by each build and never committed.
 
 The native projects record the template version they came from as `VEX_TEMPLATE_VERSION`, in `ios/Vex/Debug.xcconfig`, `ios/Vex/Release.xcconfig` and `android/gradle.properties`. When a Vex UI release needs a change in them, it raises the version and its release notes give the change as a small patch, such as a line in an xcconfig file or a key in `Info.plist`. Apply it and raise `VEX_TEMPLATE_VERSION` to match. Builds warn when the project's version is older than the framework's.

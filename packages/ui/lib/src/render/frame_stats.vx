@@ -1,0 +1,134 @@
+import "../core"
+import "vex:time"
+
+/// What one frame did and how long each stage took, in nanoseconds.
+///
+/// Times are taken in debug builds only; release builds leave them 0.
+internal struct FrameStats {
+    /// The number of `body` runs.
+    internal rebuilt = 0
+    /// Rebuilding the dirty elements and matching their children.
+    internal buildNanos = 0
+    /// Turning the element changes into patch records.
+    internal diffNanos = 0
+    /// Laying out and appending the frame records.
+    internal layoutNanos = 0
+    /// The backend applying the buffer.
+    internal commitNanos = 0
+
+    /// The time of the whole frame.
+    internal get totalNanos -> int => buildNanos + diffNanos + layoutNanos + commitNanos
+}
+
+/// The weight of a new frame in the moving averages of [FrameLog].
+const averageWeight = 0.2
+
+/// The most app frames [FrameLog] keeps for its rates; more in one second
+/// count as this many.
+const ring = 256
+
+/// One second, in nanoseconds: the window of the rates in [FrameLog].
+internal const second = 1000000000
+
+/// The statistics of the app's recent frames, for the debug banner; frames
+/// that rebuilt only the banner leave it unchanged.
+internal struct FrameLog {
+    /// The element of the debug banner, whose own frames don't count.
+    internal banner: core.Element? = nil
+    /// Called after each app frame, for the banner to arm a refresh.
+    internal onAppFrame: (fn())? = nil
+    /// The number of app frames recorded.
+    internal private(set) frames = 0
+    /// The average time of an app frame, in nanoseconds.
+    internal private(set) frameNanos = 0.0
+    /// The average time of an app frame's layout, in nanoseconds.
+    internal private(set) layoutNanos = 0.0
+    /// When each recent app frame ended and its `body` runs, in a ring of
+    /// [ring] slots, so recording a frame allocates nothing.
+    times: [int] = [for _ in 0..ring 0]
+    runs: [int] = [for _ in 0..ring 0]
+    /// The slot of the oldest frame kept.
+    head = 0
+    /// The number of frames kept.
+    count = 0
+
+    /// Records [stats] of an app frame that ended at [now].
+    internal fn record(stats: FrameStats, now: int) {
+        let total = float(stats.totalNanos)
+        let lay = float(stats.layoutNanos)
+        if frames == 0 {
+            frameNanos = total
+            layoutNanos = lay
+        } else {
+            frameNanos += (total - frameNanos) * averageWeight
+            layoutNanos += (lay - layoutNanos) * averageWeight
+        }
+        frames += 1
+        forget(now)
+        if count == ring {
+            head = (head + 1) % ring
+            count -= 1
+        }
+        let at = (head + count) % ring
+        times[at] = now
+        runs[at] = stats.rebuilt
+        count += 1
+        if let hook = onAppFrame {
+            hook()
+        }
+    }
+
+    /// Returns the number of app frames that ended in the second before [now].
+    internal fn framesPerSecond(now: int) -> int {
+        forget(now)
+        return count
+    }
+
+    /// Returns the number of `body` runs in the app frames of the second
+    /// before [now].
+    internal fn rendersPerSecond(now: int) -> int {
+        forget(now)
+        var n = 0
+        for i in 0..count {
+            n += runs[(head + i) % ring]
+        }
+        return n
+    }
+
+    /// Drops the frames that ended a second or more before [now].
+    fn forget(now: int) {
+        while count > 0 && times[head] <= now - second {
+            head = (head + 1) % ring
+            count -= 1
+        }
+    }
+
+    /// Returns whether every element in [dirty] is the banner's or below it,
+    /// so a frame that rebuilds them is the banner's own.
+    internal fn onlyBanner(dirty: [core.Element]) -> bool {
+        guard let b = banner, !dirty.isEmpty else {
+            return false
+        }
+        for e in dirty {
+            var at: core.Element? = e
+            var inside = false
+            while let a = at {
+                if a === b {
+                    inside = true
+                    break
+                }
+                at = a.parent
+            }
+            if !inside {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+/// The statistics of the app's frames in this process.
+internal var frameLog = FrameLog()
+
+/// Returns the time of the monotonic clock, in nanoseconds.
+internal fn clock() -> int => time.nanos()

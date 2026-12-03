@@ -1,0 +1,176 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+import "../views"
+import "vex:runtime"
+import "vex:time"
+
+/// The time between two refreshes of the banner, in nanoseconds.
+const refreshNanos = 500000000
+
+/// The app's root view with the debug banner over it, in the top trailing
+/// corner of the safe area.
+///
+/// The stack offers the root what the window offers it, so the root is laid
+/// out as it is without the banner.
+internal struct DebugRoot: core.View {
+    /// The app's root view.
+    internal content: core.View
+    /// Whether the banner was hidden.
+    hidden = reactive.State(bannerHidden)
+
+    fn body() -> core.View => layout.Stack {
+        content
+        if !hidden.value {
+            DebugBanner(onHide: hide).paddingEdges(top: 8, trailing: 8).fill(alignment: .topTrailing)
+        }
+    }
+
+    /// Hides the banner until the process ends.
+    fn hide() {
+        bannerHidden = true
+        render.frameLog.onAppFrame = nil
+        hidden.value = true
+    }
+}
+
+/// A pill showing the time and rate of the app's frames, which opens to a
+/// panel with more of them when tapped.
+struct DebugBanner: core.View {
+    /// Whether the panel is open.
+    expanded = reactive.State(false)
+    /// Hides the banner.
+    onHide: fn()
+    /// The texts shown.
+    shown = reactive.State(BannerText())
+
+    fn body() -> core.View {
+        if let e = reactive.currentElement() {
+            refresher.attach(e, shown: shown)
+        }
+        let text = shown.value
+        let dot = views.Text("●").foregroundColor(if text.active { render.Color.success } else { render.Color.tertiary })
+        let title = views.Text("DEBUG").font(layout.Font(size: 11, weight: .bold, design: .monospaced))
+        let body: core.View = if expanded.value {
+            layout.Column(spacing: 4, alignment: .leading) {
+                layout.Row(spacing: 6) {
+                    dot
+                    title
+                    layout.Spacer(minLength: 24)
+                    views.Text("ui {core.version}")
+                }
+                row("frame", text.frame)
+                row("renders", text.renders)
+                row("layout", text.layout)
+                row("memory", text.memory)
+                views.Button("hide") { onHide() }
+            }
+        } else {
+            layout.Row(spacing: 6) {
+                dot
+                title
+                views.Text(text.pill)
+            }
+        }
+        return body
+            .font(layout.Font(size: 11, design: .monospaced))
+            .foregroundColor(render.Color.white)
+            .paddingAxes(horizontal: 10, vertical: 5)
+            .background(render.Color(red: 0, green: 0, blue: 0, alpha: 0.75))
+            .cornerRadius(12)
+            .onTap { toggle() }
+    }
+
+    /// Opens or closes the panel; opening it shows fresh numbers.
+    fn toggle() {
+        expanded.value = !expanded.value
+        if expanded.value {
+            refresher.refresh()
+        }
+    }
+
+    /// Returns a line of the panel: [label] and its [value].
+    fn row(label: string, value: string) -> core.View => layout.Row(spacing: 0) {
+        views.Text(label).frame(width: 64, alignment: .leading)
+        views.Text(value)
+    }
+}
+
+/// Whether the banner was hidden in this process.
+internal var bannerHidden = false
+
+/// Forgets the frames logged, the banner's refreshes and whether it was
+/// hidden, as at the start of the process; for tests.
+internal fn resetBanner() {
+    bannerHidden = false
+    refresher = Refresher()
+    render.frameLog = render.FrameLog()
+}
+
+/// Updates the banner's texts at most twice a second, only after app frames,
+/// so an idle app is never woken for it.
+internal struct Refresher {
+    /// The banner's element, whose task waits for the next refresh.
+    element: core.Element? = nil
+    /// The banner's texts.
+    shown: reactive.State<BannerText>? = nil
+    /// Whether a refresh is waiting.
+    internal private(set) armed = false
+    /// When the last refresh ran, on the monotonic clock.
+    last = 0
+    /// Whether a refresh ran yet.
+    refreshed = false
+
+    /// Makes [e], the banner's element showing [shown], the one refreshed
+    /// after each app frame.
+    fn attach(e: core.Element, shown: reactive.State<BannerText>) {
+        if element !== e {
+            element = e
+            armed = false
+        }
+        self.shown = shown
+        render.frameLog.banner = e
+        render.frameLog.onAppFrame = fn() { refresher.arm() }
+    }
+
+    /// Starts a task that refreshes the banner 500 ms after the last
+    /// refresh, unless one is waiting already.
+    fn arm() {
+        guard !armed, let e = element, e.mounted else {
+            return
+        }
+        armed = true
+        var wait = 0
+        if refreshed {
+            let due = last + refreshNanos - render.clock()
+            if due > 0 {
+                wait = (due + 999999) / 1000000
+            }
+        }
+        e.start(async fn() {
+            await time.sleep(wait)
+            refresher.refresh()
+        })
+    }
+
+    /// Writes the texts of the frame log now, when they changed, and arms the
+    /// next refresh while app frames are in the last second.
+    fn refresh() {
+        armed = false
+        let now = render.clock()
+        last = now
+        refreshed = true
+        let log = render.frameLog
+        let text = BannerText.of(log, now: now, heapBytes: runtime.stats().heapBytes)
+        if let s = shown, s.value != text {
+            s.value = text
+        }
+        if text.active {
+            arm()
+        }
+    }
+}
+
+/// The refresher of the banner.
+internal var refresher = Refresher()

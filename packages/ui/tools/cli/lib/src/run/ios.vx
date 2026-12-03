@@ -42,21 +42,38 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
         args.push("-allowProvisioningUpdates")
     }
     args.push("build")
-    let reader = ErrorReader(dir: appDir)
-    var errors: [Diagnostic] = []
-    let status = try await s.step(args, dir: appDir) { stream, line in
-        s.remember(line)
-        if opts.verbose {
-            s.out.emit(protocol.event("building").text("text", line))
+    var attempt = 1
+    while true {
+        let reader = ErrorReader(dir: appDir)
+        var errors: [Diagnostic] = []
+        var again = false
+        let status = try await s.step(args, dir: appDir) { stream, line in
+            s.remember(line)
+            if opts.verbose {
+                s.out.emit(protocol.event("building").text("text", line))
+            }
+            if isBuildAgain(line) {
+                again = true
+            }
+            if let d = reader.feed(line) {
+                errors.push(d)
+            }
         }
-        if let d = reader.feed(line) {
-            errors.push(d)
+        if s.stoppedEarly() {
+            return nil
         }
-    }
-    if s.stoppedEarly() {
-        return nil
-    }
-    if !status.success {
+        if status.success {
+            break
+        }
+        // vex rewrote a build settings file that Xcode had already read, so
+        // the next build picks it up.
+        if again && attempt == 1 {
+            attempt += 1
+            let note = "The build settings changed during the build; building again."
+            s.out.emit(protocol.event("building").text("text", note))
+            s.out.say(note)
+            continue
+        }
         for d in errors {
             s.compileError(d)
         }

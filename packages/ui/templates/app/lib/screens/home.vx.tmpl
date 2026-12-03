@@ -1,13 +1,40 @@
 /// The app's screens, one view each.
 import "package:ui"
 
-/// The first screen: a count and a button that adds one to it.
+/// The first screen: a count, and a round button that adds one to it.
 pub struct Home: View {
     /// The number of taps so far.
     count = State(0)
 
-    fn body() -> View => Column(spacing: 8) {
-        Text("Count: {count.value}")
-        Button("Add") { count.value += 1 }
+    fn body() -> View => Column {
+        TitleBar(title: "{{Name}}")
+        Stack(alignment: .bottomTrailing) {
+            Column(spacing: 8) {
+                Text("You have tapped the").foregroundColor(.secondary)
+                Text("button this many times:").foregroundColor(.secondary)
+                Text("{count.value}").font(Font(size: 48, weight: .bold))
+            }
+                .fill()
+            Button("+") { count.value += 1 }
+                .font(Font(size: 28, weight: .medium))
+                .foregroundColor(.white)
+                .background(.accent)
+                .cornerRadius(28)
+                .fill()
+                .frame(width: 56, height: 56)
+                .padding(16)
+        }
+            .flex()
+    }
+}
+
+/// A bar at the top of a screen showing its [title], centred.
+struct TitleBar: View {
+    /// The text shown.
+    title: string
+
+    fn body() -> View => Column {
+        Text(title).font(Font(size: 17, weight: .semibold)).frame(height: 44).fill(axes: .horizontal)
+        Spacer().frame(height: 0.5).fill(axes: .horizontal).background(.separator)
     }
 }

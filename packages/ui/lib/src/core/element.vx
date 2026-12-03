@@ -1,3 +1,4 @@
+import "../debug"
 import "../layout"
 import "../render"
 import "../reactive"
@@ -90,9 +91,16 @@ internal struct Element {
     internal fn path() -> string {
         var names = [str(self)]
         var p = parent
+        var top: Element = self
         while let e = p {
             names.insert(str(e), at: 0)
+            top = e
             p = e.parent
+        }
+        // The debug banner's wrapper and its stack are left out, so the path
+        // starts at the app's root.
+        if top.view is debug.DebugRoot && names.len > 2 {
+            names = names.slice(2, names.len)
         }
         return names.join(" > ")
     }
@@ -104,6 +112,9 @@ internal struct Element {
         return typeId.name
     }
 }
+
+/// The number of `body` runs in this process.
+internal var bodyRuns = 0
 
 /// What a primitive's element keeps about its native view between frames,
 /// such as the text a field shows.
@@ -192,6 +203,7 @@ internal fn childViews(element: Element) -> [View] {
     }
     guard let p = view as? Primitive else {
         element.rebuilds += 1
+        bodyRuns += 1
         return [view.body()]
     }
     if p is Identified {
