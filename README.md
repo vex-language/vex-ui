@@ -1,0 +1,26 @@
+# Vex UI
+
+The UI framework for the [Vex](https://github.com/vex-language/vex-lang) language. Apps are written in plain Vex and drawn with each platform's own widgets: UIKit on iOS and Android views on Android. When state changes, views build a new tree, the tree is compared with the previous one, and only the native views that changed are updated. One flex layout model, computed in Vex, places views the same way on both platforms.
+
+Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `package.toml`, `*.vx` | `package:ui`, the core module |
+| `<folder>/` with `.vx` files | Modules inside the package, imported as `package:ui/<folder>` |
+| `runtime/` | The C runtime: view tree, diffing and patch operations |
+| `platform/ios/`, `platform/android/` | The platform layers that apply patches to native views |
+| `tools/` | Scripts for building and checking the framework |
+| `examples/` | Example apps |
+| `docs/design/` | Design documents |
+| `VEX_COMMIT` | The vex-lang commit the framework builds with |
+
+## Building
+
+The framework builds with the Vex compiler from the commit in `VEX_COMMIT`. `tools/vex.sh` builds that compiler the first time (Go is needed) and runs it:
+
+```sh
+tools/vex.sh test
+```
