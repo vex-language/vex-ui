@@ -95,6 +95,24 @@ struct Settings: View {
 
 `field` is a generic method added to the `Binding` interface (V-196).
 
+### Passing state to a child
+
+A parent passes its state to a child as a `Binding<T>`, never as a field of type `State<T>`:
+
+```swift
+struct Stepper: View {
+    count: Binding<int>                  // not State<int>
+    fn body() -> View => Button("+") { count.value += 1 }
+}
+
+struct Screen: View {
+    count = State(0)
+    fn body() -> View => Stepper(count: count)
+}
+```
+
+A `State` field is the view's own state: it is listed by `fields()`, so on every update the child's element points it at the storage it held before. Given the parent's state, the child would take that state over, and a parent that passes a different state later would find its own state sharing the child's old storage.
+
 ## From a write to the screen
 
 1. **Write.** Assigning a state's value (or `update`) stores it, increases the box's version and marks every element that read the state during its last `body` as dirty.
