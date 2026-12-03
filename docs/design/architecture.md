@@ -122,20 +122,23 @@ The diff stays in Vex: views are already Vex values, the comparison is no faster
 
 ```text
 vex-ui/
-  package.toml            package "ui"
-  *.vx                    package:ui, the core module
-  state/                  package:ui/state (Phase 7)
-  testing/                package:ui/testing: view tester, headless backend
-  runtime/                C: vxui.h, ops.def, buffer, encoder, decoder, shims; tests/
-  platform/ios/           Objective-C host and backend, built through [c] sources
-  platform/android/       Kotlin host and backend, and the JNI C half
-  extension/              the "ui" extension: extension.toml, bin source, templates
-  tools/                  check.sh, vex.sh, the ops.def generator
-  examples/               counter, todo
-  docs/design/            these docs
+  packages/ui/              package "ui"
+    package.toml
+    *.vx                    package:ui, the core module
+    state/                  package:ui/state (Phase 7)
+    testing/                package:ui/testing: view tester, headless backend
+    runtime/                C: vxui.h, ops.def, buffer, encoder, decoder, shims; tests/
+    platform/ios/           Objective-C host and backend, built through [c] sources
+    platform/android/       Kotlin host and backend, and the JNI C half
+  packages/ui_tools/        the "ui" extension: extension.toml, bin source, templates
+  examples/                 counter, todo: projects depending on packages/ui by path
+  tools/                    check.sh, vex.sh, the ops.def generator
+  docs/design/              these docs
 ```
 
-**Proposal:** the extension's sources live in `extension/` and the headless backend in `package:ui/testing`, beside the view tester that reads its tree. The SDK ships `package:ui` inside the extension (`<vex-sdk>/extensions/ui/package`), and an app depends on it with `ui = { sdk = "ui", version = "0.3" }` ([app commands](tool.md)). An app project holds only Vex and `package.toml`: the Xcode and Gradle host projects are generated into `build/` on every build and never committed.
+The repository holds the framework's packages the way an SDK does, with nothing but documents and scripts at its root. The C runtime and the platform layers sit inside `packages/ui` because a package's `[c]` sources must be inside its folder, so a package fetched from git builds them from source. Once vex-lang supports it (V-623), the core module's sources move to `packages/ui/lib/`, with package-private modules under `lib/src/`, and tests to `test/` (V-624).
+
+**Proposal:** the extension's sources live in `packages/ui_tools/` and the headless backend in `package:ui/testing`, beside the view tester that reads its tree. The SDK ships `package:ui` inside the extension (`<vex-sdk>/extensions/ui/package`), and an app depends on it with `ui = { sdk = "ui", version = "0.3" }` ([app commands](tool.md)). An app project holds only Vex and `package.toml`: the Xcode and Gradle host projects are generated into `build/` on every build and never committed.
 
 ## Testing and performance
 

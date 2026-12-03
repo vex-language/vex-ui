@@ -8,21 +8,23 @@ Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 
 | Path | Contents |
 |---|---|
-| `package.toml`, `*.vx` | `package:ui`, the core module |
-| `<folder>/` with `.vx` files | Modules inside the package, imported as `package:ui/<folder>` |
-| `runtime/` | The C runtime: view tree, diffing and patch operations |
-| `platform/ios/`, `platform/android/` | The platform layers that apply patches to native views |
+| `packages/ui/` | `package:ui`, the framework: `package.toml` and the core module's `.vx` files |
+| `packages/ui/<folder>/` with `.vx` files | Modules inside the package, imported as `package:ui/<folder>`, such as `testing/` |
+| `packages/ui/runtime/` | The C runtime: patch buffer, decoder, native ids and backend entry points |
+| `packages/ui/platform/ios/`, `packages/ui/platform/android/` | The platform layers that apply patches to native views |
+| `examples/` | Example apps, each a project depending on `packages/ui` |
 | `tools/` | Scripts for building and checking the framework |
-| `examples/` | Example apps |
 | `docs/design/` | Design documents |
 | `VEX_COMMIT` | The vex-lang commit the framework builds with |
+
+The C runtime and platform layers live inside the package because a package's `[c]` sources ship with it.
 
 ## Building
 
 The framework builds with the Vex compiler from the commit in `VEX_COMMIT`. `tools/vex.sh` builds that compiler the first time (Go is needed) and runs it:
 
 ```sh
-tools/vex.sh test
+tools/vex.sh test packages/ui
 ```
 
 `tools/check.sh` runs every check a change must pass: formatting, the tests of each module folder, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
