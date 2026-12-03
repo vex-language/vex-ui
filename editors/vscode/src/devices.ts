@@ -1,15 +1,16 @@
 import * as vscode from "vscode";
 import { CliCommand, CliProcess, runCli } from "./cli";
-import { asDevice, defaultDevice, Device, deviceLabel, groupDevices, isReady, PickAction, platformName } from "./protocol";
+import { asDevice, asPlatformNotice, defaultDevice, Device, deviceLabel, groupDevices, isReady, PickAction, Platform, PlatformNotice, platformName } from "./protocol";
 
 const SELECTED_KEY = "vexui.deviceId";
 const RESTART_MS = [1000, 5000, 30000];
 
-type PickItem = vscode.QuickPickItem & { device?: Device; action?: PickAction | "emulator" };
+type PickItem = vscode.QuickPickItem & { device?: Device; action?: PickAction | "emulator" | "notice" };
 
 /** Keeps the device list from `devices --watch --json`, the chosen device and its status bar item. */
 export class Devices implements vscode.Disposable {
   private readonly devices = new Map<string, Device>();
+  private readonly notices = new Map<Platform, PlatformNotice>();
   private readonly item = vscode.window.createStatusBarItem("vexui.device", vscode.StatusBarAlignment.Right, 100);
   private readonly changed = new vscode.EventEmitter<void>();
   private watcher: CliProcess | undefined;
@@ -43,6 +44,7 @@ export class Devices implements vscode.Disposable {
     this.problem = undefined;
     this.stopWatching();
     this.devices.clear();
+    this.notices.clear();
     this.watch();
   }
 
@@ -93,6 +95,9 @@ export class Devices implements vscode.Disposable {
         return this.launchEmulator();
       case "unavailable":
         void vscode.window.showWarningMessage(`${choice.device!.name} is unavailable: ${choice.device!.reason ?? "no reason given"}.`);
+        return undefined;
+      case "notice":
+        void vscode.window.showWarningMessage(choice.label.replace(/^\$\([^)]*\)\s*/, ""));
         return undefined;
     }
     return undefined;
@@ -177,13 +182,14 @@ export class Devices implements vscode.Disposable {
   private pickItems(): PickItem[] {
     const items: PickItem[] = [];
     const selectedId = this.selected?.id;
-    for (const group of groupDevices(this.all())) {
+    for (const group of groupDevices(this.all(), [...this.notices.values()])) {
       items.push({ label: platformName(group.platform), kind: vscode.QuickPickItemKind.Separator });
+      for (const reason of group.notices) items.push({ label: `$(info) ${reason}`, action: "notice" });
       for (const { device, action } of group.entries) {
         items.push({
           label: `${icon(device, action)} ${device.name}`,
           description: describe(device, action),
-          detail: action === "unavailable" ? device.reason : undefined,
+          detail: device.reason,
           picked: device.id === selectedId,
           device,
           action,
@@ -242,10 +248,20 @@ export class Devices implements vscode.Disposable {
   }
 
   private apply(event: Record<string, unknown>): void {
+    const notice = asPlatformNotice(event);
+    if (notice) {
+      this.notices.set(notice.platform, notice);
+      this.changed.fire();
+      return;
+    }
     const device = asDevice(event.device) ?? asDevice(event);
     if (!device) return;
-    if (event.event === "removed") this.devices.delete(device.id);
-    else this.set(device, false);
+    if (event.event === "removed") {
+      this.devices.delete(device.id);
+    } else {
+      this.notices.delete(device.platform);
+      this.set(device, false);
+    }
     this.render();
     this.changed.fire();
   }
@@ -294,7 +310,7 @@ function icon(device: Device, action: PickAction): string {
 function describe(device: Device, action: PickAction): string {
   const parts: string[] = [];
   if (device.osVersion) parts.push(`${platformName(device.platform)} ${device.osVersion}`);
-  if (device.kind !== "physical") parts.push(device.kind);
+  if (device.kind !== "physical" && device.platform !== "headless") parts.push(device.kind);
   switch (action) {
     case "boot":
       parts.push("shut down; choose to boot");
@@ -311,6 +327,8 @@ function describe(device: Device, action: PickAction): string {
 
 /** Returns the text to show for a progress event of `devices boot` or `emulators launch`. */
 export function progressMessage(event: Record<string, unknown>): string | undefined {
+  if (event.event === "booting") return "Booting…";
+  if (event.event === "booted") return "Booted";
   for (const key of ["message", "status", "state", "event"]) {
     if (typeof event[key] === "string" && event[key] !== "") return event[key] as string;
   }

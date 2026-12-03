@@ -22,13 +22,29 @@ export interface DeviceEvent {
   device: Device;
 }
 
+/** A platform with no devices because a tool is missing, from `devices --json`. */
+export interface PlatformNotice {
+  event: "unavailable";
+  platform: Platform;
+  reason: string;
+}
+
+/** Returns [value] as a [PlatformNotice] when it is one. */
+export function asPlatformNotice(value: Record<string, unknown>): PlatformNotice | undefined {
+  if (value.event !== "unavailable" || !platforms.includes(value.platform as Platform)) return undefined;
+  return { event: "unavailable", platform: value.platform as Platform, reason: typeof value.reason === "string" ? value.reason : "" };
+}
+
 /** A line of `run --json` output. */
 export type RunEvent =
-  | { event: "building" | "installing" | "launching"; message?: string }
+  | { event: "building"; device?: string; configuration?: string; project?: string; text?: string }
+  | { event: "booting" | "booted"; device?: Device }
+  | { event: "installing"; path?: string }
+  | { event: "launching"; appId?: string }
   | { event: "launched"; pid?: number; appId?: string }
   | { event: "log"; stream: "stdout" | "stderr" | "oslog"; text: string; timestamp?: string }
-  | { event: "exited"; code?: number; signal?: string }
-  | { event: "error"; message: string; file?: string; line?: number; column?: number };
+  | { event: "exited"; code?: number; signal?: string; stopped?: boolean }
+  | { event: "error"; message: string; file?: string; line?: number; column?: number; details?: string };
 
 /** Returns why a first JSON line can't be read by this extension, or undefined when it can. */
 export function protocolError(first: Record<string, unknown>): string | undefined {
@@ -43,7 +59,7 @@ export function protocolError(first: Record<string, unknown>): string | undefine
 
 /** Reports whether [line] is only the protocol header, with nothing else to read. */
 export function isHeaderOnly(line: Record<string, unknown>): boolean {
-  return Object.keys(line).every((k) => k === "protocol" || k === "tool" || k === "version");
+  return Object.keys(line).every((k) => k === "protocol" || k === "version" || k === "command");
 }
 
 const platforms: readonly Platform[] = ["ios", "android", "macos", "headless"];
@@ -86,10 +102,11 @@ export function isReady(device: Device): boolean {
 /** What choosing an entry of the device picker does. */
 export type PickAction = "select" | "boot" | "launch" | "unavailable";
 
-/** A section of the device picker: one platform's devices, ready ones first. */
+/** A section of the device picker: one platform's devices, ready ones first, and why it may be empty. */
 export interface DeviceGroup {
   platform: Platform;
   entries: { device: Device; action: PickAction }[];
+  notices: string[];
 }
 
 /** Returns what choosing [device] in the picker does. */
@@ -101,15 +118,20 @@ export function pickAction(device: Device): PickAction {
 
 const actionOrder: Record<PickAction, number> = { select: 0, boot: 1, launch: 1, unavailable: 2 };
 
-/** Returns [devices] grouped by platform: ready devices first, then ones to start, then unavailable ones. */
-export function groupDevices(devices: readonly Device[]): DeviceGroup[] {
+/**
+ * Returns [devices] grouped by platform: ready devices first, then ones to start, then unavailable ones.
+ *
+ * Each group also carries the reasons from [notices] for its platform.
+ */
+export function groupDevices(devices: readonly Device[], notices: readonly PlatformNotice[] = []): DeviceGroup[] {
   const groups: DeviceGroup[] = [];
   for (const platform of platforms) {
     const entries = devices
       .filter((d) => d.platform === platform)
       .map((device) => ({ device, action: pickAction(device) }))
       .sort((a, b) => actionOrder[a.action] - actionOrder[b.action] || a.device.name.localeCompare(b.device.name));
-    if (entries.length > 0) groups.push({ platform, entries });
+    const reasons = notices.filter((n) => n.platform === platform).map((n) => n.reason);
+    if (entries.length > 0 || reasons.length > 0) groups.push({ platform, entries, notices: reasons });
   }
   return groups;
 }
