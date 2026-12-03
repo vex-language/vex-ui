@@ -30,6 +30,18 @@ struct Inner: ui.View {
     }
 }
 
+/// A composed view with no state that shows one text.
+struct Child: ui.View {
+    fn body() -> ui.View => ui.Text("x")
+}
+
+/// A composed view that sets the font of [Child] from [size].
+struct Sized: ui.View {
+    size: ui.Binding<float>
+
+    fn body() -> ui.View => Child().font(ui.Font(size: size.value))
+}
+
 let red = ui.Color(red: 1, green: 0, blue: 0)
 let blue = ui.Color.hex(0x0000FF)
 
@@ -183,4 +195,14 @@ test "a tap handler through a composed view folds into its label" {
     let h = attached(Inner(button: button).onTap { taps += 1 })
     h.tap(h.window.children[0].id)
     expect(taps == 1)
+}
+
+test "a changed font restyles the text inside a composed child" {
+    let size = ui.State(16.0)
+    let h = attached(Sized(size: size))
+    let id = h.window.children[0].id
+    size.value = 24
+    h.pump()
+    expect(h.lastFrame == ["set {id} fontSize 24", "frame {id} 189 414 12 30"])
+    expect(views(h) == ["  label (Text) \"x\" fontSize=24 189,414 12x30"])
 }
