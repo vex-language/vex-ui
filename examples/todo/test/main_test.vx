@@ -103,7 +103,7 @@ test "a duplicate id names the list where it was written" {
     app(Twice(), config: AppConfig(onError: fn(e, source) { log.push(e.message) }))
     let h = HeadlessBackend()
     h.attach()
-    expect(log == ["duplicate key 1 among the children of Twice > Column (test/main_test.vx:92:29): Text in ForEach at test/main_test.vx:93:9 (child 1) and Text in ForEach at test/main_test.vx:93:9 (child 2); keys must be unique among siblings, such as an item's id"])
+    expect(log == ["duplicate key 1 among the children of Twice > Column (test/main_test.vx:92:26): Text in ForEach at test/main_test.vx:93:9 (child 1) and Text in ForEach at test/main_test.vx:93:9 (child 2); keys must be unique among siblings, such as an item's id"])
     h.shutdown()
 }
 
