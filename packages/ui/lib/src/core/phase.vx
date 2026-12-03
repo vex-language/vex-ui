@@ -1,0 +1,69 @@
+/// Whether the app is in front of the user and taking input.
+pub enum AppPhase {
+    /// In the foreground and taking input.
+    active
+    /// In the foreground but not taking input, such as behind a system alert
+    /// or while the app switcher shows.
+    inactive
+    /// Not visible; the system may suspend the app soon.
+    background
+}
+
+/// A view that runs [action] with the new phase whenever the app's phase
+/// changes while it is shown.
+struct PhaseEffect: Effect {
+    content: View
+    action: fn(AppPhase) throws
+
+    fn appear(element: Element) {
+        phaseWatchers.push(element)
+    }
+
+    fn disappear(element: Element) {
+        phaseWatchers.removeWhere { it === element }
+    }
+}
+
+pub extension View {
+    /// Returns this view calling [action] with the new phase each time the
+    /// app's phase changes while the view is shown.
+    fn onPhaseChange(action: fn(AppPhase) throws) -> View => PhaseEffect(content: self, action: action)
+}
+
+/// The app's phase as the backend last reported it.
+var currentPhase: AppPhase = .active
+
+/// The elements with a [PhaseEffect] that have appeared, in the order they
+/// appeared.
+var phaseWatchers: [Element] = []
+
+/// Returns the phase a backend reports as [raw]: 0 active, 1 inactive,
+/// 2 background.
+internal fn phaseFrom(raw: int) -> AppPhase => match raw {
+    1 => .inactive
+    2 => .background
+    _ => .active
+}
+
+/// Records [phase] as the app's phase and, when it changed, calls each shown
+/// view's phase handler; their state writes rebuild in the next frame.
+///
+/// The one entry point for phase changes, called with the phase of each
+/// environment the backend reports.
+internal fn phaseChanged(phase: AppPhase) {
+    if phase == currentPhase {
+        return
+    }
+    currentPhase = phase
+    for e in phaseWatchers.copy() {
+        if e.mounted, let p = e.view as? PhaseEffect {
+            try p.action(phase) catch err { report(err, .phaseChange(view: ownerName(e))) }
+        }
+    }
+}
+
+/// Sets the app's phase to [phase] without calling any handler, for a newly
+/// attached window.
+internal fn resetPhase(phase: AppPhase) {
+    currentPhase = phase
+}

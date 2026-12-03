@@ -33,6 +33,28 @@ struct Profile: View {
 - The app's error handler is set once at start-up, in the app configuration (U-209): `onError: fn(Error, ErrorSource)`, called with the error and its source, which says which view and which action or effect raised it. This is where an app sends errors to its crash reporting.
 - The framework never shows an error UI of its own for a thrown error in release builds: what the user sees is the app's choice, made through state.
 
+### The error source
+
+Status: proposed (2026-12-03), U-209. The names need approval.
+
+```swift
+pub enum ErrorSource {
+    action(view: string)        // an event handler, such as a button's action, or the task it started
+    task(view: string)          // a task of .task
+    appear(view: string)        // .onAppear
+    disappear(view: string)     // .onDisappear
+    change(view: string)        // .onChange
+    phaseChange(view: string)   // .onPhaseChange
+
+    pub get view -> string
+}
+```
+
+- `view` is the type name of the nearest composed view at or above the element that ran the code: the view whose `body` attached the handler or effect, such as `Profile`, not `Button`. It prints as `onAppear of Profile`.
+- Actions, effect actions and tasks are typed `throws` (`fn() throws`, `async fn() throws`, `fn(T, T) throws`), and a plain closure is accepted wherever one is expected. A sync action is called inside `try ... catch`; an async one runs inside a wrapper task that awaits it and catches, so an error after an `await` is caught too.
+- A cancelled task stops without an error, so nothing is reported for it.
+- In debug builds each error is also printed to standard error as `error in onAppear of Profile: <message>`; with no handler set, that is all that happens. The trace and DevTools follow with U-1008.
+
 ## Misuse of the framework
 
 Wrong use that the compiler can't catch is checked at run time:

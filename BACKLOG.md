@@ -64,9 +64,9 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [x] **U-204** Frame scheduler: dirty views flushed once per frame, parents before children, writes in one event coalesced (M)
 - [x] **U-205** C runtime: patch buffer, decoder, event sink and frame request (the diff runs in Vex, see render-pipeline.md) (was V-203) (XL)
 - [x] **U-206** Keyed child diffing: insert, remove and move with stable identity, for lists that reorder (L)
-- [ ] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
+- [x] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
 - [ ] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
-- [ ] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
+- [x] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
 
 ### Layout
 - [x] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
@@ -83,9 +83,9 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [x] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
 - [x] **U-217** View tester: find by text, label or id; tap, type, scroll; pump a frame; settle async work (L)
 - [x] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
-- [ ] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
+- [x] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
 - [ ] **U-220** Benchmarks: rebuild, diff and layout cost for 100, 1,000 and 10,000 views, tracked in CI (M)
-- [ ] **U-221** Example: counter and todo list as headless tests (S)
+- [x] **U-221** Example: counter and todo list as headless tests (S)
 
 **Phase 2 done when:** the todo example renders, updates and is fully tested on the headless backend, and the benchmarks have a baseline.
 

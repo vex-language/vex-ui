@@ -1,4 +1,5 @@
 import ".." as ui
+import "vex:os"
 import "vex:random"
 import "test/support"
 
@@ -163,6 +164,10 @@ test "frames appear in the printout and change with the layout" {
 }
 
 test "a write during the flush shows in the next frame" {
+    // Debug builds stop at a write during body.
+    guard !os.isDebug else {
+        return
+    }
     let source = ui.State(1)
     let copy = ui.State(0)
     let h = attached(ui.Column {
