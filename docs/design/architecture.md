@@ -212,7 +212,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-611 | Path dependencies | Examples and test hosts in this repo | Merged |
 | V-612 | `vex test ./...` | Running every project's tests | Merged |
 | V-197 | Deprecation with a named replacement, warned at each use | U-1302, the 1.0 stability rule | In progress (vex-lang #188) |
-| V-198 | Dynamic types: type ids stable across hot reload, `AnyHashable`, `is`/`as?` against generic structs, hashing optionals, identity (`===`) of function values | Element identity and keys, the text cache key, `Pure` skip checks | In progress (vex-lang #189); optional hashing and fn identity joined to it |
+| V-198 | Dynamic types: type ids stable across hot reload, `AnyHashable`, `is`/`as?` against generic structs, hashing optionals, identity (`===`) of function values | Element identity and keys, the text cache key, `Pure` skip checks | Merged (85fe3b4), with optional hashing, `===` on function values, `runtimeType` and `AnyHashable` |
 | V-199 | Derived list of a struct's fields of a given interface type | Carrying `State` fields across rebuilds | Filed |
 | V-516 | Test clock for `vex:time` and `vex:datetime` | `settle()`, timers and animations in tests | Merged (e6b9259) |
 | V-517 | Fatal error hook, `os.onFatalError` | Debug error screen, crash records, naming the failing view | Filed |
@@ -221,7 +221,9 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-613 | `vex test` on module folders inside a package | Tests of `package:ui/state` and `package:ui/testing` | Filed |
 | V-614 | Building a dependency's `[c]` section, `.m` included | The C runtime and the iOS layer in apps | Filed |
 | V-615 | `vex:process` | The extension driving `xcodebuild`, Gradle, `simctl`, `adb` | Filed |
-| V-616 | Library outputs, `--archive` and `--shared` | `libapp.so`, the iOS XCFramework | Filed |
+| V-616 | Library outputs, `--archive` and `--shared`, with `vex_start` for hosts that own the main thread | `libapp.so`, the iOS XCFramework, both hosts' start-up | Filed |
+| V-617 | `vex_wake_fd`, waking the host's run loop | Sleeping until work arrives instead of a 10 ms timer | Filed |
+| V-618 | `vex_poll` inside a task as a runtime error; `Future.isDone` | Clear failure for `app()` in `async fn main()`; the event router | Filed |
 | V-300, V-400 | iOS and Android targets, `[c.ios]`, `os.target == .ios` | Phases 3 and 4 | Filed |
 | V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Filed, joined to V-196's follow-up |
 
