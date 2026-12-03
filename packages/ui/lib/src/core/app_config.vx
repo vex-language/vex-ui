@@ -3,7 +3,9 @@ import "vex:os"
 /// How the app runs: settings given once to [app] at start-up.
 pub struct AppConfig {
     /// Receives each error that an action, effect or task throws and doesn't
-    /// catch, with where it came from; the app goes on.
+    /// catch, with where it came from; the app goes on. In release builds it
+    /// also receives the mistakes in a view's `body` that the framework works
+    /// around, such as duplicate keys, which stop debug builds.
     ///
     /// This is where an app sends errors to its crash reporting. Without a
     /// handler, errors are printed in debug builds and dropped in release
@@ -29,6 +31,9 @@ pub enum ErrorSource {
     change(view: string)
     /// An `onPhaseChange` action.
     phaseChange(view: string)
+    /// A view's `body`: in release builds, a mistake in the children it
+    /// gives that the framework works around, such as two with the same key.
+    body(view: string)
 
     /// The type name of the view the code belongs to.
     pub get view -> string => match self {
@@ -38,6 +43,7 @@ pub enum ErrorSource {
         disappear(v) => v
         change(v) => v
         phaseChange(v) => v
+        body(v) => v
     }
 
     fn toString() -> string => match self {
@@ -47,6 +53,7 @@ pub enum ErrorSource {
         disappear(v) => "onDisappear of {v}"
         change(v) => "onChange of {v}"
         phaseChange(v) => "onPhaseChange of {v}"
+        body(v) => "body of {v}"
     }
 }
 
