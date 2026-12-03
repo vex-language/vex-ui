@@ -144,6 +144,8 @@ internal struct LayoutNode: LayoutChild {
     stale = false
     /// Whether this node waits in its engine's list of dirty nodes.
     queued = false
+    /// The number of ancestors above this node when it last settled, for placing settled nodes parents first.
+    settledDepth = 0
     /// Whether this node, while waiting in its engine's list, was measured from an empty cache below an ancestor measured for another node, so that [previousProposals] holds what it answered before the pass.
     hasPrevious = false
     /// The proposals this node answered before the pass, kept when [hasPrevious].
@@ -456,7 +458,7 @@ internal struct LayoutEngine {
         dirty.clear()
         root.placeRoot(size, direction: direction, scale: scale, engine: self)
         if settled.len > 1 {
-            settled.sort(by: fn(a, b) => a.depth() < b.depth())
+            settled.sort(by: fn(a, b) => a.settledDepth < b.settledDepth)
         }
         for node in settled { node.placeAgain() }
         settled.clear()
@@ -480,7 +482,7 @@ internal struct LayoutEngine {
                 return
             }
             if settles(n) {
-                settled.push(n)
+                settle(n)
                 return
             }
             var up = p
@@ -492,7 +494,7 @@ internal struct LayoutEngine {
                 }
                 if widened == columnSettled {
                     p.needsPlace = true
-                    settled.push(p)
+                    settle(p)
                     return
                 }
                 if widened == columnWidened {
@@ -507,6 +509,12 @@ internal struct LayoutEngine {
             up.needsPlace = true
             n = up
         }
+    }
+
+    /// Queues [node] to be placed again where it was.
+    fn settle(node: LayoutNode) {
+        node.settledDepth = node.depth()
+        settled.push(node)
     }
 
     /// Returns whether [node], marked dirty, gives the same answers as before the pass to every proposal it was asked since its cache was last emptied, measuring it again for them.
