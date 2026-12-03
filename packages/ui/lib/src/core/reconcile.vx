@@ -96,9 +96,7 @@ internal struct Reconciler {
                 matched[i] = true
             }
         }
-        for i in start..oldEnd {
-            positions.remove(oldSlots[i])
-        }
+        positions.clear()
 
         for i in 0..old.len {
             if !matched[i] {
