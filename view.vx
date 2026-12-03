@@ -1,0 +1,69 @@
+/// A part of the user interface: its fields are its inputs, and [body]
+/// returns the views it is made of.
+///
+/// Views are short-lived values. A parent creates its children anew each time
+/// its own [body] runs, and the framework matches them with the elements of
+/// the previous run.
+pub interface View {
+    /// Returns the views this view is made of.
+    fn body() -> View
+}
+
+/// A view the framework draws itself, as opposed to one composed from others
+/// through [View.body].
+///
+/// The interface is sealed, so a match over its types is checked by the
+/// compiler. A primitive's [body] returns the view itself and is never called.
+pub sealed interface Primitive: View {
+    fn body() -> View => self
+}
+
+/// A primitive whose children are views that the element tree mounts.
+interface Parent {
+    /// Returns the child views, before [Group], [EmptyView] and [ForEach] are
+    /// flattened.
+    fn childViews() -> [View]
+}
+
+/// A view that shows nothing and takes no space.
+pub struct EmptyView: Primitive {}
+
+/// A view that collects its children without adding a view or layout of its
+/// own: they take part in their parent's layout as if written there.
+pub struct Group: Primitive, Parent {
+    /// The views collected, filled by a builder block.
+    pub children: [View]
+
+    fn childViews() -> [View] => children
+}
+
+/// A view given an explicit key by [View.id].
+pub struct Identified: Primitive {
+    /// The view the key belongs to.
+    pub content: View
+    /// The key that identifies [content] among its siblings.
+    pub key: AnyHashable
+}
+
+pub extension View {
+    /// Returns this view with [value] as its key among its siblings, so a new
+    /// value replaces its element and resets its state.
+    fn id<K: Hashable>(value: K) -> View => Identified(content: self, key: value)
+}
+
+/// A view that turns a list of items into keyed children, one [row] per item,
+/// each keyed by [id] of its item.
+///
+/// When items move, their elements, with their state, move with them.
+pub struct ForEach<T, K: Hashable>: View {
+    /// The items shown, in order.
+    pub items: [T]
+    /// Returns the key of an item, unique among the items and stable across
+    /// updates.
+    pub id: fn(T) -> K
+    /// Returns the view that shows an item.
+    pub row: fn(T) -> View
+
+    /// Returns the rows as a [Group] of views keyed by [id].
+    pub fn body() -> View => Group(children: [for item in items row(item).id(id(item))])
+}
