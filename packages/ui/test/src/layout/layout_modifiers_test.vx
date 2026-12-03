@@ -153,6 +153,40 @@ test "a dirty mark under a fixed frame stops at the frame" {
     expect(leaf.hostFrame == Rect.make(x: 10, y: 10, width: 30, height: 30))
 }
 
+test "a frame updated to fix fewer axes stops being a boundary" {
+    let leaf = box(10, height: 10)
+    let framed = leaf.frame(width: 50, height: 50)
+    let column = LayoutNode(layout: Column(children: [])) {
+        framed
+        box(20, height: 20)
+    }
+    let engine = laidOut(topLeading(column))
+    expect(framed.isBoundary)
+    framed.update(FrameLayout(width: 50))
+    expect(!framed.isBoundary)
+    engine.layout()
+    let measures = column.measureCount
+    leaf.update(ProbeLayout(minWidth: 10, width: 10, height: 30))
+    engine.layout()
+    expect(column.measureCount > measures, "the mark reaches the column")
+    expect(column.windowFrame.size.height == 50.0)
+    framed.update(FrameLayout(width: 50, height: 40))
+    expect(framed.isBoundary, "fixed on both axes again")
+    engine.layout()
+    let again = column.measureCount
+    leaf.update(ProbeLayout(minWidth: 10, width: 10, height: 20))
+    engine.layout()
+    expect(column.measureCount == again)
+}
+
+test "an update can turn one modifier into another" {
+    let node = box(10, height: 10).flex(2)
+    expect(node.grow == 2.0)
+    node.update(PaddingLayout(insets: EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1)))
+    expect(node.grow == 0.0)
+    expect(node.measure(Proposal()).size == Size(width: 12, height: 12))
+}
+
 test "a spacer keeps its axis when it or a modifier above it is updated" {
     let spacer = LayoutNode(layout: Spacer())
     let padded = spacer.padding(0)
