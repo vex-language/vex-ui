@@ -108,7 +108,7 @@ Baselines: `Row(alignment: .firstBaseline)` lines up the first baselines of its 
 ### Stack, Spacer and Grid
 
 - **`Stack`** layers its children back to front, the first at the back. Every child is proposed the stack's proposal; the stack is as large as its largest child on each axis, children with `.fill` are then sized to the stack, and every child is placed by `alignment`.
-- **`Spacer`** is an empty view with `.flex()`, a minimum of `minLength` on the main axis and zero on the cross axis. Outside a `Row` or `Column` it takes no space.
+- **`Spacer`** is an empty view with `.flex()`, a minimum of `minLength` on the main axis and zero on the cross axis. Its main axis is that of the nearest enclosing `Row` or `Column`, looking through single-child modifiers. Outside a `Row` or `Column` it takes no space.
 - **`Grid`** places children in rows of `columns`: `.fixed(count)` or `.adaptive(minWidth:)`, where the count is the most columns of at least `minWidth` that fit with `spacing` between them. Columns share the width equally; each row is as tall as its tallest child, and children sit in their cell by `alignment`. With no width limit (a horizontal scroll view), a fixed grid sizes each column to its widest child and an adaptive one uses a single column, with a debug warning. Long collections use `List` (U-521), which recycles cells; `Grid` lays out every child.
 
 ### Size modifiers
@@ -122,7 +122,7 @@ Each modifier is a layout node wrapping the view it is called on, in the order w
 | `.fill(axes)` | its proposal | the whole proposal on those axes when it is finite, the child's answer otherwise |
 | `.fixedSize(axes)` | `nil` on those axes | the child's ideal, even if larger than offered |
 | `.aspectRatio(ratio, mode:)` | the largest (`.fit`) or smallest (`.fill`) size with that ratio around the proposal | that size |
-| `.flex(grow)`, `.layoutPriority(n)` | unchanged | unchanged; read by the enclosing `Row` or `Column` only |
+| `.flex(grow)`, `.layoutPriority(n)` | unchanged | unchanged; read by the enclosing `Row` or `Column` only, through any single-child modifiers in between, so `.flex().padding(8)` still grows |
 
 Limits are finite: `.frameLimits(maxWidth: float.infinity)` is a debug error that points to `.fill(.horizontal)`, so there is one way to say "take the space offered". Along a row's or column's main axis, children are proposed their ideal length, so `.fill` there does nothing and debug builds suggest `.flex()`.
 
