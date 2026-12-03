@@ -93,4 +93,4 @@ A change that makes a benchmark more than 10 per cent worse says why in its pull
 ## Language features missing
 
 - **Testing module folders.** `vex test` refuses a module folder inside a package (`package:ui/state`) because it has no `package.toml`; the framework's tests live in module folders from Phase 2. Filed as V-613, due before the first module folder.
-- **A fake clock.** `vex:time` and `vex:datetime` read the real clock, and timers can't be advanced by a test. The framework can route its own timers through an injectable clock, but app code that calls `vex:time` directly can't be tested without waiting. A test clock in the standard library would close that gap.
+- **A fake clock.** `vex:time` and `vex:datetime` read the real clock, and timers can't be advanced by a test. The framework can route its own timers through an injectable clock, but app code that calls `vex:time` directly can't be tested without waiting. Filed as V-516: a fake clock for `vex test` that `now()`, sleeps, timers and `vex:datetime` read, advanced without waiting.
