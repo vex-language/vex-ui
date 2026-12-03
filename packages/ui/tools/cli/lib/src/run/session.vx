@@ -45,6 +45,8 @@ pub struct Session {
     /// When the newest launch reported its first frame, in nanoseconds;
     /// 0 until then.
     pub frameAt = 0
+    /// The toolchain that builds the app.
+    pub toolchain = Toolchain(vex: os.env("VEX") ?? "vex")
 
     /// Starts watching a new launch: [p] with the pumps of its output.
     pub fn adopt(p: process.Process, out: Future<void>, err: Future<void>) -> Launch {

@@ -2,8 +2,9 @@
 # Checks the vex-ui command line end to end on an iOS simulator: lists the
 # devices, runs a small app with --json, stops it with SIGINT, and checks
 # the events, a compile error and a headless run; then runs the app
-# template and restarts it from the command channel after an edit. Needs a Mac with Xcode
-# and an iOS simulator runtime.
+# template, pinned to an older toolchain, and restarts it from the command
+# channel after an edit. Needs a Mac with Xcode and an iOS simulator
+# runtime.
 #
 # It runs only on the simulator named "vex-temp", creating it (an iPhone 16
 # on the newest iOS runtime) when it doesn't exist, and leaves it booted
@@ -114,8 +115,16 @@ check "a headless run ends with its exit code" '"event":"exited","code":0,"stopp
 printf '\n== restart on %s\n' "$device"
 "$root/tools/create-app.sh" "$out/restart" --name restart_check --id "$restartid" >/dev/null
 home="$out/restart/lib/screens/home.vx"
+# The app starts out pinned to an older toolchain, and $VEX names it too:
+# the run must build, restart and reload with the toolchain VEX_COMMIT names.
+old="$out/old-toolchain"
+mkdir -p "$old/bin"
+printf '#!/bin/sh\necho "error: the old toolchain ran" >&2\nexit 1\n' >"$old/bin/vex"
+chmod +x "$old/bin/vex"
+xcconfig="$out/restart/ios/Vex/Generated.xcconfig"
+sed -i '' "s|^VEX_ROOT = .*|VEX_ROOT = $old|" "$xcconfig"
 mkfifo "$out/commands"
-"$cli" run --device "$device" --json "$out/restart" <"$out/commands" >"$out/restart.jsonl" 2>"$out/restart.err" &
+VEX="$old/bin/vex" "$cli" run --device "$device" --json "$out/restart" <"$out/commands" >"$out/restart.jsonl" 2>"$out/restart.err" &
 pid=$!
 exec 3>"$out/commands"
 # Waits up to [2] seconds for a line matching [1] in the restart run's output.
@@ -142,6 +151,7 @@ exec 3>&-
 status=0
 wait "$pid" || status=$?
 grep -v '"event":"log"' "$out/restart.jsonl"
+check "the build moves VEX_ROOT to the VEX_COMMIT toolchain" "^VEX_ROOT = $("$VEX" --root)\$" "$xcconfig"
 check "launched says requests restart" '"event":"launched",.*"reload":"restart"' "$out/restart.jsonl"
 check "restart reports reloading" '"event":"reloading","id":1,"kind":"restart"' "$out/restart.jsonl"
 check "restart relinks and relaunches" '"event":"reloaded","id":1,"kind":"restart",.*"link":' "$out/restart.jsonl"

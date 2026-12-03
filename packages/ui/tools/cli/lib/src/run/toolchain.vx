@@ -1,0 +1,93 @@
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// The Vex toolchain an app builds with.
+pub struct Toolchain {
+    /// The vex command.
+    pub let vex: string
+    /// The toolchain's folder, holding `bin/vex`, when it is the one the
+    /// app's framework pins; nil for `$VEX` or `vex` on `PATH`.
+    pub let root: string? = nil
+}
+
+/// Returns the folder named by the `ui` path dependency in the
+/// `package.toml` [text], as written, or nil.
+pub fn uiDependency(text: string) -> string? {
+    var section = ""
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.startsWith("[") {
+            section = line
+            continue
+        }
+        let kv = line.split("=", limit: 2)
+        if section != "[dependencies]" || kv.len != 2 || kv[0].trim() != "ui" {
+            continue
+        }
+        let value = kv[1]
+        guard let at = value.indexOf("path") else {
+            return nil
+        }
+        let parts = value.substring(at, value.len).split("\"")
+        return if parts.len >= 2 && parts[1] != "" { parts[1] } else { nil }
+    }
+    return nil
+}
+
+/// Returns the absolute [path] without `.` and `..` parts.
+pub fn normalize(path: string) -> string {
+    var parts: [string] = []
+    for part in path.split("/") {
+        if part == "" || part == "." {
+            continue
+        }
+        if part == ".." {
+            if parts.len > 0 {
+                parts = parts.slice(0, parts.len - 1)
+            }
+            continue
+        }
+        parts.push(part)
+    }
+    return "/{parts.join("/")}"
+}
+
+/// Returns the framework folder at or above [dir]: the nearest one with
+/// `VEX_COMMIT` and `tools/vex.sh`, or nil.
+pub fn frameworkOf(dir: string) -> string? {
+    var d = dir
+    while d != "" {
+        if fs.exists("{d}/VEX_COMMIT") && fs.exists("{d}/tools/vex.sh") {
+            return d
+        }
+        d = d.substring(0, d.lastIndexOf("/") ?? 0)
+    }
+    return nil
+}
+
+/// Returns the toolchain for the project in [dir]: the one built from the
+/// vex-lang commit its `ui` dependency's framework names in `VEX_COMMIT`,
+/// built first when missing, or else `$VEX`, or else `vex` on `PATH`.
+pub async fn toolchainFor(dir: string) throws -> Toolchain {
+    let fallback = Toolchain(vex: os.env("VEX") ?? "vex")
+    guard let text = try? fs.read("{dir}/package.toml"), let ui = uiDependency(text) else {
+        return fallback
+    }
+    let uiDir = if ui.startsWith("/") { ui } else { normalize("{dir}/{ui}") }
+    guard let framework = frameworkOf(uiDir) else {
+        return fallback
+    }
+    let r = try await process.output(["{framework}/tools/vex.sh", "--root"])
+    let root = r.stdout.trim()
+    if !r.success || root == "" {
+        let commit = (try fs.read("{framework}/VEX_COMMIT") catch { "" }).trim()
+        var message = "building the Vex toolchain at {commit}, which {framework}/VEX_COMMIT names, failed"
+        let why = r.stderr.trim()
+        if why != "" {
+            message = "{message}:\n{why}"
+        }
+        throw Error(message)
+    }
+    return Toolchain(vex: "{root}/bin/vex", root: root)
+}
