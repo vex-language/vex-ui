@@ -1,0 +1,13 @@
+/// The app's screens, one view each.
+import "package:ui"
+
+/// The first screen: a count and a button that adds one to it.
+pub struct Home: ui.View {
+    /// The number of taps so far.
+    count = ui.State(0)
+
+    fn body() -> ui.View => ui.Column(spacing: 8) {
+        ui.Text("Count: {count.value}")
+        ui.Button("Add") { count.value += 1 }
+    }
+}

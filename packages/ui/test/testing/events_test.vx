@@ -120,6 +120,13 @@ test "an event the view no longer handles is dropped and counted" {
     expect(core.droppedEvents() == 2)
 }
 
+test "a keyboard event is taken without a handler" {
+    let count = ui.State(0)
+    attached(TapCounter(count: count))
+    deliver(0, .keyboard)
+    expect(core.droppedEvents() == 0)
+}
+
 test "an event for a destroyed view is dropped" {
     let shown = ui.State(true)
     let log: [string] = []
