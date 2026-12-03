@@ -3,10 +3,11 @@
 # and reports the results. Needs a Mac with Xcode and an iOS simulator
 # runtime.
 #
-# Three apps run: the backend's tests, which link the C runtime and the layer
-# and feed them patch buffers, and two Vex programs built by vex build as
-# simulator archives and run by the host: the counter example, and the
-# ticker test app, whose texts change from a timer and a worker isolate.
+# Four apps run: the backend's tests, which link the C runtime and the layer
+# and feed them patch buffers, and three Vex programs built by vex build as
+# simulator archives and run by the host: the counter example, the ticker
+# test app, whose texts change from a timer and a worker isolate, and the
+# environment test app, which shows what the platform reports.
 #
 # Usage: tools/ios-check.sh
 #   VEXUI_SIMULATOR  the simulator to run on, by UDID; else a booted iPhone,
@@ -70,6 +71,7 @@ vex_app() {
 }
 vex_app CounterTests "$root/examples/counter" "$ios/tests/counter_test.m"
 vex_app TickerTests "$ios/tests/ticker" "$ios/tests/ticker_test.m"
+vex_app EnvironmentTests "$ios/tests/environment" "$ios/tests/environment_test.m"
 
 device=${VEXUI_SIMULATOR:-}
 if [ -z "$device" ]; then
@@ -87,14 +89,15 @@ if [ -z "$device" ]; then
 fi
 
 failed=
-# Installs and runs the app <name> and checks its summary line, since simctl
-# doesn't return the app's exit status.
+# Installs and runs the app <name> with the arguments that follow and checks
+# its summary line, since simctl doesn't return the app's exit status.
 run() {
 	name=$1
+	shift
 	id=org.vexlang.ui.$(echo "$name" | tr 'A-Z' 'a-z')
 	printf '\n== run %s on %s\n' "$name" "$device"
 	xcrun simctl install "$device" "$out/$name.app"
-	xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" | tr -d '\r' |
+	xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tr -d '\r' |
 		tee "$out/$name.log" | grep -v "^$id: [0-9]*$" || true
 	xcrun simctl uninstall "$device" "$id" || true
 	summary=$(grep -E '^[0-9]+ checks, [0-9]+ failed$' "$out/$name.log" | tail -n 1)
@@ -107,6 +110,7 @@ run() {
 run BackendTests
 run CounterTests
 run TickerTests
+run EnvironmentTests -AppleLanguages '(fr)'
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2

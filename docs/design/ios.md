@@ -86,22 +86,24 @@ Everything in `platform/ios/` runs on the main thread, which is the thread that 
 
 ### The environment (U-306)
 
-The root view controller builds the whole `vxui_environment` and reports it with `vxui_environment_changed` whenever one field changes:
+The root view controller builds the whole `vxui_environment` on each change notice below and reports it with `vxui_environment_changed` only when a field or the locale differs from the last report:
 
 | Field | Source | Change notice |
 |---|---|---|
 | `width`, `height` | the root view's bounds | `viewWillTransitionToSize:`, first layout |
 | `scale` | `traitCollection.displayScale` | trait registration |
 | `safe_*` | the root view's `safeAreaInsets`, physical edges | `viewSafeAreaInsetsDidChange` |
-| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification` |
+| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification`, which first sends the `keyboard` event (id 0) with the overlap, the system's duration and its curve |
 | `text_scale` | `UIFontMetrics` scaling of 16 points for `preferredContentSizeCategory`, divided by 16 | trait registration |
 | `color_scheme`, `contrast` | `userInterfaceStyle`, `accessibilityContrast` | trait registration |
 | `direction` | `effectiveUserInterfaceLayoutDirection` | trait registration |
 | `phase` | `sceneDidBecomeActive:` active, `sceneWillResignActive:` inactive, `sceneDidEnterBackground:` background | the scene delegate |
-| `flags` | `UIAccessibilityIsReduceMotionEnabled`, `UIAccessibilityIsBoldTextEnabled` | their notifications |
+| `flags` | `VXUI_ENV_` bits from `UIAccessibilityIsReduceMotionEnabled`, `IsBoldTextEnabled`, `IsReduceTransparencyEnabled` and `ShouldDifferentiateWithoutColor` | their notifications |
 | locale | `NSLocale.preferredLanguages[0]` | `NSCurrentLocaleDidChangeNotification` |
 
 Trait changes use `registerForTraitChanges:withAction:`, since `traitCollectionDidChange:` is deprecated in iOS 17 and the layer builds with deprecations as errors.
+
+The core reads the colour scheme, text scale, locale, direction, safe area and phase into `Environment`. The keyboard overlap, contrast and flags reach the core's record but no getter yet: those getters are new public API, added with the work that uses them (U-518 for the keyboard). The text scale doesn't scale fonts until U-501.
 
 ## The backend (U-302 to U-305)
 
@@ -202,7 +204,12 @@ build/ios/host/
 
 ### The backend's tests (now)
 
-`tools/ios-check.sh` builds small test apps with `xcrun --sdk iphonesimulator clang` and no Xcode project. The first holds the C runtime, `platform/ios/` and the backend's tests, with the layer's flags. It writes each bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. A second app links the counter example, built with `vex build --target ios-sim-arm64 --archive`, and a few lines of host: it calls `vex_start`, attaches the backend to a window and checks that the real core's first frame, laid out from UIKit's measurements, reached the views. The backend's tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
+`tools/ios-check.sh` builds small test apps with `xcrun --sdk iphonesimulator clang` and no Xcode project. The first holds the C runtime, `platform/ios/` and the backend's tests, with the layer's flags. It writes each bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. The other apps link a Vex program, built with `vex build --target ios-sim-arm64 --archive`, run by the host (`vxui_ios_main`) with a few lines of test code beside it:
+
+- the counter example: the real core's first frame, laid out from UIKit's measurements, reaches the views, and taps re-render in the default and tracking modes;
+- `tests/ticker`: a timer and a worker isolate's message re-render with no touch, and the settled app stops calling `vex_poll`;
+- `tests/environment`, launched with `-AppleLanguages (fr)`: the colour scheme, text scale and locale reach the screen, and trait overrides on the window (dark, an accessibility text size, high contrast) and keyboard notifications reach the reported environment.
+ The backend's tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
 
 ### The view tests (U-309)
 
