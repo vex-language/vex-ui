@@ -1,0 +1,320 @@
+import ".." as ui
+import "../src/core"
+import "vex:time"
+
+/// Drives a view on the headless backend as a user would, for tests: finds
+/// views, taps them, enters text and runs frames.
+///
+/// Creating a tester makes [root] the app's root view and attaches
+/// [backend], which mounts it and applies the first frame. Actions go
+/// through the same event path a platform backend uses, and each runs the
+/// frame it asks for, so the tree shows their result at once.
+///
+/// ```
+/// let tester = ViewTester(TaskList())
+/// tester.enterText("Buy milk", into: tester.find(label: "New task"))
+/// tester.tap(tester.find(text: "Add"))
+/// expect(tester.find(text: "Buy milk").exists)
+/// ```
+pub struct ViewTester {
+    /// The view under test.
+    pub let root: ui.View
+    /// The backend [root] is mounted on, for its window settings, its frame
+    /// records and its native tree.
+    pub let backend: HeadlessBackend = HeadlessBackend()
+    /// The most frames [settle] runs before it decides the views never
+    /// settle.
+    pub settleLimit = 1000
+
+    init {
+        ui.app(root)
+        backend.attach()
+    }
+
+    /// Returns a finder for the views that match every criterion given: the
+    /// text they show, their accessibility label, the id given by
+    /// [ui.View.testId], or the name of their view type, such as `"Text"`.
+    ///
+    /// A text field without an accessibility label is labelled by its
+    /// placeholder. When a view and the one view it is made of both match,
+    /// only the inner one counts.
+    pub fn find(text: string? = nil, label: string? = nil, testId: string? = nil, type: string? = nil) -> Finder {
+        if text == nil && label == nil && testId == nil && type == nil {
+            panic("find needs a text, label, testId or type")
+        }
+        return Finder(tester: self, text: text, label: label, testId: testId, type: type)
+    }
+
+    /// Runs a frame if the views asked for one; returns whether it ran.
+    pub fn pump() -> bool => backend.pump()
+
+    /// Runs frames and waits for the tasks of the mounted views until no
+    /// frame is asked for and no task is left.
+    ///
+    /// Under the test clock of `time.testClock()`, a wait for a timer moves
+    /// the clock to it at once. Stops the program when the views still ask
+    /// for frames after [settleLimit] of them.
+    pub async fn settle() {
+        var frames = 0
+        while true {
+            // Lets tasks that are ready run before the frame.
+            await time.sleep(0)
+            if backend.pump() {
+                frames += 1
+                if frames >= settleLimit {
+                    panic("settle: the views still ask for frames after {frames}\n{printout()}")
+                }
+                continue
+            }
+            let waiting = pendingTasks()
+            if waiting.isEmpty {
+                return
+            }
+            await any(waiting)
+        }
+    }
+
+    /// Taps the view [finder] finds at its centre.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one view
+    /// with a tap handler.
+    pub fn tap(finder: Finder) {
+        let n = only(finder, op: "tap", event: "tap")
+        backend.tap(n.id)
+        backend.pump()
+    }
+
+    /// Replaces the text of the text field [into] finds with [text], with the
+    /// cursor at its end, as one edit by the user.
+    ///
+    /// Stops the program, printing the tree, unless [into] finds one text
+    /// field that takes edits.
+    pub fn enterText(text: string, into: Finder) {
+        let n = only(into, op: "enterText", event: "textChange")
+        backend.enterText(text, into: n.id)
+        backend.pump()
+    }
+
+    /// Adds [text] to the end of the text field [into] finds one character
+    /// at a time, each an edit of its own followed by its frame, for fields
+    /// whose binding changes what is typed.
+    pub fn typeText(text: string, into: Finder) {
+        let n = only(into, op: "typeText", event: "textChange")
+        for c in text.chars() {
+            let shown = unquoted(n.props["text"] ?? "\"\"")
+            backend.enterText(shown + c, into: n.id)
+            backend.pump()
+        }
+    }
+
+    /// Returns the text the view [of] finds shows, or nil when it shows none.
+    ///
+    /// Stops the program, printing the tree, unless [of] finds one view.
+    pub fn text(of: Finder) -> string? {
+        let n = only(of, op: "text")
+        guard let t = n.props["text"] else {
+            return nil
+        }
+        return unquoted(t)
+    }
+
+    /// Returns the native tree as the headless backend prints it.
+    pub fn printout() -> string => backend.printout()
+
+    /// Returns the native view of the one view [finder] finds, stopping the
+    /// program with the message of [problem] when there is none.
+    fn only(finder: Finder, op: string, event: string? = nil) -> HeadlessNode {
+        if let p = problem(finder, op: op, event: event) {
+            panic(p)
+        }
+        var ids: [int] = []
+        nativesOf(finder.matches()[0], ids)
+        return backend.node(ids[0]) ?? backend.window
+    }
+
+    /// Returns why [op] can't act on what [finder] finds, followed by the
+    /// tree, or nil when it can: [finder] must find one view, shown by one
+    /// native view, which handles [event] when given.
+    fn problem(finder: Finder, op: string, event: string? = nil) -> string? {
+        let found = finder.matches()
+        if found.isEmpty {
+            return "{op}: {finder} found no view\n{printout()}"
+        }
+        if found.len > 1 {
+            let names = found.map { "  " + nameOf(it) }.join("\n")
+            return "{op}: {finder} found {found.len} views:\n{names}\n{printout()}"
+        }
+        let e = found[0]
+        var ids: [int] = []
+        nativesOf(e, ids)
+        if ids.len != 1 {
+            return "{op}: {finder} found {nameOf(e)}, shown by {ids.len} native views; find one of them\n{printout()}"
+        }
+        guard let n = backend.node(ids[0]) else {
+            return "{op}: the native view of {nameOf(e)} isn't live\n{printout()}"
+        }
+        if let event, !n.events.contains(event) {
+            let lack = if event == "tap" { "has no tap handler" } else { "takes no text" }
+            return "{op}: {title(n)} {lack}\n{printout()}"
+        }
+        return nil
+    }
+
+    /// Returns how messages name the view of [e]: its type, with the text of
+    /// its native view when it has one.
+    fn nameOf(e: core.Element) -> string {
+        if e.host != 0 {
+            if let n = backend.node(e.host) {
+                return title(n)
+            }
+        }
+        return e.typeId.name
+    }
+}
+
+/// The views of a [ViewTester] that match the criteria of
+/// [ViewTester.find], looked up anew each time they are used, so a finder
+/// made before a frame sees the views after it.
+pub struct Finder {
+    /// The tester whose views are searched.
+    let tester: ViewTester
+    /// The text the views show.
+    pub let text: string? = nil
+    /// The accessibility label of the views.
+    pub let label: string? = nil
+    /// The id given to the views by [ui.View.testId].
+    pub let testId: string? = nil
+    /// The name of the views' type.
+    pub let type: string? = nil
+
+    /// Whether any view matches.
+    pub get exists -> bool => !matches().isEmpty
+
+    /// The number of views that match.
+    pub get count -> int => matches().len
+
+    /// Returns the elements of the views that match, in tree order.
+    internal fn matches() -> [core.Element] {
+        var out: [core.Element] = []
+        if let root = core.mountedRoot() {
+            collect(root, out)
+        }
+        // A view made of one view that matches too gives way to it.
+        return out.filter { e in !(e.host == 0 && e.children.len == 1 && out.any { it === e.children[0] }) }
+    }
+
+    /// Adds [e] and its descendants that match to [out], in tree order.
+    fn collect(e: core.Element, out: [core.Element]) {
+        if accepts(e) {
+            out.push(e)
+        }
+        for c in e.children {
+            collect(c, out)
+        }
+    }
+
+    /// Returns whether the view of [e] meets every criterion.
+    fn accepts(e: core.Element) -> bool {
+        if e.view is core.TestIdentified {
+            return false
+        }
+        if let t = type, e.typeId.name != t {
+            return false
+        }
+        if let id = testId, !core.testIds(e).contains(id) {
+            return false
+        }
+        if text == nil && label == nil {
+            return true
+        }
+        guard e.host != 0, let n = tester.backend.node(e.host) else {
+            return false
+        }
+        if let t = text, n.props["text"] != quoted(t) {
+            return false
+        }
+        if let l = label, labelOf(n) != quoted(l) {
+            return false
+        }
+        return true
+    }
+
+    fn toString() -> string {
+        var parts: [string] = []
+        if let t = text {
+            parts.push("text: {quoted(t)}")
+        }
+        if let l = label {
+            parts.push("label: {quoted(l)}")
+        }
+        if let id = testId {
+            parts.push("testId: {quoted(id)}")
+        }
+        if let t = type {
+            parts.push("type: {quoted(t)}")
+        }
+        return "find({parts.join(", ")})"
+    }
+}
+
+/// Returns the accessibility label of [n] in its printed form: its own, or
+/// the placeholder of a text field without one.
+fn labelOf(n: HeadlessNode) -> string? {
+    if let l = n.props["accessibilityLabel"] {
+        return l
+    }
+    if n.kind == "textField" {
+        return n.props["placeholder"]
+    }
+    return nil
+}
+
+/// Adds to [out] the ids of the native views of [e] that have no native
+/// ancestor inside it, in tree order.
+fn nativesOf(e: core.Element, out: [int]) {
+    if e.host != 0 {
+        out.push(e.host)
+        return
+    }
+    for c in e.children {
+        nativesOf(c, out)
+    }
+}
+
+/// Returns the tasks of the mounted views that are still waiting.
+fn pendingTasks() -> [Future<void>] {
+    var out: [Future<void>] = []
+    if let root = core.mountedRoot() {
+        tasksOf(root, out)
+    }
+    return out
+}
+
+/// Adds the waiting tasks of [e] and its descendants to [out].
+fn tasksOf(e: core.Element, out: [Future<void>]) {
+    for t in e.tasks {
+        if !t.isDone {
+            out.push(t)
+        }
+    }
+    for c in e.children {
+        tasksOf(c, out)
+    }
+}
+
+/// Returns the text that [quoted] printed as [s].
+fn unquoted(s: string) -> string {
+    var out = ""
+    var escaped = false
+    for c in s.substring(1, s.len - 1).chars() {
+        if escaped {
+            out += if c == "n" { "\n" } else { c }
+            escaped = false
+        } else if c == "\\" {
+            escaped = true
+        } else {
+            out += c
+        }
+    }
+    return out
+}
