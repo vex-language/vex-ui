@@ -27,14 +27,15 @@ fi
 
 step "ops.vx up to date"
 if [ -f "$pkg/runtime/ops.def" ]; then
-	tools/opsgen.sh | cmp -s - "$pkg/render/ops.vx" || {
-		echo "$pkg/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/render/ops.vx" >&2
+	tools/opsgen.sh | cmp -s - "$pkg/lib/src/render/ops.vx" || {
+		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
 		failed="$failed opsgen"
 	}
 fi
 
-# Each folder with tests is a module; folders under examples/ are projects of
-# their own and are tested by their own checks.
+# Each folder with tests is a module, such as packages/ui/lib/src/core or
+# packages/ui/lib/testing, and is tested on its own; folders under examples/
+# are projects of their own and are tested by their own checks.
 dirs=$(printf '%s\n' "$files" | grep '_test\.vx$' | grep -v '^examples/' | xargs -n1 dirname | sort -u)
 for dir in $dirs; do
 	step "test $dir"

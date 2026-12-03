@@ -1,6 +1,5 @@
 import "vex:math"
-import "../core"
-import "../layout"
+import ".." as ui
 
 /// A native view of the headless backend.
 pub struct HeadlessNode {
@@ -13,7 +12,7 @@ pub struct HeadlessNode {
     /// The names of the events switched on.
     pub private(set) events: [string] = []
     /// The frame relative to the parent, once one is set.
-    pub private(set) frame: layout.Rect? = nil
+    pub private(set) frame: ui.Rect? = nil
     /// The parent, or nil for the window and a view not inserted yet.
     pub private(set) parent: HeadlessNode? = nil
     /// The children, in order.
@@ -37,7 +36,7 @@ pub struct HeadlessNode {
     }
 
     /// Sets the frame to [f].
-    fn setFrame(f: layout.Rect) {
+    fn setFrame(f: ui.Rect) {
         frame = f
     }
 }
@@ -46,7 +45,7 @@ pub struct HeadlessNode {
 /// as text, for tests.
 ///
 /// It decodes each patch buffer with the shared C decoder, checks every
-/// record against the tree, and measures text with [layout.FixedMetrics], so
+/// record against the tree, and measures text with [ui.FixedMetrics], so
 /// frames are the same on every machine.
 pub struct HeadlessBackend {
     /// The window's width.
@@ -64,7 +63,7 @@ pub struct HeadlessBackend {
     /// The safe area inset from the right edge.
     pub safeRight = 0.0
     /// The window's layout direction.
-    pub direction: layout.LayoutDirection = .leftToRight
+    pub direction: ui.LayoutDirection = .leftToRight
     /// The window, the native view with id 0 that holds the others.
     pub private(set) window: HeadlessNode = HeadlessNode(id: 0, kind: "window")
     /// The number of patch buffers applied; a frame that changes nothing
@@ -76,7 +75,7 @@ pub struct HeadlessBackend {
     pub private(set) lastFrame: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [HeadlessNode?] = []
-    metrics: layout.FixedMetrics = layout.FixedMetrics()
+    metrics: ui.FixedMetrics = ui.FixedMetrics()
 
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.
@@ -158,7 +157,7 @@ pub struct HeadlessBackend {
     /// Adds the line of [n] and those of its descendants to [lines].
     fn describe(n: HeadlessNode, depth: int, lines: [string]) {
         var line = "  ".repeat(depth) + n.kind
-        if let name = core.viewTypeName(n.id) {
+        if let name = ui.viewTypeName(n.id) {
             line += " ({name})"
         }
         if let t = n.props["text"] {
@@ -251,7 +250,7 @@ pub struct HeadlessBackend {
         if op == "frame" {
             let n = existing(h.id, op: op)
             let f = vxui_reader_rect(r)
-            n.setFrame(layout.Rect.make(x: f.x, y: f.y, width: f.width, height: f.height))
+            n.setFrame(ui.Rect.make(x: f.x, y: f.y, width: f.width, height: f.height))
             return "frame {h.id} {number(f.x)} {number(f.y)} {number(f.width)} {number(f.height)}"
         }
         if op == "event" {
@@ -332,7 +331,7 @@ pub struct HeadlessBackend {
     fn measure(r: NativeTextRequest, text: string) -> NativeTextMetrics {
         let wrap: float? = if r.wraps != 0 { r.width } else { nil }
         let limit: int? = if r.lineLimit > 0 { r.lineLimit } else { nil }
-        let m = metrics.text(layout.TextRequest(text: text, font: layout.Font(size: r.size), lineLimit: limit, width: wrap))
+        let m = metrics.text(ui.TextRequest(text: text, font: ui.Font(size: r.size), lineLimit: limit, width: wrap))
         return NativeTextMetrics(
             width: m.size.width,
             height: m.size.height,

@@ -1,7 +1,7 @@
-import "../core"
-import "../layout"
-import "../render"
-import "../state"
+import "../src/core"
+import "../src/layout"
+import "../src/render"
+import "../src/state"
 import "vex:random"
 
 /// A composed view that lists keyed rows of two labels each, with no native
