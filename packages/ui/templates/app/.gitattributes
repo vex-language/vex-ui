@@ -1,0 +1,10 @@
+# Text files use LF line endings everywhere, so scripts and project files
+# stay byte-identical between macOS, Linux and Windows checkouts.
+* text=auto eol=lf
+
+# Xcode's project file is text and merges like text: union merges silently
+# duplicate or drop entries, and binary would hide every diff.
+*.pbxproj text eol=lf
+
+*.png binary
+*.jar binary

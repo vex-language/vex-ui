@@ -1,0 +1,3 @@
+INFO    | Storing crashdata in: /tmp/android-wac/emu-crash-37.2.13.db
+compose_test
+Pixel_9_API_36

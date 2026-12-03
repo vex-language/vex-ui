@@ -1,10 +1,10 @@
-import ".." as ui
+import "package:ui"
 
 /// A composed view with a greeting and a button, for a snapshot.
-struct Hello: ui.View {
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("Hello")
-        ui.Button("Wave") {}.testId("wave")
+struct Hello: View {
+    fn body() -> View => Column(spacing: 8) {
+        Text("Hello")
+        Button("Wave") {}.testId("wave")
     }
 }
 

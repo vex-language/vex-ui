@@ -3,8 +3,8 @@ import "package:ui/testing"
 import "vex:os"
 
 /// Returns a tester showing a todo list with [titles] added in order.
-fn listOf(titles: [string]) -> testing.ViewTester {
-    let tester = testing.ViewTester(TodoList())
+fn listOf(titles: [string]) -> ViewTester {
+    let tester = ViewTester(TodoList())
     for t in titles {
         tester.enterText(t, into: tester.find(label: "New task"))
         tester.tap(tester.find(text: "Add"))
@@ -13,7 +13,7 @@ fn listOf(titles: [string]) -> testing.ViewTester {
 }
 
 /// Returns the titles the list shows, in order.
-fn shownTitles(tester: testing.ViewTester) -> [string] {
+fn shownTitles(tester: ViewTester) -> [string] {
     var out: [string] = []
     for line in tester.printout().lines() {
         if line.contains("label (Text) \"") && !line.contains(" left\"") {
@@ -26,7 +26,7 @@ fn shownTitles(tester: testing.ViewTester) -> [string] {
 }
 
 test "the list starts empty" {
-    let tester = testing.ViewTester(TodoList())
+    let tester = ViewTester(TodoList())
     expect(tester.find(text: "0 left").exists)
     expect(!tester.find(text: "Done").exists)
 }
@@ -39,7 +39,7 @@ test "adding a task shows it and clears the field" {
 }
 
 test "a blank task is not added" {
-    let tester = testing.ViewTester(TodoList())
+    let tester = ViewTester(TodoList())
     tester.enterText("   ", into: tester.find(label: "New task"))
     tester.tap(tester.find(text: "Add"))
     expect(tester.find(text: "0 left").exists)
@@ -88,9 +88,9 @@ test "a removed task's id is not reused" {
 }
 
 /// A list that shows one task twice under the same id.
-struct Twice: ui.View {
-    fn body() -> ui.View => ui.Column {
-        ui.ForEach([1, 1], id: fn(i) => i) { i in ui.Text("task {i}") }
+struct Twice: View {
+    fn body() -> View => Column {
+        ForEach([1, 1], id: fn(i) => i) { i in Text("task {i}") }
     }
 }
 
@@ -100,9 +100,33 @@ test "a duplicate id names the list where it was written" {
         return
     }
     var log: [string] = []
-    ui.app(Twice(), config: ui.AppConfig(onError: fn(e, source) { log.push(e.message) }))
-    let h = testing.HeadlessBackend()
+    app(Twice(), config: AppConfig(onError: fn(e, source) { log.push(e.message) }))
+    let h = HeadlessBackend()
     h.attach()
-    expect(log == ["duplicate key 1 among the children of Twice > Column (test/main_test.vx:92:29): Text in ForEach at test/main_test.vx:93:9 (child 1) and Text in ForEach at test/main_test.vx:93:9 (child 2); keys must be unique among siblings, such as an item's id"])
+    expect(log == ["duplicate key 1 among the children of Twice > Column (test/main_test.vx:92:26): Text in ForEach at test/main_test.vx:93:9 (child 1) and Text in ForEach at test/main_test.vx:93:9 (child 2); keys must be unique among siblings, such as an item's id"])
+    h.shutdown()
+}
+
+/// Two rows of the same task, keyed by its id.
+struct SameRow: View {
+    fn body() -> View {
+        let t = Todo(id: 1, title: "Buy milk")
+        return Column {
+            TodoRow(todo: t, toggle: fn() {}, remove: fn() {}).id(t.id)
+            TodoRow(todo: t, toggle: fn() {}, remove: fn() {}).id(t.id)
+        }
+    }
+}
+
+test "a duplicate id names the lines that gave it" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    app(SameRow(), config: AppConfig(onError: fn(e, source) { log.push(e.message) }))
+    let h = HeadlessBackend()
+    h.attach()
+    expect(log == ["duplicate key 1 among the children of SameRow > Column (test/main_test.vx:114:16): TodoRow at test/main_test.vx:115:13 (child 1) and TodoRow at test/main_test.vx:116:13 (child 2); keys must be unique among siblings, such as an item's id"])
     h.shutdown()
 }

@@ -1,0 +1,18 @@
+/// A test app that shows the environment the platform reports.
+import "package:ui"
+
+/// Three texts: the colour scheme, the text scale and the locale.
+pub struct Shown: View {
+    fn body() -> View {
+        let env = Environment.current()
+        return Column(spacing: 8) {
+            Text(if env.colorScheme == .dark { "scheme: dark" } else { "scheme: light" })
+            Text("scale: {env.textScale}")
+            Text("locale: {env.locale}")
+        }
+    }
+}
+
+fn main() {
+    app(Shown())
+}

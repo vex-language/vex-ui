@@ -1,0 +1,5 @@
+// Settings for release and profile builds. Generated.xcconfig is written by
+// vex for this machine and build, and is never committed.
+#include? "Generated.xcconfig"
+
+VEX_TEMPLATE_VERSION = 1

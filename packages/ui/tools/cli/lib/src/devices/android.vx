@@ -1,0 +1,134 @@
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// The note on every Android device until the Android layer exists.
+pub const androidNote = "Android apps can't run until the Android layer is built"
+
+/// A line of `adb devices -l`: a serial, its state and its properties.
+pub struct AdbEntry {
+    /// The adb serial, such as `emulator-5554`.
+    pub let serial: string
+    /// adb's state: `device`, `offline`, `unauthorized` and others.
+    pub let state: string
+    /// The `key:value` properties, such as `model`.
+    pub let props: [string: string]
+}
+
+/// Returns the devices in the output of `adb devices -l`.
+pub fn parseAdbDevices(text: string) -> [AdbEntry] {
+    var out: [AdbEntry] = []
+    for line in text.lines() {
+        let words = line.trim().replace("\t", " ").split(" ").filter(fn(w) => w != "")
+        if words.len < 2 || line.startsWith("List of devices") || line.startsWith("*") {
+            continue
+        }
+        var props: [string: string] = [:]
+        for w in words.slice(2, words.len) {
+            let kv = w.split(":", limit: 2)
+            if kv.len == 2 {
+                props[kv[0]] = kv[1]
+            }
+        }
+        out.push(AdbEntry(serial: words[0], state: words[1], props: props))
+    }
+    return out
+}
+
+/// Returns the virtual device names in the output of `emulator -list-avds`.
+pub fn parseAvds(text: string) -> [string] =>
+    text.lines().map(fn(l) => l.trim()).filter(fn(l) => l != "" && !l.startsWith("INFO") && !l.contains(" "))
+
+/// Returns the Android SDK folders to look in, most specific first.
+fn sdkFolders() -> [string] {
+    var out: [string] = []
+    for name in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let dir = os.env(name), dir != "" {
+            out.push(dir)
+        }
+    }
+    if let home = os.env("HOME") {
+        out.push(if os.target == .macos { "{home}/Library/Android/sdk" } else { "{home}/Android/Sdk" })
+    }
+    return out
+}
+
+/// Returns the path of the SDK tool [tool] in [sub], or [tool] alone to look
+/// it up on the PATH.
+pub fn androidTool(sub: string, tool: string) -> string {
+    for dir in sdkFolders() {
+        let path = "{dir}/{sub}/{tool}"
+        if fs.exists(path) {
+            return path
+        }
+    }
+    return tool
+}
+
+/// Returns the adb command.
+pub fn adb() -> string => androidTool("platform-tools", "adb")
+
+/// Returns the emulator command.
+pub fn emulator() -> string => androidTool("emulator", "emulator")
+
+/// Returns what [args] printed, trimmed, or nil when it fails.
+async fn ask(args: [string]) -> string? {
+    let result = try? await process.output(args, timeoutMs: 5000)
+    guard let r = result, r.success else {
+        return nil
+    }
+    return r.stdout.trim()
+}
+
+/// Returns the virtual device name of the running emulator [serial].
+pub async fn avdName(serial: string) -> string? {
+    guard let text = await ask([adb(), "-s", serial, "emu", "avd", "name"]) else {
+        return nil
+    }
+    return text.lines().first?.trim()
+}
+
+/// Turns an adb entry into a device, asking the device for its version.
+async fn adbDevice(e: AdbEntry) -> Device {
+    let emulator = e.serial.startsWith("emulator-")
+    var name = (e.props["model"] ?? e.serial).replace("_", " ")
+    var version = ""
+    var state = if emulator { "booted" } else { "connected" }
+    var reason: string? = androidNote
+    if e.state == "device" {
+        version = await ask([adb(), "-s", e.serial, "shell", "getprop", "ro.build.version.release"]) ?? ""
+        if emulator {
+            name = await avdName(e.serial) ?? name
+        }
+    } else {
+        state = "unavailable"
+        reason = if e.state == "unauthorized" { "unauthorized: accept the debugging prompt on the phone" } else { "adb reports {e.state}" }
+    }
+    return Device(id: e.serial, name: name, platform: "android", kind: if emulator { "emulator" } else { "physical" },
+        state: state, osVersion: version, reason: reason)
+}
+
+/// Lists running Android devices and the emulators that are off into
+/// [listing], or notes why it can't.
+pub async fn listAndroid(listing: Listing) {
+    let r = try await process.output([adb(), "devices", "-l"], timeoutMs: 5000) catch {
+        listing.missing.push(Missing(platform: "android", reason: "adb not found: install the Android SDK platform-tools or set ANDROID_HOME"))
+        return
+    }
+    var running: Set<string> = Set()
+    for e in parseAdbDevices(r.stdout) {
+        let d = await adbDevice(e)
+        running.insert(d.name)
+        listing.devices.push(d)
+    }
+    let avds = try await process.output([emulator(), "-list-avds"], timeoutMs: 5000) catch {
+        listing.missing.push(Missing(platform: "android", reason: "emulator not found: install the Android SDK emulator package"))
+        return
+    }
+    for name in parseAvds(avds.stdout) {
+        if !running.contains(name) {
+            listing.devices.push(Device(id: name, name: name, platform: "android", kind: "emulator",
+                state: "shutdown", reason: androidNote))
+        }
+    }
+}

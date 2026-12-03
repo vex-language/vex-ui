@@ -1,0 +1,9 @@
+src/**
+test/**
+**/*.map
+**/*.ts
+tsconfig.json
+eslint.config.mjs
+.gitignore
+.vscode-test/**
+node_modules/**

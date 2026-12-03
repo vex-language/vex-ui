@@ -6,7 +6,7 @@ import "../lib/src/core"
 import "../lib/src/layout" as lay
 import "../lib/src/reactive"
 import "../lib/src/render"
-import "package:ui/testing" as headless
+import "package:ui/testing"
 import "vex:json"
 import "vex:os"
 import "vex:random"
@@ -427,7 +427,7 @@ fn measureLayout(n: int, runs: int, kind: string) -> Samples {
 fn measureHeadless(change: Change, n: int, runs: int) -> Samples {
     reset(n)
     core.app(BenchList(items: items, tick: tick))
-    let h = headless.HeadlessBackend()
+    let h = HeadlessBackend()
     h.attach()
     let samples = Samples()
     for r in 0..runs + 1 {
