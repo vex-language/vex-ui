@@ -137,6 +137,55 @@ const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
 // of version [core]: the same major and a minor at least the core's.
 bool vxui_abi_compatible(uint32_t backend, uint32_t core);
 
+// The writer: a growable buffer holding one frame's records.
+typedef struct vxui_buffer vxui_buffer;
+
+// Returns a new, empty buffer; stops the program when memory runs out.
+vxui_buffer *vxui_buffer_new(void);
+// Frees [b] and its memory.
+void vxui_buffer_free(vxui_buffer *b);
+// Empties [b] for the next frame, keeping its memory.
+void vxui_buffer_reset(vxui_buffer *b);
+// Returns the bytes of [b], header included, valid until the next write or reset.
+const uint8_t *vxui_buffer_data(const vxui_buffer *b);
+// Returns the size of [b] in bytes, header included.
+int64_t vxui_buffer_size(const vxui_buffer *b);
+// Returns the number of records in [b].
+int64_t vxui_buffer_count(const vxui_buffer *b);
+
+// Appends a create record for a view [id] of the native [kind].
+void vxui_create(vxui_buffer *b, uint32_t id, uint16_t kind);
+// Appends a create record for a platform view [id] made by [factory].
+void vxui_create_platform(vxui_buffer *b, uint32_t id, const char *factory);
+// Appends a destroy record for [id] and its descendants.
+void vxui_destroy(vxui_buffer *b, uint32_t id);
+// Appends an insert of [id] into [parent] before [anchor], or last for anchor 0.
+void vxui_insert(vxui_buffer *b, uint32_t id, uint32_t parent, uint32_t anchor);
+// Appends a move of [id] within [parent] before [anchor], or last for anchor 0.
+void vxui_move(vxui_buffer *b, uint32_t id, uint32_t parent, uint32_t anchor);
+// Appends a set of the integer property [prop] of [id].
+void vxui_set_int(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t v);
+// Appends a set of the float property [prop] of [id].
+void vxui_set_float(vxui_buffer *b, uint32_t id, uint16_t prop, double v);
+// Appends a set of the boolean property [prop] of [id].
+void vxui_set_bool(vxui_buffer *b, uint32_t id, uint16_t prop, bool v);
+// Appends a set of the string property [prop] of [id] to the NUL-terminated UTF-8 [s].
+void vxui_set_string(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s);
+// Appends a set of the string property [prop] of [id] to [len] bytes of UTF-8 at [s].
+void vxui_set_string_n(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s, size_t len);
+// Appends a set of the colour property [prop] of [id].
+void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
+// Appends a set of the bytes property [prop] of [id] to [len] bytes at [p].
+void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
+// Appends a set of the enumerated property [prop] of [id] to case [c].
+void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
+// Appends the frame of [id].
+void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height);
+// Appends a record switching the event [kind] of [id] on or off.
+void vxui_set_event(vxui_buffer *b, uint32_t id, uint16_t kind, bool on);
+// Appends a record interning [name] as [number].
+void vxui_intern(vxui_buffer *b, uint32_t number, const char *name);
+
 #ifdef __cplusplus
 }
 #endif
