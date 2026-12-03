@@ -34,12 +34,11 @@ if [ ! -x "$exe" ]; then
 		-o "$dir.tmp/bin/vex" ./cmd/vex)
 	rm -rf "$dir.tmp/src"
 	mv "$dir.tmp" "$dir"
-	# Keep only this build; a branch pinned to another commit builds it again.
-	for old in "$cache"/*; do
-		case $(basename "$old") in
-		"$commit" | vex-lang) ;;
-		*) rm -rf "$old" ;;
-		esac
+	# Keep the three most recently built compilers, so worktrees pinned to
+	# different commits don't keep removing each other's builds.
+	# shellcheck disable=SC2012
+	ls -1t "$cache" | grep -v -x -e vex-lang -e "$commit" | tail -n +3 | while read -r old; do
+		rm -rf "${cache:?}/$old"
 	done
 fi
 
