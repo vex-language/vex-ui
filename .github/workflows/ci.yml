@@ -16,9 +16,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the Go version vex is built with
+        run: curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go.mod"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: ${{ runner.temp }}/vex-go.mod
       - name: Install clang
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y clang
