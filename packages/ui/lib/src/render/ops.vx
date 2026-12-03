@@ -87,6 +87,8 @@ internal extern enum Prop: uint16 {
     textSerial = 10
     /// The selection of a field, as UTF-8 offsets; equal ends place the cursor.
     selection = 11
+    /// The size of the font of text, in points or dp, text scale applied.
+    fontSize = 12
 }
 
 /// A kind of event a backend sends.
@@ -133,4 +135,16 @@ internal extern enum SemanticColor: uint32 {
     background = 3
     /// The app's accent colour.
     accent = 4
+    /// The colour of placeholder text and disabled content.
+    tertiaryLabel = 5
+    /// The colour of cards, grouped rows and sheets over the background.
+    surface = 6
+    /// The colour of dividers and hairline borders.
+    separator = 7
+    /// The colour of errors and destructive actions.
+    error = 8
+    /// The colour of confirmations and completed states.
+    success = 9
+    /// The colour of states that need attention but aren't errors.
+    warning = 10
 }
