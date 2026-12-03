@@ -1,0 +1,167 @@
+/// The framework's record of one place in the view tree, kept from the moment
+/// a view first appears there until the place goes away.
+struct Element {
+    /// The latest view at this place.
+    view: View
+    /// The dynamic type of [view], which every later view here must share.
+    let typeId: Type
+    /// The key given by [View.id] or [ForEach], if any.
+    let key: AnyHashable? = nil
+    /// The element this one is a child of; nil for the root.
+    parent: Element? = nil
+    /// The number of ancestors.
+    depth = 0
+    /// The child elements, in order.
+    children: [Element] = []
+    /// Whether the element is still in the tree.
+    mounted = true
+    /// The number of times [view]'s body has run.
+    rebuilds = 0
+
+    /// Moves the state of [old], the view this element showed before, into
+    /// [view], which has just replaced it; called on each update of a composed
+    /// view, before its body runs.
+    fn carryState(old: View) {}
+
+    fn toString() -> string {
+        if let key {
+            return "{typeId.name}#{key}"
+        }
+        return typeId.name
+    }
+}
+
+/// A view as it takes part in its parent's child list, with its key.
+struct Child {
+    view: View
+    key: AnyHashable? = nil
+}
+
+/// A key given to a child of a keyed [Group] or [ForEach]: the group's key
+/// with the child's own key, or its position in the group when it has none.
+struct ScopedKey: Hashable {
+    outer: AnyHashable
+    inner: AnyHashable
+
+    fn toString() -> string => "{outer}.{inner}"
+}
+
+/// Returns [views] as a flat child list: [Group] and [ForEach] are replaced by
+/// their children, [EmptyView] is left out and [View.id] becomes a key.
+fn flatten(views: [View]) -> [Child] {
+    var out: [Child] = []
+    for view in views {
+        flattenInto(view, out)
+    }
+    return out
+}
+
+fn flattenInto(view: View, out: [Child]) {
+    if view is EmptyView {
+        return
+    }
+    if let g = view as? Group {
+        for c in g.children {
+            flattenInto(c, out)
+        }
+    } else if view is ForEach {
+        flattenInto(view.body(), out)
+    } else if let i = view as? Identified {
+        flattenKeyed(i.content, i.key, out)
+    } else {
+        out.push(Child(view: view))
+    }
+}
+
+/// Adds [view] to [out] with [key], or, for a view that flattens to several,
+/// each of them with a [ScopedKey] under [key].
+fn flattenKeyed(view: View, key: AnyHashable, out: [Child]) {
+    if view is EmptyView || view is Group || view is ForEach {
+        let inner = flatten([view])
+        for i in 0..inner.len {
+            let sub = inner[i].key ?? AnyHashable(i)
+            out.push(Child(view: inner[i].view, key: ScopedKey(outer: key, inner: sub)))
+        }
+    } else {
+        out.push(Child(view: view, key: key))
+    }
+}
+
+/// Returns the child views of [element]'s view: the result of its body for a
+/// composed view, the children a [Parent] lists, and none for other
+/// primitives.
+fn childViews(element: Element) -> [View] {
+    let view = element.view
+    guard let p = view as? Primitive else {
+        element.rebuilds += 1
+        return [view.body()]
+    }
+    if p is Identified {
+        return [p]
+    }
+    if let c = p as? Parent {
+        return c.childViews()
+    }
+    return []
+}
+
+extension Reconciler {
+    /// Mounts [view] as the root of a new tree and inserts it into the host.
+    fn mountRoot(view: View) -> Element {
+        let root = mount(Child(view: view), nil)
+        ops.push(.insert(root, parent: nil, before: nil))
+        return root
+    }
+
+    /// Updates [root] to show [view], or replaces it with a new root when the
+    /// types differ; returns the root now in place.
+    fn updateRoot(root: Element, view: View) -> Element {
+        if root.typeId == view.runtimeType {
+            update(root, view)
+            return root
+        }
+        unmount(root)
+        ops.push(.remove(root, parent: nil))
+        return mountRoot(view)
+    }
+
+    /// Creates the element for [child] and its subtree, detached: the caller
+    /// inserts it.
+    fn mount(child: Child, parent: Element?) -> Element {
+        let view = child.view
+        let depth = if let parent { parent.depth + 1 } else { 0 }
+        let element = if let key = child.key {
+            Element(view: view, typeId: view.runtimeType, key: key, parent: parent, depth: depth)
+        } else {
+            Element(view: view, typeId: view.runtimeType, parent: parent, depth: depth)
+        }
+        ops.push(.create(element))
+        for next in flatten(childViews(element)) {
+            let c = mount(next, element)
+            element.children.push(c)
+            ops.push(.insert(c, parent: element, before: nil))
+        }
+        return element
+    }
+
+    /// Replaces [element]'s view with [view], which has the same type and key,
+    /// and updates its subtree.
+    fn update(element: Element, view: View) {
+        let old = element.view
+        element.view = view
+        ops.push(.update(element, old: old))
+        if !(view is Primitive) {
+            element.carryState(old)
+        }
+        reconcileChildren(element, childViews(element))
+    }
+
+    /// Marks [element] and its subtree as gone, children first. The caller
+    /// records the one [TreeOp.remove] for the subtree.
+    fn unmount(element: Element) {
+        for c in element.children {
+            unmount(c)
+        }
+        element.mounted = false
+    }
+}

@@ -1,0 +1,200 @@
+/// A change to the element tree, in the order a backend applies it.
+///
+/// Anchors are elements: [insert] and [move] place an element before
+/// [before], or last when it is nil. A parent of nil is the host's root.
+enum TreeOp {
+    /// A new element, detached until it is inserted.
+    create(element: Element)
+    /// An element whose view was replaced by one of the same type and key.
+    update(element: Element, old: View)
+    /// A new element placed among the children of [parent].
+    insert(element: Element, parent: Element?, before: Element?)
+    /// An existing child of [parent] placed elsewhere among its siblings.
+    move(element: Element, parent: Element?, before: Element?)
+    /// An element taken out of [parent], with its subtree.
+    remove(element: Element, parent: Element?)
+
+    fn toString() -> string => match self {
+        create(e) => "create {e}"
+        update(e, _) => "update {e}"
+        insert(e, p, b) => "insert {e} into {describe(p)} before {describe(b)}"
+        move(e, p, b) => "move {e} in {describe(p)} before {describe(b)}"
+        remove(e, p) => "remove {e} from {describe(p)}"
+    }
+}
+
+fn describe(element: Element?) -> string {
+    if let element {
+        return str(element)
+    }
+    return "-"
+}
+
+/// The identity of a child among its siblings: its type with its key, or with
+/// its position among the unkeyed siblings of the same type.
+struct Slot: Hashable {
+    typeId: Type
+    key: AnyHashable?
+    ordinal = 0
+}
+
+/// Matches new views against the element tree and records the changes as a
+/// list of [TreeOp].
+struct Reconciler {
+    /// The changes recorded, in order.
+    ops: [TreeOp] = []
+    /// Scratch map from a slot to its old position, empty between uses.
+    positions: [Slot: int] = [:]
+
+    /// Matches [views] against the children of [parent], updating, mounting,
+    /// moving and removing children so they follow [views] in order.
+    ///
+    /// Children that keep their slot are updated; the rest are removed and new
+    /// ones mounted. Children on a longest increasing subsequence of old
+    /// positions stay; the others move, which is the fewest moves possible.
+    fn reconcileChildren(parent: Element, views: [View]) {
+        let next = flatten(views)
+        let old = parent.children
+        if old.isEmpty {
+            for child in next {
+                let c = mount(child, parent)
+                parent.children.push(c)
+                ops.push(.insert(c, parent: parent, before: nil))
+            }
+            return
+        }
+        let oldSlots = numbered(old.map { e in
+            if let key = e.key { Slot(typeId: e.typeId, key: key) } else { Slot(typeId: e.typeId, key: nil) }
+        })
+        let newSlots = numbered(next.map { c in
+            let t = c.view.runtimeType
+            if let key = c.key { Slot(typeId: t, key: key) } else { Slot(typeId: t, key: nil) }
+        })
+
+        var start = 0
+        while start < old.len && start < next.len && oldSlots[start] == newSlots[start] {
+            start += 1
+        }
+        var oldEnd = old.len
+        var newEnd = next.len
+        while oldEnd > start && newEnd > start && oldSlots[oldEnd - 1] == newSlots[newEnd - 1] {
+            oldEnd -= 1
+            newEnd -= 1
+        }
+
+        var oldIndex: [int] = []
+        for j in 0..next.len {
+            oldIndex.push(if j < start { j } else if j >= newEnd { j - newEnd + oldEnd } else { -1 })
+        }
+        var matched: [bool] = []
+        for i in 0..old.len {
+            matched.push(i < start || i >= oldEnd)
+        }
+        for i in start..oldEnd {
+            if positions[oldSlots[i]] == nil {
+                positions[oldSlots[i]] = i
+            }
+        }
+        for j in start..newEnd {
+            if let i = positions.remove(newSlots[j]) {
+                oldIndex[j] = i
+                matched[i] = true
+            }
+        }
+        for i in start..oldEnd {
+            positions.remove(oldSlots[i])
+        }
+
+        for i in 0..old.len {
+            if !matched[i] {
+                unmount(old[i])
+                ops.push(.remove(old[i], parent: parent))
+            }
+        }
+
+        var result: [Element] = []
+        for j in 0..next.len {
+            if oldIndex[j] >= 0 {
+                let e = old[oldIndex[j]]
+                update(e, next[j].view)
+                result.push(e)
+            } else {
+                result.push(mount(next[j], parent))
+            }
+        }
+        parent.children = result
+
+        let keep = stayers(oldIndex)
+        var j = next.len - 1
+        while j >= 0 {
+            if !keep[j] {
+                var before: Element? = nil
+                if j + 1 < result.len {
+                    before = result[j + 1]
+                }
+                if oldIndex[j] < 0 {
+                    ops.push(.insert(result[j], parent: parent, before: before))
+                } else {
+                    ops.push(.move(result[j], parent: parent, before: before))
+                }
+            }
+            j -= 1
+        }
+    }
+}
+
+/// Returns [slots] with each unkeyed slot numbered among the unkeyed slots
+/// of the same type.
+fn numbered(slots: [Slot]) -> [Slot] {
+    var seen: [Type: int] = [:]
+    for slot in slots {
+        if slot.key == nil {
+            let n = seen[slot.typeId] ?? 0
+            seen[slot.typeId] = n + 1
+            slot.ordinal = n
+        }
+    }
+    return slots
+}
+
+/// Returns, for each new position, whether its child stays in place: true on
+/// a longest increasing subsequence of [oldIndex], where -1 marks a new child.
+fn stayers(oldIndex: [int]) -> [bool] {
+    var tails: [int] = []
+    var prev: [int] = []
+    for i in 0..oldIndex.len {
+        prev.push(-1)
+        let v = oldIndex[i]
+        if v < 0 {
+            continue
+        }
+        var lo = 0
+        var hi = tails.len
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if oldIndex[tails[mid]] < v {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        if lo > 0 {
+            prev[i] = tails[lo - 1]
+        }
+        if lo == tails.len {
+            tails.push(i)
+        } else {
+            tails[lo] = i
+        }
+    }
+    var keep: [bool] = []
+    for _ in 0..oldIndex.len {
+        keep.push(false)
+    }
+    var at = if tails.len > 0 { tails[tails.len - 1] } else { -1 }
+    while at >= 0 {
+        keep[at] = true
+        at = prev[at]
+    }
+    return keep
+}
