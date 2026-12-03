@@ -140,6 +140,9 @@ vxui_environment vxui_ios_environment(void) {
 @implementation VXUIViewController
 - (void)loadView {
     self.view = [VXUIContainerView new];
+    // The window shows black where nothing is drawn; the system background
+    // follows light and dark mode as the launch screen does.
+    self.view.backgroundColor = [UIColor systemBackgroundColor];
 }
 
 - (void)viewDidLoad {
