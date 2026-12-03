@@ -495,7 +495,7 @@ pub struct HeadlessBackend {
     fn measure(r: NativeTextRequest, text: string) -> NativeTextMetrics {
         let wrap: float? = if r.wraps != 0 { r.width } else { nil }
         let limit: int? = if r.lineLimit > 0 { r.lineLimit } else { nil }
-        let m = metrics.text(ui.TextRequest(text: text, font: ui.Font(size: r.size), lineLimit: limit, width: wrap))
+        let m = metrics.text(ui.TextRequest(text: text, font: ui.Font(size: r.size, weight: ui.FontWeight.from(int(r.weight)), design: ui.FontDesign.from(int(r.design))), lineLimit: limit, width: wrap))
         return NativeTextMetrics(
             width: m.size.width,
             height: m.size.height,

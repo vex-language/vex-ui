@@ -131,6 +131,39 @@ static void test_properties(void) {
     detach();
 }
 
+static void test_font_and_corners(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "0.8ms");
+    vxui_set_int(buf, 1, VXUI_PROP_fontWeight, 600);
+    vxui_set_int(buf, 1, VXUI_PROP_fontDesign, 3);
+    vxui_create(buf, 2, VXUI_KIND_button);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "+");
+    vxui_set_float(buf, 2, VXUI_PROP_fontSize, 28);
+    vxui_set_int(buf, 2, VXUI_PROP_fontWeight, 500);
+    vxui_set_float(buf, 2, VXUI_PROP_cornerRadius, 40);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_frame(buf, 2, 0, 0, 56, 56);
+    vxui_commit(buf);
+
+    UILabel *l = (UILabel *)vxui_ios_view(1);
+    CHECK([l.font isEqual:vxui_ios_font(16, 0, 600, false, 3)]);
+    UIButton *b = (UIButton *)vxui_ios_view(2);
+    [b layoutIfNeeded];
+    CHECK(b.titleLabel.font.pointSize == 28);
+    // The radius is limited to half the shorter side, a circle here.
+    CHECK(b.layer.cornerRadius == 28 && b.clipsToBounds);
+    CHECK([tree() isEqualToString:@"  label \"0.8ms\" fontDesign=3 fontWeight=600 0,0 0x0\n"
+                                  @"  button \"+\" cornerRadius=40 fontSize=28 fontWeight=500 0,0 56x56"]);
+
+    // Text measured in a weight and design matches the label drawing it.
+    vxui_text_request req = {16, 0, 600, 0, 0, 0, 3, 0};
+    vxui_text_metrics m = vxui_ios_measure_text(NULL, &req, "0.8ms", 5);
+    CHECK(fabs(m.width - [l sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) < 0.5);
+    detach();
+}
+
 static void test_structure(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_container);
@@ -465,9 +498,9 @@ static void test_measure_text(void) {
     uint32_t next = 1;
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         text_case c = cases[k];
-        vxui_text_request req = {c.size, 0, c.weight, 0, c.width > 0, c.limit, c.width};
+        vxui_text_request req = {c.size, 0, c.weight, 0, c.width > 0, c.limit, 0, c.width};
         vxui_text_metrics m = vxui_measure_text(req, c.text, (int64_t)strlen(c.text));
-        UIFont *font = vxui_ios_font(c.size, 0, c.weight, false);
+        UIFont *font = vxui_ios_font(c.size, 0, c.weight, false, 0);
         CHECK(isfinite(m.width) && isfinite(m.height) && m.width >= 0 && m.height > 0);
         CHECK(m.first_baseline > 0 && m.first_baseline <= m.last_baseline && m.last_baseline <= m.height);
         if (c.width > 0) CHECK(m.width <= c.width);
@@ -495,12 +528,12 @@ static void test_measure_text(void) {
 
     // A line limit measures what a label limited to those lines draws.
     UILabel *limited = [UILabel new];
-    limited.font = vxui_ios_font(17, 0, 400, false);
+    limited.font = vxui_ios_font(17, 0, 400, false, 0);
     limited.numberOfLines = 2;
     limited.lineBreakMode = NSLineBreakByTruncatingTail;
     limited.text = @(cases[5].text);
     CGSize want = [limited sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)];
-    vxui_text_request req = {17, 0, 400, 0, 1, 2, 200};
+    vxui_text_request req = {17, 0, 400, 0, 1, 2, 0, 200};
     vxui_text_metrics m = vxui_measure_text(req, cases[5].text, (int64_t)strlen(cases[5].text));
     CHECK(same(want.width, m.width) && same(want.height, m.height));
     detach();
@@ -564,6 +597,7 @@ static void test_measure_control(void) {
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
+    RUN(test_font_and_corners);
     RUN(test_structure);
     RUN(test_frames);
     RUN(test_text_serial);

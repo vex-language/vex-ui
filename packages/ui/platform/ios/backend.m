@@ -2,6 +2,7 @@
 #import "vxui_ios.h"
 
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 // Whether a record of an op, kind or property this backend doesn't know
 // stops the program, as in debug builds; release builds skip it.
@@ -22,7 +23,16 @@
 }
 @end
 
+static void round_corners(UIView *v);
+double vxui_ios_corner_radius(UIView *v);
+
 @implementation VXUIButton
+// The button's configuration sets the layer's corners when it lays out, so
+// the radius set on it is applied again after.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (vxui_ios_corner_radius(self) > 0) round_corners(self);
+}
 @end
 
 @implementation VXUIImageView
@@ -119,9 +129,53 @@ static bool takes_children(uint32_t id) {
     return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll;
 }
 
-// Returns [c] with its title in the system font of [size] points.
-static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, CGFloat size) {
-    UIFont *font = [UIFont systemFontOfSize:size];
+// The font a label, button or text field shows, as its properties set it.
+@interface VXUITextStyle : NSObject
+@property(nonatomic) double size;
+@property(nonatomic) int64_t weight;
+@property(nonatomic) int64_t design;
+@end
+
+@implementation VXUITextStyle
+@end
+
+static char textStyleKey, cornerRadiusKey;
+
+// Returns the text style kept on [v], made at the defaults on first use.
+static VXUITextStyle *text_style(UIView *v) {
+    VXUITextStyle *t = objc_getAssociatedObject(v, &textStyleKey);
+    if (t == nil) {
+        t = [VXUITextStyle new];
+        t.size = 16;
+        t.weight = 400;
+        objc_setAssociatedObject(v, &textStyleKey, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return t;
+}
+
+void vxui_ios_text_style(UIView *v, double *size, int64_t *weight, int64_t *design) {
+    VXUITextStyle *t = text_style(v);
+    *size = t.size;
+    *weight = t.weight;
+    *design = t.design;
+}
+
+double vxui_ios_corner_radius(UIView *v) {
+    return [objc_getAssociatedObject(v, &cornerRadiusKey) doubleValue];
+}
+
+// Rounds the corners of [v] to its radius, at most half its shorter side.
+static void round_corners(UIView *v) {
+    double r = vxui_ios_corner_radius(v);
+    CGSize s = v.bounds.size;
+    double most = MIN(s.width, s.height) / 2;
+    v.layer.cornerRadius = r < most ? r : most;
+    v.layer.cornerCurve = kCACornerCurveContinuous;
+    v.clipsToBounds = r > 0;
+}
+
+// Returns [c] with its title in [font].
+static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIFont *font) {
     c.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
         NSMutableDictionary *m = [a mutableCopy];
         m[NSFontAttributeName] = font;
@@ -147,7 +201,7 @@ UIView *vxui_ios_make(uint16_t kind) {
         UIButtonConfiguration *c = [UIButtonConfiguration plainButtonConfiguration];
         c.title = @"";
         c.baseForegroundColor = [UIColor labelColor];
-        VXUIButton *b = [VXUIButton buttonWithConfiguration:button_configuration(c, 16) primaryAction:nil];
+        VXUIButton *b = [VXUIButton buttonWithConfiguration:button_configuration(c, [UIFont systemFontOfSize:16]) primaryAction:nil];
         b.fontSize = 16;
         return b;
     }
@@ -288,15 +342,27 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         set_selection((UITextField *)v, r->as.range);
         break;
     case VXUI_PROP_fontSize:
+    case VXUI_PROP_fontWeight:
+    case VXUI_PROP_fontDesign: {
+        VXUITextStyle *t = text_style(v);
+        if (r->arg == VXUI_PROP_fontSize) t.size = r->as.f;
+        else if (r->arg == VXUI_PROP_fontWeight) t.weight = r->as.i;
+        else t.design = r->as.i;
+        UIFont *font = vxui_ios_font(t.size, 0, (uint16_t)t.weight, false, (uint8_t)t.design);
         if (kind == VXUI_KIND_label) {
-            ((UILabel *)v).font = [UIFont systemFontOfSize:r->as.f];
+            ((UILabel *)v).font = font;
         } else if (kind == VXUI_KIND_button) {
             VXUIButton *b = (VXUIButton *)v;
-            b.fontSize = r->as.f;
-            b.configuration = button_configuration(b.configuration, r->as.f);
+            b.fontSize = t.size;
+            b.configuration = button_configuration(b.configuration, font);
         } else {
-            ((UITextField *)v).font = [UIFont systemFontOfSize:r->as.f];
+            ((UITextField *)v).font = font;
         }
+        break;
+    }
+    case VXUI_PROP_cornerRadius:
+        objc_setAssociatedObject(v, &cornerRadiusKey, @(r->as.f), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        round_corners(v);
         break;
     default:
         break;
@@ -370,6 +436,7 @@ static void frame(UIView *v, vxui_rect f) {
     v.bounds = b;
     CGPoint a = v.layer.anchorPoint;
     v.center = CGPointMake(f.x + f.width * a.x, f.y + f.height * a.y);
+    if (vxui_ios_corner_radius(v) > 0) round_corners(v);
 }
 
 static void event(const vxui_decoded *r) {

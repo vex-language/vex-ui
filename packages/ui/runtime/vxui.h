@@ -326,6 +326,7 @@ typedef struct {
     uint8_t italic;
     uint8_t wraps;    // 1 when width is set
     int32_t line_limit; // 0 for no limit
+    uint8_t design;   // standard 0, serif 1, rounded 2, monospaced 3
     double width;     // the width to wrap at
 } vxui_text_request;
 
