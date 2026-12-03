@@ -151,5 +151,5 @@ A new module is added when a group of names is optional for most apps; everythin
 
 ## Language features missing
 
-- **Generic methods added to interfaces.** `extension View { fn onChange<T: Equatable>(of: T, action: fn(T)) -> View }` is rejected ("methods added to an interface can't have their own type parameters yet"). Modifiers that take a value of any type need it: reacting to a change, animating when a value changes, restarting a task when an id changes. A top-level generic function would break the modifier chain.
-- **Deprecation.** A way to mark a declaration deprecated with a message naming its replacement, reported as a warning at each use, for the 1.0 stability rule (U-1302).
+- **Generic methods added to interfaces.** `extension View { fn onChange<T: Equatable>(of: T, action: fn(T)) -> View }` is rejected ("methods added to an interface can't have their own type parameters yet"). Modifiers that take a value of any type need it: reacting to a change, animating when a value changes, restarting a task when an id changes. A top-level generic function would break the modifier chain. Filed as V-196.
+- **Deprecation.** A way to mark a declaration deprecated with a message naming its replacement, reported as a warning at each use, for the 1.0 stability rule (U-1302). Filed as V-197.
