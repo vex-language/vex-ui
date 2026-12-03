@@ -326,3 +326,50 @@ test "one reconciler reorders nested lists across many frames" {
         }
     }
 }
+
+/// A composed view giving a box of keyed labels.
+struct KeyedLabels: View {
+    keys: [int]
+
+    fn body() -> View => keyedBox(keys)
+}
+
+/// Sets an error handler that logs each error and its source to [log].
+fn logErrors(log: [string]) {
+    appConfig = AppConfig(onError: fn(e, source) { log.push("{source.view}: {e.message} ({source})") })
+}
+
+test "a duplicate key is reported once, as a mistake in the body that gave it" {
+    var log: [string] = []
+    logErrors(log)
+    let r = Reconciler()
+    let root = r.mountRoot(KeyedLabels(keys: [1, 2]))
+    let box = root.children[0]
+    let labels = [for k in [2, 1, 2, 1] support.TestLabel("{k}").id(k)]
+    reportDuplicateKey(box, flatten(labels))
+    expect(log == ["KeyedLabels: duplicate key 2 among the children of KeyedLabels > TestBox: TestLabel (child 1) and TestLabel (child 3); keys must be unique among siblings, such as an item's id (body of KeyedLabels)"])
+    reportDuplicateKey(box, flatten([support.TestLabel("a").id(1), support.TestLabel("b").id(2)]))
+    expect(log.len == 1)
+    appConfig = AppConfig()
+}
+
+test "release builds report a duplicate key when the slots change" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    logErrors(log)
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 1, 2, 2]))
+    expect(keysOf(root.children) == [1, 1, 2, 2])
+    expect(log.len == 1)
+    // The same slots aren't checked again.
+    r.updateRoot(root, keyedBox([1, 1, 2, 2]))
+    expect(log.len == 1)
+    r.updateRoot(root, keyedBox([2, 1, 1]))
+    expect(keysOf(root.children) == [2, 1, 1])
+    expect(log.len == 2)
+    expect(log[1].startsWith("TestBox: duplicate key 1 "))
+    appConfig = AppConfig()
+}

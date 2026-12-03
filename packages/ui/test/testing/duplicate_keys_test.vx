@@ -1,0 +1,52 @@
+import ".." as ui
+import "vex:os"
+import "test/support"
+
+/// Two keyed lists of labels in a column, each with its own items.
+struct TwoLists: ui.View {
+    first: ui.Binding<[int]>
+    second: ui.Binding<[int]>
+
+    fn body() -> ui.View => ui.Column {
+        ui.Column {
+            ui.ForEach(first.value, id: fn(i) => i) { i in support.TestText("a{i}") }
+        }
+        ui.Column {
+            ui.ForEach(second.value, id: fn(i) => i) { i in support.TestText("b{i}") }
+        }
+    }
+}
+
+test "release builds report duplicate keys once per parent per frame" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    let first = ui.State([1, 2])
+    let second = ui.State([1, 2])
+    let h = attachedWith(TwoLists(first: first, second: second), config: logging(log))
+    expect(log.isEmpty)
+
+    // Two duplicate keys in one list are one report.
+    first.value = [1, 1, 2, 2]
+    h.pump()
+    expect(log.len == 1)
+    expect(log[0].startsWith("TwoLists: duplicate key 1 "))
+    expect(log[0].endsWith("(body of TwoLists)"))
+    // Later duplicates mount as new rows, so nothing disappears.
+    expect(shown(h.window) == ["a1", "a1", "a2", "a2", "b1", "b2"])
+
+    // A frame that rebuilds the list with the same keys reports nothing.
+    first.value = [1, 1, 2, 2]
+    h.pump()
+    expect(log.len == 1)
+
+    // Each list with duplicates is reported in the frame they change.
+    first.value = [2, 1, 1]
+    second.value = [3, 3]
+    h.pump()
+    expect(log.len == 3)
+    expect(shown(h.window) == ["a2", "a1", "a1", "b3", "b3"])
+    h.shutdown()
+}

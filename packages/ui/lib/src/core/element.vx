@@ -1,7 +1,6 @@
 import "../layout"
 import "../render"
 import "../reactive"
-import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
@@ -228,9 +227,7 @@ extension Reconciler {
         reactive.tracking(element) {
             readOwn(element)
             let children = flatten(childViews(element))
-            if os.isDebug {
-                checkKeys(element, children)
-            }
+            checkKeys(element, children, changed: true)
             for next in children {
                 let c = mount(next, element)
                 element.children.push(c)
