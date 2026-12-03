@@ -1,0 +1,169 @@
+/// A value a view's element keeps across rebuilds of the view.
+///
+/// Every [View] lists its fields of this type, in declaration order, so the
+/// framework can pair the fields of a new view with those of the view it
+/// replaces.
+pub interface AnyState {
+    /// Makes this state share the storage of [from], the state at the same
+    /// position in the view this one's view replaces.
+    fn adopt(from: AnyState)
+}
+
+/// A value owned by a view that changes over time: reading [value] in the
+/// view's body makes the view a reader, and assigning [value] rebuilds every
+/// reader.
+///
+/// Structs and lists are shared, so changing something inside [value], such
+/// as pushing to a list, doesn't assign it and rebuilds nothing. Assign a new
+/// value, or make the change in [update].
+///
+/// The state belongs to the view's element, not to the view: when a parent
+/// rebuilds and creates the view anew, the new view's state takes over the
+/// old one's value, and [initial] is used only when the view first appears.
+pub struct State<T>: Binding<T>, AnyState {
+    /// The value the state starts with when its view is first mounted.
+    pub let initial: T
+    storage: StateBox<T>? = nil
+
+    /// The storage this state shares with the states it replaced.
+    get box -> StateBox<T> {
+        if let storage {
+            return storage
+        }
+        let b = StateBox(value: initial)
+        storage = b
+        return b
+    }
+
+    get value -> T {
+        let b = box
+        b.readers.record()
+        return b.value
+    }
+
+    set value(v: T) {
+        let b = box
+        b.value = v
+        b.changed()
+    }
+
+    /// Runs [change] on the current value, then rebuilds the readers, whatever
+    /// [change] did.
+    pub fn update(change: fn(T)) {
+        let b = box
+        change(b.value)
+        b.changed()
+    }
+
+    fn adopt(from: AnyState) {
+        if let old = from as? State<T> {
+            storage = old.box
+        }
+    }
+}
+
+/// The storage behind a [State], shared by the handles of every rebuild of
+/// its view.
+struct StateBox<T> {
+    value: T
+    /// The number of changes so far.
+    version: int = 0
+    readers: Readers = Readers()
+
+    /// Records a change and marks the readers dirty.
+    fn changed() {
+        version += 1
+        readers.invalidate()
+    }
+}
+
+/// An element that read a value, with the body run it read it in.
+struct Reader {
+    element: Element
+    run: int
+}
+
+/// The elements that read a value during their latest body runs.
+struct Readers {
+    list: [Reader] = []
+
+    /// Records the element whose body is running, if any, as a reader.
+    fn record() {
+        guard let e = currentReader else {
+            return
+        }
+        list.removeWhere { it.element === e || it.run != it.element.rebuilds }
+        list.push(Reader(element: e, run: e.rebuilds))
+    }
+
+    /// Marks dirty each reader that read the value in its latest body run and
+    /// is still mounted, and forgets them all until they read it again.
+    fn invalidate() {
+        for r in list {
+            if r.run == r.element.rebuilds {
+                markDirty(r.element)
+            }
+        }
+        list = []
+    }
+}
+
+/// The element of the composed view whose body is running, which records
+/// the states read as its dependencies.
+var currentReader: Element? = nil
+
+/// Runs [build] with [element] as the current reader when it shows a
+/// composed view; a primitive leaves the reader of its nearest composed
+/// ancestor in place.
+fn tracking(element: Element, build: fn()) {
+    let previous = currentReader
+    if !(element.view is Primitive) {
+        currentReader = element
+    }
+    build()
+    currentReader = previous
+}
+
+/// The elements waiting to be rebuilt in the next frame, in the order they
+/// were marked.
+var dirtyElements: [Element] = []
+
+/// Whether a frame has been requested since the last flush.
+var frameRequested = false
+
+/// Queues [element] to be rebuilt in the next frame, unless it is already
+/// queued or has left the tree.
+fn markDirty(element: Element) {
+    if element.dirty || !element.mounted {
+        return
+    }
+    element.dirty = true
+    dirtyElements.push(element)
+    requestFrame()
+}
+
+/// Asks the host for a frame in which the dirty elements are rebuilt;
+/// requests are idempotent until the frame runs.
+fn requestFrame() {
+    frameRequested = true
+}
+
+extension Reconciler {
+    /// Rebuilds the elements marked dirty, parents before children, and
+    /// records the changes.
+    ///
+    /// An element rebuilt by an ancestor first, or unmounted by one, is
+    /// skipped. Elements marked while this runs wait for the next call.
+    fn rebuildDirty() {
+        let queue = dirtyElements
+        dirtyElements = []
+        frameRequested = false
+        queue.sort(by: fn(a, b) => a.depth < b.depth)
+        for e in queue {
+            if e.dirty && e.mounted {
+                e.dirty = false
+                tracking(e) { reconcileChildren(e, childViews(e)) }
+            }
+        }
+    }
+}

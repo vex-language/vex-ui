@@ -1,0 +1,364 @@
+/// A composed view with local state for tests.
+struct Counter: View {
+    title: string
+    count = State(0)
+
+    fn body() -> View => TestLabel("{title}: {count.value}")
+}
+
+/// A composed view whose own state sets its child's input.
+struct Holder: View {
+    title = State("a")
+
+    fn body() -> View => TestBox { Counter(title.value) }
+}
+
+/// A composed view with two counters side by side.
+struct Counters: View {
+    fn body() -> View => TestBox {
+        Counter("left")
+        Counter("right")
+    }
+}
+
+/// A composed view that shows a counter while [shown] is true.
+struct Toggled: View {
+    shown = State(true)
+
+    fn body() -> View => TestBox {
+        if shown.value {
+            Counter("c")
+        }
+    }
+}
+
+/// A composed view that shows a flag it reads through a binding.
+struct Switch: View {
+    isOn: Binding<bool>
+
+    fn body() -> View => TestLabel(if isOn.value { "on" } else { "off" })
+}
+
+/// A composed view that owns a flag and passes it to a [Switch] without
+/// reading it.
+struct Settings: View {
+    wifi = State(true)
+
+    fn body() -> View => TestBox { Switch(isOn: wifi) }
+}
+
+/// A composed view that reads its flag only while [reads] is true.
+struct Probe: View {
+    isOn: Binding<bool>
+    reads: bool
+
+    fn body() -> View => TestLabel(if reads { "{isOn.value}" } else { "-" })
+}
+
+/// A composed view whose state decides whether its [Probe] reads a flag.
+struct Probes: View {
+    wifi = State(true)
+    reads = State(true)
+
+    fn body() -> View => TestBox { Probe(isOn: wifi, reads: reads.value) }
+}
+
+/// A plain value held in state for tests.
+struct Task {
+    title: string
+    done = false
+}
+
+/// A composed view that passes one field of its task to a [Switch].
+struct TaskRow: View {
+    task = State(Task(title: "milk"))
+
+    fn body() -> View => TestBox {
+        TestLabel(task.value.title)
+        Switch(isOn: task.field(get: fn(t) => t.done, set: fn(t, v) => t.copy(done: v)))
+    }
+}
+
+/// A composed view that shows a list held in state.
+struct Items: View {
+    items = State<[string]>([])
+
+    fn body() -> View => TestBox {
+        for item in items.value {
+            TestLabel(item)
+        }
+    }
+}
+
+/// Returns the texts of the [TestLabel] elements under [e], in tree order.
+fn labels(e: Element) -> [string] {
+    var out: [string] = []
+    if let l = e.view as? TestLabel {
+        out.push(l.text)
+    }
+    for c in e.children {
+        out = [...out, ...labels(c)]
+    }
+    return out
+}
+
+/// Returns the elements under [e], [e] included, whose view type is named
+/// [name], in tree order.
+fn find(e: Element, name: string) -> [Element] {
+    var out: [Element] = []
+    if e.typeId.name == name {
+        out.push(e)
+    }
+    for c in e.children {
+        out = [...out, ...find(c, name)]
+    }
+    return out
+}
+
+/// Returns the count of the [Counter] that [e] shows.
+fn count(e: Element) -> State<int> {
+    if let c = e.view as? Counter {
+        return c.count
+    }
+    return State(-1)
+}
+
+test "a counter keeps its count when its parent rebuilds" {
+    let r = Reconciler()
+    let root = r.mountRoot(Holder())
+    let counter = find(root, "Counter")[0]
+    count(counter).value = 5
+    r.rebuildDirty()
+    expect(labels(root) == ["a: 5"])
+    if let h = root.view as? Holder {
+        h.title.value = "b"
+    }
+    r.rebuildDirty()
+    expect(find(root, "Counter")[0] === counter)
+    expect(labels(root) == ["b: 5"])
+    expect(count(counter).value == 5)
+}
+
+test "a new view from the parent keeps the state and takes the new inputs" {
+    let r = Reconciler()
+    let root = r.mountRoot(TestBox { Counter("a") })
+    let counter = root.children[0]
+    let first = count(counter)
+    first.value = 3
+    r.rebuildDirty()
+    r.updateRoot(root, TestBox { Counter("b") })
+    expect(labels(root) == ["b: 3"])
+    let second = count(counter)
+    expect(second !== first)
+    first.value = 4
+    expect(second.value == 4)
+    r.rebuildDirty()
+    expect(labels(root) == ["b: 4"])
+}
+
+test "a key change resets the state" {
+    let r = Reconciler()
+    let root = r.mountRoot(TestBox { Counter("a").id(1) })
+    count(root.children[0]).value = 7
+    r.rebuildDirty()
+    r.updateRoot(root, TestBox { Counter("a").id(1) })
+    expect(labels(root) == ["a: 7"])
+    r.updateRoot(root, TestBox { Counter("a").id(2) })
+    expect(labels(root) == ["a: 0"])
+}
+
+test "a write rebuilds only the views that read the state" {
+    let r = Reconciler()
+    let root = r.mountRoot(Counters())
+    let left = root.children[0].children[0]
+    let right = root.children[0].children[1]
+    expect(frameRequested == false)
+    count(left).value = 1
+    expect(frameRequested)
+    expect(left.dirty)
+    expect(!right.dirty)
+    expect(!root.dirty)
+    take(r)
+    r.rebuildDirty()
+    expect(!frameRequested)
+    expect(left.rebuilds == 2)
+    expect(right.rebuilds == 1)
+    expect(root.rebuilds == 1)
+    expect(labels(root) == ["left: 1", "right: 0"])
+    expect(take(r) == ["update TestLabel"])
+}
+
+test "writes before a frame rebuild each reader once" {
+    let r = Reconciler()
+    let root = r.mountRoot(Holder())
+    let counter = find(root, "Counter")[0]
+    count(counter).value = 1
+    count(counter).value = 2
+    if let h = root.view as? Holder {
+        h.title.value = "b"
+    }
+    expect(dirtyElements.len == 2)
+    r.rebuildDirty()
+    expect(root.rebuilds == 2)
+    expect(counter.rebuilds == 2)
+    expect(labels(root) == ["b: 2"])
+    expect(dirtyElements.isEmpty)
+}
+
+test "an equal write rebuilds the readers with no structural change" {
+    let r = Reconciler()
+    let root = r.mountRoot(Counters())
+    let left = root.children[0].children[0]
+    take(r)
+    count(left).value = 0
+    expect(left.dirty)
+    r.rebuildDirty()
+    expect(left.rebuilds == 2)
+    expect(take(r) == ["update TestLabel"])
+}
+
+test "a change inside the value rebuilds only through update" {
+    let r = Reconciler()
+    let root = r.mountRoot(Items())
+    guard let list = root.view as? Items else {
+        expect(false, "root is Items")
+        return
+    }
+    list.items.value.push("a")
+    expect(!root.dirty)
+    list.items.update { it.push("b") }
+    expect(root.dirty)
+    r.rebuildDirty()
+    expect(labels(root) == ["a", "b"])
+    expect(list.items.box.version == 1)
+}
+
+test "a binding to state reads and writes the state" {
+    let r = Reconciler()
+    let root = r.mountRoot(Settings())
+    let sw = find(root, "Switch")[0]
+    expect(labels(root) == ["on"])
+    guard let s = sw.view as? Switch else {
+        expect(false, "a Switch")
+        return
+    }
+    s.isOn.value = false
+    expect(sw.dirty)
+    expect(!root.dirty)
+    r.rebuildDirty()
+    expect(labels(root) == ["off"])
+    expect(root.rebuilds == 1)
+    if let settings = root.view as? Settings {
+        expect(settings.wifi.value == false)
+    }
+}
+
+test "a field binding replaces the value with the field changed" {
+    let r = Reconciler()
+    let root = r.mountRoot(TaskRow())
+    guard let row = root.view as? TaskRow else {
+        expect(false, "root is a TaskRow")
+        return
+    }
+    let before = row.task.value
+    let sw = find(root, "Switch")[0]
+    if let s = sw.view as? Switch {
+        s.isOn.value = true
+    }
+    expect(row.task.value !== before)
+    expect(row.task.value.done)
+    expect(!before.done)
+    expect(root.dirty)
+    expect(sw.dirty)
+    r.rebuildDirty()
+    expect(labels(root) == ["milk", "on"])
+    expect(root.rebuilds == 2)
+    expect(sw.rebuilds == 2)
+}
+
+test "a constant binding ignores writes" {
+    let b = constant(3)
+    b.value = 4
+    expect(b.value == 3)
+    let r = Reconciler()
+    let root = r.mountRoot(Switch(isOn: constant(true)))
+    if let s = root.view as? Switch {
+        s.isOn.value = false
+    }
+    expect(!root.dirty)
+    expect(dirtyElements.isEmpty)
+    expect(labels(root) == ["on"])
+}
+
+test "reads in a child don't make the parent a reader" {
+    let r = Reconciler()
+    let root = r.mountRoot(Settings())
+    if let settings = root.view as? Settings {
+        settings.wifi.value = false
+    }
+    expect(!root.dirty)
+    expect(find(root, "Switch")[0].dirty)
+}
+
+test "a view that stops reading a state is no longer rebuilt by it" {
+    let r = Reconciler()
+    let root = r.mountRoot(Probes())
+    let probe = find(root, "Probe")[0]
+    guard let probes = root.view as? Probes else {
+        expect(false, "root is Probes")
+        return
+    }
+    probes.reads.value = false
+    r.rebuildDirty()
+    expect(labels(root) == ["-"])
+    probes.wifi.value = false
+    expect(!probe.dirty)
+    expect(dirtyElements.isEmpty)
+}
+
+test "a removed view is no longer rebuilt" {
+    let r = Reconciler()
+    let root = r.mountRoot(Toggled())
+    let counter = find(root, "Counter")[0]
+    let c = count(counter)
+    guard let toggled = root.view as? Toggled else {
+        expect(false, "root is Toggled")
+        return
+    }
+    toggled.shown.value = false
+    r.rebuildDirty()
+    expect(!counter.mounted)
+    c.value = 9
+    expect(!counter.dirty)
+    expect(dirtyElements.isEmpty)
+    r.rebuildDirty()
+    expect(counter.rebuilds == 1)
+}
+
+test "a view removed in the same frame as its write is dropped" {
+    let r = Reconciler()
+    let root = r.mountRoot(Toggled())
+    let counter = find(root, "Counter")[0]
+    count(counter).value = 1
+    if let toggled = root.view as? Toggled {
+        toggled.shown.value = false
+    }
+    r.rebuildDirty()
+    expect(!counter.mounted)
+    expect(counter.rebuilds == 1)
+    expect(labels(root) == [])
+}
+
+test "the root view keeps its state across updates" {
+    let r = Reconciler()
+    let root = r.mountRoot(Counter("a"))
+    count(root).value = 2
+    r.rebuildDirty()
+    r.updateRoot(root, Counter("b"))
+    expect(labels(root) == ["b: 2"])
+}
+
+test "every view lists its state fields" {
+    let views: [View] = [Counter("a"), Holder(), Counters(), TestLabel("x")]
+    expect(views.map { it.fields().len } == [1, 1, 0, 0])
+}
