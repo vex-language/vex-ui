@@ -129,7 +129,7 @@ test "an image takes its asset's size" {
     app(Row(spacing: 4) {
         Image("logo")
         Image("missing")
-    })
+    }, config: AppConfig(debugBanner: false))
     let h = HeadlessBackend(assets: ["logo": Size(width: 32, height: 24)])
     h.attach()
     expect(h.printout() == """

@@ -89,24 +89,24 @@ find "$dir" -type f ! -name '*.png' -exec perl -pi -e '
 ' {} +
 
 # Writes ios/Vex before the first Xcode build, so it links on the first try.
-"$ui/platform/ios/xcode-build.sh" generate "$dir" "$VEX_ROOT" >/dev/null
+(cd "$dir/ios" && VEX_ROOT=$VEX_ROOT "$VEX_ROOT/bin/vex" build --xcode "$dir" \
+	--platform iphonesimulator --archs arm64 --configuration Debug >/dev/null)
 
-# Prints the value of key $1 in package:ui's platforms.toml.
-platform() {
-	sed -n "s/^$1 *= *\"*\([^\"]*\)\"*$/\1/p" "$ui/platforms.toml"
+# Writes android/vex.properties from the version and API levels vex
+# resolves, until `vex build --gradle` writes it.
+info=$("$VEX_ROOT/bin/vex" build --print-app-info --json "$dir")
+value() {
+	echo "$info" | plutil -extract "$1" raw -o - - 2>/dev/null || true
 }
-version=$(sed -n 's/^version *= *"\(.*\)"$/\1/p' "$dir/package.toml" | head -n 1)
-code=1
-case "$version" in *+*) code=${version#*+} ;; esac
 cat >"$dir/android/vex.properties" <<EOF
 # Written by vex for this machine; never edit or commit it.
 vex.sdk=$VEX_ROOT
 vex.ui=$ui
-version.name=${version%%+*}
-version.code=$code
-sdk.min=$(platform android-min)
-sdk.target=$(platform android-target)
-sdk.compile=$(platform android-compile)
+version.name=$(value versionName)
+version.code=$(value buildNumber)
+sdk.min=$(value androidMin)
+sdk.target=$(value androidTarget)
+sdk.compile=$(value androidCompile)
 EOF
 
 git_note=

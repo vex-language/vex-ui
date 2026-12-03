@@ -108,7 +108,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
 - [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
 - [x] **U-311** App template and creation: a complete app project (`lib/`, `test/`, `integration_test/`, `assets/`) with committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, the Xcode build phase through `package:ui`, `tools/create-app.sh` until `vex new --app` (V-515), and `tools/template-check.sh` so the template can't rot (M)
-- [ ] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
+- [x] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 3 done when:** the todo app runs on a simulator and an iPhone, and its tests pass on both headless and iOS.
 
@@ -288,7 +288,7 @@ Needs from the language repo: V-500 (hot reload runtime, with the parts listed i
 - [ ] **U-1011** Debug error screen with the failing `.vx` line; release crash reports with symbols (M)
 - [ ] **U-1012** Editor integration: run, reload and DevTools from the VS Code and JetBrains plugins (M)
 - [ ] **U-1013** Upgrade command: applies the documented patches between `VEX_TEMPLATE_VERSION`s to an app's `ios/` and `android/`, editing only the lines each patch names (M)
-- [ ] **U-1014** Debug stats banner: a pill in a top corner of debug builds with frame time and frames per second, opening to a panel with renders, layout time and memory; timed from the framework's own frames, its own frames excluded, never waking an idle app; `AppConfig.debugBanner` to turn it off ([design](docs/design/debug-banner.md)) (M)
+- [x] **U-1014** Debug stats banner: a pill in a top corner of debug builds with frame time and frames per second, opening to a panel with renders, layout time and memory; timed from the framework's own frames, its own frames excluded, never waking an idle app; `AppConfig.debugBanner` to turn it off ([design](docs/design/debug-banner.md)) (M)
 - [ ] **U-1015** Hot restart on simulators, for U-1005 and U-1012: the `run` command reads `reload`, `restart` and `stop` from stdin, rebuilds the Vex library, relinks Runner into the installed bundle with Xcode's objects, signs it ad hoc and relaunches on the same console, falling back to `xcodebuild` when `ios/`, assets or `package.toml` changed; `reloading`, `diagnostic`, `reloadFailed` and `reloaded` events with timing and the fallback's reason; compile errors keep the old app running; phones restart through `devicectl`; `tools/reload-check.sh` on `vex-temp` ([design](docs/design/hot-reload.md)) (L)
 - [ ] **U-1016** Editor reload, U-1012's reload part: `vexui.hotReloadOnSave` (default on), Hot Reload (`$(zap)`) and Hot Restart (`$(debug-restart)`) in the debug toolbar, the toolbar's Restart as a hot restart, status bar messages with timing, reload compile errors in Problems ([design](docs/design/hot-reload.md)) (M)
 - [ ] **U-1017** Reloadable app library on simulators, for U-1005: the iOS layer stays in Runner and reaches the core through a `vxui_entry` table; the program, `package:ui` and the runtimes come from a library the debug loader swaps from the app's data container on a control file, with detach, stop, load, start and attach between frames; restart after 20 reloads or 256 MB kept until `vex_stop` (L)
@@ -345,7 +345,7 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow (M)
 - [ ] **U-1208** Code push: release baselines, building and verifying patches, the in-app updater (XL)
 - [ ] **U-1209** Framework SDK archives for macOS, Linux and Windows embedding the pinned Vex SDK, signed and checksummed; self-update (L)
-- [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui` (in `platforms.toml` until vex reads it), toolchain checks in every building command, minimums below the floor as build errors (M)
+- [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui`, toolchain checks in every building command, minimums below the floor as build errors (M)
 
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 

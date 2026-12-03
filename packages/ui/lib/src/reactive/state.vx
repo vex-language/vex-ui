@@ -231,6 +231,10 @@ var currentReader: core.Element? = nil
 /// bodies, so a report of a runtime error can name the view it stopped in.
 internal fn buildingPath() -> string? => currentReader?.path()
 
+/// Returns the element of the composed view whose body is running, or nil
+/// between bodies.
+internal fn currentElement() -> core.Element? => currentReader
+
 /// Starts a new run of [element] and runs [build], with [element] as the
 /// current reader when it shows a composed view; a primitive leaves the
 /// reader of its nearest composed ancestor in place, and reads its own values
