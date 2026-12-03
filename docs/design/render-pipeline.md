@@ -346,7 +346,6 @@ Long lists in apps use recycled cells (U-521), which mount only the visible rows
 
 - **V-198:** the type id of an interface value's dynamic type and `AnyHashable`, for element identity and keys of any `Hashable` type. Addition from this design: the type id must be stable across a hot reload (V-500), as matching after a reload depends on it; V-198 makes it a hash of the qualified type name and type arguments.
 - **V-199:** the derived list of a struct's `State` fields, to carry state from the old view into the new one on update.
-- **V-196:** generic methods in interface extensions, for `.id(value)` with any `Hashable` key.
 - **Identity of function values (joined to V-198).** The skip check of `Pure` treats closures as equal when they are the same closure, as the state model says, but function values can be compared neither by value nor by reference:
 
   ```swift
@@ -359,7 +358,7 @@ Long lists in apps use recycled cells (U-521), which mount only the visible rows
   ```
 
   Needed: `===` on function values, true when both are the same function or closure object, and derived `Equatable` using it for fields of function type. A closure created in the parent's `body` is a new object on every run, so a `Pure` view given one never skips; tear-offs and closures stored in fields do.
-- **Comparing two views of the same dynamic type from interface code (joined to V-196).** `Pure` should give every view a field-by-field skip check without each view writing one. Neither `Self` in an interface extension nor `Equatable` as an interface's parent is accepted:
+- **Comparing two views of the same dynamic type from interface code (`Self` in interface extensions, joined to V-196's follow-up).** `Pure` should give every view a field-by-field skip check without each view writing one. Neither `Self` in an interface extension nor `Equatable` as an interface's parent is accepted:
 
   ```swift
   interface View { fn body() -> View }
