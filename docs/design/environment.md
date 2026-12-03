@@ -24,12 +24,19 @@ struct Greeting: View {
 | `layoutDirection` | `LayoutDirection` | the platform, or `.layoutDirection(...)` |
 | `textScale` | `float`, 1 at the platform's default size | the platform |
 | `safeArea` | `EdgeInsets`, leading and trailing already resolved | the platform |
-| `phase` | `AppPhase` (`active`, `inactive`, `background`) | the platform |
+| `phase` | `AppPhase` (`active`, `inactive`, `background`), as `.onPhaseChange` sees it (U-209) | the platform |
 | `font` | `Font` | `.font(...)` |
 | `foregroundColor` | `Color?`, nil for the platform's text colour | `.foregroundColor(...)` |
 | `value(key)` | the key's type | `.environment(key, value:)` |
 
-- Outside a `body`, such as in an action, `Environment.current()` gives the window's values with no overrides, and reading them makes nothing a reader.
+- `Environment.current()` resolves through the current reader, the view whose `body` is running. Called where there is none, such as in an action, a task or an effect, it gives the window's values with no overrides, not those of the view's subtree, and makes nothing a reader. A handler that needs a value reads it in `body` and captures it:
+
+  ```swift
+  fn body() -> View {
+      let theme = Environment.current().value(themeKey)
+      return Button("Share") { share(with: theme) }    // not Environment.current() in here
+  }
+  ```
 - A primitive reads the environment too: `Text`, `Button` and `TextField` read the font and foreground colour, so a change to them updates exactly the native views that show them, and a primitive that reads a binding is a reader of its own (see below).
 
 ## Setting a value for a subtree
@@ -88,13 +95,13 @@ This replaces the inherited-style wrapper that `.font` and `.foregroundColor` us
 
 ## Platform values
 
-The backend reports the whole `vxui_environment` and the locale in `vxui_attach` and `vxui_environment_changed` ([platform contract](platform-contract.md)). The core compares each value with the window scope's and marks the readers of the ones that changed. The window's size, display scale, direction and safe area also go to layout: the window proposes its content the safe region, and the window direction is where right-to-left starts ([layout](layout.md), sections 4 and 5). Safe-area edges arrive physical and become leading and trailing with the direction.
+The backend reports the whole `vxui_environment` and the locale in `vxui_attach` and `vxui_environment_changed` ([platform contract](platform-contract.md)). The core compares each value with the window scope's and marks the readers of the ones that changed. The phase goes through the one entry point for phase changes, which also calls the `.onPhaseChange` handlers, so they and the readers of `phase` always see the same value. Changes are applied from the backend's call, never during a `body`. The window's size, display scale, direction and safe area also go to layout: the window proposes its content the safe region, and the window direction is where right-to-left starts ([layout](layout.md), sections 4 and 5). Safe-area edges arrive physical and become leading and trailing with the direction.
 
 The keyboard overlap, contrast and accessibility flags are in the record but not yet read; they are added with the work that uses them (U-306, U-518). The text scale is reported but not yet applied to fonts (U-501).
 
 ## Headless
 
-`HeadlessBackend` has a field for each value it reports: `width`, `height`, `scale`, the four `safe` insets, `direction`, `colorScheme`, `textScale`, `phase` and `locale`. They are sent in `attach()`; `reportEnvironment()` sends them again, as a platform does when one changes:
+`HeadlessBackend` has a field for each value it reports: `width`, `height`, `scale`, the four `safe` insets, `direction`, `colorScheme`, `textScale`, `phase` and `locale`. They are sent in `attach()`; `reportEnvironment()` sends them again, as a platform does when one changes, and `setPhase(_:)` (U-209) sets the phase and sends them:
 
 ```swift
 let h = HeadlessBackend()
