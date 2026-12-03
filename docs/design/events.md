@@ -140,7 +140,7 @@ Work that finishes off the main thread has to wake the host loop: an `isolate.ru
 
 **Proposal:** the host honours that 10 ms for the previews, which costs up to 100 wake-ups a second only while such work is outstanding, and 1.0 waits for a wake descriptor from the runtime (see Language features missing). With one, the host registers it once and polls only when there is work:
 
-- iOS: `CFFileDescriptorCreate` on it, a run loop source in the common modes, callbacks re-enabled after each wake, which pumps.
+- iOS: a `dispatch_source` reading it on the main queue, served in the common modes, whose handler pumps; a `CFFileDescriptor` source never fires for the kqueue ([iOS layer](ios.md)).
 - Android: `ALooper_addFd(ALooper_forThread(), fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, callback, data)` from the C half, with no JNI at all.
 
 Isolates need nothing else: a worker sends its result on a channel, the main isolate's task awaiting `receive()` resumes in the next pump, writes state and requests a frame, as the state core describes.
