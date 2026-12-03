@@ -14,6 +14,9 @@ int vex_wake_fd(void);
 #define FRAME_ORDER 1999000
 
 static CFRunLoopTimerRef pump_timer;
+// The source watching the wake descriptor, kept for the app's lifetime.
+static dispatch_source_t wake;
+static uint64_t pumps;
 // The app's phase as the environment reports it: active, inactive or
 // background.
 static uint8_t phase = 1;
@@ -21,6 +24,7 @@ static uint8_t phase = 1;
 // Runs the Vex tasks and timers that are ready and arms the pump timer for
 // the next one.
 static void pump(void) {
+    pumps++;
     int64_t ms = vex_poll();
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     CFRunLoopTimerSetNextFireDate(pump_timer, ms < 0 ? now + 1e9 : now + (double)ms / 1000.0);
@@ -32,10 +36,15 @@ static void timer_fired(CFRunLoopTimerRef timer, void *info) {
     pump();
 }
 
+// Pumps and runs a requested frame, at the end of every turn of the loop
+// that delivered an event or requested a frame. Other turns, which UIKit
+// takes for its own work, leave Vex alone: timers and work from other
+// threads arrive through the pump timer and the wake descriptor.
 static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info) {
     (void)observer;
     (void)activity;
     (void)info;
+    if (!vxui_ios_take_delivered() && !vxui_frame_requested()) return;
     pump();
     if (vxui_frame_requested()) {
         vxui_frame(CACurrentMediaTime());
@@ -43,16 +52,10 @@ static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity acti
     }
 }
 
-static void woken(CFFileDescriptorRef fd, CFOptionFlags flags, void *info) {
-    (void)flags;
-    (void)info;
-    pump();
-    CFFileDescriptorEnableCallBacks(fd, kCFFileDescriptorReadCallBack);
-}
-
-// Adds the frame observer, the pump timer and the wake descriptor to the
-// main run loop, all in the common modes, so frames and tasks keep running
-// while a scroll view or a held control runs the loop in its tracking mode.
+// Adds the frame observer and the pump timer to the main run loop and
+// watches the wake descriptor from the main queue, all in the common modes,
+// so frames and tasks keep running while a scroll view or a held control
+// runs the loop in its tracking mode.
 static void drive_run_loop(void) {
     CFRunLoopRef loop = CFRunLoopGetMain();
     CFRunLoopObserverRef observer =
@@ -63,12 +66,14 @@ static void drive_run_loop(void) {
     CFRunLoopAddTimer(loop, pump_timer, kCFRunLoopCommonModes);
     int fd = vex_wake_fd();
     if (fd >= 0) {
-        CFFileDescriptorRef wake = CFFileDescriptorCreate(NULL, fd, false, woken, NULL);
-        CFFileDescriptorEnableCallBacks(wake, kCFFileDescriptorReadCallBack);
-        CFRunLoopSourceRef source = CFFileDescriptorCreateRunLoopSource(NULL, wake, 0);
-        CFRunLoopAddSource(loop, source, kCFRunLoopCommonModes);
-        CFRelease(source);
-        CFRelease(wake);
+        // A run loop source made with CFFileDescriptor never fires for this
+        // descriptor, a kqueue, so a read source on the main queue, which the
+        // run loop serves in the common modes, watches it instead.
+        wake = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(wake, ^{
+            pump();
+        });
+        dispatch_resume(wake);
     }
     pump();
 }
@@ -113,12 +118,15 @@ static const char *locale(void) {
     self.attached = YES;
     vxui_environment env = environment_of(self.view, self.view.bounds.size);
     vxui_attach(vxui_ios_backend(self.view), &env, locale());
+    // The first frame's effects may have started tasks.
+    pump();
 }
 
 - (void)report {
     if (!self.attached) return;
     vxui_environment env = environment_of(self.view, self.view.bounds.size);
     vxui_environment_changed(&env, locale());
+    pump();
 }
 
 - (void)viewSafeAreaInsetsDidChange {
@@ -194,6 +202,10 @@ static const char *locale(void) {
     return c;
 }
 @end
+
+uint64_t vxui_ios_pump_count(void) {
+    return pumps;
+}
 
 int vxui_ios_main(int argc, char *argv[]) {
     @autoreleasepool {
