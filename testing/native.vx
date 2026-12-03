@@ -1,0 +1,134 @@
+// The parts of the C runtime the headless backend uses: the shim that
+// attaches it, the shared decoder and the names ops.def gives to numbers.
+
+/// A reader over one patch buffer, which checks every record it returns.
+extern type PatchReader as "vxui_reader" release "vxui_reader_free"
+
+/// The header of a decoded record.
+extern struct PatchRecord {
+    op: uint16
+    value: uint8
+    flags: uint8
+    size: uint32
+    id: uint32
+    arg: uint32
+}
+
+/// A colour in extended sRGB, replaced by [semantic] when that isn't 0.
+extern struct PatchColor {
+    r: float32
+    g: float32
+    b: float32
+    a: float32
+    semantic: uint32
+}
+
+/// A frame relative to the nearest native ancestor.
+extern struct PatchRect {
+    x: float64
+    y: float64
+    width: float64
+    height: float64
+}
+
+/// The window and the settings views read, as the backend reports them.
+extern struct NativeEnvironment {
+    width: float64
+    height: float64
+    scale: float64
+    safeTop: float64
+    safeLeft: float64
+    safeBottom: float64
+    safeRight: float64
+    keyboard: float64
+    textScale: float64
+    colorScheme: uint8
+    contrast: uint8
+    direction: uint8
+    phase: uint8
+    flags: uint32
+}
+
+/// What the core asks to measure a text with.
+extern struct NativeTextRequest {
+    size: float64
+    family: uint32
+    weight: uint16
+    italic: uint8
+    wraps: uint8
+    lineLimit: int32
+    width: float64
+}
+
+/// The size and baselines of a measured text.
+extern struct NativeTextMetrics {
+    width: float64
+    height: float64
+    firstBaseline: float64
+    lastBaseline: float64
+    lineCount: int32
+}
+
+/// The results of [vxui_reader_next].
+extern enum DecodeStatus: int32 {
+    error = -1
+    end = 0
+    record = 1
+    unknown = 2
+}
+
+/// Attaches the headless backend, whose buffers, measurements and frame
+/// requests go to [apply], [measure] and [request].
+extern fn vxui_headless_attach(
+    apply: fn(Pointer<uint8>, int),
+    measure: fn(NativeTextRequest, string) -> NativeTextMetrics,
+    request: fn(),
+    env: NativeEnvironment,
+    locale: string
+)
+/// Detaches the backend, which is then released; the core keeps its tree.
+extern fn vxui_detach()
+/// Lets the core unmount everything, then releases the backend.
+extern fn vxui_shutdown()
+/// Returns whether a frame was requested and hasn't run yet.
+extern fn vxui_frame_requested() -> bool
+/// Runs the requested frame.
+extern fn vxui_frame(time: float)
+
+/// Returns a reader over [len] bytes at [data], which must outlive it.
+extern fn vxui_reader_new(data: Pointer<uint8>, len: int) -> PatchReader
+/// Reads the next record of [r].
+extern fn vxui_reader_next(r: PatchReader) -> DecodeStatus
+/// Returns the header of the record read last.
+extern fn vxui_reader_record(r: PatchReader) -> PatchRecord
+/// Returns the integer payload of the record read last.
+extern fn vxui_reader_int(r: PatchReader) -> int
+/// Returns the float payload of the record read last.
+extern fn vxui_reader_float(r: PatchReader) -> float
+/// Returns the boolean payload of the record read last.
+extern fn vxui_reader_bool(r: PatchReader) -> bool
+/// Returns the enum case payload of the record read last.
+extern fn vxui_reader_enum(r: PatchReader) -> uint32
+/// Returns the anchor of the insert or move read last.
+extern fn vxui_reader_anchor(r: PatchReader) -> uint32
+/// Returns the colour payload of the record read last.
+extern fn vxui_reader_color(r: PatchReader) -> PatchColor
+/// Returns the frame of the frame record read last.
+extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
+/// Returns the string payload of the record read last.
+extern fn vxui_reader_string(r: PatchReader) -> string
+/// Returns the byte count of the string or bytes payload read last.
+extern fn vxui_reader_length(r: PatchReader) -> int
+/// Returns why the last read failed.
+extern fn vxui_reader_error(r: PatchReader) -> string
+
+/// Returns the name of the op [op], or nil when ops.def has none.
+extern fn vxui_op_name(op: uint16) -> string?
+/// Returns the name of the value kind [value], or nil when ops.def has none.
+extern fn vxui_value_name(value: uint8) -> string?
+/// Returns the name of the native kind [kind], or nil when ops.def has none.
+extern fn vxui_kind_name(kind: uint16) -> string?
+/// Returns the name of the event kind [kind], or nil when ops.def has none.
+extern fn vxui_event_name(kind: uint16) -> string?
+/// Returns the name of the property [prop], or nil when ops.def has none.
+extern fn vxui_headless_prop_name(prop: uint16) -> string?
