@@ -66,7 +66,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [x] **U-206** Keyed child diffing: insert, remove and move with stable identity, for lists that reorder (L)
 - [x] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
 - [ ] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
-- [ ] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
+- [x] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
 
 ### Layout
 - [x] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
