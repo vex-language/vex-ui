@@ -206,3 +206,12 @@ test "tapping a view without a tap handler is reported" {
     expect(q.startsWith("enterText: Button \"Add\" takes no text\n"))
     expect(tester.problem(tester.find(text: "Add"), op: "tap", event: "tap") == nil)
 }
+
+test "paint modifiers fold through a test id" {
+    let marked = ViewTester(ui.Text("a").testId("a").background(ui.Color.accent).onTap {})
+    let lines = marked.printout().replace(" #a", "")
+    marked.backend.shutdown()
+    let plain = ViewTester(ui.Text("a").background(ui.Color.accent).onTap {})
+    expect(lines == plain.printout())
+    expect(!lines.contains("container"))
+}
