@@ -19,7 +19,7 @@ cli="$root/packages/ui/tools/vex-ui"
 export VEX="$root/tools/vex.sh"
 out=$(mktemp -d)
 app="$out/app"
-appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+appid="com.example.vexui.cli.t$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 restartid="$appid.restart"
 device=${VEXUI_SIMULATOR:-}
 
@@ -130,12 +130,12 @@ await() {
 	done
 }
 await '"event":"launched"' 600
-sed -i '' 's/Count: /Taps: /' "$home"
+sed -i '' 's/"TAPS"/"COUNT"/' "$home"
 echo '{"command":"restart","id":1}' >&3
-await '"event":"reload[A-Za-z]*","id":1' 120
-sed -i '' 's/Taps: /Taps: {nope}/' "$home"
+await '"event":"reload[edFail]*","id":1' 120
+sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
 echo '{"command":"reload","id":2}' >&3
-await '"event":"reload[A-Za-z]*","id":2' 120
+await '"event":"reload[edFail]*","id":2' 120
 echo '{"command":"stop"}' >&3
 await '"event":"exited"' 30
 exec 3>&-
