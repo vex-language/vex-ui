@@ -155,7 +155,7 @@ The arms are written by hand: derived `Equatable` is refused for structs with cl
 
 ### Children
 
-- **Unkeyed:** position by position. Extra old children are unmounted, extra new ones mounted. O(n).
+- **Unkeyed:** each child matches the old child of the same type at the same position among the unkeyed siblings of that type, so a conditional sibling of another type appearing or disappearing doesn't shift the others. Extra old children are unmounted, extra new ones mounted. O(n).
 - **Keyed:** first the common prefix and suffix are matched by key without a map, which covers append, remove one, and edit one in O(n) key comparisons with no allocation. The middle goes through a scratch map from key to old position, kept by the renderer and cleared after use. Old children whose keys are gone are unmounted. For the rest, `oldIndex[i]` is the old position of the child now at `i`, or -1 for a new one, and the children on a longest increasing subsequence of `oldIndex` stay; every other one is moved. That is the fewest moves possible: n minus the length of the subsequence. O(n log n).
 
 ```swift
