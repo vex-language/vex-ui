@@ -1,15 +1,18 @@
-// Settings for release and profile builds. Generated.xcconfig is written by vex for this
-// machine and build and is never committed: it holds the version from
-// package.toml and the minimum iOS from the SDK and the app's [app] table.
+// Settings for release and profile builds. Generated.xcconfig is written by
+// vex for this machine and build and is never committed: it holds the
+// version from package.toml and the minimum iOS from the SDK and the app's
+// [app] table.
 #include? "Generated.xcconfig"
 
 IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
 VEX_TEMPLATE_VERSION = 1
 
-// Runner links the Vex library in its Frameworks phase, so Xcode relinks
-// when the library changes. VEX_LINK asks vex to leave it out of
-// OTHER_LDFLAGS; until vex reads it, the duplicate is silenced.
-VEX_LINK = phase
+// The Vex code ships as App.framework, which the "Embed Vex" phase copies
+// into the app, so a .vx change replaces only the framework. The static
+// library linked in the Frameworks phase isn't built here, and the
+// system libraries linked twice are silenced.
+VEX_LINK = framework
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) lib*.a
 OTHER_LDFLAGS = $(inherited) -Wl,-no_warn_duplicate_libraries
 
 // A value set here, after the include, replaces the generated one:
