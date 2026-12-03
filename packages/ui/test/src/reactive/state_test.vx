@@ -553,3 +553,46 @@ test "the path of the running body names the view and its ancestors" {
     expect(seenPath == "TestBox > PathProbe#7")
     expect(buildingPath() == nil)
 }
+
+/// A composed view whose body writes its own state the first time it runs.
+struct SelfWriter: core.View {
+    count = State(0)
+
+    fn body() -> core.View {
+        if count.value == 0 {
+            count.value = 1
+        }
+        return support.TestLabel("{count.value}")
+    }
+}
+
+test "a state written during body is reported with the writer's path" {
+    // Owners are recorded in debug builds only.
+    guard os.isDebug else {
+        return
+    }
+    let r = core.Reconciler()
+    let root = r.mountRoot(Holder())
+    let counter = find(root, "Counter")[0]
+    guard let h = root.view as? Holder else {
+        expect(false, "root is a Holder")
+        return
+    }
+    expect(h.title.writtenInBody(counter) == "state field 1 of Holder was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect(State(0).writtenInBody(counter) == "a State<int> was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+}
+
+test "a state written during body rebuilds its readers in the next frame" {
+    // Debug builds stop at the write.
+    guard !os.isDebug else {
+        return
+    }
+    let r = core.Reconciler()
+    let root = r.mountRoot(SelfWriter())
+    expect(root.dirty)
+    expect(root.rebuilds == 1)
+    r.rebuildDirty()
+    expect(!root.dirty)
+    expect(root.rebuilds == 2)
+    expect(str(support.take(r).last) == "update TestLabel")
+}
