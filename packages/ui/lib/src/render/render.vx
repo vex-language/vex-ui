@@ -198,13 +198,14 @@ internal struct Renderer {
         commit()
     }
 
-    /// Unmounts the whole tree; the backend destroys its views when it is
-    /// released.
+    /// Unmounts the whole tree and runs the effects of its disappearance; the
+    /// backend destroys its views when it is released.
     internal fn unmount() {
         if let r = root {
             reconciler.unmount(r)
             root = nil
         }
+        core.runEffects()
         reconciler.ops = []
         hosts = [:]
         switchedOn = [:]
@@ -212,11 +213,13 @@ internal struct Renderer {
     }
 
     /// Records the element changes queued since the last frame and the frames
-    /// that changed, and hands the buffer to the backend.
+    /// that changed, hands the buffer to the backend, then runs the effects
+    /// of the changes.
     fn commit() {
         prepare()
         vxui_commit(buffer)
         vxui_ids_commit(ids)
+        core.runEffects()
     }
 
     /// Records the element changes queued since the last frame, lays out, and
@@ -394,7 +397,7 @@ internal struct Renderer {
                     promote(a)
                     return
                 }
-            } else if a.view is core.Primitive && !(a.view is reactive.Setting) {
+            } else if opaque(a.view) {
                 return
             }
             at = a.parent

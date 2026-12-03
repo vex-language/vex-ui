@@ -83,7 +83,7 @@ struct ThemeRoot: ui.View {
 
 /// Returns a headless backend attached to an app showing [root], after
 /// [setUp] has set its fields.
-fn attachedWith(root: ui.View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
+fn attachedTo(root: ui.View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
     runs = [:]
     ui.app(root)
     let h = HeadlessBackend()
@@ -120,7 +120,7 @@ fn labels(n: HeadlessNode) -> [string] {
 }
 
 test "a view reads the values the platform reports" {
-    let h = attachedWith(Platform(), setUp: fn(h) {
+    let h = attachedTo(Platform(), setUp: fn(h) {
         h.colorScheme = .dark
         h.locale = "en-GB"
         h.textScale = 1.5
@@ -131,7 +131,7 @@ test "a view reads the values the platform reports" {
 }
 
 test "safe area edges follow the window's direction" {
-    let h = attachedWith(Platform(), setUp: fn(h) {
+    let h = attachedTo(Platform(), setUp: fn(h) {
         h.direction = .rightToLeft
         h.safeLeft = 10
     })
@@ -139,7 +139,7 @@ test "safe area edges follow the window's direction" {
 }
 
 test "a platform change rebuilds only the views that read it" {
-    let h = attachedWith(ui.Column {
+    let h = attachedTo(ui.Column {
         Scheme()
         Scale()
         Plain()
@@ -158,7 +158,7 @@ test "a platform change rebuilds only the views that read it" {
 }
 
 test "a report that changes nothing rebuilds nothing" {
-    let h = attachedWith(Scheme())
+    let h = attachedTo(Scheme())
     let frames = h.frames
     h.reportEnvironment()
     h.pump()
@@ -167,7 +167,7 @@ test "a report that changes nothing rebuilds nothing" {
 }
 
 test "a phase change rebuilds the views that read the phase" {
-    let h = attachedWith(Phase())
+    let h = attachedTo(Phase())
     expect(label(h.window) == "AppPhase.active")
     h.phase = .background
     h.reportEnvironment()
@@ -177,27 +177,27 @@ test "a phase change rebuilds the views that read the phase" {
 }
 
 test "outside a body the environment is the window's" {
-    attachedWith(Plain(), setUp: fn(h) { h.colorScheme = .dark })
+    attachedTo(Plain(), setUp: fn(h) { h.colorScheme = .dark })
     expect(ui.Environment.current().colorScheme == .dark)
     expect(ui.Environment.current().font == ui.Font())
     expect(ui.Environment.current().foregroundColor == nil)
 }
 
 test "a key no view sets gives its default" {
-    let h = attachedWith(Themed())
+    let h = attachedTo(Themed())
     expect(label(h.window) == "plain")
     expect(ui.Environment.current().value(sizeKey) == 1)
 }
 
 test "the nearest value set for a key wins" {
     let name = ui.State("outer")
-    let h = attachedWith(ThemeRoot(name: name))
+    let h = attachedTo(ThemeRoot(name: name))
     expect(labels(h.window) == ["outer", "inner"])
 }
 
 test "a changed value reaches the views that read it" {
     let name = ui.State("outer")
-    let h = attachedWith(ThemeRoot(name: name))
+    let h = attachedTo(ThemeRoot(name: name))
     let id = h.window.children[0].id
     name.value = "next"
     h.pump()
@@ -208,12 +208,12 @@ test "a changed value reaches the views that read it" {
 
 test "keys of the same type are told apart" {
     let other = ui.EnvironmentKey(Theme(name: "other"))
-    let h = attachedWith(Themed().environment(other, value: Theme(name: "set")))
+    let h = attachedTo(Themed().environment(other, value: Theme(name: "set")))
     expect(label(h.window) == "plain")
 }
 
 test "a reader inside a direction modifier reads that direction" {
-    let h = attachedWith(ui.Column {
+    let h = attachedTo(ui.Column {
         Direction()
         Direction().layoutDirection(.leftToRight)
     },
@@ -222,7 +222,7 @@ test "a reader inside a direction modifier reads that direction" {
 }
 
 test "a direction change lays the window out again" {
-    let h = attachedWith(ui.Column(alignment: .leading) {
+    let h = attachedTo(ui.Column(alignment: .leading) {
         ui.Text("ab")
         Direction()
     }
@@ -243,7 +243,7 @@ test "a direction change lays the window out again" {
 }
 
 test "a safe area change moves the content" {
-    let h = attachedWith(ui.Text("a").fill(alignment: .topLeading))
+    let h = attachedTo(ui.Text("a").fill(alignment: .topLeading))
     expect(h.printout().contains("label (Text) \"a\" 0,47 8x20"))
     h.safeTop = 20
     h.safeLeft = 12
@@ -253,7 +253,7 @@ test "a safe area change moves the content" {
 }
 
 test "a window resize lays the window out again" {
-    let h = attachedWith(ui.Text("a"))
+    let h = attachedTo(ui.Text("a"))
     h.width = 200
     h.height = 400
     h.reportEnvironment()
@@ -262,6 +262,14 @@ test "a window resize lays the window out again" {
 }
 
 test "a font set outside a rebuilt view still reaches its text" {
-    let h = attachedWith(Plain().font(ui.Font(size: 24)).foregroundColor(.secondary))
+    let h = attachedTo(Plain().font(ui.Font(size: 24)).foregroundColor(.secondary))
     expect(h.printout().contains("label (Text) \"plain\" color=semantic(2) fontSize=24"))
+}
+
+test "setPhase reaches the views that read the phase" {
+    let h = attachedTo(Phase())
+    h.setPhase(.inactive)
+    h.pump()
+    expect(label(h.window) == "AppPhase.inactive")
+    expect(runs["phase"] == 2)
 }

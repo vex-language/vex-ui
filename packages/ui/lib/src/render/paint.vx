@@ -84,13 +84,18 @@ fn foldTarget(w: core.Element) -> core.Element? {
             if foldTarget(next) == nil {
                 return if p.folds(.container, next.view) { next } else { nil }
             }
-        } else if next.view is core.Primitive && !(next.view is reactive.Setting) {
+        } else if opaque(next.view) {
             return nil
         }
         c = next
     }
     return nil
 }
+
+/// Returns whether a paint modifier can't fold through [view]: a primitive
+/// other than an environment modifier, a test id or an effect.
+fn opaque(view: core.View) -> bool =>
+    view is core.Primitive && !(view is reactive.Setting) && !(view is core.TestIdentified) && !(view is core.Effect)
 
 /// Returns the paint modifiers folded into the native view of [host],
 /// innermost first.
@@ -106,7 +111,7 @@ fn foldedInto(host: core.Element) -> [core.Element] {
                 break
             }
             out.push(a)
-        } else if a.view is core.Primitive && !(a.view is reactive.Setting) {
+        } else if opaque(a.view) {
             break
         }
         at = a.parent

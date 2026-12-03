@@ -102,7 +102,8 @@ void vxui_headless_attach(apply_fn apply_f, void *apply_c, measure_fn measure_f,
     vxui_attach(&headless, &env, locale);
 }
 
-// Reports [env] and [locale] as a platform backend does when one changes.
+// Reports [env] and [locale] as a changed environment, as a platform backend
+// does.
 void vxui_headless_environment_changed(vxui_environment env, const char *locale) {
     vxui_environment_changed(&env, locale);
 }

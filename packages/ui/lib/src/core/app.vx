@@ -7,10 +7,12 @@ var appRoot: View? = nil
 /// The renderer of the attached window, if any.
 var renderer: render.Renderer? = nil
 
-/// Makes [root] the app's root view: it is mounted when a backend attaches,
-/// and frames run whenever the backend calls for them.
-pub fn app(root: View) {
+/// Makes [root] the app's root view, run with [config]: the root is mounted
+/// when a backend attaches, and frames run whenever the backend calls for
+/// them.
+pub fn app(root: View, config: AppConfig = AppConfig()) {
     appRoot = root
+    appConfig = config
     render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env, locale) })
     render.vxui_set_environment_handler(fn(env: render.NativeEnvironment, locale: string) { environmentChanged(env, locale) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
@@ -25,6 +27,7 @@ fn attach(env: render.NativeEnvironment, locale: string) {
         return
     }
     renderer?.unmount()
+    resetPhase(phaseFrom(int(env.phase)))
     reactive.dirtyElements = []
     reactive.frameRequested = false
     let r = render.Renderer.make(env, locale: locale)
@@ -38,6 +41,7 @@ fn attach(env: render.NativeEnvironment, locale: string) {
 fn environmentChanged(env: render.NativeEnvironment, locale: string) {
     reactive.platformValues.report(env, tag: locale)
     renderer?.resize(env)
+    phaseChanged(phaseFrom(int(env.phase)))
 }
 
 /// Unmounts the tree before the backend is released.

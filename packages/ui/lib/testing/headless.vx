@@ -1,5 +1,6 @@
 import "vex:math"
 import ".." as ui
+import "../src/core"
 import "../src/layout"
 import "../src/render"
 
@@ -122,7 +123,7 @@ pub struct HeadlessBackend {
     pub colorScheme: ui.ColorScheme = .light
     /// The text scale reported; 1 is the default size.
     pub textScale = 1.0
-    /// The app phase reported.
+    /// The app's phase.
     pub phase: ui.AppPhase = .active
     /// The locale reported, as a BCP 47 tag.
     pub locale = "en"
@@ -181,6 +182,13 @@ pub struct HeadlessBackend {
             background => 2
         }
     )
+
+    /// Moves the app to [phase] and reports it to the core, as a platform
+    /// backend does when the system changes the app's state.
+    pub fn setPhase(phase: ui.AppPhase) {
+        self.phase = phase
+        vxui_headless_environment_changed(environment(), locale)
+    }
 
     /// Runs a frame if the core asked for one; returns whether it did.
     pub fn pump() -> bool {
@@ -261,8 +269,8 @@ pub struct HeadlessBackend {
     /// per native view, indented under its parent.
     ///
     /// Each view's line gives its native kind, the view type that produced
-    /// it, its text, its other properties sorted by name, the events
-    /// switched on, and its frame relative to its parent.
+    /// it, the test ids marking it, its text, its other properties sorted by
+    /// name, the events switched on, and its frame relative to its parent.
     pub fn printout() -> string {
         let dir = if direction == .rightToLeft { "rtl" } else { "ltr" }
         var lines = [
@@ -279,6 +287,9 @@ pub struct HeadlessBackend {
         var line = "  ".repeat(depth) + n.kind
         if let name = ui.viewTypeName(n.id) {
             line += " ({name})"
+        }
+        for t in core.testIdsOf(n.id) {
+            line += " #{t}"
         }
         if let t = n.props["text"] {
             line += " {t}"

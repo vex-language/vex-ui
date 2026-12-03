@@ -8,14 +8,6 @@ pub enum ColorScheme {
     dark
 }
 
-/// Whether the app is in front and taking input, in front but not taking it,
-/// or in the background.
-pub enum AppPhase {
-    active
-    inactive
-    background
-}
-
 /// A value passed down the view tree, with [defaultValue] where no view
 /// above sets it.
 ///
@@ -41,7 +33,7 @@ let localeKey = EnvironmentKey("en")
 internal let layoutDirectionKey = EnvironmentKey(layout.LayoutDirection.leftToRight)
 let textScaleKey = EnvironmentKey(1.0)
 let safeAreaKey = EnvironmentKey(layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-let phaseKey = EnvironmentKey(AppPhase.active)
+let phaseKey = EnvironmentKey(core.AppPhase.active)
 internal let fontKey = EnvironmentKey(layout.Font())
 internal let foregroundColorKey = EnvironmentKey<render.Color?>(nil)
 
@@ -88,7 +80,7 @@ pub struct Environment {
     pub get safeArea -> layout.EdgeInsets => value(safeAreaKey)
 
     /// Whether the app is active, inactive or in the background.
-    pub get phase -> AppPhase => value(phaseKey)
+    pub get phase -> core.AppPhase => value(phaseKey)
 
     /// The font of text.
     pub get font -> layout.Font => value(fontKey)
@@ -116,7 +108,7 @@ internal struct Entry<T: Equatable>: AnyEntry {
 
     /// Replaces the value with [next], rebuilding the readers when it
     /// differs.
-    fn set(next: T) {
+    internal fn set(next: T) {
         if next == value {
             return
         }
@@ -175,7 +167,7 @@ internal struct PlatformValues {
     internal layoutDirection: Entry<layout.LayoutDirection> = Entry(value: .leftToRight)
     textScale: Entry<float> = Entry(value: 1.0)
     internal safeArea: Entry<layout.EdgeInsets> = Entry(value: layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-    phase: Entry<AppPhase> = Entry(value: .active)
+    internal phase: Entry<core.AppPhase> = Entry(value: .active)
     /// The window's scope, which holds the entries above.
     scope: EnvironmentScope = EnvironmentScope()
 
@@ -189,7 +181,8 @@ internal struct PlatformValues {
     }
 
     /// Takes the values of [env] and [tag], rebuilding the readers of those
-    /// that changed.
+    /// that changed; the phase comes through [core.phaseChanged], which
+    /// also calls the phase handlers.
     internal fn report(env: render.NativeEnvironment, tag: string) {
         let rtl = env.direction == 1
         colorScheme.set(if env.colorScheme == 1 { .dark } else { .light })
@@ -202,11 +195,6 @@ internal struct PlatformValues {
             bottom: env.safeBottom,
             trailing: if rtl { env.safeLeft } else { env.safeRight }
         ))
-        phase.set(match env.phase {
-            1 => .inactive
-            2 => .background
-            _ => .active
-        })
     }
 }
 

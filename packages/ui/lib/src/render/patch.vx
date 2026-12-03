@@ -55,6 +55,7 @@ internal extern struct NativeEnvironment {
     internal contrast: uint8
     /// 0 for left-to-right, 1 for right-to-left.
     internal direction: uint8
+    /// 0 for active, 1 for inactive, 2 for background.
     internal phase: uint8
     internal flags: uint32
 }
@@ -229,8 +230,8 @@ extern fn vxui_frame(time: float)
 extern fn vxui_commit(b: PatchBuffer)
 /// Registers the closure that mounts the root when a backend attaches.
 internal extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
-/// Registers the closure that takes each environment the backend reports
-/// after the first.
+/// Registers the closure that receives each environment the backend
+/// reports after attaching, releasing the one it replaces.
 internal extern fn vxui_set_environment_handler(handler: fn(NativeEnvironment, string))
 /// Registers the closure that receives every event, with its text when it
 /// carries one, releasing the one it replaces.

@@ -1,3 +1,5 @@
+import "vex:os"
+
 /// A change to the element tree, in the order a backend applies it.
 ///
 /// Anchors are elements: [insert] and [move] place an element before
@@ -69,6 +71,9 @@ internal struct Reconciler {
     /// positions stay; the others move, which is the fewest moves possible.
     internal fn reconcileChildren(parent: Element, views: [View]) {
         let next = flatten(views)
+        if os.isDebug {
+            checkKeys(parent, next)
+        }
         let old = parent.children
         if old.isEmpty {
             for child in next {
@@ -170,6 +175,42 @@ internal struct Reconciler {
         oldIndex.clear()
         nesting -= 1
     }
+}
+
+/// Stops the program when two of [children], the new children of [parent],
+/// share a key.
+///
+/// Debug builds only: release builds mount the later duplicates as new
+/// children.
+fn checkKeys(parent: Element, children: [Child]) {
+    if let problem = duplicateKey(parent, children) {
+        panic(problem)
+    }
+}
+
+/// Returns the message for the first key that two of [children], the new
+/// children of [parent], share, or nil when their keys are unique.
+fn duplicateKey(parent: Element, children: [Child]) -> string? {
+    var first = 0
+    while first < children.len && children[first].key == nil {
+        first += 1
+    }
+    if first == children.len {
+        return nil
+    }
+    var seen: [AnyHashable: int] = [:]
+    for j in first..children.len {
+        guard let key = children[j].key else {
+            continue
+        }
+        if let i = seen[key] {
+            let a = children[i].view.runtimeType.name
+            let b = children[j].view.runtimeType.name
+            return "duplicate key {key} among the children of {parent.path()}: {a} (child {i + 1}) and {b} (child {j + 1}); keys must be unique among siblings, such as an item's id"
+        }
+        seen[key] = j
+    }
+    return nil
 }
 
 /// Returns whether [next] has the types and keys of [old], in the same order,

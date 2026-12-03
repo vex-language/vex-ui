@@ -1,6 +1,7 @@
 import "../layout"
 import "../render"
 import "../reactive"
+import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
@@ -19,6 +20,8 @@ internal struct Element {
     internal children: [Element] = []
     /// Whether the element is still in the tree.
     internal mounted = true
+    /// Whether the effect of [view], if it has one, has run its appearance.
+    internal appeared = false
     /// Whether the element waits to be rebuilt because a state it read
     /// changed.
     internal dirty = false
@@ -59,8 +62,15 @@ internal struct Element {
 
     /// Runs [action] at once and, when it waits, keeps its task until it
     /// finishes or the element is unmounted.
-    internal fn start(action: async fn()) {
-        let task = action()
+    ///
+    /// An error it throws goes to [report] with [source], or as an action of
+    /// the element's view when [source] is nil.
+    internal fn start(action: async fn() throws, source: ErrorSource? = nil) {
+        let from = source ?? .action(view: ownerName(self))
+        let run = async fn() {
+            try await action() catch e { report(e, from) }
+        }
+        let task = run()
         if task.isDone {
             return
         }
@@ -74,6 +84,18 @@ internal struct Element {
             t.cancel()
         }
         tasks = []
+    }
+
+    /// Returns the element's place in the tree, from the root down, such as
+    /// `Screen > Column > TaskRow#3`.
+    internal fn path() -> string {
+        var names = [str(self)]
+        var p = parent
+        while let e = p {
+            names.insert(str(e), at: 0)
+            p = e.parent
+        }
+        return names.join(" > ")
     }
 
     fn toString() -> string {
@@ -202,9 +224,14 @@ extension Reconciler {
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
         reactive.enterScope(element)
         ops.push(.create(element))
+        queueAppear(element)
         reactive.tracking(element) {
             readOwn(element)
-            for next in flatten(childViews(element)) {
+            let children = flatten(childViews(element))
+            if os.isDebug {
+                checkKeys(element, children)
+            }
+            for next in children {
                 let c = mount(next, element)
                 element.children.push(c)
                 ops.push(.insert(c, parent: element, before: nil))
@@ -223,6 +250,7 @@ extension Reconciler {
         if !(view is Primitive) {
             element.carryState(old)
         }
+        queueChange(element, old)
         if let s = view as? reactive.Setting, let scope = element.scope {
             s.refresh(scope)
         }
@@ -248,14 +276,18 @@ extension Reconciler {
         }
     }
 
-    /// Marks [element] and its subtree as gone, children first, and cancels
-    /// their tasks. The caller records the one [TreeOp.remove] for the
-    /// subtree.
+    /// Marks [element] and its subtree as gone, children first, cancels
+    /// their tasks and queues their disappearance. The caller records the
+    /// one [TreeOp.remove] for the subtree.
+    ///
+    /// Tasks are cancelled here, before anything they use is released, so
+    /// their `defer` blocks still see the element's state.
     internal fn unmount(element: Element) {
         for c in element.children {
             unmount(c)
         }
         element.cancelTasks()
         element.mounted = false
+        queueDisappear(element)
     }
 }
