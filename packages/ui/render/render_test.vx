@@ -1,58 +1,62 @@
+import "../core"
+import "../layout"
+import "../state"
+
 /// A text leaf for tests, shown by a label.
-struct TestText: Primitive, NativePrimitive {
-    text: string
+pub struct TestText: core.Primitive, NativePrimitive {
+    pub text: string
     hidden = false
 
     get nativeKind -> NativeKind => .label
 
-    fn makeLayout(cache: TextCache) -> Layout => TextLayout(text: text, cache: cache)
+    fn makeLayout(cache: layout.TextCache) -> layout.Layout => layout.TextLayout(text: text, cache: cache)
 
-    fn patch(id: int, old: View?, out: PatchBuffer) -> bool {
+    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool {
         var o: TestText? = nil
         if let old {
             o = old as? TestText
         }
-        var layout = false
+        var resized = false
         if o?.text != text {
             vxui_set_string(out, id, .text, text)
-            layout = true
+            resized = true
         }
         if (o?.hidden ?? false) != hidden {
             vxui_set_bool(out, id, .hidden, hidden)
         }
-        return layout
+        return resized
     }
 }
 
 /// A container for tests, shown by a native view, that layers its children.
-struct TestPanel: Primitive, Parent, NativePrimitive {
-    children: [View] = []
+pub struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
+    pub children: [core.View] = []
 
     get nativeKind -> NativeKind => .container
 
-    fn childViews() -> [View] => children
+    fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: TextCache) -> Layout => Stack(alignment: .topLeading)
+    fn makeLayout(cache: layout.TextCache) -> layout.Layout => layout.Stack(alignment: .topLeading)
 
-    fn patch(id: int, old: View?, out: PatchBuffer) -> bool => false
+    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool => false
 }
 
-/// A primitive for tests with no native view, whose [layout] places its
+/// A primitive for tests with no native view, whose [arrangement] places its
 /// children.
-struct TestLayout: Primitive, Parent, LayoutPrimitive {
-    layout: Layout
-    children: [View] = []
+pub struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
+    pub arrangement: layout.Layout
+    pub children: [core.View] = []
 
-    fn childViews() -> [View] => children
+    fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: TextCache) -> Layout => layout
+    fn makeLayout(cache: layout.TextCache) -> layout.Layout => arrangement
 }
 
 /// The view of layout.md's headless example.
-struct Reminder: View {
-    fn body() -> View => TestLayout(FillLayout(alignment: .topLeading)) {
-        TestLayout(PaddingLayout(insets: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            TestLayout(Column(spacing: 8, alignment: .leading)) {
+pub struct Reminder: core.View {
+    fn body() -> core.View => TestLayout(layout.FillLayout(alignment: .topLeading)) {
+        TestLayout(layout.PaddingLayout(insets: layout.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
+            TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
                 TestText("Buy milk")
                 TestText("Due tomorrow")
             }
@@ -61,10 +65,10 @@ struct Reminder: View {
 }
 
 /// A composed view with a title and a count read through a binding.
-struct Tally: View {
-    count: Binding<int>
+pub struct Tally: core.View {
+    pub count: state.Binding<int>
 
-    fn body() -> View => TestLayout(Column(spacing: 8, alignment: .leading)) {
+    fn body() -> core.View => TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
         TestText("Count: {count.value}")
     }
@@ -72,14 +76,14 @@ struct Tally: View {
 
 /// A composed view that lists keyed rows inside a panel, between a header
 /// and a footer, with the rows inside a column of their own.
-struct PanelRows: View {
-    items: Binding<[string]>
+pub struct PanelRows: core.View {
+    pub items: state.Binding<[string]>
 
-    fn body() -> View => TestPanel {
-        TestLayout(Column(alignment: .leading)) {
+    fn body() -> core.View => TestPanel {
+        TestLayout(layout.Column(alignment: .leading)) {
             TestText("header")
-            TestLayout(Column(alignment: .leading)) {
-                ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+            TestLayout(layout.Column(alignment: .leading)) {
+                core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
             }
             TestText("footer")
         }
@@ -87,23 +91,23 @@ struct PanelRows: View {
 }
 
 /// A composed view that lists keyed rows straight in the window.
-struct FlatRows: View {
-    items: Binding<[string]>
+pub struct FlatRows: core.View {
+    pub items: state.Binding<[string]>
 
-    fn body() -> View => TestLayout(Column(alignment: .leading)) {
-        ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+    fn body() -> core.View => TestLayout(layout.Column(alignment: .leading)) {
+        core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
     }
 }
 
 /// A composed view that shows a row of two labels, and a panel, while
 /// [shown].
-struct Extras: View {
-    shown: Binding<bool>
+pub struct Extras: core.View {
+    pub shown: state.Binding<bool>
 
-    fn body() -> View => TestLayout(Column()) {
+    fn body() -> core.View => TestLayout(layout.Column()) {
         TestText("top")
         if shown.value {
-            TestLayout(Row()) {
+            TestLayout(layout.Row()) {
                 TestText("a")
                 TestText("b")
             }
@@ -114,11 +118,11 @@ struct Extras: View {
 }
 
 /// A composed view whose body copies [source] into [copy] while it runs.
-struct Echo: View {
-    source: Binding<int>
-    copy: Binding<int>
+pub struct Echo: core.View {
+    pub source: state.Binding<int>
+    pub copy: state.Binding<int>
 
-    fn body() -> View {
+    fn body() -> core.View {
         let v = source.value
         if copy.value != v {
             copy.value = v
@@ -128,17 +132,17 @@ struct Echo: View {
 }
 
 /// A composed view that shows [value].
-struct Show: View {
-    value: Binding<int>
+pub struct Show: core.View {
+    pub value: state.Binding<int>
 
-    fn body() -> View => TestText("copy {value.value}")
+    fn body() -> core.View => TestText("copy {value.value}")
 }
 
 /// Returns a renderer for a 390 by 844 window with fixed text metrics, with
 /// [view] mounted and its records not yet taken.
-fn rendering(view: View) -> Renderer {
+fn rendering(view: core.View) -> Renderer {
     let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34))
-    r.text = TextCache(measurer: FixedMetrics())
+    r.text = layout.TextCache(measurer: layout.FixedMetrics())
     r.root = r.reconciler.mountRoot(view)
     return r
 }
@@ -187,7 +191,7 @@ fn trace(b: PatchBuffer) -> [string] {
 }
 
 /// Returns the records of [lines] whose op is [op].
-fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
+pub fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
 
 /// Applies the insert and move records of [lines] for the children of the
 /// native view [parent] to [children], its child ids in order.
@@ -226,7 +230,7 @@ test "mounting records views, inserts and frames, with no native view for layout
 
 test "a new native subtree is filled before it is inserted" {
     let r = rendering(TestPanel {
-        TestLayout(Column()) {
+        TestLayout(layout.Column()) {
             TestText("a")
             TestText("b")
         }
@@ -244,11 +248,11 @@ test "a new native subtree is filled before it is inserted" {
         "frame 2 0 0 8 20",
         "frame 3 0 20 8 20",
     ])
-    expect(viewTypeName(1) == nil, "no app is attached")
+    expect(core.viewTypeName(1) == nil, "no app is attached")
 }
 
 test "a state write records only what changed" {
-    let count = State(9)
+    let count = state.State(9)
     let r = rendering(Tally(count: count))
     records(r)
     count.value = 9
@@ -264,7 +268,7 @@ test "a state write records only what changed" {
 }
 
 test "several writes before a frame ask the runtime for one frame" {
-    let count = State(0)
+    let count = state.State(0)
     let r = rendering(Tally(count: count))
     records(r)
     var runs = 0
@@ -283,28 +287,28 @@ test "several writes before a frame ask the runtime for one frame" {
     expect(runs == 1)
     expect(lines == ["set 2 text \"Count: 3\""])
     expect(!vxui_frame_requested())
-    expect(!frameRequested)
+    expect(!state.frameRequested)
 }
 
 test "writes during the flush go to the next frame" {
-    let source = State(1)
-    let copy = State(0)
-    let r = rendering(TestLayout(Column()) {
+    let source = state.State(1)
+    let copy = state.State(0)
+    let r = rendering(TestLayout(layout.Column()) {
         Show(value: copy)
         Echo(source: source, copy: copy)
     })
     records(r)
-    expect(frameRequested, "the write in the mount asks for a frame")
+    expect(state.frameRequested, "the write in the mount asks for a frame")
     expect(nextFrame(r) == ["set 1 text \"copy 1\""])
     source.value = 2
     expect(nextFrame(r) == ["set 2 text \"2\""])
-    expect(frameRequested)
+    expect(state.frameRequested)
     expect(nextFrame(r) == ["set 1 text \"copy 2\""])
-    expect(!frameRequested)
+    expect(!state.frameRequested)
 }
 
 test "a keyed reorder records the fewest moves, each before a placed view" {
-    let items = State(["a", "b", "c", "d"])
+    let items = state.State(["a", "b", "c", "d"])
     let r = rendering(FlatRows(items: items))
     records(r)
     items.value = ["d", "c", "b", "a"]
@@ -318,7 +322,7 @@ test "a keyed reorder records the fewest moves, each before a placed view" {
 }
 
 test "rows under layout-only nodes go before the next native view" {
-    let items = State(["a", "b"])
+    let items = state.State(["a", "b"])
     let r = rendering(PanelRows(items: items))
     expect(ofOp(records(r), op: "insert") == [
         "insert 2 1 0",
@@ -343,7 +347,7 @@ test "rows under layout-only nodes go before the next native view" {
 }
 
 test "removal destroys only the top-most native views" {
-    let flag = State(true)
+    let flag = state.State(true)
     let r = rendering(Extras(shown: flag))
     records(r)
     flag.value = false

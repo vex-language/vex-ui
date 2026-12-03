@@ -1,9 +1,10 @@
 #!/bin/sh
 # Writes the Vex enums for the patch operation table,
-# packages/ui/runtime/ops.def, to standard output. packages/ui/ops.vx is this
-# script's output; tools/check.sh checks that it is up to date.
+# packages/ui/runtime/ops.def, to standard output.
+# packages/ui/render/ops.vx is this script's output; tools/check.sh checks
+# that it is up to date.
 #
-# Usage: tools/opsgen.sh > packages/ui/ops.vx
+# Usage: tools/opsgen.sh > packages/ui/render/ops.vx
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)

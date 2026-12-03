@@ -27,8 +27,8 @@ fi
 
 step "ops.vx up to date"
 if [ -f "$pkg/runtime/ops.def" ]; then
-	tools/opsgen.sh | cmp -s - "$pkg/ops.vx" || {
-		echo "$pkg/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/ops.vx" >&2
+	tools/opsgen.sh | cmp -s - "$pkg/render/ops.vx" || {
+		echo "$pkg/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/render/ops.vx" >&2
 		failed="$failed opsgen"
 	}
 fi

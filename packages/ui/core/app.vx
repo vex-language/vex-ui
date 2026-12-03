@@ -1,28 +1,31 @@
+import "../render"
+import "../state"
+
 /// The view mounted when a backend attaches.
 var appRoot: View? = nil
 
 /// The renderer of the attached window, if any.
-var renderer: Renderer? = nil
+var renderer: render.Renderer? = nil
 
 /// Makes [root] the app's root view: it is mounted when a backend attaches,
 /// and frames run whenever the backend calls for them.
 pub fn app(root: View) {
     appRoot = root
-    vxui_set_attach_handler(fn(env: NativeEnvironment, locale: string) { attach(env) })
-    vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
-    vxui_set_shutdown_handler(fn() { shutdown() })
+    render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env) })
+    render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
+    render.vxui_set_shutdown_handler(fn() { shutdown() })
 }
 
 /// Mounts the root view in a window described by [env] and commits the first
 /// frame, after unmounting the tree of an earlier window.
-fn attach(env: NativeEnvironment) {
+fn attach(env: render.NativeEnvironment) {
     guard let root = appRoot else {
         return
     }
     renderer?.unmount()
-    dirtyElements = []
-    frameRequested = false
-    let r = Renderer.make(env)
+    state.dirtyElements = []
+    state.frameRequested = false
+    let r = render.Renderer.make(env)
     renderer = r
     r.mount(root)
 }
