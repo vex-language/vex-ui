@@ -78,7 +78,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [ ] **U-215** First modifiers: font size, colour, padding, background, tap handler (was V-205) (M)
 
 ### Headless backend and testing
-- [ ] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
+- [x] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
 - [ ] **U-217** View tester: find by text, label or id; tap, type, scroll; pump a frame; settle async work (L)
 - [ ] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
 - [ ] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
