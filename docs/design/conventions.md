@@ -20,7 +20,7 @@ The examples use names from later design docs only to show a rule; those names a
 - Booleans read as assertions: `isOn`, `isEnabled`, `showsIndicators`, `hidden`. A modifier that turns something on takes a `bool` defaulting to `true`: `.disabled()`, `.disabled(isSaving)`.
 - Event handlers start with `on` and name the event in the present tense: `onTap`, `onSubmit`, `onAppear`, `onChange`.
 - A method that returns a changed copy is named for the result, not the action: `color.opacity(0.5)`, `insets.adding(top: 8)`.
-- A name doesn't repeat its type or module: `Text.size`, not `Text.textSize`; `ui.Color`, not `ui.UiColor`.
+- A name doesn't repeat its type or module: `Text.size`, not `Text.textSize`; `Color`, not `UiColor`.
 - No name is borrowed from another framework only because it is familiar there; each is chosen for what it means here.
 
 ## Views
@@ -123,6 +123,8 @@ Alternatives:
 | `package:ui/testing` | The view tester and test helpers |
 
 A new module is added when a group of names is optional for most apps; everything most apps need is in `package:ui`.
+
+App code imports these modules and uses their names without a prefix: `import "package:ui"` gives `Column`, `Text`, `State` and `Color.primary` as they are. Every public name is therefore chosen to read well alone and not to depend on its module for meaning. A name that is also a built-in name of the language, such as `Set` or `Future`, always means the built-in when written alone, so the framework avoids those names. The prefixed form, `ui.Text`, still works where two imports give the same name.
 
 ## Visibility
 

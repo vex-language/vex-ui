@@ -5,6 +5,6 @@ import "package:{{name}}"
 import "package:ui/testing"
 
 test "the app starts with a count of zero" {
-    let tester = testing.ViewTester({{name}}.App())
+    let tester = ViewTester(App())
     expect(tester.find(text: "Count: 0").exists)
 }
