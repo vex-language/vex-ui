@@ -1,0 +1,358 @@
+import "vex:math"
+import ".." as ui
+
+/// A native view of the headless backend.
+pub struct HeadlessNode {
+    /// The view's id, with its generation; 0 for the window.
+    pub let id: int
+    /// The native kind, as the patch buffer names it.
+    pub let kind: string
+    /// The properties set so far, by name, each in its printed form.
+    pub private(set) props: [string: string] = [:]
+    /// The names of the events switched on.
+    pub private(set) events: [string] = []
+    /// The frame relative to the parent, once one is set.
+    pub private(set) frame: ui.Rect? = nil
+    /// The parent, or nil for the window and a view not inserted yet.
+    pub private(set) parent: HeadlessNode? = nil
+    /// The children, in order.
+    pub private(set) children: [HeadlessNode] = []
+
+    /// Makes [child] a child of this view, before the child at [at], or last
+    /// when [at] is nil.
+    fn adopt(child: HeadlessNode, at: int?) {
+        if let at {
+            children.insert(child, at: at)
+        } else {
+            children.push(child)
+        }
+        child.parent = self
+    }
+
+    /// Takes [child] out of this view's children.
+    fn drop(child: HeadlessNode) {
+        children.removeWhere { it === child }
+        child.parent = nil
+    }
+
+    /// Sets the frame to [f].
+    fn setFrame(f: ui.Rect) {
+        frame = f
+    }
+}
+
+/// A backend that keeps its native views as a tree in memory and prints it
+/// as text, for tests.
+///
+/// It decodes each patch buffer with the shared C decoder, checks every
+/// record against the tree, and measures text with [ui.FixedMetrics], so
+/// frames are the same on every machine.
+pub struct HeadlessBackend {
+    /// The window's width.
+    pub width = 390.0
+    /// The window's height.
+    pub height = 844.0
+    /// The number of device pixels per point.
+    pub scale = 1.0
+    /// The safe area inset from the top edge.
+    pub safeTop = 47.0
+    /// The safe area inset from the left edge.
+    pub safeLeft = 0.0
+    /// The safe area inset from the bottom edge.
+    pub safeBottom = 34.0
+    /// The safe area inset from the right edge.
+    pub safeRight = 0.0
+    /// The window's layout direction.
+    pub direction: ui.LayoutDirection = .leftToRight
+    /// The window, the native view with id 0 that holds the others.
+    pub private(set) window: HeadlessNode = HeadlessNode(id: 0, kind: "window")
+    /// The number of patch buffers applied; a frame that changes nothing
+    /// sends none.
+    pub private(set) frames = 0
+    /// The number of frames the core asked for.
+    pub private(set) requests = 0
+    /// The records of the last buffer applied, one line each.
+    pub private(set) lastFrame: [string] = []
+    /// The live views, by the index part of their ids.
+    nodes: [HeadlessNode?] = []
+    metrics: ui.FixedMetrics = ui.FixedMetrics()
+
+    /// Attaches this backend, which mounts the app's root view and applies
+    /// its first frame.
+    pub fn attach() {
+        let env = NativeEnvironment(
+            width: width,
+            height: height,
+            scale: scale,
+            safeTop: safeTop,
+            safeLeft: safeLeft,
+            safeBottom: safeBottom,
+            safeRight: safeRight,
+            textScale: 1,
+            direction: if direction == .rightToLeft { 1 } else { 0 }
+        )
+        vxui_headless_attach(
+            fn(data: Pointer<uint8>, len: int) { apply(data, len) },
+            fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
+            fn() { requests += 1 },
+            env,
+            "en"
+        )
+    }
+
+    /// Runs a frame if the core asked for one; returns whether it did.
+    pub fn pump() -> bool {
+        if !vxui_frame_requested() {
+            return false
+        }
+        vxui_frame(0)
+        return true
+    }
+
+    /// Unmounts the app's views and releases this backend.
+    pub fn shutdown() {
+        vxui_shutdown()
+    }
+
+    /// Returns the live native view [id], or nil when there is none.
+    pub fn node(id: int) -> HeadlessNode? {
+        if id == 0 {
+            return window
+        }
+        let i = id & 0xffffff
+        if i >= nodes.len {
+            return nil
+        }
+        guard let n = nodes[i] else {
+            return nil
+        }
+        if n.id != id {
+            return nil
+        }
+        return n
+    }
+
+    /// Returns the native tree as text: a line for the window, then one line
+    /// per native view, indented under its parent.
+    ///
+    /// Each view's line gives its native kind, the view type that produced
+    /// it, its text, its other properties sorted by name, the events
+    /// switched on, and its frame relative to its parent.
+    pub fn printout() -> string {
+        let dir = if direction == .rightToLeft { "rtl" } else { "ltr" }
+        var lines = [
+            "window {number(width)}x{number(height)} scale {number(scale)} {dir} safe {number(safeTop)},{number(safeLeft)},{number(safeBottom)},{number(safeRight)}",
+        ]
+        for c in window.children {
+            describe(c, depth: 1, lines: lines)
+        }
+        return lines.join("\n")
+    }
+
+    /// Adds the line of [n] and those of its descendants to [lines].
+    fn describe(n: HeadlessNode, depth: int, lines: [string]) {
+        var line = "  ".repeat(depth) + n.kind
+        if let name = ui.viewTypeName(n.id) {
+            line += " ({name})"
+        }
+        if let t = n.props["text"] {
+            line += " {t}"
+        }
+        var names: [string] = []
+        for name in n.props.keys {
+            if name != "text" {
+                names.push(name)
+            }
+        }
+        names.sort()
+        for name in names {
+            line += " {name}={n.props[name] ?? ""}"
+        }
+        if n.events.len > 0 {
+            let events = n.events.copy()
+            events.sort()
+            line += " on={events.join(",")}"
+        }
+        if let f = n.frame {
+            line += " {number(f.origin.x)},{number(f.origin.y)} {number(f.size.width)}x{number(f.size.height)}"
+        }
+        lines.push(line)
+        for c in n.children {
+            describe(c, depth: depth + 1, lines: lines)
+        }
+    }
+
+    /// Applies the [len] bytes of patch records at [data] to the tree.
+    fn apply(data: Pointer<uint8>, len: int) {
+        let r = vxui_reader_new(data, len)
+        defer { r.close() }
+        lastFrame = []
+        while true {
+            let status = vxui_reader_next(r)
+            if status == .end {
+                break
+            }
+            if status == .error {
+                panic("headless: malformed patch buffer: {vxui_reader_error(r)}")
+            }
+            let h = vxui_reader_record(r)
+            if status == .unknown {
+                panic("headless: unknown record with op {h.op}")
+            }
+            lastFrame.push(applyRecord(r, h))
+        }
+        frames += 1
+    }
+
+    /// Applies the record [h] that [r] read last, and returns it as a line of
+    /// text: `set 2 text "Count: 1"`.
+    fn applyRecord(r: PatchReader, h: PatchRecord) -> string {
+        let op = vxui_op_name(h.op) ?? "{h.op}"
+        if op == "create" {
+            let kind = vxui_kind_name(h.arg) ?? "{h.arg}"
+            if node(h.id) != nil {
+                panic("headless: create of {h.id}, which is live")
+            }
+            let n = HeadlessNode(id: h.id, kind: kind)
+            if kind == "platform" {
+                n.props["factory"] = quoted(vxui_reader_string(r))
+            }
+            let i = h.id & 0xffffff
+            while nodes.len <= i {
+                nodes.push(nil)
+            }
+            nodes[i] = n
+            return "create {h.id} {kind}"
+        }
+        if op == "destroy" {
+            let n = existing(h.id, op: op)
+            n.parent?.drop(n)
+            forget(n)
+            return "destroy {h.id}"
+        }
+        if op == "insert" || op == "move" {
+            let anchor = vxui_reader_anchor(r)
+            place(existing(h.id, op: op), parent: existing(h.arg, op: op), anchor: anchor, moving: op == "move")
+            return "{op} {h.id} {h.arg} {anchor}"
+        }
+        if op == "set" {
+            let n = existing(h.id, op: op)
+            let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
+            let v = value(r, h)
+            n.props[name] = v
+            return "set {h.id} {name} {v}"
+        }
+        if op == "frame" {
+            let n = existing(h.id, op: op)
+            let f = vxui_reader_rect(r)
+            n.setFrame(ui.Rect.make(x: f.x, y: f.y, width: f.width, height: f.height))
+            return "frame {h.id} {number(f.x)} {number(f.y)} {number(f.width)} {number(f.height)}"
+        }
+        if op == "event" {
+            let n = existing(h.id, op: op)
+            let name = vxui_event_name(h.arg) ?? "{h.arg}"
+            let on = (h.flags & 1) != 0
+            n.events.removeWhere { it == name }
+            if on {
+                n.events.push(name)
+            }
+            return "event {h.id} {name} {if on { "on" } else { "off" }}"
+        }
+        if op == "intern" {
+            return "intern {h.arg} {quoted(vxui_reader_string(r))}"
+        }
+        panic("headless: unknown op {op}")
+    }
+
+    /// Inserts [child] into [parent], or moves it there when [moving], before
+    /// the child [anchor], or last when [anchor] is 0.
+    fn place(child: HeadlessNode, parent: HeadlessNode, anchor: int, moving: bool) {
+        let op = if moving { "move" } else { "insert" }
+        if moving {
+            guard let p = child.parent, p === parent else {
+                panic("headless: move of {child.id}, which isn't a child of {parent.id}")
+            }
+            parent.drop(child)
+        } else if child.parent != nil {
+            panic("headless: insert of {child.id}, which already has a parent")
+        }
+        if anchor == 0 {
+            parent.adopt(child, at: nil)
+            return
+        }
+        for i, c in parent.children {
+            if c.id == anchor {
+                parent.adopt(child, at: i)
+                return
+            }
+        }
+        panic("headless: {op} of {child.id} before {anchor}, which isn't a child of {parent.id}")
+    }
+
+    /// Returns the live native view [id], stopping the program when [op]
+    /// names one that isn't live.
+    fn existing(id: int, op: string) -> HeadlessNode {
+        guard let n = node(id) else {
+            panic("headless: {op} of {id}, which isn't live")
+        }
+        return n
+    }
+
+    /// Removes [n] and its descendants from the table of live views.
+    fn forget(n: HeadlessNode) {
+        nodes[n.id & 0xffffff] = nil
+        for c in n.children {
+            forget(c)
+        }
+    }
+
+    /// Returns the payload of the set record [h] that [r] read last, in its
+    /// printed form.
+    fn value(r: PatchReader, h: PatchRecord) -> string {
+        let kind = vxui_value_name(h.value) ?? ""
+        return match kind {
+            "int" => "{vxui_reader_int(r)}"
+            "float" => number(vxui_reader_float(r))
+            "bool" => "{vxui_reader_bool(r)}"
+            "string" => quoted(vxui_reader_string(r))
+            "color" => color(vxui_reader_color(r))
+            "bytes" => "bytes({vxui_reader_length(r)})"
+            "enum" => "{vxui_reader_enum(r)}"
+            _ => "?"
+        }
+    }
+
+    /// Returns the answer of [metrics] to [r] about [text].
+    fn measure(r: NativeTextRequest, text: string) -> NativeTextMetrics {
+        let wrap: float? = if r.wraps != 0 { r.width } else { nil }
+        let limit: int? = if r.lineLimit > 0 { r.lineLimit } else { nil }
+        let m = metrics.text(ui.TextRequest(text: text, font: ui.Font(size: r.size), lineLimit: limit, width: wrap))
+        return NativeTextMetrics(
+            width: m.size.width,
+            height: m.size.height,
+            firstBaseline: m.firstBaseline,
+            lastBaseline: m.lastBaseline,
+            lineCount: m.lineCount
+        )
+    }
+}
+
+/// Returns [s] in double quotes, with its quotes and backslashes escaped.
+fn quoted(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+/// Returns [c] in its printed form: `rgba(1,0,0,1)`, or `semantic(2)` for a
+/// colour the platform resolves.
+fn color(c: PatchColor) -> string {
+    if c.semantic != 0 {
+        return "semantic({c.semantic})"
+    }
+    return "rgba({number(c.r)},{number(c.g)},{number(c.b)},{number(c.a)})"
+}
+
+/// Returns [v] with no decimal point when it is a whole number.
+fn number(v: float) -> string {
+    if v == math.floor(v) && math.absf(v) < 1e15 {
+        return "{int(v)}"
+    }
+    return "{v}"
+}
