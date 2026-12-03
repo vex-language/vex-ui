@@ -19,6 +19,18 @@ pub fn swapResult(notes: [json.Json], id: int) -> json.Json? {
     return nil
 }
 
+/// Removes the control file and the libraries of earlier swaps from the
+/// reload folder [dir], before the app is launched: a new process starts
+/// from its linked build, and ids of an earlier run must not hide the
+/// first request of this one.
+pub fn clearReloadFolder(dir: string) {
+    for name in try fs.list(dir) catch { [] } {
+        if name == "state.json" || name.endsWith(".dylib") {
+            try fs.remove("{dir}/{name}") catch {}
+        }
+    }
+}
+
 /// Returns the control file's text asking the app to load the library
 /// [file] for request [id].
 pub fn loadRequest(id: int, file: string) -> string =>

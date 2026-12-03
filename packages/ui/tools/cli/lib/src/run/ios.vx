@@ -187,7 +187,11 @@ async fn reloadFolder(udid: string, appId: string) -> string? {
     }
     let dir = "{out.stdout.trim()}/tmp/vexui-reload"
     let _ = try? await process.output(["mkdir", "-p", dir])
-    return if fs.isDir(dir) { dir } else { nil }
+    if !fs.isDir(dir) {
+        return nil
+    }
+    clearReloadFolder(dir)
+    return dir
 }
 
 /// Builds, installs and runs the app in [appDir] on the iOS simulator
@@ -488,6 +492,9 @@ async fn fullRestart(app: SimulatorApp, r: Request, timing: Timing, reason: stri
 /// pid.
 async fn relaunch(app: SimulatorApp, timing: Timing) throws {
     let s = app.s
+    if let dir = app.reloadDir {
+        clearReloadFolder(dir)
+    }
     s.relaunching = true
     let launch = try launchOnSimulator(s, app.device.id, app.appId, app.reloadDir) catch e {
         s.relaunching = false

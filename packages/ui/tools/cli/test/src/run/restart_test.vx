@@ -1,5 +1,8 @@
 import "../../../lib/src/protocol"
+import "vex:fs"
 import "vex:json"
+import "vex:os"
+import "vex:time"
 
 test "requests are read from JSON lines, with or without an id" {
     let r = parseRequest("\{\"command\":\"reload\",\"id\":7\}", true, 1)
@@ -99,4 +102,18 @@ test "the host's note for a swap is found by request id" {
     expect(swapResult(notes, 8)?.get("pid")?.asInt == 5)
     expect(swapResult(notes, 7)?.get("message")?.asString == "no symbol")
     expect(swapResult(notes, 9) == nil)
+}
+
+test "a new launch clears the control file and old libraries" {
+    let dir = "{os.env("TMPDIR") ?? "/tmp"}/vexui-reload-test-{time.nanos()}"
+    try fs.makeDir(dir) catch {}
+    try fs.write("{dir}/state.json", "\{\"state\":\"ready\",\"id\":7\}") catch {}
+    try fs.write("{dir}/libapp.7.1.dylib", "") catch {}
+    try fs.write("{dir}/notes.txt", "") catch {}
+    clearReloadFolder(dir)
+    expect(!fs.exists("{dir}/state.json"))
+    expect(!fs.exists("{dir}/libapp.7.1.dylib"))
+    expect(fs.exists("{dir}/notes.txt"))
+    try fs.remove("{dir}/notes.txt") catch {}
+    try fs.remove(dir) catch {}
 }
