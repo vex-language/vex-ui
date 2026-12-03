@@ -12,10 +12,12 @@ How a state change becomes a change on screen: views are rebuilt, matched agains
    view tree        body() of each dirty element, in tree order       Vex
    element tree     match by type, position and key; mount/update/unmount
    diff             props per primitive, keyed children                Vex
-   layout           dirty subtrees only, emits frames (U-106)          Vex
-   patch buffer     flat tagged records in C memory                    C
+   patch buffer     create, structure and property records queued      C
+   layout           dirty subtrees only, controls measured by          Vex
+                    description, appends frame records (U-106)
                                      │  one call: vxui_commit
-   backend          headless (C) · iOS (Objective-C) · Android (Kotlin via JNI)
+   backend          headless (Vex on the C decoder) · iOS (Objective-C)
+                    · Android (Kotlin via JNI)
 ```
 
 Vex owns everything that needs Vex values: views, elements, state, the diff and layout. C owns what crosses to the platform: the patch buffer and its encoder, the decoder shared by the headless and iOS backends, the event sink and the frame request. Native views never cross into Vex; Vex knows them only as integer ids.
@@ -60,16 +62,17 @@ Three kinds of view meet the tree:
 | View | Element | Native view |
 |---|---|---|
 | Composed (any view that isn't a `Primitive`) | Owns a `Scope`; one child, from `body()` | None; its host is its child's |
-| Native primitive (`Text`, `Button`, `Column`, `Row`, `PlatformView`, ...) | Children from its fields | Exactly one, created with it |
-| Modifier wrapper (`Padding`, `Background`, ...) | One child, the wrapped view | None, unless promoted (below) |
+| Native primitive (`Text`, `Button`, `TextField`, `Image`, `ScrollView`, `PlatformView`, ...) | Children from its fields | Exactly one, created with it |
+| Layout primitive (`Column`, `Row`, `Stack`, `Spacer`, `Grid`) | Children from its fields | None, unless it needs a container (below) |
+| Modifier wrapper (`Padding`, `Frame`, `Background`, ...) | One child, the wrapped view | None, unless promoted (below) |
 
-`Group` and the `if` and `for` of builder blocks are flattened into the parent's child list before matching, so **every element has at most one top-level native view**. That invariant makes anchors simple: a child's native view goes before the host of the next sibling that has one.
+`Group` and the `if` and `for` of builder blocks are flattened into the parent's child list before matching, so **every element owns zero or one top-level native view**. A layout primitive with no container passes its children's native views straight to its nearest native ancestor, and every frame is relative to that ancestor. Anchors follow from it: a child's native view goes before the first native view that follows it in tree order under the same native parent.
 
 ### Lifecycle
 
-- **Mount.** A composed view runs `body()` inside its scope and mounts the result. A native primitive takes a new id, emits `create`, its properties (including those folded in from wrappers above it, see below) and its events, mounts its children into itself, then emits one `insert` into the nearest native ancestor. A new subtree is built detached and attached once, so the platform lays it out once.
+- **Mount.** A composed view runs `body()` inside its scope and mounts the result. A native primitive takes a new id, emits `create`, its properties (including those folded in from wrappers above it, see below) and its events, mounts its children into itself, then emits one `insert` into the nearest native ancestor. A layout primitive with no container mounts its children into that ancestor directly. A new subtree is built detached and attached once, so the platform lays it out once.
 - **Update.** Same type and key as the old view at that place. A composed view is skipped if the skip check says so (see Hooks); otherwise its `State` fields are carried from the old view into the new one (V-199), the view is stored and `body()` runs again. A primitive's properties are compared and its children matched.
-- **Unmount.** Post-order: scopes unsubscribe, effects get their disappear and tasks are cancelled (U-207), ids go to the free list. One `destroy` is emitted for the top-most native view; the backend destroys its descendants.
+- **Unmount.** Post-order: scopes unsubscribe, effects get their disappear and tasks are cancelled (U-207), ids go to the free list. One `destroy` is emitted for each top-most native view in the subtree (one per child that has one, under a layout primitive with no container); the backend destroys their descendants.
 
 ### Identity
 
@@ -87,7 +90,7 @@ enum Host {
     native(kind: NativeKind)         // creates a native view of this kind
     platform(factory: string)        // creates one through a registered factory
     paint(content: View)             // properties of the wrapped view's host
-    layout(content: View)            // input to layout only; no native property
+    layout                           // input to layout only; no native view of its own
 }
 
 fn hostOf(p: Primitive) -> Host => match p {
@@ -95,13 +98,14 @@ fn hostOf(p: Primitive) -> Host => match p {
     Button() => .native(.button)
     v: PlatformView => .platform(v.kind)
     b: Background => .paint(b.content)
-    pad: Padding => .layout(pad.content)
+    Column(), Row(), Stack(), Spacer(), Grid(), Padding() => .layout
 }
 ```
 
-- A `layout` wrapper (padding, frame, offset, alignment) changes only what layout computes. It never emits a property.
+- A `layout` primitive (`Column`, `Row`, `Stack`, `Spacer`, `Grid`) or wrapper (padding, frame, offset, alignment) changes only what layout computes. It has no native view of its own and never emits a property.
+- **Containers.** A plain `container` native view is created only when something needs one: a visual property (background, border, corner radius, clipping, shadow, opacity on a group), a tap or gesture handler on the container, an accessibility group, or a scroll view (which is its own `scroll` kind).
 - A `paint` wrapper (background, border, corner radius, opacity, shadow, clipping, accessibility) sets properties on its host. If the content's host is replaced, the new host is created with the wrapper's properties again.
-- **Promotion.** A paint wrapper gets a container view of its own when folding would paint the wrong area or lose a value: when a layout wrapper lies between it and the host (`Text("a").padding(8).background(.red)` paints the padding too), or when a nearer wrapper already sets the same property (two backgrounds). Promotion is decided at mount from the chain of types, which can't change without a replacement, so it never toggles in an update.
+- **Promotion.** A paint wrapper gets a container view of its own when folding would paint the wrong area or lose a value: when the content has no native view (`Column { ... }.background(.red)` gets a container holding the column's children), when a layout wrapper lies between it and the host (`Text("a").padding(8).background(.red)` paints the padding too), or when a nearer wrapper already sets the same property (two backgrounds). Promotion is decided at mount from the chain of types, which can't change without a replacement, so it never toggles in an update.
 - Inherited styling (font, foreground colour, layout direction) is not a wrapper: it is an `Environment` value (U-208) that each leaf reads and sends as its own properties.
 
 ### Platform views
@@ -117,7 +121,7 @@ pub struct PlatformView: Primitive {
 }
 ```
 
-A package wraps it in a composed view (`MapView(region: r)` returns a `PlatformView`), and registers `create`, `set`, `event` and `destroy` functions for `"maps.view"` in its native sources (U-1102). `PlatformValue` is an enum of the ABI's value kinds (`int`, `float`, `bool`, `string`, `color`, `bytes`), so the diff and the encoding stay generic. Property names are interned to ids on first use, so a frame sends integers, not strings.
+A package wraps it in a composed view (`MapView(region: r)` returns a `PlatformView`), and registers the factory's operations for `"maps.view"` in its native sources (U-1102): `create`, `set` (a property), `event` and `destroy`, plus `measure`, as the [platform contract](platform-contract.md) defines them. `PlatformValue` is an enum of the ABI's value kinds (`int`, `float`, `bool`, `string`, `color`, `bytes`), so the diff and the encoding stay generic. Property names are interned to ids on first use, so a frame sends integers, not strings.
 
 Alternatives: letting other modules implement `Primitive` (gives up the exhaustive match, and with it the compiler's check that every backend handles every primitive); an interface with native callbacks per package (every package would hand-write diffing and encoding).
 
@@ -195,7 +199,7 @@ Moves and inserts are emitted from the last child to the first, each placed befo
 | `insert` | child | parent id (0 is the host's root view) | anchor id to insert before; 0 appends |
 | `move` | child | parent id | anchor id, as for `insert` |
 | `set` | id | property id | one value |
-| `frame` | id | 0 | x, y, width, height as `float64`, relative to the parent native view |
+| `frame` | id | 0 | x, y, width, height as `float64`, relative to the nearest native ancestor |
 | `event` | id | event kind | on or off, in `flags` |
 | `command` | id | command id | one value; one-off actions such as focus or scroll to (U-516, U-518) |
 
@@ -226,7 +230,7 @@ typedef struct {
 
 - **Ids** are `uint32`: 24 bits of index into a dense table and 8 bits of generation, bumped each time an index is reused, so an event that arrives late for a destroyed view can't reach the view that took its index. Vex allocates them; backends treat them as opaque keys. Indexes are reused only after the frame that destroyed them is committed.
 - **Writing.** Vex calls one small C function per record (`vxui_set_string(buf, id, .text, s)`): a direct call with no bridge, where the string is read in place and copied into the buffer once. Writing bytes into a Vex `Bytes` and handing it over would save that call but needs float stores into bytes, and puts a per-frame buffer in the collected heap.
-- **Committing.** `vxui_commit(buf)` hands the whole buffer to the backend in one call, at the end of the flush. The headless and iOS backends decode it in C and Objective-C in place. Android receives it in one JNI call as a direct `ByteBuffer` (little-endian on every target) and decodes it in Kotlin, so a frame costs one JNI crossing, not one per operation. The buffer is reset, not freed, so steady frames allocate nothing.
+- **Committing.** `vxui_commit(buf)` hands the whole buffer to the backend in one call, at the end of the flush. The headless and iOS backends decode it in place with the shared C decoder. Android receives it in one JNI call as a direct `ByteBuffer` (little-endian on every target) and decodes it in Kotlin, so a frame costs one JNI crossing, not one per operation. The buffer is reset, not freed, so steady frames allocate nothing.
 - **One table.** Ops, value kinds, native kinds, property ids (with their value kind, the native kinds that take them and whether they affect layout), event kinds and semantic colours live in one file, `runtime/ops.def`, from which a tool writes the C header, the Vex `extern enum`s and the Kotlin constants. Nothing is numbered by hand in three places.
 - **Versioning.** The ABI version is `major << 16 | minor`, written in the buffer header and reported by the backend at start-up. Adding an op, property, kind or value kind is a minor bump; changing a record's layout or a meaning is a major one. The core and the backends ship in one SDK, so the check is a safety net: a different major, or a backend minor below the core's, stops the app at start-up with both versions in the message. A record a backend doesn't know is skipped by its `size` in release builds and stops the program in debug builds. U-108 adds the conformance suite: recorded patch streams replayed against all three backends.
 
@@ -238,18 +242,18 @@ A scratch spike for this design encoded and decoded this format through `extern 
 
 ```
  native callback (target-action, listener)
-   → backend: id and event kind (+ a number or text)
-   → C: vxui_event → the event sink, a Vex closure registered once at start-up
+   → backend: a vxui_event record (+ text)
+   → C: vxui_send_event → the event sink, a Vex closure registered once at start-up
    → Vex: element = table[index], generation checked
    → handler from element's current view, run inside a batch
    → writes mark scopes dirty → one frame request
 ```
 
-- The sink is a plain `fn(int, int, float, string?)` callback: id, kind, a number (slider value, scroll offset) and text (field contents). Main-thread callbacks are the rule (U-107), which plain callbacks require. C keeps the sink for the app's lifetime, so no closure per handler crosses to C and nothing needs `vex_release` per view.
+- The sink is a plain `fn` callback taking the `vxui_event` record defined in the [platform contract](platform-contract.md) (id, kind, phase, location, translation, velocity, value, selection, serial, time) and the text when the event carries one. Main-thread callbacks are the rule (U-107), which plain callbacks require. C keeps the sink for the app's lifetime, so no closure per handler crosses to C and nothing needs `vex_release` per view.
 - The handler always comes from the element's latest view, so a handler that captures new values works without a patch.
 - Writes in the handler are batched: they mark scopes dirty and request one frame. The flush doesn't run inside the handler, so ten writes cost one flush.
 - Events raised by applying a patch (Android's `TextWatcher` firing for a programmatic `setText`) are suppressed by the backend while it applies a buffer.
-- Text input: the field already shows what was typed; the binding write rebuilds with the same text, the diff finds it equal, and nothing is sent back, so the cursor isn't disturbed. A handler that changes the text (upper-casing it) produces one `set`, and the backend keeps the selection where it can.
+- Text input: the element of a text field keeps the text the native field currently shows, updated from each text event before the handler runs, and the diff compares the new view's text with that, not with the previous view's ([event model](events.md)). The binding write rebuilds with the text the field already shows, so nothing is sent back and the cursor isn't disturbed. A handler that changes the text (upper-casing it) produces one `set`, and the backend keeps the selection where it can.
 - An event for an id whose element is gone, or whose generation differs, is dropped.
 
 ## Frame scheduling
@@ -258,10 +262,10 @@ A scratch spike for this design encoded and decoded this format through `extern 
 - **iOS:** the flush runs in a main run loop observer at `beforeWaiting`, ordered before Core Animation's commit, so a change made by an event appears in the same display refresh. **Android:** the flush runs in a `Choreographer` frame callback, before the traversal of that vsync. **Headless:** the view tester's `pump()` runs it (U-217). The hosts call `vex_poll` each run loop turn (U-301, U-401), so async tasks run there too, and their writes request frames the same way.
 - **Flush order:**
   1. Take the dirty queue and sort it by depth: parents before children. An element rebuilt by an ancestor in this flush is no longer dirty and is skipped; an unmounted one is dropped.
-  2. Rebuild and diff each one, writing structure and property records.
+  2. Rebuild and diff each one, queueing `create`, structure and property records in the buffer. Nothing is applied yet.
   3. Apply the queued leaf patches (see Hooks).
-  4. Layout runs on the layout-dirty subtrees and emits `frame` records (U-106). An element is layout-dirty when a property that affects layout changes (the table marks which), or when a child is inserted, moved or destroyed.
-  5. Commit the buffer.
+  4. Layout runs on the layout-dirty subtrees and appends `frame` records (U-106). Text and native controls are measured by description (the kind and its size-affecting properties) through the backend's `measure_text` and `measure_control`, never on live views, so a control created in this frame can be measured before it exists. An element is layout-dirty when a property that affects layout changes (the table marks which), or when a child is inserted, moved or destroyed.
+  5. Commit the buffer: one `vxui_commit` applies the frame's structure, properties and frames together.
   6. Run effects that wait for the commit, such as appear (U-207). Their writes request the next frame.
 - Writing state during `body` or layout stops the program in debug builds (U-219); in release builds the write lands in the next frame.
 
@@ -304,7 +308,7 @@ pub interface Skippable: View {
 
 ## Memory
 
-- **Native views** belong to the backend's id table: an `NSMutableArray` of `UIView` on iOS, a `SparseArray<View>` in Kotlin on Android, a C array on headless. `destroy` removes the view from its parent and drops the table's reference, so UIKit and Android free it at once. Release functions and collection play no part, and no JNI global references are held per view.
+- **Native views** belong to the backend's id table: an `NSMutableArray` of `UIView` on iOS, a plain array of `View?` indexed by the id's index in Kotlin on Android, and a Vex list of nodes in the headless backend. `destroy` removes the view from its parent and drops the table's reference, so UIKit and Android free it at once. Release functions and collection play no part, and no JNI global references are held per view.
 - **Ids** are owned by the element tree, the only place that frees them. Vex never holds a native pointer, so a collection can't free a view that's still on screen, and a view never outlives its element by more than one frame.
 - **Closures** stay in Vex. Native code holds one: the event sink. `PlatformView` factories are C functions.
 - **The collector.** Elements and the id table survive collections and live in the old generation; each frame's garbage is the rebuilt views and their strings, which a minor collection frees cheaply. The patch buffer, the scratch key map, the dirty queue and the subsequence arrays are kept and reused.
@@ -312,7 +316,7 @@ pub interface Skippable: View {
 
 ## Debug support
 
-- `debugTree(root)` prints the element tree: type, key, native id, kind (composed, native, folded or promoted wrapper), rebuild count and the last properties sent. It is the view of the tree the spike's `render` printed; the headless backend separately prints the native tree it built from patches (U-216), and snapshot tests compare that.
+- `debugTree(root)` prints the element tree: type, key, native id, kind (composed, native, folded or promoted wrapper), rebuild count and the last properties sent. It is the view of the tree the spike's `render` printed; the headless printout (U-216) separately shows the native tree built from patches, each line with the native kind, the view type that produced it and the frame (`label (Text) "Buy milk" 16,63 64x20`), and snapshot tests compare that.
 - `VEXUI_TRACE=1` prints each decoded record on every backend through the shared decoder: `set 12 text "Count: 1"`. The same text form is what the conformance suite records.
 - `lastFrame()` returns a `FrameStats`: elements rebuilt and skipped, leaf patches, records per op, buffer bytes, and time spent building, diffing, laying out and committing. Each element keeps its rebuild count. DevTools (U-1008, U-1009) reads both; release builds keep the counters, which cost an increment each.
 
