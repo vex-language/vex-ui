@@ -251,7 +251,7 @@ fn markDirty(element: core.Element) {
 
 /// Asks the host for a frame in which the dirty elements are rebuilt;
 /// requests are idempotent until the frame runs.
-fn requestFrame() {
+internal fn requestFrame() {
     if frameRequested {
         return
     }

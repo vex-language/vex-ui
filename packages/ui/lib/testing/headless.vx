@@ -118,6 +118,14 @@ pub struct HeadlessBackend {
     pub safeRight = 0.0
     /// The window's layout direction.
     pub direction: ui.LayoutDirection = .leftToRight
+    /// The colour scheme reported.
+    pub colorScheme: ui.ColorScheme = .light
+    /// The text scale reported; 1 is the default size.
+    pub textScale = 1.0
+    /// The app phase reported.
+    pub phase: ui.AppPhase = .active
+    /// The locale reported, as a BCP 47 tag.
+    pub locale = "en"
     /// The size of each image asset, by name; an image of an asset not listed
     /// measures zero.
     pub assets: [string: ui.Size] = [:]
@@ -138,26 +146,35 @@ pub struct HeadlessBackend {
     /// its first frame.
     pub fn attach() {
         metrics.assets = assets
-        let env = NativeEnvironment(
-            width: width,
-            height: height,
-            scale: scale,
-            safeTop: safeTop,
-            safeLeft: safeLeft,
-            safeBottom: safeBottom,
-            safeRight: safeRight,
-            textScale: 1,
-            direction: if direction == .rightToLeft { 1 } else { 0 }
-        )
         vxui_headless_attach(
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
             fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
             fn() { requests += 1 },
             fn(kind: int, data: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize { return measureControl(kind, data, len, proposal) },
-            env,
-            "en"
+            environment(),
+            locale
         )
     }
+
+    /// Returns the window and settings in this backend's fields, as the
+    /// platform contract describes them.
+    fn environment() -> NativeEnvironment => NativeEnvironment(
+        width: width,
+        height: height,
+        scale: scale,
+        safeTop: safeTop,
+        safeLeft: safeLeft,
+        safeBottom: safeBottom,
+        safeRight: safeRight,
+        textScale: textScale,
+        colorScheme: if colorScheme == .dark { 1 } else { 0 },
+        direction: if direction == .rightToLeft { 1 } else { 0 },
+        phase: match phase {
+            active => 0
+            inactive => 1
+            background => 2
+        }
+    )
 
     /// Runs a frame if the core asked for one; returns whether it did.
     pub fn pump() -> bool {

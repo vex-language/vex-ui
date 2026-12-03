@@ -1,0 +1,225 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// The colours the platform draws with: light or dark.
+pub enum ColorScheme {
+    light
+    dark
+}
+
+/// Whether the app is in front and taking input, in front but not taking it,
+/// or in the background.
+pub enum AppPhase {
+    active
+    inactive
+    background
+}
+
+/// A value passed down the view tree, with [defaultValue] where no view
+/// above sets it.
+///
+/// A key is identified by the instance, so each one is declared once, as a
+/// top-level `let`.
+pub struct EnvironmentKey<T: Equatable> {
+    /// The value read where no view above sets one.
+    pub let defaultValue: T
+    let id: int = newKeyId()
+}
+
+/// The number of keys made so far.
+var keyCount = 0
+
+/// Returns the id of a new [EnvironmentKey].
+fn newKeyId() -> int {
+    keyCount += 1
+    return keyCount
+}
+
+let colorSchemeKey = EnvironmentKey(ColorScheme.light)
+let localeKey = EnvironmentKey("en")
+internal let layoutDirectionKey = EnvironmentKey(layout.LayoutDirection.leftToRight)
+let textScaleKey = EnvironmentKey(1.0)
+let safeAreaKey = EnvironmentKey(layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+let phaseKey = EnvironmentKey(AppPhase.active)
+internal let fontKey = EnvironmentKey(layout.Font())
+internal let foregroundColorKey = EnvironmentKey<render.Color?>(nil)
+
+/// The values a view reads from the views around it: the window's, as the
+/// platform reports them, and those set by modifiers above it.
+///
+/// Each getter is a read of one value, so a view that calls it in its body
+/// rebuilds when that value changes, and not when another one does.
+pub struct Environment {
+    scope: EnvironmentScope
+
+    /// Returns the environment of the view whose body is running, or the
+    /// window's, with no values set by modifiers, outside a body.
+    pub static fn current() -> Environment => Environment(scope: currentReader?.scope ?? platformValues.scope)
+
+    /// Returns the value of [key] set by the nearest view above, or its
+    /// default.
+    pub fn value<T: Equatable>(key: EnvironmentKey<T>) -> T {
+        var at: EnvironmentScope? = scope
+        while let s = at {
+            if let e = s.entries[key.id], let typed = e as? Entry<T> {
+                typed.readers.record()
+                return typed.value
+            }
+            at = s.parent
+        }
+        return key.defaultValue
+    }
+
+    /// The colour scheme the platform draws with.
+    pub get colorScheme -> ColorScheme => value(colorSchemeKey)
+
+    /// The user's preferred locale, as a BCP 47 tag such as `en-GB`.
+    pub get locale -> string => value(localeKey)
+
+    /// The direction in which leading-to-trailing runs.
+    pub get layoutDirection -> layout.LayoutDirection => value(layoutDirectionKey)
+
+    /// The user's text size, as a factor of the platform's default.
+    pub get textScale -> float => value(textScaleKey)
+
+    /// The window's safe area insets, leading and trailing resolved by the
+    /// window's direction.
+    pub get safeArea -> layout.EdgeInsets => value(safeAreaKey)
+
+    /// Whether the app is active, inactive or in the background.
+    pub get phase -> AppPhase => value(phaseKey)
+
+    /// The font of text.
+    pub get font -> layout.Font => value(fontKey)
+
+    /// The colour of text, or nil for the platform's text colour.
+    pub get foregroundColor -> render.Color? => value(foregroundColorKey)
+}
+
+/// The values set at one place in the view tree, in front of those of the
+/// places above it.
+internal struct EnvironmentScope {
+    /// The scope of the places above, or nil for the window's.
+    parent: EnvironmentScope? = nil
+    /// The values set here, by key id.
+    entries: [int: AnyEntry] = [:]
+}
+
+/// A value in an [EnvironmentScope], with its readers.
+internal interface AnyEntry {}
+
+/// A value of type [T] in an [EnvironmentScope].
+internal struct Entry<T: Equatable>: AnyEntry {
+    internal value: T
+    readers: Readers = Readers()
+
+    /// Replaces the value with [next], rebuilding the readers when it
+    /// differs.
+    fn set(next: T) {
+        if next == value {
+            return
+        }
+        value = next
+        readers.invalidate()
+    }
+}
+
+/// A primitive that sets an environment value for the views below it.
+internal interface Setting {
+    /// Returns the scope of the views below this one, in front of [above].
+    fn makeScope(above: EnvironmentScope) -> EnvironmentScope
+
+    /// Sets this view's value in [scope], which an earlier view at the same
+    /// place made.
+    fn refresh(scope: EnvironmentScope)
+}
+
+/// A view whose subtree reads [value] for [key].
+internal struct EnvironmentSetter<T: Equatable>: core.Primitive, core.Parent, Setting {
+    /// The view the value is set for.
+    internal content: core.View
+    internal key: EnvironmentKey<T>
+    internal value: T
+
+    fn childViews() -> [core.View] => [content]
+
+    fn makeScope(above: EnvironmentScope) -> EnvironmentScope {
+        let s = EnvironmentScope(parent: above)
+        s.entries[key.id] = Entry(value: value)
+        return s
+    }
+
+    // The subtree is updated with this view, every reader below included,
+    // so the readers aren't marked as well.
+    fn refresh(scope: EnvironmentScope) {
+        if let e = scope.entries[key.id], let typed = e as? Entry<T> {
+            typed.value = value
+            return
+        }
+        scope.entries = [:]
+        scope.entries[key.id] = Entry(value: value)
+    }
+}
+
+pub extension core.View {
+    /// Returns this view with [value] for [key] in its environment and that
+    /// of every view below it, unless a nearer one sets another.
+    fn environment<T: Equatable>(key: EnvironmentKey<T>, value: T) -> core.View => EnvironmentSetter(content: self, key: key, value: value)
+}
+
+/// The values the platform reports, in the scope above every other.
+internal struct PlatformValues {
+    colorScheme: Entry<ColorScheme> = Entry(value: .light)
+    locale: Entry<string> = Entry(value: "en")
+    internal layoutDirection: Entry<layout.LayoutDirection> = Entry(value: .leftToRight)
+    textScale: Entry<float> = Entry(value: 1.0)
+    internal safeArea: Entry<layout.EdgeInsets> = Entry(value: layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+    phase: Entry<AppPhase> = Entry(value: .active)
+    /// The window's scope, which holds the entries above.
+    scope: EnvironmentScope = EnvironmentScope()
+
+    init {
+        scope.entries[colorSchemeKey.id] = colorScheme
+        scope.entries[localeKey.id] = locale
+        scope.entries[layoutDirectionKey.id] = layoutDirection
+        scope.entries[textScaleKey.id] = textScale
+        scope.entries[safeAreaKey.id] = safeArea
+        scope.entries[phaseKey.id] = phase
+    }
+
+    /// Takes the values of [env] and [tag], rebuilding the readers of those
+    /// that changed.
+    internal fn report(env: render.NativeEnvironment, tag: string) {
+        let rtl = env.direction == 1
+        colorScheme.set(if env.colorScheme == 1 { .dark } else { .light })
+        locale.set(tag)
+        layoutDirection.set(if rtl { .rightToLeft } else { .leftToRight })
+        textScale.set(env.textScale)
+        safeArea.set(layout.EdgeInsets(
+            top: env.safeTop,
+            leading: if rtl { env.safeRight } else { env.safeLeft },
+            bottom: env.safeBottom,
+            trailing: if rtl { env.safeLeft } else { env.safeRight }
+        ))
+        phase.set(match env.phase {
+            1 => .inactive
+            2 => .background
+            _ => .active
+        })
+    }
+}
+
+/// The values the platform reported last.
+internal let platformValues = PlatformValues()
+
+/// Gives [element] its environment scope: its parent's, or the window's for
+/// the root, behind a new one when its view sets a value.
+internal fn enterScope(element: core.Element) {
+    let above = element.parent?.scope ?? platformValues.scope
+    if let s = element.view as? Setting {
+        element.scope = s.makeScope(above)
+    } else {
+        element.scope = above
+    }
+}

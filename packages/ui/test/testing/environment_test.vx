@@ -1,0 +1,189 @@
+import ".." as ui
+
+/// The number of body runs of each reader below, by name.
+var runs: [string: int] = [:]
+
+/// Counts a body run of [name].
+fn ran(name: string) {
+    runs[name] = (runs[name] ?? 0) + 1
+}
+
+/// A composed view that shows every platform value it reads.
+struct Platform: ui.View {
+    fn body() -> ui.View {
+        let env = ui.Environment.current()
+        let s = env.safeArea
+        return ui.Text("{env.colorScheme} {env.locale} {env.layoutDirection} {env.textScale} {s.top},{s.leading},{s.bottom},{s.trailing} {env.phase}")
+    }
+}
+
+/// A composed view that shows the colour scheme.
+struct Scheme: ui.View {
+    fn body() -> ui.View {
+        ran("scheme")
+        return ui.Text("{ui.Environment.current().colorScheme}")
+    }
+}
+
+/// A composed view that shows the text scale.
+struct Scale: ui.View {
+    fn body() -> ui.View {
+        ran("scale")
+        return ui.Text("{ui.Environment.current().textScale}")
+    }
+}
+
+/// A composed view that reads nothing from the environment.
+struct Plain: ui.View {
+    fn body() -> ui.View {
+        ran("plain")
+        return ui.Text("plain")
+    }
+}
+
+/// A composed view that shows the layout direction.
+struct Direction: ui.View {
+    fn body() -> ui.View => ui.Text("{ui.Environment.current().layoutDirection}")
+}
+
+/// A composed view that shows the app phase.
+struct Phase: ui.View {
+    fn body() -> ui.View {
+        ran("phase")
+        return ui.Text("{ui.Environment.current().phase}")
+    }
+}
+
+/// A theme, the value of an app's own key.
+struct Theme: Equatable {
+    name: string
+}
+
+let themeKey = ui.EnvironmentKey(Theme(name: "plain"))
+let sizeKey = ui.EnvironmentKey(1)
+
+/// A composed view that shows the theme.
+struct Themed: ui.View {
+    fn body() -> ui.View {
+        ran("themed")
+        return ui.Text(ui.Environment.current().value(themeKey).name)
+    }
+}
+
+/// A composed view that sets the theme of its children from [name].
+struct ThemeRoot: ui.View {
+    name: ui.Binding<string>
+
+    fn body() -> ui.View => ui.Column {
+        Themed()
+        Themed().environment(themeKey, value: Theme(name: "inner"))
+    }
+        .environment(themeKey, value: Theme(name: name.value))
+}
+
+/// Returns a headless backend attached to an app showing [root], after
+/// [setUp] has set its fields.
+fn attachedWith(root: ui.View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
+    runs = [:]
+    ui.app(root)
+    let h = HeadlessBackend()
+    setUp(h)
+    h.attach()
+    return h
+}
+
+/// Returns the text of the first label under [n], in tree order, without its
+/// quotes.
+fn label(n: HeadlessNode) -> string {
+    for c in n.children {
+        if let t = c.props["text"] {
+            return t[1..t.len - 1]
+        }
+        let inner = label(c)
+        if inner != "" {
+            return inner
+        }
+    }
+    return ""
+}
+
+/// Returns the texts of the labels under [n], in tree order, without quotes.
+fn labels(n: HeadlessNode) -> [string] {
+    var out: [string] = []
+    for c in n.children {
+        if let t = c.props["text"] {
+            out.push(t[1..t.len - 1])
+        }
+        out = [...out, ...labels(c)]
+    }
+    return out
+}
+
+test "a view reads the values the platform reports" {
+    let h = attachedWith(Platform(), setUp: fn(h) {
+        h.colorScheme = .dark
+        h.locale = "en-GB"
+        h.textScale = 1.5
+        h.safeLeft = 10
+        h.phase = .inactive
+    })
+    expect(label(h.window) == "ColorScheme.dark en-GB LayoutDirection.leftToRight 1.5 47.0,10.0,34.0,0.0 AppPhase.inactive")
+}
+
+test "safe area edges follow the window's direction" {
+    let h = attachedWith(Platform(), setUp: fn(h) {
+        h.direction = .rightToLeft
+        h.safeLeft = 10
+    })
+    expect(label(h.window) == "ColorScheme.light en LayoutDirection.rightToLeft 1.0 47.0,0.0,34.0,10.0 AppPhase.active")
+}
+
+test "outside a body the environment is the window's" {
+    attachedWith(Plain(), setUp: fn(h) { h.colorScheme = .dark })
+    expect(ui.Environment.current().colorScheme == .dark)
+    expect(ui.Environment.current().font == ui.Font())
+    expect(ui.Environment.current().foregroundColor == nil)
+}
+
+test "a key no view sets gives its default" {
+    let h = attachedWith(Themed())
+    expect(label(h.window) == "plain")
+    expect(ui.Environment.current().value(sizeKey) == 1)
+}
+
+test "the nearest value set for a key wins" {
+    let name = ui.State("outer")
+    let h = attachedWith(ThemeRoot(name: name))
+    expect(labels(h.window) == ["outer", "inner"])
+}
+
+test "a changed value reaches the views that read it" {
+    let name = ui.State("outer")
+    let h = attachedWith(ThemeRoot(name: name))
+    let id = h.window.children[0].id
+    name.value = "next"
+    h.pump()
+    expect(labels(h.window) == ["next", "inner"])
+    expect(h.lastFrame == ["set {id} text \"next\"", "frame {id} 179 409 32 20"])
+    expect(!h.pump())
+}
+
+test "keys of the same type are told apart" {
+    let other = ui.EnvironmentKey(Theme(name: "other"))
+    let h = attachedWith(Themed().environment(other, value: Theme(name: "set")))
+    expect(label(h.window) == "plain")
+}
+
+test "a reader inside a direction modifier reads that direction" {
+    let h = attachedWith(ui.Column {
+        Direction()
+        Direction().layoutDirection(.leftToRight)
+    },
+        setUp: fn(h) { h.direction = .rightToLeft })
+    expect(labels(h.window) == ["LayoutDirection.rightToLeft", "LayoutDirection.leftToRight"])
+}
+
+test "a font set outside a rebuilt view still reaches its text" {
+    let h = attachedWith(Plain().font(ui.Font(size: 24)).foregroundColor(.secondary))
+    expect(h.printout().contains("label (Text) \"plain\" color=semantic(2) fontSize=24"))
+}

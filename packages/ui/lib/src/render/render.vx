@@ -153,21 +153,17 @@ internal struct Renderer {
     /// handled them.
     internal private(set) droppedEvents = 0
 
-    /// Returns a renderer for a window described by [env].
-    internal static fn make(env: NativeEnvironment) -> Renderer {
-        let rtl = env.direction == 1
-        let insets = layout.EdgeInsets(
-            top: env.safeTop,
-            leading: if rtl { env.safeRight } else { env.safeLeft },
-            bottom: env.safeBottom,
-            trailing: if rtl { env.safeLeft } else { env.safeRight }
-        )
-        let window = layout.LayoutNode(layout: WindowLayout(insets: insets))
+    /// Returns a renderer for a window described by [env] and [locale], whose
+    /// values the environment takes.
+    internal static fn make(env: NativeEnvironment, locale: string) -> Renderer {
+        let values = reactive.platformValues
+        values.report(env, tag: locale)
+        let window = layout.LayoutNode(layout: WindowLayout(insets: values.safeArea.value))
         let engine = layout.LayoutEngine(
             root: window,
             size: layout.Size(width: env.width, height: env.height),
             scale: env.scale,
-            direction: if rtl { .rightToLeft } else { .leftToRight }
+            direction: values.layoutDirection.value
         )
         let buffer = vxui_buffer_new()
         let measurer = BackendMeasurer()
@@ -296,7 +292,7 @@ internal struct Renderer {
     /// one its native view shows.
     fn point(e: core.Element, sent: Style?) {
         leaf.element = e
-        leaf.style = resolveStyle(e)
+        leaf.style = readStyle(e)
         leaf.sentStyle = sent
     }
 
@@ -384,7 +380,7 @@ internal struct Renderer {
                     promote(a)
                     return
                 }
-            } else if a.view is core.Primitive && !(a.view is Styling) {
+            } else if a.view is core.Primitive && !(a.view is reactive.Setting) {
                 return
             }
             at = a.parent

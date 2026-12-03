@@ -11,22 +11,22 @@ var renderer: render.Renderer? = nil
 /// and frames run whenever the backend calls for them.
 pub fn app(root: View) {
     appRoot = root
-    render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env) })
+    render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env, locale) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
     render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
 }
 
-/// Mounts the root view in a window described by [env] and commits the first
-/// frame, after unmounting the tree of an earlier window.
-fn attach(env: render.NativeEnvironment) {
+/// Mounts the root view in a window described by [env] and [locale] and
+/// commits the first frame, after unmounting the tree of an earlier window.
+fn attach(env: render.NativeEnvironment, locale: string) {
     guard let root = appRoot else {
         return
     }
     renderer?.unmount()
     reactive.dirtyElements = []
     reactive.frameRequested = false
-    let r = render.Renderer.make(env)
+    let r = render.Renderer.make(env, locale: locale)
     renderer = r
     r.mount(root)
 }

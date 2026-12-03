@@ -1,14 +1,6 @@
 import "../core"
 import "../layout"
-
-/// A primitive that sets the inherited styling of the views below it, unless
-/// a nearer one sets the same value.
-internal interface Styling {
-    /// The font set, or nil to keep the inherited one.
-    get font -> layout.Font?
-    /// The foreground colour set, or nil to keep the inherited one.
-    get color -> Color?
-}
+import "../reactive"
 
 /// The inherited styling a leaf shows: its font and foreground colour.
 internal struct Style: Equatable {
@@ -39,20 +31,15 @@ internal interface Paint: core.Parent {
 internal fn takes(kind: NativeKind, event: EventKind) -> bool =>
     (vxui_event_kinds(event.rawValue) & (1 << kind.rawValue)) != 0
 
-/// Returns the style [e] inherits from the styling modifiers above it, the
-/// nearest of them winning for each value.
-fn resolveStyle(e: core.Element) -> Style {
-    var font: layout.Font? = nil
-    var color: Color? = nil
-    var at = e.parent
-    while let a = at {
-        if let s = a.view as? Styling {
-            font = font ?? s.font
-            color = color ?? s.color
-        }
-        at = a.parent
+/// Returns the style [e], a native primitive's element, shows now, reading
+/// it with [e] as the reader.
+fn readStyle(e: core.Element) -> Style {
+    var style = Style()
+    reactive.reading(e) {
+        let env = reactive.Environment.current()
+        style = Style(font: env.font, color: env.foregroundColor)
     }
-    return Style(font: font ?? layout.Font(), color: color)
+    return style
 }
 
 /// Appends to [Leaf.out] the font size and colour of [leaf] that differ from
@@ -97,7 +84,7 @@ fn foldTarget(w: core.Element) -> core.Element? {
             if foldTarget(next) == nil {
                 return if p.folds(.container, next.view) { next } else { nil }
             }
-        } else if next.view is core.Primitive && !(next.view is Styling) {
+        } else if next.view is core.Primitive && !(next.view is reactive.Setting) {
             return nil
         }
         c = next
@@ -119,7 +106,7 @@ fn foldedInto(host: core.Element) -> [core.Element] {
                 break
             }
             out.push(a)
-        } else if a.view is core.Primitive && !(a.view is Styling) {
+        } else if a.view is core.Primitive && !(a.view is reactive.Setting) {
             break
         }
         at = a.parent
