@@ -226,6 +226,46 @@ fn main() {
 
 `app(root)` mounts the root view as the root element and hands control to the platform's run loop (U-209). The root is a view like any other; its state works the same way.
 
+### App configuration
+
+Status: proposed (2026-12-03), U-209. The names below need approval.
+
+```swift
+fn main() {
+    app(TodoApp(), config: AppConfig(onError: fn(error, source) {
+        crashes.record(error.message, where: source.view)
+    }))
+}
+```
+
+- `app(root: View, config: AppConfig = AppConfig())`. Settings that apply to the whole app and are given once go in `AppConfig`, a struct of fields with defaults, so a new setting is a new field and never a new parameter of `app`. Calling `app` again replaces both.
+- `AppConfig.onError: (fn(Error, ErrorSource))?` receives uncaught errors from actions, effects and tasks ([error handling](errors.md)).
+
+Alternatives:
+
+| Option | Why not chosen |
+|---|---|
+| Parameters of `app` (`app(root, onError: ...)`) | Every new setting widens the entry point, and a configuration can't be built or tested apart from it. |
+| A builder (`App(root).onError(...).run()`) | Two ways to start an app; a struct with defaults already reads as one call. |
+
+### App phase
+
+```swift
+struct Editor: View {
+    draft = State("")
+
+    fn body() -> View => TextField("Notes", text: draft)
+        .onPhaseChange { phase in
+            if phase == .background { drafts.save(draft.value) }
+        }
+}
+```
+
+- `enum AppPhase { active, inactive, background }`: in front and taking input; in front but not taking input (a system alert, the app switcher); not visible, and possibly suspended soon.
+- The backend reports the phase in every environment it sends ([platform contract](platform-contract.md)): `0` active, `1` inactive, `2` background. The phase in `vxui_attach` is the starting one and calls no handler; each `vxui_environment_changed` whose phase differs from the last one calls the handlers.
+- `.onPhaseChange(action: fn(AppPhase) throws)` is an effect: its view registers when it appears and leaves when it disappears, and each change calls the handlers of the views shown, in the order they appeared, with the new phase. Writes request a frame like an event's.
+- Reading the phase in `body`, so a view updates when it changes, belongs to the environment (U-208): the proposal is a `phase` value read from the environment next to the colour scheme and the rest, and `.onPhaseChange` stays as the way to run work on a change. Until it lands the phase lives in one internal hook, `phaseChanged(phase)` in core, which the environment calls when it takes over the platform environment; the two must agree before either is approved.
+
 ## Testing the model
 
 The headless backend (U-216) prints the native tree, each line with the native kind, the view type that produced it, its properties and its frame (`label (Text) "Buy milk" 16,63 64x20`), and `debugTree` (U-105) prints the element tree with types and keys, so view tests can check what was mounted, updated and unmounted after an update. The spike's tests are the first cases: a counter that keeps its count when its parent rebuilds, keyed rows whose state follows a reorder, and a single dirty element rebuilding without its siblings.

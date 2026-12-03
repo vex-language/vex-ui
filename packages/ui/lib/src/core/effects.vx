@@ -29,20 +29,20 @@ internal interface Effect: Primitive, Parent {
 /// A view that runs [action] when it appears.
 struct AppearEffect: Effect {
     content: View
-    action: fn()
+    action: fn() throws
 
     fn appear(element: Element) {
-        action()
+        try action() catch e { report(e, .appear(view: ownerName(element))) }
     }
 }
 
 /// A view that runs [action] when it disappears.
 struct DisappearEffect: Effect {
     content: View
-    action: fn()
+    action: fn() throws
 
     fn disappear(element: Element) {
-        action()
+        try action() catch e { report(e, .disappear(view: ownerName(element))) }
     }
 }
 
@@ -52,10 +52,10 @@ struct DisappearEffect: Effect {
 struct TaskEffect: Effect {
     content: View
     id: AnyHashable?
-    action: async fn()
+    action: async fn() throws
 
     fn appear(element: Element) {
-        element.start(action)
+        element.start(action, source: .task(view: ownerName(element)))
     }
 
     fn changed(old: View) -> bool {
@@ -67,7 +67,7 @@ struct TaskEffect: Effect {
 
     fn change(old: View, element: Element) {
         element.cancelTasks()
-        element.start(action)
+        element.start(action, source: .task(view: ownerName(element)))
     }
 }
 
@@ -77,11 +77,11 @@ struct ChangeEffect<T: Equatable>: Effect {
     content: View
     value: T
     initial: bool
-    action: fn(T, T)
+    action: fn(T, T) throws
 
     fn appear(element: Element) {
         if initial {
-            action(value, value)
+            try action(value, value) catch e { report(e, .change(view: ownerName(element))) }
         }
     }
 
@@ -94,7 +94,7 @@ struct ChangeEffect<T: Equatable>: Effect {
 
     fn change(old: View, element: Element) {
         if let o = old as? ChangeEffect<T> {
-            action(o.value, value)
+            try action(o.value, value) catch e { report(e, .change(view: ownerName(element))) }
         }
     }
 }
@@ -102,11 +102,11 @@ struct ChangeEffect<T: Equatable>: Effect {
 pub extension View {
     /// Returns this view running [action] after the frame in which it first
     /// appears is on screen.
-    fn onAppear(action: fn()) -> View => AppearEffect(content: self, action: action)
+    fn onAppear(action: fn() throws) -> View => AppearEffect(content: self, action: action)
 
     /// Returns this view running [action] after the frame in which it is
     /// removed, if it had appeared.
-    fn onDisappear(action: fn()) -> View => DisappearEffect(content: self, action: action)
+    fn onDisappear(action: fn() throws) -> View => DisappearEffect(content: self, action: action)
 
     /// Returns this view starting [action] as a task when it appears and
     /// cancelling the task when it disappears; after each frame in which [id]
@@ -115,14 +115,14 @@ pub extension View {
     ///
     /// Cancelling stops the task at its next `await` and runs its `defer`
     /// blocks; work that never waits runs to its end.
-    fn task(id: AnyHashable? = nil, action: async fn()) -> View => TaskEffect(content: self, id: id, action: action)
+    fn task(id: AnyHashable? = nil, action: async fn() throws) -> View => TaskEffect(content: self, id: id, action: action)
 
     /// Returns this view calling [action] with the old and the new value
     /// after each frame in which [of] changed, compared with `==`.
     ///
     /// It isn't called when the view appears, unless [initial] is true; then
     /// it is called once with the first value as both.
-    fn onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T)) -> View =>
+    fn onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T) throws) -> View =>
         ChangeEffect(content: self, value: of, initial: initial, action: action)
 }
 

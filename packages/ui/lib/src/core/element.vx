@@ -57,8 +57,15 @@ internal struct Element {
 
     /// Runs [action] at once and, when it waits, keeps its task until it
     /// finishes or the element is unmounted.
-    internal fn start(action: async fn()) {
-        let task = action()
+    ///
+    /// An error it throws goes to [report] with [source], or as an action of
+    /// the element's view when [source] is nil.
+    internal fn start(action: async fn() throws, source: ErrorSource? = nil) {
+        let from = source ?? .action(view: ownerName(self))
+        let run = async fn() {
+            try await action() catch e { report(e, from) }
+        }
+        let task = run()
         if task.isDone {
             return
         }
