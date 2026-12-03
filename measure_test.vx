@@ -1,0 +1,109 @@
+import "vex:math"
+
+/// Returns a cache over the headless fixed metrics.
+fn headless(scale: float = 1) -> TextCache => TextCache(measurer: FixedMetrics(), scale: scale)
+
+/// Returns a native text leaf measured through [cache].
+fn label(text: string, cache: TextCache, size: float = 16) -> LayoutNode =>
+    LayoutNode(layout: TextLayout(text: text, font: Font(size: size), cache: cache), hasNativeView: true)
+
+test "fixed metrics: half the font size per character, lines 1.25 times the font size" {
+    let m = FixedMetrics().text(TextRequest(text: "Buy milk"))
+    expect(m.size == Size(width: 64, height: 20))
+    expect(m.firstBaseline == 16.0)
+    expect(m.lastBaseline == 16.0)
+    expect(m.lineCount == 1)
+}
+
+test "fixed metrics break lines at spaces" {
+    let fm = FixedMetrics()
+    let wrapped = fm.text(TextRequest(text: "Buy milk and eggs", width: 70))
+    expect(wrapped.lineCount == 2)
+    expect(wrapped.size == Size(width: 64, height: 40))
+    expect(wrapped.lastBaseline == 36.0)
+    let narrowest = fm.text(TextRequest(text: "Buy milk and eggs", width: 0))
+    expect(narrowest.lineCount == 4)
+    expect(narrowest.size.width == 32.0, "the widest word")
+    let paragraphs = fm.text(TextRequest(text: "one\ntwo words"))
+    expect(paragraphs.lineCount == 2)
+    expect(paragraphs.size.width == 72.0)
+}
+
+test "fixed metrics honour a line limit" {
+    let m = FixedMetrics().text(TextRequest(text: "Buy milk and eggs", lineLimit: 2, width: 40))
+    expect(m.lineCount == 2)
+    expect(m.size == Size(width: 40, height: 40))
+}
+
+test "the text cache answers a repeated request without measuring" {
+    let cache = headless()
+    cache.measure(TextRequest(text: "Buy milk"))
+    cache.measure(TextRequest(text: "Buy milk"))
+    expect(cache.misses == 1)
+    cache.measure(TextRequest(text: "Buy milk", width: 300))
+    cache.measure(TextRequest(text: "Buy milk", width: 64))
+    expect(cache.misses == 1, "a width at or above the ideal returns the ideal")
+    cache.measure(TextRequest(text: "Buy milk", width: 40))
+    expect(cache.misses == 2)
+}
+
+test "the text cache drops the least recently used entry" {
+    let cache = TextCache(measurer: FixedMetrics(), capacity: 2)
+    cache.measure(TextRequest(text: "a"))
+    cache.measure(TextRequest(text: "b"))
+    cache.measure(TextRequest(text: "a"))
+    cache.measure(TextRequest(text: "c"))
+    cache.measure(TextRequest(text: "a"))
+    expect(cache.misses == 3)
+    cache.measure(TextRequest(text: "b"))
+    expect(cache.misses == 4)
+    cache.clear()
+    cache.measure(TextRequest(text: "a"))
+    expect(cache.misses == 5)
+}
+
+test "text answers are rounded up to the pixel grid" {
+    let m = headless(scale: 2).measure(TextRequest(text: "abc", font: Font(size: 15)))
+    expect(m.size == Size(width: 22.5, height: 19))
+    let one = headless().measure(TextRequest(text: "abc", font: Font(size: 15)))
+    expect(one.size == Size(width: 23, height: 19))
+}
+
+test "headless text gives whole-number frames, left to right and right to left" {
+    for (direction, xs) in [(LayoutDirection.leftToRight, [16.0, 16.0]), (.rightToLeft, [310.0, 278.0])] {
+        let cache = headless()
+        let title = label("Buy milk", cache: cache)
+        let due = label("Due tomorrow", cache: cache)
+        let column = LayoutNode(layout: Column(spacing: 8, alignment: .leading)) {
+            title
+            due
+        }
+        let root = LayoutNode(layout: Stack()) {
+            column.padding(16).fill(alignment: .topLeading)
+        }
+        let engine = LayoutEngine(root: root, size: Size(width: 390, height: 797), direction: direction)
+        engine.layout()
+        expect(title.hostFrame == Rect.make(x: xs[0], y: 16, width: 64, height: 20))
+        expect(due.hostFrame == Rect.make(x: xs[1], y: 44, width: 96, height: 20))
+    }
+}
+
+test "text in a narrow row wraps and stays on whole numbers" {
+    let cache = headless()
+    let title = label("Pick up the dry cleaning", cache: cache)
+    let date = label("Tomorrow", cache: cache)
+    let row = LayoutNode(layout: Row(spacing: 12, alignment: .firstBaseline)) {
+        title.flex()
+        date.layoutPriority(1)
+    }
+    laidOut(topLeading(row), width: 200, height: 400)
+    expect(date.windowFrame.size == Size(width: 64, height: 20))
+    expect(title.windowFrame.size.width == 120.0, "wrapped text hugs its lines")
+    expect(title.windowFrame.size.height == 40.0)
+    for f in [title.windowFrame, date.windowFrame] {
+        for v in [f.origin.x, f.origin.y, f.size.width, f.size.height] {
+            expect(v == math.floor(v), "{v} is a whole number")
+        }
+    }
+    expect(date.windowFrame.origin.y == 0.0, "first baselines line up")
+}
