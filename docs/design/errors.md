@@ -1,0 +1,81 @@
+# Error handling
+
+Status: proposed (2026-12-03). U-111.
+
+What happens when something goes wrong in an app: an error the app throws, a mistake in how it uses the framework, and a runtime error that stops the program. Each kind is reported where the developer will see it, with the `.vx` line, and release builds behave predictably for users.
+
+## Three kinds of error
+
+| Kind | Examples | Can the app go on? |
+|---|---|---|
+| **Thrown errors** | A request fails, a file is missing, JSON doesn't parse | Yes: they are values the app handles |
+| **Misuse of the framework** | Duplicate keys, state written during `body`, an update loop, a `PlatformView` that returns no view | In release builds, usually; in debug builds, it stops with a clear message |
+| **Runtime errors** | An index out of range, division by zero, a failed `assert`, `panic` | No: the language stops the program |
+
+## Thrown errors
+
+Vex errors are values passed up with `try`. `body` can't throw (view model), so every error starts in an action or an effect:
+
+```swift
+struct Profile: View {
+    user = State<Loadable<User>>(.loading)
+
+    fn body() -> View => match user.value {
+        loading => ProgressView()
+        loaded(u) => UserCard(user: u)
+        failed(message) => ErrorMessage(message) { reload() }
+    }
+}
+```
+
+- An action or effect may be `throws` or `async fn() throws`. An error it doesn't catch reaches the framework.
+- An uncaught error from an action or effect is reported, not fatal: in debug builds it is printed with its trace and shown in DevTools (U-1008); in every build it goes to the app's error handler, if it has set one, and the app goes on.
+- The app's error handler is set once at start-up, in the app configuration (U-209): `onError: fn(Error, ErrorSource)`, called with the error and its source, which says which view and which action or effect raised it. This is where an app sends errors to its crash reporting.
+- The framework never shows an error UI of its own for a thrown error in release builds: what the user sees is the app's choice, made through state.
+
+## Misuse of the framework
+
+Wrong use that the compiler can't catch is checked at run time:
+
+| Check | Debug build | Release build |
+|---|---|---|
+| Duplicate keys among siblings | Stops, naming both views and their lines | Keeps the first, drops the rest, reports once to the error handler |
+| State written during `body` | Stops, naming the view and the state | Applies the write in the next frame |
+| An element scheduled more than 30 frames in a row without settling | Stops, naming the element and the states that keep changing | Same: an endless update loop would freeze the app |
+| A same-typed sibling with state appears or disappears without a key | Warning in the log and DevTools | Nothing |
+| `PlatformView` factory returns no view, or a layout returns a negative size | Stops, naming the view | Draws nothing in its place, reports to the error handler |
+| A patch operation the backend can't apply (a framework bug) | Stops, with the operation and the element | Stops: the native tree no longer matches the element tree |
+
+- "Stops" in debug builds means a runtime error with a message that names the view by its type and the `.vx` line where it was created, followed by the stack trace the language prints, so it goes through the same path as runtime errors (below).
+- Messages say what to change, in the style of the compiler's: `duplicate key 42 in ForEach at tasks.vx:18; keys must be unique among siblings, such as task.id`.
+- Each check exists only when it costs nothing in release builds or prevents corruption. The list grows with the framework; every new check is added to this table.
+
+## Runtime errors
+
+A runtime error stops the program: the language prints the message and the stack trace, and exits with code 1. Vex has no way to catch one and go on, and the framework doesn't try: after an index out of range in `body`, the element tree is half-built, so continuing would show a screen that doesn't match the app's state.
+
+What the framework does around it:
+
+- **During development** (`vex run` on a device or simulator, U-1004), the device's output is streamed to the terminal, so the message and trace appear where the developer ran the command, with `.vx` lines. The command then offers to restart the app. With hot reload (U-1005), fixing the code and reloading restarts it.
+- **In debug builds on the device**, a native error screen replaces the app's window for the moment before it exits, showing the message, the first lines of the trace and the view whose `body` or action was running, so a developer testing away from the terminal sees what happened. This uses the runtime's fatal error hook (V-517).
+- **In release builds**, the program exits as any crashed app does. The message, trace and the current view are written where crash reporting can collect them (U-1011), through the same hook.
+
+## Where errors are reported
+
+| Build | Thrown, uncaught | Misuse | Runtime error |
+|---|---|---|---|
+| `vex run` (debug) | Terminal and DevTools, then the app's handler | Stops with the misuse message | Terminal, then the device's error screen |
+| Debug build on a device | Device log and DevTools, then the app's handler | Stops with the misuse message | Device's error screen |
+| Release | The app's handler | Recovered where possible, reported to the handler | Crash report |
+| View tests | Fails the test with the error and the view | Fails the test with the misuse message | Fails the test (the runner reports the runtime error) |
+
+## Language features used
+
+- `throws`, typed errors with `throws(E)`, `try`, `try?` and `catch`.
+- Enums with values for loading states; `match` in `body`.
+- Runtime errors with stack traces in debug builds, `assert` and `panic`.
+
+## Language features missing
+
+- **A hook before a runtime error exits: V-517.** `os.onFatalError { e in ... }` is called once, on the failing thread, with a `FatalError` holding the message, the failing `.vx` file and line, and the stack frames; the program then exits whatever the hook does. The framework registers it in `app(...)`, keeps the current view and action in a variable it updates as it runs bodies and handlers, and reads that variable in the hook to show the debug error screen or write the crash record. Isolates don't share memory, so the hook sees the breadcrumb only for errors on the main isolate; a fatal error in a worker isolate is recorded as coming from that worker, with the task that started it but no view.
+- **Release traces: V-518.** Plain builds record return addresses at a fatal error; `vex build --symbols` writes a `.vxsym` map and `vex symbolize` turns addresses back into `.vx` lines. The framework's release build keeps the `.vxsym` file and its crash reporting uploads it (U-1011), as for any native app's symbols.
