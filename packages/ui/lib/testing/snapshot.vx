@@ -13,9 +13,11 @@ extension ViewTester {
     /// writes the snapshots of the tests it runs; until then a snapshot
     /// missing from the file fails.
     pub fn expectSnapshot(name: string? = nil) {
-        let key = snapshotKey(run.testName, name: name)
+        guard let key = snapshotKey(run.testName, name: name) else {
+            panic("expectSnapshot: a snapshot's test name and name can't hold a line break: {run.testName.replace("\n", "\\n")}")
+        }
         let path = snapshotPath(run.testFile)
-        let actual = printout()
+        let actual = lf(printout())
         var text = ""
         if fs.exists(path) {
             text = (try? fs.read(path)) ?? ""
@@ -49,9 +51,10 @@ struct SnapshotFile {
     /// Returns the snapshots stored in [text].
     static fn parse(text: string) -> SnapshotFile {
         let file = SnapshotFile()
+        let normal = lf(text)
         var key: string? = nil
         var lines: [string] = []
-        for line in text.lines() {
+        for line in normal.lines() {
             if line.startsWith(marker) {
                 if let k = key {
                     file.put(k, trimmed(lines))
@@ -103,13 +106,19 @@ fn trimmed(lines: [string]) -> string {
 }
 
 /// Returns the key of a snapshot of the test [test], named [name] when it
-/// is one of several.
-fn snapshotKey(test: string, name: string?) -> string {
-    if let name {
-        return "{test}: {name}"
+/// is one of several, or nil when either holds a line break, which could
+/// forge a section of the file.
+fn snapshotKey(test: string, name: string?) -> string? {
+    let key = if let name { "{test}: {name}" } else { test }
+    if key.contains("\n") || key.contains("\r") {
+        return nil
     }
-    return test
+    return key
 }
+
+/// Returns [s] with its line endings as `\n`, so files checked out with
+/// `\r\n` compare the same.
+fn lf(s: string) -> string => s.replace("\r\n", "\n")
 
 /// Returns the path of the snapshot file of the test file [testFile]: the
 /// same path with `.snap` in place of `.vx`.
@@ -123,11 +132,11 @@ fn snapshotPath(testFile: string) -> string {
 /// Returns a message showing where [actual] differs from [expected], the
 /// snapshot [key] of [path], or nil when they match.
 fn snapshotDiff(key: string, path: string, expected: string, actual: string) -> string? {
-    if expected == actual {
+    if lf(expected) == lf(actual) {
         return nil
     }
-    let want = expected.lines()
-    let got = actual.lines()
+    let want = lf(expected).lines()
+    let got = lf(actual).lines()
     var i = 0
     while i < want.len && i < got.len && want[i] == got[i] {
         i += 1

@@ -48,3 +48,16 @@ test "the tree matches its stored snapshot" {
     tester.tap(tester.find(testId: "wave"))
     tester.expectSnapshot("after a tap")
 }
+
+test "a name with a line break is refused, so it can't forge a section" {
+    expect(snapshotKey("adds\n=== other", name: nil) == nil)
+    expect(snapshotKey("adds one", name: "after\n=== other") == nil)
+    expect(snapshotKey("adds one", name: "after\r") == nil)
+}
+
+test "line endings of a checked-out snapshot file don't matter" {
+    let file = SnapshotFile.parse("=== first\r\nwindow 1\r\n  label\r\n\r\n")
+    expect(file.keys == ["first"])
+    expect(file.get("first") == "window 1\n  label")
+    expect(snapshotDiff("k", path: "p.snap", expected: "a\r\nb", actual: "a\nb") == nil)
+}
