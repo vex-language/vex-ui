@@ -253,11 +253,10 @@ background = "#FFFFFF"       # Android's adaptive icon layer
 background = "#FFFFFF"
 
 [app.ios]
-minimum = "16.0"
+minimum = "18.0"             # optional; never below the framework's floor
 
 [app.android]
-minimum = 26                 # oldest API level
-target = 35                  # API level tested against
+minimum = 29                 # optional; never below the framework's floor
 
 [app.usage]                  # only for permissions the app asks for
 camera = "Todo scans documents into tasks."
@@ -312,7 +311,7 @@ What has to be installed:
 | Android phone | `adb devices -l` | | the same | the same |
 
 - A device's id is the tool's own: a simulator or phone UDID, an adb serial, or an emulator's virtual device name while it is off. Ids are stable, so editors and scripts keep them.
-- Running on a physical iPhone needs iOS 17 or later, which `devicectl` requires; apps still install on iOS 16 from TestFlight and the App Store.
+- Running on a physical iPhone uses `devicectl`; the framework's iOS minimum ([platform versions](platform-versions.md)) is above what it needs.
 - `vex logs` and `vex run` show the app's own output and the platform's messages about it (crashes, permission refusals), not the whole system log.
 - Editor plugins (U-1012, V-513) list devices with `vex devices --json --watch` and run with `vex run --machine --device <id>`; no plugin calls `simctl` or `adb` itself.
 
