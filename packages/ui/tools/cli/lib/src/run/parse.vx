@@ -1,0 +1,107 @@
+/// Running an app on a device and reporting what it does.
+import "vex:regex"
+
+/// A compile error found in a build's output.
+pub struct Diagnostic {
+    /// What is wrong.
+    pub let message: string
+    /// The file, absolute when the folder it is relative to is known.
+    pub let file: string
+    /// The line, from 1.
+    pub let line: int
+    /// The column, from 1.
+    pub let column: int
+}
+
+/// Returns the compiled [source], which is known to be valid.
+fn pattern(source: string) -> regex.Regex => try regex.compile(source) catch e {
+    panic(e.message)
+}
+
+let clangError = pattern(r"^(.+?):(\d+):(\d+): (?:fatal )?error: (.*)$")
+let vexError = pattern(r"^[Ee]rror: (.*)$")
+let vexWhere = pattern(r"^\s*--> (.+):(\d+):(\d+)\s*$")
+
+/// Reads compile errors from a build's output, line by line: the
+/// compiler's `error:` line followed by its ` --> file:line:column` line, and
+/// clang's `file:line:column: error:` lines.
+pub struct ErrorReader {
+    /// The folder relative paths are resolved against.
+    let dir: string
+    pending: string? = nil
+
+    /// Returns the error that [line] completes, or nil.
+    pub fn feed(line: string) -> Diagnostic? {
+        if let m = vexError.find(line) {
+            pending = m.groups[0] ?? ""
+            return nil
+        }
+        if let message = pending, let m = vexWhere.find(line) {
+            pending = nil
+            return Diagnostic(message: message, file: resolve(m.groups[0] ?? ""), line: int(m.groups[1] ?? ""), column: int(m.groups[2] ?? ""))
+        }
+        if let m = clangError.find(line) {
+            pending = nil
+            return Diagnostic(message: m.groups[3] ?? "", file: resolve(m.groups[0] ?? ""), line: int(m.groups[1] ?? ""), column: int(m.groups[2] ?? ""))
+        }
+        return nil
+    }
+
+    /// Returns [path] made absolute against [dir].
+    fn resolve(path: string) -> string => if path.startsWith("/") { path } else { "{dir}/{path}" }
+}
+
+/// Returns the pid of the app [appId] in the output of `launchctl list` on
+/// a simulator, or nil while it isn't running.
+pub fn appPid(launchctl: string, appId: string) -> int? {
+    for line in launchctl.lines() {
+        let cols = line.split("\t")
+        if cols.len >= 3 && cols[2].startsWith("UIKitApplication:{appId}[") {
+            return int.parse(cols[0])
+        }
+    }
+    return nil
+}
+
+/// The names of the signals an app can end with, by number on Apple systems.
+let signalNames: [int: string] = [
+    1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP", 6: "SIGABRT",
+    8: "SIGFPE", 9: "SIGKILL", 10: "SIGBUS", 11: "SIGSEGV", 13: "SIGPIPE", 15: "SIGTERM",
+]
+
+/// Returns the name of signal [n], such as `SIGTERM`.
+pub fn signalName(n: int) -> string => signalNames[n] ?? "SIG{n}"
+
+/// How an app ended: its exit code or the signal that stopped it.
+pub struct Ending {
+    /// The exit code, when it exited.
+    pub let code: int? = nil
+    /// The signal's name, when a signal stopped it.
+    pub let signal: string? = nil
+}
+
+/// Returns how an app ended from a wait status, as `waitpid` gives it.
+pub fn decodeWaitStatus(status: int) -> Ending {
+    let sig = status & 0x7f
+    if sig == 0 {
+        return Ending(code: (status >> 8) & 0xff)
+    }
+    return Ending(signal: signalName(sig))
+}
+
+let termination = pattern(r"termination reported by launchd \((-?\d+), (-?\d+), (-?\d+)\)")
+
+/// Returns how the process [pid] ended from a simulator's log, where
+/// runningboardd records the wait status launchd reported, or nil.
+pub fn parseTermination(log: string, pid: int) -> Ending? {
+    var found: Ending? = nil
+    for line in log.lines() {
+        if !line.contains(":{pid}]") {
+            continue
+        }
+        if let m = termination.find(line) {
+            found = decodeWaitStatus(int(m.groups[2] ?? ""))
+        }
+    }
+    return found
+}
