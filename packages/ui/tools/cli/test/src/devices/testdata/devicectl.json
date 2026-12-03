@@ -1,0 +1,82 @@
+{
+  "info" : {
+    "commandType" : "devicectl.list.devices",
+    "jsonVersion" : 3,
+    "outcome" : "success",
+    "version" : "518.27"
+  },
+  "result" : {
+    "devices" : [
+      {
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "pairingState" : "paired",
+          "tunnelState" : "unavailable"
+        },
+        "deviceProperties" : {
+          "developerModeStatus" : "enabled",
+          "name" : "iPhone ",
+          "osVersionNumber" : "18.7.9"
+        },
+        "hardwareProperties" : {
+          "deviceType" : "iPhone",
+          "marketingName" : "iPhone XR",
+          "platform" : "iOS",
+          "productType" : "iPhone11,8",
+          "reality" : "physical",
+          "udid" : "00008020-001378E81E3B002E"
+        },
+        "identifier" : "CEEDEC93-BF23-5A31-A9A5-D1E5EA236742"
+      },
+      {
+        "connectionProperties" : {
+          "pairingState" : "paired",
+          "tunnelState" : "connected"
+        },
+        "deviceProperties" : {
+          "developerModeStatus" : "enabled",
+          "name" : "Ann's iPad",
+          "osVersionNumber" : "26.1"
+        },
+        "hardwareProperties" : {
+          "platform" : "iOS",
+          "reality" : "physical",
+          "udid" : "00008103-000A1B2C3D4E5F60"
+        },
+        "identifier" : "4F1B4C2A-1111-4222-8333-444455556666"
+      },
+      {
+        "connectionProperties" : {
+          "pairingState" : "unpaired",
+          "tunnelState" : "disconnected"
+        },
+        "deviceProperties" : {
+          "name" : "Test phone",
+          "osVersionNumber" : "26.0"
+        },
+        "hardwareProperties" : {
+          "platform" : "iOS",
+          "reality" : "physical",
+          "udid" : "00008110-0011223344556677"
+        },
+        "identifier" : "5A2C5D3B-7777-4888-9999-AAAABBBBCCCC"
+      },
+      {
+        "connectionProperties" : {
+          "pairingState" : "paired",
+          "tunnelState" : "disconnected"
+        },
+        "deviceProperties" : {
+          "name" : "Watch",
+          "osVersionNumber" : "26.0"
+        },
+        "hardwareProperties" : {
+          "platform" : "watchOS",
+          "reality" : "physical",
+          "udid" : "00008301-0000000000000001"
+        },
+        "identifier" : "6B3D6E4C-DDDD-4EEE-AFFF-000011112222"
+      }
+    ]
+  }
+}

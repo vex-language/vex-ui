@@ -1,0 +1,123 @@
+import "vex:fs"
+import "vex:json"
+import "vex:os"
+import "vex:process"
+import "vex:time"
+
+/// Returns the platform and version of a simulator runtime identifier such
+/// as `com.apple.CoreSimulator.SimRuntime.iOS-26-4`: `("iOS", "26.4")`.
+fn runtimeVersion(runtime: string) -> (string, string) {
+    let last = runtime.split(".").last ?? runtime
+    let parts = last.split("-")
+    return (parts[0], parts.slice(1, parts.len).join("."))
+}
+
+/// Returns the iOS simulators in the output of `simctl list devices -j`.
+pub fn parseSimulators(text: string) throws -> [Device] {
+    let doc = try json.parse(text)
+    var out: [Device] = []
+    guard let runtimes = doc.get("devices")?.asObject else {
+        return out
+    }
+    for runtime, list in runtimes {
+        let (system, version) = runtimeVersion(runtime)
+        if system != "iOS" {
+            continue
+        }
+        for d in list.asList ?? [] {
+            let available = d.get("isAvailable")?.asBool ?? false
+            var state = if d.get("state")?.asString == "Booted" { "booted" } else { "shutdown" }
+            var reason: string? = nil
+            if !available {
+                state = "unavailable"
+                reason = d.get("availabilityError")?.asString ?? "the simulator is unavailable"
+            }
+            out.push(Device(
+                id: d.get("udid")?.asString ?? "",
+                name: d.get("name")?.asString ?? "",
+                platform: "ios",
+                kind: "simulator",
+                state: state,
+                osVersion: version,
+                runtime: runtime,
+                reason: reason,
+            ))
+        }
+    }
+    return out
+}
+
+/// Returns the iPhones and iPads in the JSON `devicectl list devices` writes.
+pub fn parsePhones(text: string) throws -> [Device] {
+    let doc = try json.parse(text)
+    var out: [Device] = []
+    for d in doc.get("result")?.get("devices")?.asList ?? [] {
+        let hw = d.get("hardwareProperties")
+        let props = d.get("deviceProperties")
+        let conn = d.get("connectionProperties")
+        if hw?.get("reality")?.asString != "physical" || hw?.get("platform")?.asString != "iOS" {
+            continue
+        }
+        var state = "connected"
+        var reason: string? = nil
+        if conn?.get("pairingState")?.asString != "paired" {
+            state = "unavailable"
+            reason = "not paired: unlock the phone and trust this Mac"
+        } else if conn?.get("tunnelState")?.asString == "unavailable" {
+            state = "unavailable"
+            reason = "not connected"
+        } else if let mode = props?.get("developerModeStatus")?.asString, mode != "enabled" {
+            state = "unavailable"
+            reason = "Developer Mode is off: turn it on in Settings, Privacy & Security"
+        }
+        out.push(Device(
+            id: hw?.get("udid")?.asString ?? d.get("identifier")?.asString ?? "",
+            name: (props?.get("name")?.asString ?? hw?.get("marketingName")?.asString ?? "iPhone").trim(),
+            platform: "ios",
+            kind: "physical",
+            state: state,
+            osVersion: props?.get("osVersionNumber")?.asString ?? "",
+            reason: reason,
+        ))
+    }
+    return out
+}
+
+/// Returns the first line of [text], trimmed, for messages.
+pub fn firstLine(text: string) -> string => text.trim().lines().first ?? ""
+
+/// Returns a path for a temporary file whose name starts with [name].
+pub fn tempPath(name: string) -> string {
+    var dir = os.env("TMPDIR") ?? "/tmp"
+    if !dir.endsWith("/") {
+        dir += "/"
+    }
+    return "{dir}vex-ui-{name}-{time.nanos()}.json"
+}
+
+/// Lists the iOS simulators and phones into [listing], or notes why it can't.
+pub async fn listApple(listing: Listing) {
+    if os.target != .macos {
+        return
+    }
+    let sims = try await process.output(["xcrun", "simctl", "list", "devices", "-j"]) catch {
+        listing.missing.push(Missing(platform: "ios", reason: "xcrun not found: install Xcode"))
+        return
+    }
+    if !sims.success {
+        listing.missing.push(Missing(platform: "ios", reason: "simctl failed: {firstLine(sims.stderr)}; install Xcode and select it with xcode-select"))
+        return
+    }
+    for d in try parseSimulators(sims.stdout) catch { [] } {
+        listing.devices.push(d)
+    }
+    let path = tempPath("devicectl")
+    let phones = try? await process.output(["xcrun", "devicectl", "list", "devices", "--json-output", path])
+    if let phones, phones.success {
+        let text = try? fs.read(path)
+        for d in try parsePhones(text ?? "") catch { [] } {
+            listing.devices.push(d)
+        }
+    }
+    try fs.remove(path) catch {}
+}

@@ -1,0 +1,110 @@
+import "../protocol"
+import "vex:time"
+
+/// Returns [rows] as text in left-aligned columns.
+pub fn table(rows: [[string]]) -> string {
+    var widths: [int] = []
+    for row in rows {
+        for i, cell in row {
+            if i >= widths.len {
+                widths.push(0)
+            }
+            widths[i] = if cell.len > widths[i] { cell.len } else { widths[i] }
+        }
+    }
+    var lines: [string] = []
+    for row in rows {
+        var cells: [string] = []
+        for i, cell in row {
+            cells.push(if i == row.len - 1 { cell } else { cell.padEnd(widths[i]) })
+        }
+        lines.push(cells.join("   ").trimEnd())
+    }
+    return lines.join("\n")
+}
+
+/// Returns the state to show people: the reason for an unusable device.
+fn shownState(d: Device) -> string => if d.state == "unavailable" { "unavailable: {d.reason ?? ""}" } else { d.state }
+
+/// Prints every device, as JSON lines or a table.
+pub async fn devices(out: protocol.Output) {
+    let listing = await list()
+    out.emit(protocol.header("devices"))
+    for d in listing.devices {
+        out.emit(d.line())
+    }
+    for m in listing.missing {
+        out.emit(m.line())
+    }
+    var rows = [["NAME", "ID", "PLATFORM", "KIND", "OS", "STATE"]]
+    for d in listing.devices {
+        let version = if d.osVersion == "" { "-" } else { d.osVersion }
+        rows.push([d.name, d.id, d.platform, d.kind, version, shownState(d)])
+    }
+    out.show(table(rows))
+    for m in listing.missing {
+        out.show("{m.platform}: {m.reason}")
+    }
+}
+
+/// Prints the devices, then a change event whenever one is added, removed
+/// or changed, polling every [intervalMs] milliseconds until stopped.
+pub async fn watch(out: protocol.Output, intervalMs: int = 2000) {
+    out.emit(protocol.header("devices"))
+    var before: [Device] = []
+    var missing = ""
+    while true {
+        let listing = await list()
+        let now = listing.missing.map(fn(m) => m.line().toString()).join("\n")
+        if now != missing {
+            for m in listing.missing {
+                out.emit(m.line())
+                out.show("{m.platform}: {m.reason}")
+            }
+            missing = now
+        }
+        for line in changes(before, listing.devices) {
+            out.emit(line)
+        }
+        if !out.isJson {
+            for line in changes(before, listing.devices) {
+                let d = line.asJson.get("device")
+                let mark = match line.asJson.get("event")?.asString ?? "" {
+                    "added" => "+"
+                    "removed" => "-"
+                    _ => "~"
+                }
+                out.show("{mark} {d?.get("name")?.asString ?? ""} ({d?.get("state")?.asString ?? ""})")
+            }
+        }
+        before = listing.devices
+        await time.sleep(intervalMs)
+    }
+}
+
+/// Boots the simulator [id] and reports it booted.
+pub async fn boot(out: protocol.Output, id: string) throws {
+    out.emit(protocol.header("devices boot"))
+    let listing = await list()
+    guard let d = listing.find(id) else {
+        throw Error("no device with id {id}; vex-ui devices lists them")
+    }
+    if d.platform == "android" {
+        throw Error("{d.name} is an Android device: start an emulator with vex-ui emulators launch <avd>")
+    }
+    if d.platform != "ios" || d.kind != "simulator" {
+        throw Error("{d.name} can't be booted: only simulators and emulators can")
+    }
+    if d.state == "booted" {
+        out.emit(protocol.event("booted").value("device", d.line().asJson))
+    }
+    let booted = try await bootSimulator(out, d)
+    out.say("{booted.name} is booted.")
+}
+
+/// Starts the emulator [avd] and reports it booted.
+pub async fn launch(out: protocol.Output, avd: string) throws {
+    out.emit(protocol.header("emulators launch"))
+    let d = try await launchEmulator(out, avd)
+    out.say("{avd} is booted as {d.id}.")
+}

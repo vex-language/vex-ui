@@ -1,0 +1,78 @@
+# {{Name}}
+
+An app built with Vex UI: views written in Vex, drawn with UIKit on iOS and Android views on Android.
+
+## Getting started
+
+You need the Vex toolchain with Vex UI, and for iOS a Mac with Xcode 26 or later and an iOS simulator.
+
+```sh
+vex test                 # the view tests, on the headless backend
+vex run                  # build, install and run on a simulator or phone
+```
+
+Until the `vex run` and `vex build` app commands exist, build and run the iOS app with Xcode (below).
+
+Run and debug from VS Code: pick a device in the status bar, press F5. The Debug, Profile and Release configurations are in `.vscode/launch.json`.
+
+## Project structure
+
+```
+package.toml          the package: name, version, dependencies
+lib/
+  main.vx             the entry point: fn main() starts the app
+  app.vx              the root view
+  screens/            one view per screen; every folder under lib/ is a module
+test/                 view tests, run by vex test on the headless backend
+integration_test/     whole-app tests, run on a device by vex test --device
+assets/               images and files bundled with the app
+ios/                  the iOS app's Xcode project
+android/              the Android app's Gradle project
+```
+
+`ios/` and `android/` are this app's own native projects: commit them and change them as you need. The host, the platform layers and the build steps come from Vex UI, so they stay small.
+
+## Tests
+
+```sh
+vex test              # every *_test.vx file under test/
+vex test -filter Add  # only the tests whose names contain "Add"
+```
+
+The tests in `integration_test/` need the device test runner, which isn't available yet; `vex test` doesn't run them.
+
+## iOS
+
+Open `ios/Runner.xcodeproj` in Xcode and press Run, or build from the terminal:
+
+```sh
+xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios build
+xcrun simctl install <simulator> build/ios/Build/Products/Debug-iphonesimulator/Runner.app
+xcrun simctl launch <simulator> <bundle id>
+```
+
+The Runner target's "Build Vex" phase compiles the Vex code into a library for the SDK and architectures Xcode is building, and Xcode links it. It finds the toolchain through `ios/Vex/Generated.xcconfig`, which is written for this machine and never committed. If it is missing, the build stops with "run vex build ios once, or set VEX_ROOT"; any `vex` app command writes it again.
+
+Signing, the team, capabilities, entitlements and schemes are set in Xcode like in any other iOS app.
+
+## Android
+
+`android/` is the app's Gradle project. It doesn't build yet: Vex UI's Android layer, which provides the host activity and the Gradle plugin the project applies, is still being written. The wrapper scripts are added with it; until then, `gradle wrapper` in `android/` writes them from `gradle/wrapper/gradle-wrapper.properties`.
+
+## Changing the app
+
+| What | Where |
+|---|---|
+| Name under the icon | iOS: `CFBundleDisplayName` in `ios/Runner/Info.plist`. Android: `app_name` in `android/app/src/main/res/values/strings.xml` |
+| App id | iOS: Runner's Bundle Identifier in Xcode (`PRODUCT_BUNDLE_IDENTIFIER`). Android: `applicationId` in `android/app/build.gradle.kts` |
+| Version | `version` in `package.toml`, used by both platforms |
+| Icon | iOS: `ios/Runner/Assets.xcassets/AppIcon.appiconset`. Android: `android/app/src/main/res/mipmap-anydpi-v26` and `values/colors.xml`. The source image is `assets/icon.png` |
+| Launch screen | iOS: `ios/Runner/Base.lproj/LaunchScreen.storyboard`. Android: the theme in `res/values/themes.xml` |
+| Minimum OS | iOS: the deployment target in Xcode (18.0 or later). Android: `minSdk` in `android/app/build.gradle.kts` (29 or later) |
+
+## Upgrading Vex UI
+
+Nothing in `ios/` or `android/` is ever rewritten by the tools. The files that depend on your machine (`ios/Vex/Generated.xcconfig`, `android/vex.properties`) are written again by each build.
+
+The native projects record the template version they came from as `VEX_TEMPLATE_VERSION`, in `ios/Vex/Debug.xcconfig`, `ios/Vex/Release.xcconfig` and `android/gradle.properties`. When a Vex UI release needs a change in them, it raises the version and its release notes give the change as a small patch, such as a line in an xcconfig file or a key in `Info.plist`. Apply it and raise `VEX_TEMPLATE_VERSION` to match. Builds warn when the project's version is older than the framework's.

@@ -3,13 +3,16 @@
 # and reports the results. Needs a Mac with Xcode and an iOS simulator
 # runtime.
 #
-# Two apps run: the backend's tests, which link the C runtime and the layer
-# and feed them patch buffers, and the counter example, built by vex build
-# as a simulator archive, run on the backend.
+# Four apps run: the backend's tests, which link the C runtime and the layer
+# and feed them patch buffers, and three Vex programs built by vex build as
+# simulator archives and run by the host: the counter example, the ticker
+# test app, whose texts change from a timer and a worker isolate, and the
+# environment test app, which shows what the platform reports.
 #
-# Usage: tools/ios-check.sh
-#   VEXUI_SIMULATOR  the simulator to run on, by UDID; else a booted iPhone,
-#                    else a simulator named "Vex UI Check", created once
+# Usage: tools/ios-check.sh [app...]
+#   app              only build and run these apps, such as EnvironmentTests
+#   VEXUI_SIMULATOR  the simulator to run on, by UDID; else the shared
+#                    simulator vex-temp, created if missing
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,8 +25,16 @@ arch=$(uname -m)
 min=18.0
 cc="xcrun --sdk iphonesimulator clang"
 common="-arch $arch -mios-simulator-version-min=$min -g -O1 -Wall -Wextra -Werror"
-objc="-fobjc-arc -Werror=deprecated-declarations -Werror=unguarded-availability-new"
+objc="-DVEX_DEBUG=1 -fobjc-arc -Werror=deprecated-declarations -Werror=unguarded-availability-new"
 frameworks="-framework UIKit -framework QuartzCore -framework CoreGraphics"
+apps="$*"
+
+# Succeeds when the app <name> was asked for, or no app was.
+wanted() {
+	[ -z "$apps" ] && return 0
+	case " $apps " in *" $1 "*) return 0 ;; esac
+	return 1
+}
 
 # Writes the app bundle $out/<name>.app from the objects in $out/<name>/ and
 # the archives given.
@@ -39,50 +50,67 @@ bundle() {
 	codesign --force --sign - "$app" >/dev/null 2>&1
 }
 
-printf '== build BackendTests\n'
-mkdir -p "$out/BackendTests" "$out/CounterTests"
-for f in "$pkg"/runtime/*.c; do
-	# shellcheck disable=SC2086
-	$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
-done
-for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
-	# shellcheck disable=SC2086
-	$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
-done
-bundle BackendTests
+if wanted BackendTests; then
+	printf '== build BackendTests\n'
+	mkdir -p "$out/BackendTests"
+	for f in "$pkg"/runtime/*.c; do
+		# shellcheck disable=SC2086
+		$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
+	done
+	for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
+		# The host needs a Vex program, which only CounterTests links.
+		[ "$(basename "$f")" = host.m ] && continue
+		# shellcheck disable=SC2086
+		$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
+	done
+	bundle BackendTests
+fi
 
-printf '== build CounterTests\n'
 target=ios-sim-arm64
 [ "$arch" = x86_64 ] && target=ios-sim-x64
-(cd "$root/examples/counter" && "$root/tools/vex.sh" build --target "$target" --archive -o "$out/libcounter.a" >/dev/null)
-# shellcheck disable=SC2086
-$cc $common $objc -c "$ios/tests/counter_test.m" -o "$out/CounterTests/counter_test.m.o"
-bundle CounterTests "$out/libcounter.a"
+# Builds the app <name> from the Vex project <dir>, built by vex build as a
+# simulator archive, and the test <source> that runs it.
+vex_app() {
+	name=$1
+	wanted "$name" || return 0
+	printf '== build %s\n' "$name"
+	mkdir -p "$out/$name"
+	(cd "$2" && "$root/tools/vex.sh" build --target "$target" --archive -o "$out/$name/lib.a" >/dev/null)
+	# shellcheck disable=SC2086
+	$cc $common $objc -c "$3" -o "$out/$name/test.m.o"
+	mv "$out/$name/lib.a" "$out/lib$name.a"
+	bundle "$name" "$out/lib$name.a"
+}
+vex_app CounterTests "$root/examples/counter" "$ios/tests/counter_test.m"
+vex_app TickerTests "$ios/tests/ticker" "$ios/tests/ticker_test.m"
+vex_app EnvironmentTests "$ios/tests/environment" "$ios/tests/environment_test.m"
 
+# Runs on the one shared check simulator, vex-temp (an iPhone 16 on the
+# newest iOS runtime), never on a device someone else is using. It is created
+# only if missing and left in place for the next run; VEXUI_SIMULATOR names
+# another device explicitly.
 device=${VEXUI_SIMULATOR:-}
 if [ -z "$device" ]; then
-	device=$(xcrun simctl list devices booted | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)) (Booted).*$/\1/p' | head -n 1)
-fi
-if [ -z "$device" ]; then
-	device=$(xcrun simctl list devices available | sed -n 's/^ *Vex UI Check (\([0-9A-F-]\{36\}\)).*$/\1/p' | head -n 1)
+	device=$(xcrun simctl list devices | sed -n 's/^ *vex-temp (\([0-9A-F-]\{36\}\)).*$/\1/p' | head -n 1)
 	if [ -z "$device" ]; then
 		runtime=$(xcrun simctl list runtimes available | sed -n 's/^iOS.* - \(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]*\).*$/\1/p' | tail -n 1)
-		type=$(xcrun simctl list devicetypes | sed -n 's/^iPhone.*(\(com\.apple\.CoreSimulator\.SimDeviceType\.[^)]*\))$/\1/p' | tail -n 1)
-		device=$(xcrun simctl create "Vex UI Check" "$type" "$runtime")
+		device=$(xcrun simctl create vex-temp com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 	fi
-	xcrun simctl boot "$device" 2>/dev/null || true
-	xcrun simctl bootstatus "$device" >/dev/null
 fi
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" >/dev/null
 
 failed=
-# Installs and runs the app <name> and checks its summary line, since simctl
-# doesn't return the app's exit status.
+# Installs and runs the app <name> with the arguments that follow and checks
+# its summary line, since simctl doesn't return the app's exit status.
 run() {
 	name=$1
+	shift
+	wanted "$name" || return 0
 	id=org.vexlang.ui.$(echo "$name" | tr 'A-Z' 'a-z')
 	printf '\n== run %s on %s\n' "$name" "$device"
 	xcrun simctl install "$device" "$out/$name.app"
-	xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" | tr -d '\r' |
+	xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tr -d '\r' |
 		tee "$out/$name.log" | grep -v "^$id: [0-9]*$" || true
 	xcrun simctl uninstall "$device" "$id" || true
 	summary=$(grep -E '^[0-9]+ checks, [0-9]+ failed$' "$out/$name.log" | tail -n 1)
@@ -94,6 +122,8 @@ run() {
 }
 run BackendTests
 run CounterTests
+run TickerTests
+run EnvironmentTests -AppleLanguages '(fr)'
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2
