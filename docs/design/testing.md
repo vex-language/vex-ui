@@ -73,7 +73,7 @@ The platform contract (U-108) is checked by a suite of patch sequences, independ
 
 ## Integration tests
 
-Integration tests run a whole app on a simulator, emulator or device (U-1206): they live in `integration/` in an app project, use an app tester with the same finders and actions as the view tester plus device actions (rotate, background and resume, deep links, permission prompts), and take screenshots on failure. The command that runs them is set in U-109.
+Integration tests run a whole app on a simulator, emulator or device (U-1206): they live in `integration_test/` in an app project, use an app tester with the same finders and actions as the view tester plus device actions (rotate, background and resume, deep links, permission prompts), and take screenshots on failure. The command that runs them is set in U-109.
 
 ## C runtime tests
 

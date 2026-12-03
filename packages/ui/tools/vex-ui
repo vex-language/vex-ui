@@ -1,0 +1,73 @@
+#!/bin/sh
+# Runs the Vex UI command line, which lists devices, boots them and runs
+# apps on them (docs/design/devices-cli.md). The program is the Vex project
+# in cli/, built on first use and again when its sources change.
+#
+# A Vex program can't catch signals yet, so this script does: on SIGINT or
+# SIGTERM it stops what the program says is running, through the files in
+# VEX_UI_STATE and VEX_UI_STOP, and the program then reports how it ended.
+#
+# Usage: vex-ui <command> [flags]   (vex-ui help lists the commands)
+#   VEX  the vex command to build with; default vex on the PATH
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+cli="$here/cli"
+bin="$cli/build/vex-ui"
+vex=${VEX:-vex}
+case "$vex" in
+*/*) vex=$(cd "$(dirname "$vex")" && pwd)/$(basename "$vex") ;;
+esac
+
+if [ ! -x "$bin" ] || [ -n "$(find "$cli/lib" "$cli/package.toml" -newer "$bin" 2>/dev/null | head -n 1)" ]; then
+	mkdir -p "$cli/build"
+	# Built under a name of its own and moved, so two commands started at
+	# once never run a half-written binary. Its output is for people.
+	(cd "$cli" && "$vex" build -o "build/vex-ui.$$" . >&2)
+	mv "$cli/build/vex-ui.$$" "$bin"
+fi
+
+state=$(mktemp "${TMPDIR:-/tmp}/vex-ui.XXXXXX")
+stop="$state.stop"
+trap 'rm -f "$state" "$stop"' EXIT
+stopping=
+quiet=
+
+# Stops what the program is running, or the program itself when it runs
+# nothing that needs stopping. A second signal ends it at once.
+stop() {
+	if [ -n "$stopping" ]; then
+		kill -KILL "$pid" 2>/dev/null || true
+		exit 130
+	fi
+	stopping=1
+	echo "stop $1" >"$stop"
+	# shellcheck disable=SC2046
+	set -- $(cat "$state" 2>/dev/null)
+	case "${1:-}" in
+	sim) xcrun simctl terminate "$2" "$3" >/dev/null 2>&1 || true ;;
+	phone) xcrun devicectl device process terminate --device "$2" --pid "$3" >/dev/null 2>&1 || true ;;
+	child) kill -TERM "$2" 2>/dev/null || true ;;
+	*)
+		quiet=1
+		kill -TERM "$pid" 2>/dev/null || true
+		;;
+	esac
+}
+trap 'stop SIGINT' INT
+trap 'stop SIGTERM' TERM
+
+# A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C
+# reaches only this script; stdin is passed on for the command channel.
+VEX="$vex" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
+pid=$!
+# A trapped signal ends wait early, so wait until the program has ended.
+while :; do
+	status=0
+	wait "$pid" || status=$?
+	kill -0 "$pid" 2>/dev/null || break
+done
+if [ -n "$quiet" ]; then
+	exit 0
+fi
+exit "$status"

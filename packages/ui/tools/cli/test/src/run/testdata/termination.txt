@@ -1,0 +1,5 @@
+2026-12-03 20:42:06.859 Df runningboardd[74172:4029cb] [com.apple.runningboard:ttl] Assertion 74172-74169-7646 (target:[app<org.example.tick((null))>:85826]) will be created as inactive as originator process has not exited
+2026-12-03 20:42:09.876 Df backboardd[74190:401d1d] [com.apple.BackBoard:EventDelivery] pid:85826 terminated
+2026-12-03 20:42:09.968 Df runningboardd[74172:4029c9] [com.apple.runningboard:ttl] [app<org.example.tick((null))>:85826] termination reported by launchd (0, 0, 768)
+2026-12-03 20:42:09.969 Df runningboardd[74172:4029c9] [com.apple.runningboard:process] Removing assertions for terminated process: [app<org.example.tick((null))>:85826]
+2026-12-03 20:43:10.100 Df runningboardd[74172:4029c9] [com.apple.runningboard:ttl] [app<org.example.tick((null))>:85900] termination reported by launchd (2, 15, 15)

@@ -1,0 +1,12 @@
+// Settings for release and profile builds. Generated.xcconfig and Versions.xcconfig are
+// written by vex for this machine and build, and are never committed: the
+// version comes from package.toml and the minimum iOS from the SDK.
+#include? "Generated.xcconfig"
+#include? "Versions.xcconfig"
+
+IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
+VEX_TEMPLATE_VERSION = 1
+
+// A value set here, after the includes, replaces the generated one:
+// IPHONEOS_DEPLOYMENT_TARGET = 26.0
+// MARKETING_VERSION = 2.0.0

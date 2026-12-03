@@ -78,6 +78,12 @@ typedef enum {
 // The flag bit of a textChange event sent while a composition is open.
 #define VXUI_EVENT_COMPOSING 1u
 
+// The bits of vxui_environment.flags.
+#define VXUI_ENV_REDUCE_MOTION 1u        // the user asked for less motion
+#define VXUI_ENV_BOLD_TEXT 2u            // the user asked for bold text
+#define VXUI_ENV_REDUCE_TRANSPARENCY 4u  // the user asked for fewer translucent surfaces
+#define VXUI_ENV_DIFFERENTIATE 8u        // the user asked for shapes as well as colours to tell states apart
+
 // The bits of an id that index the id table; the top 8 bits are its generation.
 #define VXUI_ID_INDEX 0xffffffu
 
@@ -320,6 +326,7 @@ typedef struct {
     uint8_t italic;
     uint8_t wraps;    // 1 when width is set
     int32_t line_limit; // 0 for no limit
+    uint8_t design;   // standard 0, serif 1, rounded 2, monospaced 3
     double width;     // the width to wrap at
 } vxui_text_request;
 
@@ -340,7 +347,7 @@ typedef struct {
     uint8_t contrast;            // standard, high
     uint8_t direction;           // leftToRight, rightToLeft
     uint8_t phase;               // active, inactive, background
-    uint32_t flags;              // reduce motion, bold text, ...
+    uint32_t flags;              // VXUI_ENV_ bits
 } vxui_environment;
 
 // An event a backend reports.

@@ -1,0 +1,15 @@
+import "package:ui/testing"
+
+test "the app starts with a count of zero" {
+    let tester = ViewTester(App())
+    expect(tester.find(text: "Count: 0").exists)
+}
+
+test "tapping Add adds one to the count" {
+    let tester = ViewTester(App())
+    let add = tester.find(text: "Add")
+    tester.tap(add)
+    expect(tester.find(text: "Count: 1").exists)
+    tester.tap(add)
+    expect(tester.find(text: "Count: 2").exists)
+}

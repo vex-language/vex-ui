@@ -1,0 +1,36 @@
+/// Returns an iOS simulator called [name] in [state].
+fn sim(id: string, state: string) -> Device =>
+    Device(id: id, name: "iPhone {id}", platform: "ios", kind: "simulator", state: state, osVersion: "26.4")
+
+test "a new device is added" {
+    let lines = changes([], [sim("A", "shutdown")]).map(fn(l) => l.toString())
+    expect(lines == [r"""
+        {"event":"added","device":{"id":"A","name":"iPhone A","platform":"ios","kind":"simulator","state":"shutdown","osVersion":"26.4"}}
+        """])
+}
+
+test "a device whose state changes is changed, a missing one removed" {
+    let before = [sim("A", "shutdown"), sim("B", "booted")]
+    let after = [sim("A", "booted")]
+    let lines = changes(before, after)
+    expect(lines.len == 2)
+    expect(lines[0].asJson.get("event")?.asString == "changed")
+    expect(lines[0].asJson.get("device")?.get("state")?.asString == "booted")
+    expect(lines[1].asJson.get("event")?.asString == "removed")
+    expect(lines[1].asJson.get("device")?.get("id")?.asString == "B")
+}
+
+test "an unchanged listing gives no events" {
+    expect(changes([sim("A", "booted")], [sim("A", "booted")]).isEmpty)
+}
+
+test "the headless device is always ready" {
+    expect(headless.isReady)
+    expect(headless.line().toString() == r"""
+        {"id":"headless","name":"Headless","platform":"headless","kind":"simulator","state":"booted","osVersion":""}
+        """)
+}
+
+test "a table pads every column but the last" {
+    expect(table([["A", "BB", "C"], ["AAA", "B", "CC"]]) == "A     BB   C\nAAA   B    CC")
+}

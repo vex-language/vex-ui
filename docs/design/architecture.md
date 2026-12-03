@@ -20,7 +20,7 @@ How Vex UI is put together: its layers, where each part runs and in which langua
 | `package:ui` (the core) | Vex | Views and modifiers, elements, `State` and `Binding`, the scheduler, the diff, layout, the event router, when native ids are allocated and freed, `Environment`; `package:ui/state` and `package:ui/testing` (the view tester and the headless backend) |
 | C runtime (`runtime/`) | C | `vxui.h` and `ops.def`, the patch buffer and its encoder, the shared decoder, forwarding of events, frames and measurements to Vex closures, the frame request flag |
 | Platform layers (`platform/ios/`, `platform/android/`) | Objective-C; Kotlin with a C half for JNI | The host (process, window, main run loop), the backend (native views, the id table, measuring, environment, events) |
-| Toolchain and extension | Vex (the `ui` extension), vex-lang (`vex`) | `vex new`, `vex run`, `vex build`, `vex test`, `vex devices`, `vex logs`, `vex doctor` checks; generated Xcode and Gradle host projects |
+| Toolchain and extension | Vex (the `ui` extension), vex-lang (`vex`) | `vex new`, `vex run`, `vex build`, `vex test`, `vex devices`, `vex logs`, `vex doctor` checks; the app template with its committed Xcode and Gradle projects |
 
 ```text
  app (.vx)                 views, State, actions
@@ -174,7 +174,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Environment](environment.md) | U-208 | Values passed down the tree: reading per value, overriding per subtree, keys for apps, platform values, headless |
 | [Event model](events.md) | U-107 | Event kinds, routing, handlers and async tasks, `vex_poll` on the platform run loop, text input, gesture arbitration |
 | [Platform contract](platform-contract.md) | U-108 | `vxui.h`, `vxui_backend`, start-up, applying, the id table, measuring, environment, factories, threading, conformance |
-| [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the `[app]` table, generated host projects, builds and devices |
+| [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the project layout with committed native projects, versions and platform levels, builds and devices |
 | [Testing strategy](testing.md) | U-110 | Unit, view and contract tests, one suite on three backends, snapshots, C runtime tests, benchmarks |
 | [Error handling](errors.md) | U-111 | Thrown errors, misuse checks, runtime errors, the debug error screen and crash reports |
 | [iOS layer](ios.md) | U-301 to U-309 | The host and run loop, the UIKit backend, building an app, the Xcode host project, simulator tests |
@@ -191,7 +191,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | U-106 Layout | Proposals, not constraints; layout primitives have no native view of their own; text and controls measured by description |
 | U-107 Events | The host pumps `vex_poll` from its own run loop; async handlers are tasks tied to the element; a text field is diffed against what it shows |
 | U-108 Platform contract | One `vxui_backend` struct per backend, chosen at run time by `vxui_attach`; headless written in Vex on the shared C decoder |
-| U-109 Tool | Every command is a `vex` command through the `ui` extension; app projects claim `run`, `build`, `test` and `clean`; host projects are generated |
+| U-109 Tool | Every command is a `vex` command through the `ui` extension; app projects claim `run`, `build`, `test` and `clean`; apps hold committed, user-owned `ios/` and `android/` projects, kept thin (owner's decision) |
 | U-110 Testing | One view test suite runs on headless, iOS and Android; backends conform through recorded patch streams |
 | U-111 Errors | Thrown errors go to the app's `onError`; misuse stops debug builds; runtime errors stop the program through the fatal error hook |
 

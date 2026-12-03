@@ -2,7 +2,7 @@
 
 Status: proposed (2026-12-03). U-301 to U-309.
 
-How Vex UI runs on iOS: the host that owns the process and the main run loop, the UIKit backend that turns patch records into views and UIKit callbacks into events, how an app build finds both, the generated Xcode project, and how the view tests run on the simulator. The interface the backend implements is the [platform contract](platform-contract.md) (U-108); the run loop rules are the [event model](events.md)'s (U-107). Choices open for review are marked **Proposal**.
+How Vex UI runs on iOS: the host that owns the process and the main run loop, the UIKit backend that turns patch records into views and UIKit callbacks into events, how an app build finds both, the app's Xcode project, and how the view tests run on the simulator. The interface the backend implements is the [platform contract](platform-contract.md) (U-108); the run loop rules are the [event model](events.md)'s (U-107). Choices open for review are marked **Proposal**.
 
 ## Where the code lives
 
@@ -27,13 +27,13 @@ flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
 | `host.m` | U-301, U-306 | `vxui_ios_main`, the app and scene delegates, the root view controller, the run loop, the environment |
 | `tests/` | U-302, U-303 | The backend's simulator tests, built by `tools/ios-check.sh` |
 
-`[c.ios]` holds what every iOS target builds; a section such as `[c.ios-sim-arm64]` could add to one target, and none is needed. Package sources are compiled by `vex build` for the target with the package's flags only (V-614, V-300), so these files are built once per target and build mode and cached. Each builds with `-Werror` and the deprecation errors of [platform versions](platform-versions.md), against the iOS 26 SDK with a deployment target of 18.0, so an API newer than 18.0 needs an `@available` check to compile.
+`[c.ios]` holds what every iOS target builds; a section such as `[c.ios-sim-arm64]` could add to one target, and none is needed. Package sources are compiled by `vex build` for the target with the package's flags only (V-614, V-300), so these files are built once per target and build mode and cached. Each builds with `-Werror` and the deprecation errors of [platform versions](platform-versions.md), against the current iOS SDK with the SDK's minimum as deployment target, so an API newer than that minimum needs an `@available` check to compile.
 
 ## The host (U-301)
 
 ### Start-up
 
-The generated Xcode project (below) holds one Objective-C file, `main.m`, which only calls into the package:
+The app's Xcode project (below) holds one Objective-C file, `main.m`, which only calls into the package:
 
 ```objc
 int vxui_ios_main(int argc, char *argv[]);
@@ -47,7 +47,7 @@ int main(int argc, char *argv[]) {
 
 When the scene connects, the scene delegate makes a `UIWindow` for it with `VXUIViewController` as its root. That controller's view is the backend's root, id 0: a container that fills the whole window, safe area included, since layout places content inside the safe region itself. The first `viewIsAppearing:` builds the first environment and calls `vxui_attach`, which mounts the root and commits the first frame before the view is on screen, so the launch screen gives way to a complete first screen. `sceneDidDisconnect:` calls `vxui_detach`; a new scene attaches again and the core replays the tree.
 
-**Proposal:** the host lives in the package, as `[c.ios]` sources, not in the generated project. It is versioned and tested with the backend it drives, the template stays one line that never changes, and a framework update changes the host without regenerating anything by hand.
+**Proposal:** the host lives in the package, as `[c.ios]` sources, not in the app's Xcode project. It is versioned and tested with the backend it drives, the user's `main.m` stays one line that never changes, and a framework update changes the host with no edit to the user's project.
 
 ### The run loop
 
@@ -64,6 +64,7 @@ static void pump(void) {
 
 // At beforeWaiting, ordered before Core Animation's commit.
 static void observe(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
+    if (!vxui_ios_take_delivered() && !vxui_frame_requested()) return;
     pump();
     if (vxui_frame_requested()) {
         vxui_frame(CACurrentMediaTime());
@@ -72,9 +73,9 @@ static void observe(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
 }
 ```
 
-- **Frame observer.** A `CFRunLoopObserver` for `kCFRunLoopBeforeWaiting`, order 1999000, just before Core Animation's commit observer (2000000), so the frame's views are committed in the same turn and drawn in the next display refresh. `request_frame` calls `CFRunLoopWakeUp` on the main loop, so a request made off a loop source (a pump, a timer) still reaches the observer at once. The flag is the runtime's (`vxui_frame_requested`), so the backend keeps none.
-- **Pump timer.** A `CFRunLoopTimer` in the common modes, re-armed after every pump with the delay `vex_poll` returns, for `time.sleep` and timeouts. Events need no pump of their own: they arrive from loop sources in the same turn, and the observer pumps before it runs the frame.
-- **Wake descriptor.** `vex_wake_fd()` (V-617) wrapped in a `CFFileDescriptor` whose run loop source is in the common modes; its callback pumps and enables the read callback again. Isolate results, channel messages and `async fn` callbacks from C threads then wake the loop with no polling.
+- **Frame observer.** A `CFRunLoopObserver` for `kCFRunLoopBeforeWaiting`, order 1999000, just before Core Animation's commit observer (2000000), so the frame's views are committed in the same turn and drawn in the next display refresh. `request_frame` calls `CFRunLoopWakeUp` on the main loop, so a request made off a loop source (a pump, a timer) still reaches the observer at once. The flag is the runtime's (`vxui_frame_requested`), so the backend keeps none. The observer pumps only in a turn that delivered an event or requested a frame: UIKit turns the loop for its own work about a hundred times a second on the simulator, and an idle app must not call `vex_poll` each time.
+- **Pump timer.** A `CFRunLoopTimer` in the common modes, re-armed after every pump with the delay `vex_poll` returns, for `time.sleep` and timeouts. Events need no pump of their own: they arrive from loop sources in the same turn, mark it, and the observer pumps before it runs the frame. The host also pumps after attaching and after each environment report.
+- **Wake descriptor.** `vex_wake_fd()` (V-617) watched by a `dispatch_source` of type read on the main queue, which the run loop serves in the common modes; its handler pumps, and `vex_poll` drains the descriptor. A `CFFileDescriptor` run loop source never fires for it (it is a kqueue), which the simulator tests showed. Isolate results, channel messages and `async fn` callbacks from C threads then wake the loop with no polling.
 - **Resizing.** `viewWillTransitionToSize:withTransitionCoordinator:` reports the new environment and calls `vxui_frame` inside the coordinator's animation block, so a rotation never shows a frame of the old layout.
 
 **Proposal:** frames run from the observer, not from a `CADisplayLink`. A display link fires at the next refresh and its changes are drawn at the one after, a frame of latency for every tap; the observer commits in the same turn as the event. Several turns between two refreshes can run several frames, each doing only what changed since the last.
@@ -85,22 +86,24 @@ Everything in `platform/ios/` runs on the main thread, which is the thread that 
 
 ### The environment (U-306)
 
-The root view controller builds the whole `vxui_environment` and reports it with `vxui_environment_changed` whenever one field changes:
+The root view controller builds the whole `vxui_environment` on each change notice below and reports it with `vxui_environment_changed` only when a field or the locale differs from the last report:
 
 | Field | Source | Change notice |
 |---|---|---|
 | `width`, `height` | the root view's bounds | `viewWillTransitionToSize:`, first layout |
 | `scale` | `traitCollection.displayScale` | trait registration |
 | `safe_*` | the root view's `safeAreaInsets`, physical edges | `viewSafeAreaInsetsDidChange` |
-| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification` |
+| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification`, which first sends the `keyboard` event (id 0) with the overlap, the system's duration and its curve |
 | `text_scale` | `UIFontMetrics` scaling of 16 points for `preferredContentSizeCategory`, divided by 16 | trait registration |
 | `color_scheme`, `contrast` | `userInterfaceStyle`, `accessibilityContrast` | trait registration |
 | `direction` | `effectiveUserInterfaceLayoutDirection` | trait registration |
 | `phase` | `sceneDidBecomeActive:` active, `sceneWillResignActive:` inactive, `sceneDidEnterBackground:` background | the scene delegate |
-| `flags` | `UIAccessibilityIsReduceMotionEnabled`, `UIAccessibilityIsBoldTextEnabled` | their notifications |
+| `flags` | `VXUI_ENV_` bits from `UIAccessibilityIsReduceMotionEnabled`, `IsBoldTextEnabled`, `IsReduceTransparencyEnabled` and `ShouldDifferentiateWithoutColor` | their notifications |
 | locale | `NSLocale.preferredLanguages[0]` | `NSCurrentLocaleDidChangeNotification` |
 
 Trait changes use `registerForTraitChanges:withAction:`, since `traitCollectionDidChange:` is deprecated in iOS 17 and the layer builds with deprecations as errors.
+
+The core reads the colour scheme, text scale, locale, direction, safe area and phase into `Environment`. The keyboard overlap, contrast and flags reach the core's record but no getter yet: those getters are new public API, added with the work that uses them (U-518 for the keyboard). The text scale doesn't scale fonts until U-501.
 
 ## The backend (U-302 to U-305)
 
@@ -135,7 +138,8 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 | `url` | stored; loading images from the network is U-527's |
 | `textSerial` | stored on the field, for the `text` check |
 | `selection` | `selectedTextRange`, UTF-8 offsets turned into UTF-16 ones and moved back to a grapheme boundary |
-| `fontSize` | `[UIFont systemFontOfSize:]`; for a button through the configuration's title attributes |
+| `fontSize`, `fontWeight`, `fontDesign` | One font from the three, kept on the view: `systemFontOfSize:weight:`, its descriptor changed to the serif, rounded or monospaced system design; for a button through the configuration's title attributes |
+| `cornerRadius` | `layer.cornerRadius`, at most half the shorter side and applied again with each frame, continuous corners, `clipsToBounds` while above 0 |
 
 Colours: a semantic colour maps to the dynamic system colour (`label` to `labelColor`, `secondaryLabel`, `tertiaryLabel`, `background` to `systemBackgroundColor`, `surface` to `secondarySystemBackgroundColor`, `separator`, `accent` to `tintColor`, `error` to `systemRedColor`, `success` to `systemGreenColor`, `warning` to `systemOrangeColor`), so light and dark switch with no frame; a fixed one is `colorWithRed:green:blue:alpha:`, which takes extended sRGB.
 
@@ -145,7 +149,7 @@ Colours: a semantic colour maps to the dynamic system colour (`label` to `labelC
 
 A `frame` record sets `bounds` to the size and `center` to the middle of the rectangle, not `frame`, so a transform added later (U-505) doesn't distort it. The root's frame is the host's.
 
-Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops builds without optimisation and is skipped in optimised ones (see Language features missing).
+Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds, which define `VEX_DEBUG` for package sources, and is skipped in release builds.
 
 ### Measuring (U-303)
 
@@ -174,60 +178,77 @@ Answers are finite and not negative, in points; the core caches and rounds them.
 ui = { path = "../../packages/ui" }
 ```
 
-For each processor the build calls `vex build --target ios-arm64 --archive --min-os 18.0` (and `ios-sim-arm64`, `ios-sim-x64`) (V-300, V-616), which writes `lib<name>.a` and `<name>.h`; a program build for an iOS target is an error pointing to `--archive`. The archive holds the program, the runtime of `package:ui` from `[c]` and the iOS layer from `[c.ios]`, and exports `vex_start`, `vex_poll`, `vex_wake_fd` and `vxui_ios_main`; `vex build` prints the line to link it with (`-framework UIKit -framework QuartzCore -framework CoreGraphics -lm`), which goes into the xcconfig. Vex code tells iOS apart with `os.target == .ios` and the simulator with `os.isSimulator`; `os.run`, `os.output` and `vex:process` throw there. The two simulator archives are joined with `lipo`, and `xcodebuild -create-xcframework` wraps the device and simulator libraries into `build/ios/App.xcframework`.
+For each processor the build calls `vex build --target ios-arm64 --archive --min-os <the SDK's minimum>` (and `ios-sim-arm64`, `ios-sim-x64`) (V-300, V-616), which writes `lib<name>.a` and `<name>.h`; a program build for an iOS target is an error pointing to `--archive`. The archive holds the program, the runtime of `package:ui` from `[c]` and the iOS layer from `[c.ios]`, and exports `vex_start`, `vex_poll`, `vex_wake_fd` and `vxui_ios_main`; `vex build` prints the line to link it with (`-framework UIKit -framework QuartzCore -framework CoreGraphics -lm`), which `vex build --xcode` writes into `Generated.xcconfig`. Vex code tells iOS apart with `os.target == .ios` and the simulator with `os.isSimulator`; `os.run`, `os.output` and `vex:process` throw there. The archive is built inside Xcode's build by `vex build --xcode` (V-832), run by the app project's build phase (below), for only the SDK and architectures being built; two simulator architectures are joined with `lipo`.
+
+Until `vex new --app` exists, `tools/create-app.sh <dir> [--name n] [--id id] [--ui-path path]` creates an app from `packages/ui/templates/app/`, with this path dependency (`{{ui}}` in the template) pointing at the repository's `packages/ui`, writes `ios/Vex` with `vex build --xcode "<app>" --platform iphonesimulator --archs arm64 --configuration Debug` and `VEX_ROOT` at the toolchain `tools/vex.sh` builds, so the first Xcode build links, writes `android/vex.properties`, and runs `git init`. `tools/template-check.sh` creates one, runs its tests and builds it for the simulator, so the template can't rot.
 
 The migration is one line: `{ sdk = "ui", version = "0.2" }` resolves to the same package inside the installed extension, with the same `[c]` and `[c.ios]` sections, so nothing else in the build changes.
 
-## The Xcode host project (U-307)
+## The Xcode project (U-307, U-311)
 
-Generated into `build/ios/host/` on every build that needs it, never committed or edited, as [app commands](tool.md) decides:
+Written once into the app's `ios/` folder when the app is created, committed, and owned by the user from then on, as [app commands](tool.md) decides (Native projects):
 
 ```
-build/ios/host/
-  Host.xcodeproj/          fixed template: one app target, one shared scheme "App"
-  Host/main.m              the five lines above
-  Host/Info.plist          generated from package.toml
-  Host/Assets.xcassets     icon and launch colour from [app.icon] and [app.splash]
-  Config/App.xcconfig      generated: every per-app build setting
-  Resources/               the app's assets/
-../App.xcframework         the Vex archive, linked by the template
+ios/
+  Runner.xcodeproj/        one app target, Runner; the shared scheme Runner
+  Runner/main.m            the five lines above
+  Runner/Info.plist
+  Runner/Assets.xcassets/  AppIcon and AccentColor
+  Runner/Base.lproj/LaunchScreen.storyboard
+  Runner/PrivacyInfo.xcprivacy
+  Vex/Debug.xcconfig       committed; includes Generated.xcconfig
+  Vex/Release.xcconfig     committed; includes Generated.xcconfig
+  Vex/.gitignore           committed; names what vex writes here
+  Vex/Generated.xcconfig   git-ignored; written by vex
+  Vex/lib<name>.a, <name>.h  git-ignored; the Vex library
 ```
 
-- **The template never varies between apps.** The `project.pbxproj` references the files above by fixed paths and takes every per-app value from `App.xcconfig`: `PRODUCT_BUNDLE_IDENTIFIER`, `PRODUCT_NAME`, `MARKETING_VERSION` from `[package] version`, `CURRENT_PROJECT_VERSION` from `[app] build`, `IPHONEOS_DEPLOYMENT_TARGET` (the `[app.ios] minimum`, else 18.0, the same value as `--min-os`), `DEVELOPMENT_TEAM` from `[app.ios] team`, and `OTHER_LDFLAGS` from the link line `vex build` printed.
-- **Info.plist** holds `CFBundle*` keys read from build settings, `UIApplicationSceneManifest` with one scene and no class names, `UILaunchScreen` with the splash colour, `UIRequiredDeviceCapabilities` (arm64), the supported orientations, and one usage description per `[app.usage]` key.
-- **Building** is `xcodebuild -project build/ios/host/Host.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build/ios/host/DerivedData build`, with `CODE_SIGNING_ALLOWED=NO` for the simulator; device builds add `-allowProvisioningUpdates` and the team (U-308), store builds `archive` and `-exportArchive`. The app is installed and launched with `simctl install` and `simctl launch --console-pty`, whose output is the app's log (tool.md, Devices).
+- **Per-app values are ordinary build settings** in `project.pbxproj`, edited in Xcode: `PRODUCT_BUNDLE_IDENTIFIER` (from `--id`) and, once the user sets it, `DEVELOPMENT_TEAM`. The project's configurations are based on `Vex/Debug.xcconfig` and `Vex/Release.xcconfig` (Profile uses Release's), which include `Generated.xcconfig` with `#include?`, since Xcode 26 refuses a missing base configuration file, and set `IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)` and `VEX_TEMPLATE_VERSION`. The project sets no version and no deployment target of its own; a value assigned after the include in those files replaces the generated one. Mac Catalyst is off (`SUPPORTS_MACCATALYST = NO`), since vex doesn't build for it.
+- **`Generated.xcconfig`**, written by `vex build --xcode`, holds `VEX_ROOT`, `VEX_PROJECT`, `OTHER_LDFLAGS` (`$(inherited) -l<name>`, the frameworks and `-lm`), the library and header search paths for `ios/Vex`, and from the app's `package.toml` and the SDK `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and `VEX_IOS_DEPLOYMENT_TARGET` ([app commands](tool.md), Versions and platform levels). Until vex writes the last three, `package:ui`'s `platform/ios/xcode-build.sh` writes them into `Vex/Versions.xcconfig`, which the committed xcconfigs include after it, and names itself there as `VEX_XCODE_BUILD`.
+- **The build phase** "Build Vex" runs before the link phase and declares `$(SRCROOT)/Vex/lib<name>.a` as its output. It runs the script `VEX_XCODE_BUILD` names when one is set, else `"$VEX_ROOT/bin/vex" build --xcode`, and fails with "run vex build ios once, or set VEX_ROOT" when neither is. When `Generated.xcconfig` or `Versions.xcconfig` changes during a build, the phase stops and asks for one more build, since Xcode reads build settings only when a build starts. The phase is always run, since `vex build` decides itself what is out of date, and user script sandboxing is off, which vex requires since it reads the app's sources and writes `ios/Vex`.
+- **Info.plist** holds the display name (`CFBundleDisplayName`, from the package name), the other `CFBundle*` keys read from build settings, `UIApplicationSceneManifest` with one scene and no class names, `UILaunchStoryboardName`, the supported orientations, and whatever usage descriptions the user adds.
+- **Building** is `xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug -destination <device> -derivedDataPath build/ios build`, so derived data stays out of `ios/`; device builds add `-allowProvisioningUpdates` (U-308), store builds `archive` and `-exportArchive`. Signing, capabilities, entitlements and schemes are the user's, set in Xcode. `vex run` installs and launches the app with `simctl install` and `simctl launch --console-pty`, whose output is the app's log, and with `devicectl` on a phone (tool.md, Devices).
+- **Native dependencies** of packages (U-1104) are Swift packages: `vex get` or the upgrade step adds a Swift Package reference to Runner for each SDK a package declares in its `package.toml`. Swift Package Manager is built into Xcode and needs no extra tool, files or workspace in the user's project.
+- **Upgrades** that need a change here raise `VEX_TEMPLATE_VERSION` and are documented as small patches to these files; the project is never regenerated.
 
 ## Testing on the simulator
 
 ### The backend's tests (now)
 
-`tools/ios-check.sh` builds small test apps with `xcrun --sdk iphonesimulator clang` and no Xcode project. The first holds the C runtime, `platform/ios/` and the backend's tests, with the layer's flags. It writes each bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. A second app links the counter example, built with `vex build --target ios-sim-arm64 --archive`, and a few lines of host: it calls `vex_start`, attaches the backend to a window and checks that the real core's first frame, laid out from UIKit's measurements, reached the views. The backend's tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
+`tools/ios-check.sh` builds small test apps with `xcrun --sdk iphonesimulator clang` and no Xcode project. The first holds the C runtime, `platform/ios/` and the backend's tests, with the layer's flags. It writes each bundle's Info.plist, signs it ad hoc, installs it on a simulator (`VEXUI_SIMULATOR`, else a booted iPhone, else one it creates), launches it with `simctl launch --console-pty` and reads the results from its output, since `simctl` doesn't return the app's exit status. The other apps link a Vex program, built with `vex build --target ios-sim-arm64 --archive`, run by the host (`vxui_ios_main`) with a few lines of test code beside it:
+
+- the counter example: the real core's first frame, laid out from UIKit's measurements, reaches the views, and taps re-render in the default and tracking modes;
+- `tests/ticker`: a timer and a worker isolate's message re-render with no touch, and the settled app stops calling `vex_poll`;
+- `tests/environment`, launched with `-AppleLanguages (fr)`: the colour scheme, text scale and locale reach the screen, and trait overrides on the window (dark, an accessibility text size, high contrast) and keyboard notifications reach the reported environment.
+ The backend's tests encode patch buffers with the runtime's writer, as the C runtime's tests do, apply them through `vxui_attach` and `vxui_commit` on a real window, and check the UIKit views (classes, texts, colours, frames, order) and the tree `dump.m` prints, and compare measurements with `UILabel` and `sizeThatFits:` on views on screen. It stays out of `tools/check.sh`, which runs on any machine; CI runs it on macOS later.
 
 ### The view tests (U-309)
 
-**Proposal:** a test runner app, not XCTest. `vex test --device <simulator>` builds the project's tests for the simulator as a library whose entry runs them (see Language features missing), links it into the same generated host with a `main.m` that calls `vxui_ios_test_main`, installs and launches it, and streams its output, which is `vex test`'s own format followed by a final `exit <status>` line that sets the command's status. Inside, `ViewTester` attaches the UIKit backend instead of the headless one: views are real, frames come from real measurements, events are sent through `vxui_send_event` as UIKit would, and `printout()` reads the tree back through `dump.m`, so a test comparing a printout passes or fails the same way on both backends. Tests that compare exact frames are marked headless-only; relations (alignment, no overlap, inside the safe area) hold on both.
+**Proposal:** a test runner app, not XCTest. `vex test --device <simulator>` builds the project's tests for the simulator as a library whose entry runs them (see Language features missing), links it into a runner app built from the app's own Xcode project, with the host entry switched to `vxui_ios_test_main`, installs and launches it, and streams its output, which is `vex test`'s own format followed by a final `exit <status>` line that sets the command's status. Inside, `ViewTester` attaches the UIKit backend instead of the headless one: views are real, frames come from real measurements, events are sent through `vxui_send_event` as UIKit would, and `printout()` reads the tree back through `dump.m`, so a test comparing a printout passes or fails the same way on both backends. Tests that compare exact frames are marked headless-only; relations (alignment, no overlap, inside the safe area) hold on both.
 
 ## Alternatives
 
 | Option | Why not chosen |
 |---|---|
-| The host in the Xcode template | A second copy of start-up code per app, versioned with the template rather than with the backend it calls; a fix would need regenerated projects. |
+| The host in the Xcode template | A second copy of start-up code per app, versioned with the template rather than with the backend it calls; a fix would need every app's project patched. |
+| A generated host project in `build/ios/host/`, never committed (the first version of this design) | The owner chose committed, user-owned `ios/` folders, so apps can change their native project in Xcode (tool.md, Native projects). |
 | `vex_start` in `application:didFinishLaunchingWithOptions:` | Allowed by V-616, but the architecture starts the core before `UIApplicationMain` so nothing UIKit does runs before the app's `main`, and the delegate stays free of Vex. |
 | `CADisplayLink` for frames | One refresh of latency on every change; the observer commits in the same turn. |
 | Text measured with `boundingRectWithSize:` or TextKit | Doesn't honour `numberOfLines` and truncation the way the label draws, so the two drift at line limits; the sizing label is right by construction. |
 | One adaptor object per view, holding its id | An allocation per view and per event switch; `tag` holds the id for free, and one target serves every view. |
 | Auto Layout in containers | The backend never decides layout (U-108); frames come from Vex. |
 | XCTest for the view tests | Needs an `.xctest` bundle, a test scheme and `xcodebuild test`, slower to start and harder to drive from `vex test`; a runner app works the same on simulators and phones (`devicectl --console`) and reports in `vex test`'s format. |
-| A per-app generated `project.pbxproj`, or a project generator tool | A file format with no public spec, or a dependency, for values an xcconfig carries. |
+| A project generator tool turning a spec file into the project on every build | A dependency, and edits made in Xcode would be lost at the next build. |
+| The archive built outside Xcode and linked as an XCFramework | A second build path beside Xcode's: the build phase builds what Xcode is building, the same from Xcode, `xcodebuild` and `vex run`. |
+| CocoaPods for native dependencies | An extra tool, a Podfile and a workspace in every app's project; Swift Package Manager ships with Xcode. |
 
 ## Language features used
 
 - `vex build --archive` with `vex_start`, `vex_poll` and `vex_wake_fd` (V-616, V-617); `--target ios-arm64`, `ios-sim-arm64`, `ios-sim-x64` and `--min-os`, `os.target == .ios` and `os.isSimulator` (V-300, merged at vex-lang 0d92906; checked on the iOS 26.4 simulator, not yet on a device or with `ios-sim-x64`).
 - A dependency's `[c]` and `[c.ios]` sections with `.m` sources, frameworks and flags (V-614, V-300); path dependencies (V-611).
+- `VEX_DEBUG=1` on package C and Objective-C sources in debug builds, and `vex test --target <ios target> --archive` with `vex_test_main` for U-309 (vex-lang a925cd8).
 - Plain `fn` callbacks kept by C and `extern struct`s, through the existing runtime; nothing new on the Vex side.
 
 ## Language features missing
 
-- **The build mode in package C (new).** A package's C can't tell a debug build from a release one: no macro marks it, and the only hint is clang's `__OPTIMIZE__`, which the backend uses for now to decide whether an unknown record stops the program. Needed: a define such as `VEX_DEBUG=1` on every package source in debug builds.
-- **Tests as a library (new).** `vex test` builds and runs a program on the Mac; U-309 needs the same tests built for a simulator or phone as an archive whose entry, such as `int vex_test_main(int argc, char **argv)`, runs them with `vex test`'s flags and output and returns the status, after `vex_start`. Needed: `vex test --target <ios target> --archive`.
 - **SDK packages (V-515).** `{ sdk = "ui" }` replaces the path dependency above.
