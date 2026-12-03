@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// Stands in for the Vex UI tools in tests, printing canned JSON lines.
+// FAKE_CLI_PROTOCOL sets the protocol number; FAKE_CLI_SCENARIO picks what `run` prints.
+
+const args = process.argv.slice(2);
+const protocol = process.env.FAKE_CLI_PROTOCOL === "none" ? undefined : Number(process.env.FAKE_CLI_PROTOCOL ?? 1);
+const scenario = process.env.FAKE_CLI_SCENARIO ?? "ok";
+const out = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+
+const devices = [
+  { id: "headless", name: "Headless", platform: "headless", kind: "simulator", state: "booted", osVersion: "" },
+  { id: "SIM-17", name: "iPhone 17", platform: "ios", kind: "simulator", state: "booted", osVersion: "26.4", runtime: "com.apple.CoreSimulator.SimRuntime.iOS-26-4" },
+  { id: "SIM-IPAD", name: "iPad Pro 11-inch (M5)", platform: "ios", kind: "simulator", state: "shutdown", osVersion: "26.4" },
+  { id: "PHONE", name: "iPhone", platform: "ios", kind: "physical", state: "unavailable", osVersion: "18.7.9", reason: "not connected" },
+  { id: "pixel_8", name: "pixel_8", platform: "android", kind: "emulator", state: "shutdown", osVersion: "" },
+];
+
+const command = args.filter((a) => !a.startsWith("--")).slice(0, 2).join(" ");
+const header = { version: "0.1.0", command: command.startsWith("run") ? "run" : command };
+out(protocol === undefined ? header : { protocol, ...header });
+
+if (args[0] === "devices" && args[1] === "boot") {
+  const device = devices.find((d) => d.id === args[2]);
+  if (!device) {
+    out({ event: "error", message: `unknown device ${args[2]}` });
+    process.exitCode = 1;
+  } else {
+    out({ event: "booting", device });
+    out({ event: "booted", device: { ...device, state: "booted" } });
+  }
+} else if (args[0] === "devices") {
+  const watch = args.includes("--watch");
+  for (const device of devices) out(watch ? { event: "added", device } : device);
+  out({ event: "unavailable", platform: "android", reason: "adb not found" });
+  if (watch) {
+    out({ event: "changed", device: { ...devices[2], state: "booted" } });
+    out({ event: "removed", device: devices[3] });
+    process.on("SIGINT", () => process.exit(0));
+    setInterval(() => {}, 1000);
+  }
+} else if (args[0] === "run") {
+  run();
+} else {
+  out({ event: "error", message: `usage: ${args.join(" ")}` });
+  process.exitCode = 2;
+}
+
+function run() {
+  process.on("SIGINT", () => {
+    out({ event: "exited", signal: "SIGTERM", stopped: true });
+    process.exit(0);
+  });
+  if (scenario === "compile-error") {
+    out({ event: "building", device: "SIM-17", configuration: "Debug" });
+    out({ event: "error", message: "unknown name `cuont`", file: "lib/main.vx", line: 12, column: 5 });
+    out({ event: "error", message: "xcodebuild failed with exit code 65", details: "** BUILD FAILED **" });
+    process.exitCode = 1;
+    process.removeAllListeners("SIGINT");
+    return;
+  }
+  out({ event: "building", device: "SIM-17", configuration: "Debug" });
+  process.stdout.write("not json\n");
+  process.stderr.write("a note for people\n");
+  out({ event: "installing", path: "build/Runner.app" });
+  out({ event: "launching", appId: "com.example.app" });
+  out({ event: "launched", appId: "com.example.app", pid: 4242 });
+  out({ event: "log", stream: "stdout", text: "hello", timestamp: "2026-12-03T15:12:42.118Z" });
+  out({ event: "log", stream: "stderr", text: "warning", timestamp: "2026-12-03T15:12:42.119Z" });
+  out({ event: "log", stream: "oslog", text: "from the log", timestamp: "2026-12-03T15:12:42.120Z" });
+  if (scenario === "ok") {
+    out({ event: "exited", code: 0, stopped: false });
+    return;
+  }
+  // "stay": runs until stopped, as an app does.
+  setInterval(() => {}, 1000);
+}

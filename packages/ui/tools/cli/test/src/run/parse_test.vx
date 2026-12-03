@@ -1,0 +1,67 @@
+import "vex:fs"
+import "vex:testing"
+
+/// Returns the fixture file [name] from the testdata folder.
+fn fixture(name: string) -> string {
+    let dir = testing.testFile.substring(0, testing.testFile.lastIndexOf("/") ?? 0)
+    return try fs.read("{dir}/testdata/{name}") catch {
+        panic("missing fixture {name}")
+    }
+}
+
+test "compile errors are read from a build's output" {
+    let reader = ErrorReader(dir: "/tmp/app")
+    var found: [Diagnostic] = []
+    for line in fixture("build-errors.txt").lines() {
+        if let d = reader.feed(line) {
+            found.push(d)
+        }
+    }
+    expect(found.len == 3)
+    expect(found[0].message == "expected int, found string")
+    expect(found[0].file == "/tmp/app/lib/main.vx")
+    expect(found[0].line == 2)
+    expect(found[0].column == 18)
+    expect(found[1].file == "/tmp/app/lib/screens/home.vx")
+    expect(found[2].message == "use of undeclared identifier 'nope'")
+    expect(found[2].file == "/tmp/app/ios/Runner/main.m")
+    expect(found[2].line == 12)
+    expect(found[2].column == 5)
+}
+
+test "an error line without a location gives nothing" {
+    let reader = ErrorReader(dir: "/tmp")
+    expect(reader.feed("error: no package.toml") == nil)
+    expect(reader.feed("  |") == nil)
+}
+
+test "the app's pid comes from launchctl, matching the whole app id" {
+    let text = fixture("launchctl.txt")
+    expect(appPid(text, "com.example.vexui.cli.fixture") == 86012)
+    expect(appPid(text, "com.example.missing") == nil)
+}
+
+test "wait statuses give an exit code or a signal" {
+    expect(decodeWaitStatus(768).code == 3)
+    expect(decodeWaitStatus(768).signal == nil)
+    expect(decodeWaitStatus(0).code == 0)
+    expect(decodeWaitStatus(15).signal == "SIGTERM")
+    expect(decodeWaitStatus(9).signal == "SIGKILL")
+    expect(decodeWaitStatus(31).signal == "SIG31")
+}
+
+test "the termination log line gives how the pid ended" {
+    let log = fixture("termination.txt")
+    expect(parseTermination(log, 85826)?.code == 3)
+    expect(parseTermination(log, 85900)?.signal == "SIGTERM")
+    expect(parseTermination(log, 1) == nil)
+}
+
+test "a file in a project resolves to the project's folder" {
+    let dir = testing.testFile.substring(0, testing.testFile.lastIndexOf("/") ?? 0)
+    let cli = dir.substring(0, dir.lastIndexOf("/test/") ?? 0)
+    expect(projectOf("{cli}/lib/main.vx") == cli)
+    expect(projectOf(cli) == cli)
+    expect(projectOf("{cli}/test/fixtures/app/lib/main.vx") == "{cli}/test/fixtures/app")
+    expect(projectOf("/") == nil)
+}

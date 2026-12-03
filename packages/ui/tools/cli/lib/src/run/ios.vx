@@ -1,0 +1,223 @@
+import "../devices"
+import "../protocol"
+import "vex:datetime"
+import "vex:fs"
+import "vex:json"
+import "vex:process"
+import "vex:time"
+
+/// Returns the value of [key] in the Info.plist of the app at [app].
+async fn plistValue(app: string, key: string) throws -> string {
+    let r = try await process.output(["plutil", "-extract", key, "raw", "-o", "-", "{app}/Info.plist"])
+    if !r.success {
+        throw Error("{app} has no {key} in its Info.plist")
+    }
+    return r.stdout.trim()
+}
+
+/// Returns the one app built into [dir].
+fn builtApp(dir: string) throws -> string {
+    let apps = (try fs.list(dir) catch { [] }).filter(fn(n) => n.endsWith(".app"))
+    if apps.len != 1 {
+        throw Error("expected one app in {dir}, found {apps.len}")
+    }
+    return "{dir}/{apps[0]}"
+}
+
+/// Builds the app in [appDir] for [device] with xcodebuild, reporting
+/// compile errors, and returns the built app, or nil when the run was
+/// stopped.
+async fn build(s: Session, opts: Options, device: devices.Device, appDir: string) throws -> string? {
+    if !fs.exists("{appDir}/ios/Runner.xcodeproj") {
+        throw Error("{appDir}/ios/Runner.xcodeproj not found: run from an app's folder, or name it")
+    }
+    let config = if opts.mode == "debug" { "Debug" } else { "Release" }
+    s.out.emit(protocol.event("building").text("device", device.id).text("configuration", config).text("project", "ios/Runner.xcodeproj"))
+    s.out.say("Building for {device.name} ({config})...")
+    var args = ["xcodebuild", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner", "-configuration", config,
+        "-destination", "id={device.id}", "-derivedDataPath", "build/ios"]
+    if device.kind == "simulator" {
+        args.push("CODE_SIGNING_ALLOWED=NO")
+    } else {
+        args.push("-allowProvisioningUpdates")
+    }
+    args.push("build")
+    let reader = ErrorReader(dir: appDir)
+    var errors: [Diagnostic] = []
+    let status = try await s.step(args, dir: appDir) { stream, line in
+        s.remember(line)
+        if opts.verbose {
+            s.out.emit(protocol.event("building").text("text", line))
+        }
+        if let d = reader.feed(line) {
+            errors.push(d)
+        }
+    }
+    if s.stoppedEarly() {
+        return nil
+    }
+    if !status.success {
+        for d in errors {
+            s.compileError(d)
+        }
+        throw Error("xcodebuild failed with exit code {status.code}")
+    }
+    let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
+    return try builtApp("{appDir}/build/ios/Build/Products/{config}-{sdk}")
+}
+
+/// Returns how the process [pid] on the simulator [udid] ended, from the
+/// simulator's log.
+async fn simulatorEnding(udid: string, pid: int) -> Ending {
+    for i in 0..3 {
+        let r = try? await process.output(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "1m", "--style", "compact",
+            "--predicate", "process == \"runningboardd\" AND eventMessage CONTAINS \":{pid}]\""])
+        if let ending = parseTermination(r?.stdout ?? "", pid) {
+            return ending
+        }
+        await time.sleep(1000)
+    }
+    return Ending()
+}
+
+/// Streams the unified log of the executable [exe] on [udid] into [s].
+fn streamOslog(s: Session, udid: string, exe: string) -> process.Process? {
+    let p = try? process.start(["xcrun", "simctl", "spawn", udid, "log", "stream", "--style", "ndjson", "--level", "debug",
+        "--predicate", "process == \"{exe}\""], stdin: .discard, stdout: .pipe, stderr: .discard)
+    if let p {
+        pump(p.stdout, "oslog") { stream, line in
+            guard let entry = try? json.parse(line), let text = entry.get("eventMessage")?.asString else {
+                return
+            }
+            let when = try? datetime.parse(entry.get("timestamp")?.asString ?? "")
+            s.log("oslog", text, timestamp: when?.toUtc()?.toIso())
+        }
+    }
+    return p
+}
+
+/// Builds, installs and runs the app in [appDir] on the iOS simulator
+/// [device] until it exits or the run is stopped.
+pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, appDir: string) throws {
+    guard let app = try await build(s, opts, device, appDir) else {
+        return
+    }
+    let booted = try await devices.bootSimulator(s.out, device)
+    if s.stoppedEarly() {
+        return
+    }
+    s.out.emit(protocol.event("installing").text("path", app))
+    let install = try await s.step(["xcrun", "simctl", "install", booted.id, app]) { stream, line in s.remember(line) }
+    if s.stoppedEarly() {
+        return
+    }
+    if !install.success {
+        throw Error("simctl install failed: {s.tail.last ?? ""}")
+    }
+    let appId = try await plistValue(app, "CFBundleIdentifier")
+    let exe = try await plistValue(app, "CFBundleExecutable")
+    s.out.emit(protocol.event("launching").text("appId", appId))
+    s.setState("sim {booted.id} {appId}")
+    let p = try process.start(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", booted.id, appId],
+        stdin: .discard, stdout: .pipe, stderr: .pipe)
+    let pidLine = "{appId}: "
+    let a = pump(p.stdout, "stdout") { stream, line in
+        if !line.startsWith(pidLine) {
+            s.log("stdout", line)
+        }
+    }
+    let b = pump(p.stderr, "stderr") { stream, line in s.log("stderr", line) }
+    var pid: int? = nil
+    while pid == nil && !p.hasExited {
+        let r = try? await process.output(["xcrun", "simctl", "spawn", booted.id, "launchctl", "list"])
+        pid = appPid(r?.stdout ?? "", appId)
+        if pid == nil {
+            await time.sleep(200)
+        }
+    }
+    if let pid {
+        s.markLaunched(appId, pid)
+    }
+    let oslog = if opts.oslog { streamOslog(s, booted.id, exe) } else { nil }
+    await p.wait()
+    await a
+    await b
+    oslog?.kill()
+    s.setState("")
+    let stopped = s.stopSignal() != nil
+    guard let launchedPid = pid else {
+        if stopped {
+            s.exited(Ending(signal: s.stopSignal()), stopped: true)
+            return
+        }
+        throw Error("{appId} didn't start on {booted.name}")
+    }
+    s.exited(await simulatorEnding(booted.id, launchedPid), stopped: stopped)
+}
+
+/// Returns the pid of the process running [exe] on the phone [udid], from
+/// `devicectl device info processes`, or nil.
+async fn phonePid(udid: string, exe: string) -> int? {
+    let path = devices.tempPath("processes")
+    defer {
+        try fs.remove(path) catch {}
+    }
+    let result = try? await process.output(["xcrun", "devicectl", "device", "info", "processes", "--device", udid, "--json-output", path])
+    guard let r = result, r.success, let text = try? fs.read(path), let doc = try? json.parse(text) else {
+        return nil
+    }
+    for p in doc.get("result")?.get("runningProcesses")?.asList ?? [] {
+        if (p.get("executable")?.asString ?? "").endsWith(".app/{exe}") {
+            return p.get("processIdentifier")?.asInt
+        }
+    }
+    return nil
+}
+
+/// Builds, installs and runs the app in [appDir] on the phone [device]
+/// until it exits or the run is stopped.
+pub async fn runPhone(s: Session, opts: Options, device: devices.Device, appDir: string) throws {
+    if !device.isReady {
+        throw Error("{device.name} can't be used: {device.reason ?? device.state}")
+    }
+    guard let app = try await build(s, opts, device, appDir) else {
+        return
+    }
+    s.out.emit(protocol.event("installing").text("path", app))
+    let install = try await s.step(["xcrun", "devicectl", "device", "install", "app", "--device", device.id, app]) { stream, line in s.remember(line) }
+    if s.stoppedEarly() {
+        return
+    }
+    if !install.success {
+        throw Error("devicectl install failed: {s.tail.last ?? ""}")
+    }
+    let appId = try await plistValue(app, "CFBundleIdentifier")
+    let exe = try await plistValue(app, "CFBundleExecutable")
+    s.out.emit(protocol.event("launching").text("appId", appId))
+    let p = try process.start(["xcrun", "devicectl", "device", "process", "launch", "--device", device.id, "--console",
+        "--terminate-existing", appId], stdin: .discard, stdout: .pipe, stderr: .pipe)
+    let a = pump(p.stdout, "stdout") { stream, line in s.log("stdout", line) }
+    let b = pump(p.stderr, "stderr") { stream, line in s.log("stderr", line) }
+    var pid: int? = nil
+    while pid == nil && !p.hasExited {
+        pid = await phonePid(device.id, exe)
+        if pid == nil {
+            await time.sleep(500)
+        }
+    }
+    if let pid {
+        s.setState("phone {device.id} {pid}")
+        s.markLaunched(appId, pid)
+    }
+    let status = await p.wait()
+    await a
+    await b
+    s.setState("")
+    if let sig = s.stopSignal() {
+        s.exited(Ending(signal: sig), stopped: true)
+    } else if let n = status.signal {
+        s.exited(Ending(signal: signalName(n)), stopped: false)
+    } else {
+        s.exited(Ending(code: status.code), stopped: false)
+    }
+}
