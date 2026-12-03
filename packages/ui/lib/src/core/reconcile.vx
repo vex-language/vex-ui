@@ -2,7 +2,7 @@
 ///
 /// Anchors are elements: [insert] and [move] place an element before
 /// [before], or last when it is nil. A parent of nil is the host's root.
-pub enum TreeOp {
+internal enum TreeOp {
     /// A new element, detached until it is inserted.
     create(element: Element)
     /// An element whose view was replaced by one of the same type and key.
@@ -40,9 +40,9 @@ struct Slot: Hashable {
 
 /// Matches new views against the element tree and records the changes as a
 /// list of [TreeOp].
-pub struct Reconciler {
+internal struct Reconciler {
     /// The changes recorded, in order.
-    pub ops: [TreeOp] = []
+    internal ops: [TreeOp] = []
     /// Scratch map from a slot to its old position, empty between uses.
     positions: [Slot: int] = [:]
 
@@ -52,7 +52,7 @@ pub struct Reconciler {
     /// Children that keep their slot are updated; the rest are removed and new
     /// ones mounted. Children on a longest increasing subsequence of old
     /// positions stay; the others move, which is the fewest moves possible.
-    pub fn reconcileChildren(parent: Element, views: [View]) {
+    internal fn reconcileChildren(parent: Element, views: [View]) {
         let next = flatten(views)
         let old = parent.children
         if old.isEmpty {

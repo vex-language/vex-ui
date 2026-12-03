@@ -202,7 +202,7 @@ var currentReader: core.Element? = nil
 /// Runs [build] with [element] as the current reader when it shows a
 /// composed view; a primitive leaves the reader of its nearest composed
 /// ancestor in place.
-pub fn tracking(element: core.Element, build: fn()) {
+internal fn tracking(element: core.Element, build: fn()) {
     let previous = currentReader
     if !(element.view is core.Primitive) {
         if os.isDebug && element.rebuilds == 0 {
@@ -216,10 +216,10 @@ pub fn tracking(element: core.Element, build: fn()) {
 
 /// The elements waiting to be rebuilt in the next frame, in the order they
 /// were marked.
-pub var dirtyElements: [core.Element] = []
+internal var dirtyElements: [core.Element] = []
 
 /// Whether a frame has been requested since the last flush.
-pub var frameRequested = false
+internal var frameRequested = false
 
 /// Queues [element] to be rebuilt in the next frame, unless it is already
 /// queued or has left the tree.
@@ -248,7 +248,7 @@ extension core.Reconciler {
     ///
     /// An element rebuilt by an ancestor first, or unmounted by one, is
     /// skipped. Elements marked while this runs wait for the next call.
-    pub fn rebuildDirty() {
+    internal fn rebuildDirty() {
         let queue = dirtyElements
         dirtyElements = []
         frameRequested = false

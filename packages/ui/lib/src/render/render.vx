@@ -7,14 +7,14 @@ import "vex:math"
 ///
 /// Primitives that don't implement it, such as [Group] and [Identified],
 /// pass their children to the nearest layout above them.
-pub interface LayoutPrimitive {
+internal interface LayoutPrimitive {
     /// Returns the layout that measures this view and places its children,
     /// measuring text through [cache].
     fn makeLayout(cache: layout.TextCache) -> layout.Layout
 }
 
 /// A primitive shown by a native view of its own.
-pub interface NativePrimitive: LayoutPrimitive {
+internal interface NativePrimitive: LayoutPrimitive {
     /// The kind of native view that shows this primitive.
     get nativeKind -> NativeKind
 
@@ -27,7 +27,7 @@ pub interface NativePrimitive: LayoutPrimitive {
 
 /// Where an element's native views stand while the changes of a frame are
 /// recorded.
-pub enum Placement {
+internal enum Placement {
     /// In the native tree, in their final place.
     placed
     /// Created in this frame and not inserted yet.
@@ -82,7 +82,7 @@ struct WindowLayout: layout.Layout {
 /// Runs frames for one window: rebuilds the dirty elements, turns the
 /// element tree's changes into patch records, lays out, and commits one
 /// buffer per frame.
-pub struct Renderer {
+internal struct Renderer {
     /// The window's node, which holds the root's layout nodes.
     window: layout.LayoutNode
     /// The layout engine of the window.
@@ -94,14 +94,14 @@ pub struct Renderer {
     /// The root element, once mounted.
     root: core.Element? = nil
     /// The mounted elements that own a native view, by its id.
-    pub hosts: [int: core.Element] = [:]
+    internal hosts: [int: core.Element] = [:]
     /// The elements whose layout nodes must list their children again.
     restructured: [core.Element] = []
     /// Whether [window] must list its children again.
     windowRestructured = false
 
     /// Returns a renderer for a window described by [env].
-    pub static fn make(env: NativeEnvironment) -> Renderer {
+    internal static fn make(env: NativeEnvironment) -> Renderer {
         let rtl = env.direction == 1
         let insets = layout.EdgeInsets(
             top: env.safeTop,
@@ -120,21 +120,21 @@ pub struct Renderer {
     }
 
     /// Mounts [view] as the root and commits the first frame.
-    pub fn mount(view: core.View) {
+    internal fn mount(view: core.View) {
         root = reconciler.mountRoot(view)
         commit()
     }
 
     /// Runs one frame: rebuilds the dirty elements, then records and commits
     /// what changed.
-    pub fn frame() {
+    internal fn frame() {
         reconciler.rebuildDirty()
         commit()
     }
 
     /// Unmounts the whole tree; the backend destroys its views when it is
     /// released.
-    pub fn unmount() {
+    internal fn unmount() {
         if let r = root {
             reconciler.unmount(r)
             root = nil

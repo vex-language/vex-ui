@@ -25,7 +25,7 @@ pub interface Primitive: View {
 }
 
 /// A primitive whose children are views that the element tree mounts.
-pub interface Parent {
+internal interface Parent {
     /// Returns the child views, before [Group], [EmptyView] and [ForEach] are
     /// flattened.
     fn childViews() -> [View]

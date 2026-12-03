@@ -218,54 +218,54 @@ extension Measured {
 
 extension LayoutNode {
     /// Returns this node padded by [length] on every edge.
-    pub fn padding(length: float = 16) -> LayoutNode =>
+    internal fn padding(length: float = 16) -> LayoutNode =>
         wrap(PaddingLayout(insets: EdgeInsets(top: length, leading: length, bottom: length, trailing: length)))
 
     /// Returns this node padded by [horizontal] on the leading and trailing edges and [vertical] on the top and bottom.
-    pub fn paddingAxes(horizontal: float = 0, vertical: float = 0) -> LayoutNode =>
+    internal fn paddingAxes(horizontal: float = 0, vertical: float = 0) -> LayoutNode =>
         wrap(PaddingLayout(insets: EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)))
 
     /// Returns this node padded by a separate length on each edge.
-    pub fn paddingEdges(top: float = 0, leading: float = 0, bottom: float = 0, trailing: float = 0) -> LayoutNode =>
+    internal fn paddingEdges(top: float = 0, leading: float = 0, bottom: float = 0, trailing: float = 0) -> LayoutNode =>
         wrap(PaddingLayout(insets: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing)))
 
     /// Returns this node in a frame of fixed [width], [height] or both.
-    pub fn frame(width: float? = nil, height: float? = nil, alignment: Alignment = .center) -> LayoutNode {
+    internal fn frame(width: float? = nil, height: float? = nil, alignment: Alignment = .center) -> LayoutNode {
         let node = wrap(FrameLayout(width: width, height: height, alignment: alignment))
         node.isFixed = width != nil && height != nil
         return node
     }
 
     /// Returns this node kept within the given limits.
-    pub fn frameLimits(minWidth: float? = nil, maxWidth: float? = nil, minHeight: float? = nil, maxHeight: float? = nil, alignment: Alignment = .center) -> LayoutNode =>
+    internal fn frameLimits(minWidth: float? = nil, maxWidth: float? = nil, minHeight: float? = nil, maxHeight: float? = nil, alignment: Alignment = .center) -> LayoutNode =>
         wrap(FrameLimitsLayout(minWidth: minWidth, maxWidth: maxWidth, minHeight: minHeight, maxHeight: maxHeight, alignment: alignment))
 
     /// Returns this node taking the whole space offered on [axes].
-    pub fn fill(axes: Axes = .both, alignment: Alignment = .center) -> LayoutNode =>
+    internal fn fill(axes: Axes = .both, alignment: Alignment = .center) -> LayoutNode =>
         wrap(FillLayout(axes: axes, alignment: alignment))
 
     /// Returns this node at its ideal length on [axes].
-    pub fn fixedSize(axes: Axes = .both) -> LayoutNode => wrap(FixedSizeLayout(axes: axes))
+    internal fn fixedSize(axes: Axes = .both) -> LayoutNode => wrap(FixedSizeLayout(axes: axes))
 
     /// Returns this node sized to [ratio], width over height.
-    pub fn aspectRatio(ratio: float, mode: ContentMode = .fit) -> LayoutNode =>
+    internal fn aspectRatio(ratio: float, mode: ContentMode = .fit) -> LayoutNode =>
         wrap(AspectRatioLayout(ratio: ratio, mode: mode))
 
     /// Returns this node growing by [grow] in a row or column.
-    pub fn flex(grow: float = 1) -> LayoutNode {
+    internal fn flex(grow: float = 1) -> LayoutNode {
         assert(grow.isFinite && grow >= 0.0, "a grow factor must be finite and not negative")
         return LayoutNode(layout: ForwardLayout(), ownGrow: grow, isModifier: true, children: [self])
     }
 
     /// Returns this node shrinking after siblings of lower [priority] in a row or column.
-    pub fn layoutPriority(priority: int) -> LayoutNode =>
+    internal fn layoutPriority(priority: int) -> LayoutNode =>
         LayoutNode(layout: ForwardLayout(), ownPriority: priority, isModifier: true, children: [self])
 
     /// Returns this node moved by [x] towards the trailing edge and [y] down after placement.
-    pub fn offset(x: float = 0, y: float = 0) -> LayoutNode => wrap(OffsetLayout(x: x, y: y))
+    internal fn offset(x: float = 0, y: float = 0) -> LayoutNode => wrap(OffsetLayout(x: x, y: y))
 
     /// Returns this node with its subtree laid out in [direction].
-    pub fn layoutDirection(direction: LayoutDirection) -> LayoutNode =>
+    internal fn layoutDirection(direction: LayoutDirection) -> LayoutNode =>
         LayoutNode(layout: ForwardLayout(), direction: direction, isModifier: true, children: [self])
 
     /// Returns a modifier node with [modifier] wrapping this node.
