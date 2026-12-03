@@ -1,0 +1,82 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// A view that sets the font and foreground colour of the text below it,
+/// unless a nearer one sets them.
+struct Styled: core.Primitive, core.Parent, render.Styling {
+    /// The view styled.
+    content: core.View
+    /// The font set, or nil to keep the inherited one.
+    font: layout.Font? = nil
+    /// The foreground colour set, or nil to keep the inherited one.
+    color: render.Color? = nil
+
+    fn childViews() -> [core.View] => [content]
+}
+
+/// A view painted over a background colour, on its own native view when it
+/// can, or on a container of its own.
+struct Background: core.Primitive, core.Parent, render.Paint {
+    /// The view painted.
+    content: core.View
+    /// The colour behind it.
+    color: render.Color
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {
+        if let old, let o = old as? Background, o.color == color {
+            return
+        }
+        render.vxui_set_color(out, id, .background, render.patchColor(color))
+    }
+}
+
+/// A view that runs [action] when tapped, through the native view it shows
+/// when that one can take taps, or through a container of its own.
+struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler {
+    /// The view tapped.
+    content: core.View
+    /// Runs when the view is tapped.
+    action: async fn()
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool {
+        if !render.takes(kind, event: .tap) {
+            return false
+        }
+        if let h = view as? render.Handler, h.events().contains(.tap) {
+            return false
+        }
+        return true
+    }
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {}
+
+    fn events() -> [render.EventKind] => [.tap]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        element.start(action)
+    }
+}
+
+pub extension core.View {
+    /// Returns this view with its text in [font], unless a nearer modifier
+    /// sets another.
+    fn font(font: layout.Font) -> core.View => Styled(content: self, font: font)
+
+    /// Returns this view with its text in [color], unless a nearer modifier
+    /// sets another.
+    fn foregroundColor(color: render.Color) -> core.View => Styled(content: self, color: color)
+
+    /// Returns this view over [color], which fills exactly the view's frame.
+    fn background(color: render.Color) -> core.View => Background(content: self, color: color)
+
+    /// Returns this view running [action] when tapped. An action that waits
+    /// becomes a task of the view, cancelled when the view goes.
+    fn onTap(action: async fn()) -> core.View => Tappable(content: self, action: action)
+}

@@ -44,7 +44,7 @@ pub interface Measurer {
 ///
 /// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
 ///
-/// Controls have fixed sizes: a button is its title's line with 12 added on each side and 8 above and below; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
+/// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
 internal struct FixedMetrics: Measurer {
     /// The size of each image asset, by name; an asset not listed measures zero.
     internal assets: [string: Size] = [:]
@@ -90,7 +90,12 @@ internal struct FixedMetrics: Measurer {
 
     /// Returns the fixed size of a control of [kind] described by [props].
     internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
-        let font = Font()
+        var font = Font()
+        if let v = props[.fontSize] {
+            if v case floatValue(size) {
+                font = Font(size: size)
+            }
+        }
         match kind {
             button => {
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size

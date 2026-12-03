@@ -27,20 +27,28 @@ extension Renderer {
             droppedEvents += 1
             return
         }
-        if let h = e.view as? Handler, h.events().contains(kind) {
-            h.handle(event, text, e)
-            return
+        for x in [e, ...foldedInto(e)] {
+            if let h = x.view as? Handler, h.events().contains(kind) {
+                h.handle(event, text, x)
+                return
+            }
         }
         droppedEvents += 1
     }
 
     /// Switches the events of [e]'s native view on or off so they match the
-    /// handlers of its current view.
+    /// handlers of its current view and of the modifiers folded into it.
     fn syncEvents(e: core.Element) {
         let id = e.host
         var wanted: [EventKind] = []
-        if let h = e.view as? Handler {
-            wanted = h.events()
+        for x in [e, ...foldedInto(e)] {
+            if let h = x.view as? Handler {
+                for kind in h.events() {
+                    if !wanted.contains(kind) {
+                        wanted.push(kind)
+                    }
+                }
+            }
         }
         let sent = switchedOn[id] ?? []
         for kind in wanted {
