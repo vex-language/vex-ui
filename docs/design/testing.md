@@ -78,6 +78,8 @@ Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
 
 A change that makes a benchmark more than 10 per cent worse says why in its pull request.
 
+`tools/bench.sh` builds the core benchmarks in `packages/ui/bench` as a release program and prints the median of several runs of each, in milliseconds; `tools/bench.sh --debug` builds them for a profiler. They are not part of `tools/check.sh` until CI keeps their baselines.
+
 ## Running the tests
 
 - `tools/check.sh --sanitize` runs formatting, unit and view tests and the C tests, before every pull request (CI is off during the beta; see CONTRIBUTING.md).
