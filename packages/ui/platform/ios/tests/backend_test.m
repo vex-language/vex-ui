@@ -322,6 +322,123 @@ static void test_events_recorded(void) {
     detach();
 }
 
+// The events the sink received, with their texts.
+static vxui_event received[16];
+static NSString *received_text[16];
+static int received_count;
+
+static void sink(void *ctx, vxui_event e, const char *text) {
+    (void)ctx;
+    if (received_count < 16) {
+        received_text[received_count] = text != NULL ? @(text) : nil;
+        received[received_count++] = e;
+    }
+}
+
+static void test_button_events(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_commit(buf);
+    UIButton *b = (UIButton *)vxui_ios_view(1);
+    [b sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    CHECK(received_count == 0);
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, true);
+    vxui_commit(buf);
+    [b sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    CHECK(received_count == 1 && received[0].id == 1 && received[0].kind == VXUI_EVENT_tap);
+    CHECK(received[0].phase == 0 && received[0].time > 0 && received_text[0] == nil);
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, false);
+    vxui_commit(buf);
+    [b sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    CHECK(received_count == 1);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_gesture_switches(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_create(buf, 2, VXUI_KIND_container);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, true);
+    vxui_set_event(buf, 2, VXUI_EVENT_longPress, true);
+    vxui_commit(buf);
+    UIView *l = vxui_ios_view(1), *c = vxui_ios_view(2);
+    CHECK(l.userInteractionEnabled && l.gestureRecognizers.count == 1);
+    CHECK([l.gestureRecognizers[0] isKindOfClass:[UITapGestureRecognizer class]]);
+    CHECK([c.gestureRecognizers[0] isKindOfClass:[UILongPressGestureRecognizer class]]);
+    // Switching an event on twice attaches one recogniser.
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, true);
+    vxui_commit(buf);
+    CHECK(l.gestureRecognizers.count == 1);
+    vxui_set_event(buf, 1, VXUI_EVENT_tap, false);
+    vxui_set_event(buf, 2, VXUI_EVENT_longPress, false);
+    vxui_commit(buf);
+    CHECK(!l.userInteractionEnabled && l.gestureRecognizers.count == 0 && c.gestureRecognizers.count == 0);
+    detach();
+}
+
+static void test_field_events(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 40);
+    uint16_t kinds[] = {VXUI_EVENT_textChange, VXUI_EVENT_selectionChange, VXUI_EVENT_submit, VXUI_EVENT_focus};
+    for (int i = 0; i < 4; i++) vxui_set_event(buf, 1, kinds[i], true);
+    vxui_commit(buf);
+    VXUITextField *f = (VXUITextField *)vxui_ios_view(1);
+
+    [f becomeFirstResponder];
+    CHECK(received_count >= 1 && received[0].kind == VXUI_EVENT_focus && received[0].phase == VXUI_PHASE_began);
+
+    // A user edit: the field shows the new text, then reports it with the next serial. Setting the
+    // text moves the cursor first, as typing does, so a selection change may come before it.
+    received_count = 0;
+    f.text = @"hé";
+    [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    CHECK(received_count >= 1);
+    vxui_event change = received[received_count - 1];
+    CHECK(change.kind == VXUI_EVENT_textChange && change.serial == 1 && change.flags == 0 && f.serial == 1);
+    CHECK([received_text[received_count - 1] isEqualToString:@"hé"] && change.start == 3 && change.end == 3);
+
+    // Text and selection the core sets come back as no events.
+    received_count = 0;
+    vxui_set_int(buf, 1, VXUI_PROP_textSerial, 1);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "HE");
+    vxui_set_range(buf, 1, VXUI_PROP_selection, 0, 1);
+    vxui_commit(buf);
+    CHECK(received_count == 0 && [f.text isEqualToString:@"HE"]);
+
+    // The user moving the cursor is reported, with UTF-8 offsets.
+    f.selectedTextRange = [f textRangeFromPosition:f.endOfDocument toPosition:f.endOfDocument];
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_selectionChange);
+    CHECK(received[0].start == 2 && received[0].end == 2 && received[0].serial == 1);
+
+    received_count = 0;
+    CHECK([f.delegate textFieldShouldReturn:f]);
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_submit && [received_text[0] isEqualToString:@"HE"]);
+
+    received_count = 0;
+    [f resignFirstResponder];
+    CHECK(received_count >= 1 && received[received_count - 1].kind == VXUI_EVENT_focus);
+    CHECK(received[received_count - 1].phase == VXUI_PHASE_ended);
+
+    // A destroyed field sends nothing.
+    received_count = 0;
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    CHECK(received_count == 0);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 typedef struct {
     const char *text;
     double size;
@@ -453,6 +570,9 @@ static void run(void) {
     RUN(test_text_kept);
     RUN(test_selection);
     RUN(test_events_recorded);
+    RUN(test_button_events);
+    RUN(test_gesture_switches);
+    RUN(test_field_events);
     RUN(test_measure_text);
     RUN(test_measure_control);
     exit(finish());
