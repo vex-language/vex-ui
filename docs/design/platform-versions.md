@@ -1,0 +1,56 @@
+# Platform versions
+
+Status: proposal (U-112).
+
+Vex UI supports a short, fixed window of iOS, Android and toolchain versions and enforces it: a project outside the window doesn't build, and a toolchain older than the framework needs is an error, not a warning. Users update to stay inside the window; the framework never carries code for old platforms.
+
+## The versions table
+
+One file in the framework, `packages/ui/platforms.toml`, holds every version the framework depends on. Nothing else in the repository, the extension or a generated host project writes a version number.
+
+```toml
+[ios]
+minimum = "18.0"         # oldest iOS an app may run on
+sdk = "26.0"             # SDK the framework builds and tests against
+xcode = "26.0"           # oldest Xcode accepted
+
+[android]
+minimum = 29             # oldest API level an app may run on (Android 10)
+target = 36              # targetSdk of every app
+compile = 36             # compileSdk
+ndk = "28"               # NDK major
+jdk = 17                 # oldest JDK accepted
+gradle = "pinned"        # wrapper version, pinned by the host template
+plugin = "pinned"        # Android Gradle plugin, pinned by the host template
+```
+
+The values above are the starting point; U-1210 sets the pinned ones when the host templates are written.
+
+## Rules
+
+- **Store requirements are the floor, not the goal.** The window always satisfies the current App Store and Google Play upload rules (today: Xcode 26 with the iOS 26 SDK; target API 36), and moves before each announced deadline, not after it.
+- **The iOS minimum is the latest major release minus two.** With iOS 26 and 27 shipping, that is iOS 18 until iOS 28 ships. **The Android minimum covers about the last seven releases** (API 29 today), raised by one level a year.
+- **Apps can raise minimums, never lower them.** `[app.ios] minimum` and `[app.android] minimum` default to the table and may name a newer version; an older one is a build error naming the framework's floor. An app can't set its own `target`, `compile`, SDK, NDK, Gradle or plugin version: `[app.android] target` is removed from `package.toml` (it moves to the table), so every app targets what the framework tests against.
+- **The toolchain is checked on every command that builds, not only by `vex doctor`.** `vex build`, `vex run` and `vex test --device` stop before compiling when Xcode, the iOS SDK, the NDK, the Android platform, or the JDK is older than the table, with the version found, the version needed and how to update. `vex doctor` reports the same checks as errors.
+- **The framework itself builds with platform deprecations as errors.** The Objective-C layer builds with `-Werror=deprecated-declarations` against the table's SDK and the Kotlin layer with `allWarningsAsErrors`, so a native API that the newest SDK deprecates fails the framework's own checks and is replaced before release; apps never inherit deprecated native calls from the framework.
+
+## Moving the window
+
+- **When.** After each yearly iOS and Android release, and before each store deadline, a framework minor release raises the table. A window move is never mixed into a patch release.
+- **Notice.** The minor release before the move warns: every build of an app whose minimum would fall below the next floor prints the date-free notice "`ui` 0.N raises the iOS minimum to 19.0; this app's minimum is 18.0". The move itself then makes it an error. This is the same one-minor-release notice that conventions.md gives public API (U-1302).
+- **SDK and framework stay together.** An app depends on `ui = { sdk = "ui", version = "0.N" }`; building with an older SDK than `version` is an error, and the extension's checks always use the table of the SDK in use, so updating the SDK is the one action that brings the window forward.
+- **Release notes** list each move under its own heading, with the old and new values.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Warnings only below the floor | A warning in a build log is ignored until a store rejects the upload; the rejection then comes at release time instead of during development. |
+| Supporting every version the stores allow | iOS 15 and API 24 would keep code paths for platforms few users run, and every native layer change would be tested against seven more years of behaviour. |
+| Letting apps pin `target` and the toolchain | Apps would drift behind the store rules and behind what the framework is tested on, and a framework update would change behaviour in apps that skipped several targets. |
+
+## Tasks
+
+- U-112: this document.
+- U-1210: `platforms.toml`, the checks in `vex build`, `vex run`, `vex test --device` and `vex doctor`, and the build errors for minimums below the floor.
+- U-1201 reads the minimums from the table; Phases 3 and 4 build the platform layers with deprecations as errors.
