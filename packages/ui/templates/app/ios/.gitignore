@@ -1,0 +1,26 @@
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+!default.pbxuser
+!default.mode1v3
+!default.mode2v3
+!default.perspectivev3
+*.moved-aside
+**/DerivedData/
+
+# Swift packages
+.build/
+.swiftpm/
+
+# Written by vex for this machine and build
+Vex/Generated.xcconfig
+Vex/ephemeral/
+
+# Build outputs
+*.ipa
+*.dSYM.zip
+*.dSYM

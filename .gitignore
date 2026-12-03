@@ -15,3 +15,6 @@
 .idea/
 .DS_Store
 *.log
+
+# App template editor settings, copied into new apps
+!/packages/ui/templates/app/.vscode/

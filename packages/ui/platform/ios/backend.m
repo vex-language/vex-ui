@@ -4,11 +4,11 @@
 #import <QuartzCore/QuartzCore.h>
 
 // Whether a record of an op, kind or property this backend doesn't know
-// stops the program; optimised builds skip it.
-#ifdef __OPTIMIZE__
-#define STOP_ON_UNKNOWN 0
-#else
+// stops the program, as in debug builds; release builds skip it.
+#ifdef VEX_DEBUG
 #define STOP_ON_UNKNOWN 1
+#else
+#define STOP_ON_UNKNOWN 0
 #endif
 
 @implementation VXUIContainerView

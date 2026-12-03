@@ -34,9 +34,19 @@ static vxui_event event_for(UIView *v, uint16_t kind) {
     return e;
 }
 
+// Whether an event was delivered since the host last asked.
+static bool delivered;
+
 static void send(const vxui_event *e, NSString *text) {
     const char *s = text != nil ? text.UTF8String : NULL;
     vxui_send_event(e, s, s != NULL ? strlen(s) : 0);
+    delivered = true;
+}
+
+bool vxui_ios_take_delivered(void) {
+    bool d = delivered;
+    delivered = false;
+    return d;
 }
 
 // Fills the selection of [f] into [e] as UTF-8 offsets.

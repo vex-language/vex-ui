@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug",
+      "type": "vex-ui",
+      "request": "launch",
+      "program": "lib/main.vx",
+      "mode": "debug"
+    },
+    {
+      "name": "Profile",
+      "type": "vex-ui",
+      "request": "launch",
+      "program": "lib/main.vx",
+      "mode": "profile"
+    },
+    {
+      "name": "Release",
+      "type": "vex-ui",
+      "request": "launch",
+      "program": "lib/main.vx",
+      "mode": "release"
+    }
+  ]
+}
