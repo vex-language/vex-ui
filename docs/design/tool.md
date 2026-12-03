@@ -15,7 +15,7 @@ Every command is a `vex` command (vex-ui PR #11): the framework has no tool of i
 
 V-515 lets an extension add commands, templates and doctor checks, but built-in commands can't be replaced. `run`, `build`, `test` and `clean` are built-ins, and an app needs its own version of each.
 
-**Proposal (V-515 change): an extension claims a project table, and built-in commands hand projects with that table to it.** The extension's manifest names a top-level table of `package.toml`, here `[app]`, and the built-in commands it takes over for projects that have it: `run`, `build`, `test` and `clean`. When one of those runs on a project whose `package.toml` has `[app]`, `vex` hands the whole command line, unparsed, to the extension's executable. For every other project the built-in runs as today, and built-ins still can't be replaced anywhere else. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set never hands a command on, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
+**Proposal (V-515 change): an extension claims projects by marker folders, and built-in commands hand those projects to it.** The extension's manifest names folders that mark its projects, here `ios` and `android`, and the built-in commands it takes over for them: `run`, `build`, `test` and `clean`. When one of those runs on a project with an `ios/` or `android/` folder beside its `package.toml`, `vex` hands the whole command line, unparsed, to the extension's executable. For every other project the built-in runs as today, and built-ins still can't be replaced anywhere else. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set never hands a command on, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
 
 The result: `vex run` in an app folder runs the app on a phone, in a program folder runs the program, and the user never has to know which kind of project picks which spelling.
 
@@ -99,7 +99,7 @@ vex build --target android [--format aab|apk] [--debug] [--build-number <n>]
 
 - A build is optimised and release-signed by default, as `vex build` is optimised for programs; `--debug` builds without optimisations and signs for development.
 - `--target` is required: an app has no host platform to default to. Finer names from vex-lang's targets (`android-arm64`, `ios-sim-arm64`) build only those processors.
-- `--build-number` overrides `build` from `[app]`, for CI that counts builds itself.
+- `--build-name` and `--build-number` override the two parts of `[package] version` (`1.0.0+1`), for CI that counts builds itself.
 - iOS signs with the team and signing settings of the app's Xcode project; Android with the upload key named by `signing.toml` (git-ignored) or, on CI, by `VEX_ANDROID_KEYSTORE`, `VEX_ANDROID_KEYSTORE_PASSWORD`, `VEX_ANDROID_KEY_ALIAS` and `VEX_ANDROID_KEY_PASSWORD`. U-1203 to U-1205 design signing on CI and uploading to the stores; `--flavor` is reserved for U-1202.
 
 ### Tests
@@ -113,7 +113,7 @@ Without `--device`, the framework runs the built-in `vex test`: the project's `*
 
 ### Icons and launch screen
 
-Creating an app writes the icon and launch screen into `ios/` and `android/` from the placeholder `assets/icon.png`; from then on they are the user's files. A later command (U-1007) writes them again on request from `[app.icon]` and `[app.splash]`, touching only the icon sets and launch resources. `vex doctor` in an app folder checks the source image: square, at least 1024 pixels, opaque.
+Creating an app writes the icon and launch screen into `ios/` and `android/` from the placeholder `assets/icon.png`; from then on they are the user's files. A later command (U-1007) writes them again on request from one source image and a background colour given to it, touching only the icon sets and launch resources. `vex doctor` in an app folder checks the source image: square, at least 1024 pixels, opaque.
 
 ### Doctor
 
@@ -126,7 +126,7 @@ Creating an app writes the icon and launch screen into `ios/` and `android/` fro
 | `android-sdk` | `platform-tools` (adb), the build tools and the platform the framework compiles against, and a JDK new enough for the pinned Gradle |
 | `android-emulators` | At least one Android virtual device, or a connected phone |
 | `devices` | Connected phones that are locked, unpaired or unauthorised for debugging |
-| `project` | In an app folder: the `[app]` fields, the icon image, the native projects' `VEX_TEMPLATE_VERSION` against the framework's, and a signing identity for the Xcode project's team when one is set |
+| `project` | In an app folder: the `[app]` overrides against the SDK's floors, the native projects' `VEX_TEMPLATE_VERSION` against the framework's, and a signing identity for the Xcode project's team when one is set |
 
 iOS checks are skipped elsewhere than macOS. Problems are warnings except where the project can't build at all on this machine, matching the built-in's exit status rule. Nothing is installed.
 
@@ -159,7 +159,7 @@ name = "logs"
 summary = "Stream an app's logs from a device"
 
 [project]                     # V-515 change
-table = "app"
+markers = ["ios", "android"]
 commands = ["run", "build", "test", "clean"]
 
 [[template]]
@@ -208,13 +208,15 @@ Conventions the manifest relies on:
 - `vex doctor` runs `<exec> doctor --json <id>...` once and reads one JSON object per line: `id`, `status` (`ok`, `warning`, `error`, `skipped`), `summary`, `details`, `fix`.
 - A template is a folder copied into the new project; files ending in `.tmpl` lose the suffix, so the template's own `package.toml` and `.vx` files aren't read as a project. In file contents and names, `{{name}}` is the package name, `{{Name}}` the same in title case with spaces (`my_notes` becomes `My Notes`), and `{{<param>}}` each declared parameter, set with `--<param> <value>`.
 - `vex` loads an extension only when `vex` matches its own version, so a hand-copied extension from another release fails with a message naming both versions.
-- Tables of `package.toml` named by `[project] table`, and their subtables, are left to the extension; today `vex` rejects unknown sections.
+- `package.toml`'s optional `[app]` table holds the app's platform overrides (Project layout); today `vex` rejects unknown sections.
 
 The extension's executable is a Vex program, built for each SDK platform and shipped in the archive: the framework's tools are written in the framework's language.
 
 ## Project layout
 
-**Decision (owner, 2026-12-03): an app project holds its own native projects.** `vex new --app todo` writes a complete project: the Vex sources and tests, an Xcode project in `ios/` and a Gradle project in `android/`, all committed with the app and owned by the user, beside `lib/` and `test/`. The folder names and layout follow what mobile developers already know from other app frameworks; how the project builds is the framework's own. This reverses the first version of this design, which generated the native projects into `build/` on every build (see Alternatives).
+Status: accepted (owner decision 2026-12-03).
+
+**An app project holds its own native projects.** `vex new --app todo` writes a complete project: the Vex sources and tests, an Xcode project in `ios/` and a Gradle project in `android/`, all committed with the app and owned by the user, beside `lib/` and `test/`. The folder names and layout follow what mobile developers already know from other app frameworks; how the project builds is the framework's own. This reverses the first version of this design, which generated the native projects into `build/` on every build (see Alternatives).
 
 ```
 todo/
@@ -242,33 +244,37 @@ todo/
 
 Sources live under `lib/` and tests under `test/`, vex-lang's source and test roots. Modules grow as folders under `lib/`, as in any Vex project; everything under `assets/` is bundled with the app. Creating an app runs `git init` in the new folder when it isn't already inside a repository, and stages and commits nothing: the first commit is the user's.
 
+An app project is marked by its `ios/` and `android/` folders beside `package.toml`; either alone is an app for that platform.
+
 ```toml
 [package]
 name = "todo"
-version = "1.0.0"            # also the version the stores show
+version = "1.0.0+1"          # the store version, then the build number
 vex = "0.9"
 
 [dependencies]
 ui = { sdk = "ui", version = "0.3" }
 
-[app]
-build = 1                    # raised for every store upload
-
-[app.icon]
-image = "assets/icon.png"
-background = "#FFFFFF"       # Android's adaptive icon layer
-
-[app.splash]
-background = "#FFFFFF"
+[app]                        # optional: only to raise the SDK's platform levels
+ios = "26.0"
+android-min = 31
 ```
 
-- **One version.** The store version is `[package] version`; an app is never imported, so a second version field would only drift. `[app] build` is the build number both stores compare. Both reach the native projects through the generated files below, never through a committed one.
-- **Native settings live in the native projects.** The app id, the display name and the minimum OS versions are written into `ios/` and `android/` at creation, from `--id` and the package name, and from then on belong to the user, who changes them in Xcode, in `app/build.gradle.kts` or by hand. So are signing, capabilities, entitlements, usage descriptions and permissions. `package.toml` doesn't repeat them, so there is one place for each.
-- **`[app]` marks an app project.** It is the table the extension claims (How commands reach the framework); `[app.icon]` and `[app.splash]` are the source of the icon command (Icons and launch screen).
+### Versions and platform levels
+
+Status: accepted (owner decision 2026-12-03).
+
+- **One version.** `[package] version = "1.0.0+1"` is the single source. The part before `+` is the version the stores show (`CFBundleShortVersionString`, `versionName`); the number after it is the build number both stores compare (`CFBundleVersion`, `versionCode`), 1 when left out. There is no `[app] build`. `vex build --build-name 1.2.0 --build-number 42` overrides either for CI. An app is never imported, so its version only names releases.
+- **Platform levels from the SDK.** `package:ui` declares the levels it is built and tested for in a `[platforms]` table of its `package.toml`: `ios` (the minimum iOS), `android-min`, `android-target` and `android-compile`. When several dependencies declare them, the highest wins. The values follow the [platform versions](platform-versions.md) policy and change only with the SDK.
+- **`[app]` is optional and only overrides.** An app raises a level with the same keys in its own `[app]` table; a level below the SDK's floor is an error naming it. Nothing else goes in `[app]`.
+- **How they reach the native projects.** `vex build --xcode` writes `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and `VEX_IOS_DEPLOYMENT_TARGET` into `ios/Vex/Generated.xcconfig`; the committed `ios/Vex/Debug.xcconfig` and `Release.xcconfig` set `IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)`, and `Info.plist` reads the two version settings. On Android, `vex.properties` carries `version.name`, `version.code`, `sdk.min`, `sdk.target` and `sdk.compile`, which `app/build.gradle.kts` reads through the plugin's `vex` extension (`vex.versionName`, `vex.minSdkVersion` and so on). A value the user sets after the include, or a literal in place of `vex.*`, wins, so any one of them can be taken over in the native project.
+- **Native settings live in the native projects.** The display name, the bundle and application id, the icon, the launch screen, permissions and usage descriptions, signing, capabilities and entitlements are written into `ios/` and `android/` at creation and belong to the user from then on, changed in Xcode, Android Studio or by hand. `package.toml` doesn't repeat them, so there is one place for each.
 - **`ui` from the SDK.** `{ sdk = "ui" }` resolves `package:ui` to the copy inside the installed extension, so the framework and the SDK always match; `version` is the oldest framework the app accepts, checked on every build (**packages change**, below).
-- Links, fonts and flavors add their own `[app.*]` tables in U-608, U-501 and U-1202.
+- Links, fonts and flavors (U-608, U-501, U-1202) keep their settings in the native projects too, unless their design shows a value both platforms must share.
 
 ### Native projects
+
+Status: accepted (owner decision 2026-12-03).
 
 The native folders are thin. The host, the platform layers, the event path and the build logic all live in `package:ui` (`vxui_ios_main` for iOS, a host activity for Android), so an app's `ios/` and `android/` hold only what is the app's own, and a framework upgrade rarely touches them.
 
@@ -283,8 +289,10 @@ ios/
     PrivacyInfo.xcprivacy  the app's privacy manifest
   Vex/
     Debug.xcconfig         committed: includes Generated.xcconfig, VEX_TEMPLATE_VERSION
-    Release.xcconfig       committed: the same, for release builds
+    Release.xcconfig       committed: the same, for release and profile builds
+    .gitignore             committed: the files below
     Generated.xcconfig     git-ignored: written by vex for this machine and build
+    lib<name>.a, <name>.h  git-ignored: the Vex library vex builds
   .gitignore
 
 android/
@@ -307,14 +315,15 @@ android/
 
 | File | Holds |
 |---|---|
-| `ios/Vex/Generated.xcconfig` | `VEX_ROOT` (the SDK), the app's package folder, `package:ui`'s folder, the build phase's script, `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` from `package.toml`, and `OTHER_LDFLAGS`: the Vex library and the link line `vex build` printed |
-| `android/vex.properties` | `vex.sdk` (the SDK), the package folders, the version name and code |
+| `ios/Vex/Generated.xcconfig` | `VEX_ROOT` (the SDK), `VEX_PROJECT`, `OTHER_LDFLAGS` (`-l<name>` and the libraries and frameworks the program needs), the library and header search paths, `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and `VEX_IOS_DEPLOYMENT_TARGET` |
+| `ios/Vex/lib<name>.a`, `<name>.h` | The Vex library for what Xcode is building |
+| `android/vex.properties` | `vex.sdk` (the SDK), the package folders, `version.name`, `version.code`, `sdk.min`, `sdk.target` and `sdk.compile` |
 
-No absolute path and no link line is ever committed, so the project builds on any machine and CI after one `vex` command writes the generated files.
+No absolute path and no link line is ever committed, so the project builds on any machine and CI after one `vex` command writes the generated files. `ios/Vex/.gitignore` is part of the template and names exactly what vex writes there; vex writes its own only into a folder that has none.
 
-**The Xcode build phase.** Runner has one Run Script phase, "Build Vex", ordered before the link phase. Xcode doesn't give build phases the user's shell `PATH`, so the phase finds the toolchain only through `Generated.xcconfig`; when that file is missing the build fails with "run vex build ios once, or set VEX_ROOT". The phase builds the Vex archive for exactly the SDK, architectures and configuration Xcode is building (Debug a debug build, Release an optimised one, with `--min-os` from the target's deployment target), joins several simulator architectures with `lipo`, and writes `lib<name>.a` into Xcode's products folder, which `OTHER_LDFLAGS` links. vex-lang is adding `vex build --xcode`, which does all of that from Xcode's environment (**vex-lang change**, below); until it lands the work is done by a script in `package:ui`, `platform/ios/xcode-build.sh`, which `Generated.xcconfig` names. The committed phase only runs what `Generated.xcconfig` names, so moving to `vex build --xcode` changes the generated file and the package, never the user's project.
+**The Xcode build phase.** Runner has one Run Script phase, "Build Vex", ordered before the link phase, which runs `"$VEX_ROOT/bin/vex" build --xcode` (V-832). Xcode doesn't give build phases the user's shell `PATH`, so the phase finds the toolchain only through `Generated.xcconfig`; when that file is missing the build fails with "run vex build ios once, or set VEX_ROOT". `vex build --xcode` reads `PLATFORM_NAME`, `ARCHS`, `CONFIGURATION`, the deployment target and `SRCROOT`, finds the project from the nearest `package.toml`, builds the library for each architecture (a configuration whose name contains "debug" as `vex run` does, others as `vex build` does), joins them with `lipo`, and writes `ios/Vex`, rewriting files only when they change. Compile errors show in Xcode's Issue navigator at their line. Xcode reads build settings before the phase runs, so when the link flags change the build stops and asks for one more build; creating an app, `vex run` and `vex build` write `ios/Vex` before calling Xcode, so their first build links. The target sets `ENABLE_USER_SCRIPT_SANDBOXING = NO`, which vex requires, and Mac Catalyst is off.
 
-**Android** does the same through a Gradle plugin shipped in `package:ui` and applied from `app/build.gradle.kts`: it reads `vex.properties`, builds the Vex shared library for each ABI, sets `compileSdk` and `targetSdk` from the framework's version table, and the version name and code from `package.toml` (U-410). The project's `build.gradle.kts` moves Gradle's build folders under `build/android/`.
+**Android** does the same through a Gradle plugin shipped in `package:ui` and applied from `app/build.gradle.kts`: it reads `vex.properties`, which `vex build --gradle` writes, builds the Vex shared library for each ABI and offers the versions and API levels as its `vex` extension (U-410). The project's `build.gradle.kts` moves Gradle's build folders under `build/android/`.
 
 **Template version.** `ios/Vex/Debug.xcconfig`, `ios/Vex/Release.xcconfig` and `android/gradle.properties` carry `VEX_TEMPLATE_VERSION = 1`. A framework release that needs a change in the native projects raises the version and documents the change as a small, targeted patch: a line in an xcconfig, a key in `Info.plist`, a line in a Gradle file. The user applies it, or later an upgrade command does (U-1013), which edits those lines and nothing else. A native project is never regenerated, since it holds the user's own changes. Builds and `vex doctor` warn when a project's template version is older than the framework's, naming the upgrade steps.
 
@@ -326,13 +335,13 @@ No absolute path and no link line is ever committed, so the project builds on an
 
 `vex run` or `vex build --target ios` in an app project:
 
-1. `vex` sees `[app]` and hands the command to `bin/vex-ui` with `VEX_EXTENSION=ui`.
-2. The extension reads and checks `package.toml` and writes `ios/Vex/Generated.xcconfig`.
+1. `vex` sees `ios/` beside `package.toml` and hands the command to `bin/vex-ui` with `VEX_EXTENSION=ui`.
+2. The extension reads and checks `package.toml` and writes `ios/Vex` with `vex build --xcode` and the settings as flags.
 3. It runs `xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug -destination <device> -derivedDataPath build/ios build` (Release, and `archive` and `-exportArchive` for the stores). Derived data goes to `build/ios`, so `ios/` stays clean.
-4. Xcode's "Build Vex" phase calls `"$VEX" build` for each architecture with `--archive` and `--min-os`: `vex` compiles the app and its packages, `package:ui` included, to C and to a static library, with the C runtime of `package:ui` from its `[c]` section and the iOS layer from `[c.ios]`. Xcode then compiles `main.m`, links the library, copies the assets and signs.
+4. Xcode's "Build Vex" phase runs `vex build --xcode`, which compiles the app and its packages, `package:ui` included, to C and to a static library, with the C runtime of `package:ui` from its `[c]` section and the iOS layer from `[c.ios]`. Xcode then compiles `main.m`, links the library, copies the assets and signs.
 5. `vex run` installs and launches the app with `simctl install` and `simctl launch` on a simulator, and with `devicectl` on a phone; `vex build` copies the outputs to `build/<target>/`.
 
-On Android the extension writes `android/vex.properties` and runs the pinned Gradle wrapper on `android/`; the plugin calls `"$VEX" build --target android-arm64 --shared` (and `android-armv7`, `android-x64`), and Gradle compiles the Kotlin host from `package:ui`, packages and signs. `vex run` installs with `adb install -r` and launches with `adb shell am start`.
+On Android the extension writes `android/vex.properties` with `vex build --gradle` and runs the pinned Gradle wrapper on `android/`; the plugin calls `"$VEX" build --target android-arm64 --shared` (and `android-armv7`, `android-x64`), and Gradle compiles the Kotlin host from `package:ui`, packages and signs. `vex run` installs with `adb install -r` and launches with `adb shell am start`.
 
 The same projects build without `vex` once `Generated.xcconfig` or `vex.properties` exists: opening `ios/Runner.xcodeproj` in Xcode and pressing Run, or `./gradlew assembleDebug` in `android/`, runs the same phases.
 
@@ -352,6 +361,7 @@ What has to be installed:
 |---|---|
 | Generated host projects in `build/`, never committed or edited, with native additions merged in from `native/ios/` and `native/android/` (this design's first version) | The owner chose committed, user-owned folders. Apps need native work the generator would have to model one feature at a time (signing, capabilities, extensions, widgets, native SDKs), and users expect to open and change their app's project in Xcode and Android Studio. The update cost it avoided is kept small instead: the folders are thin, machine-specific values are generated beside them, and upgrades are versioned patches. |
 | A project generator (a spec file turned into the Xcode project on every build) | A third-party dependency, and changes made in Xcode would be lost at the next build. |
+| An `[app]` table describing the app: `[app] build`, `[app.icon]`, `[app.splash]`, `[app.ios]` and `[app.android]` minimums, `[app.usage]` (replaced) | Replaced by the owner's decision: the build number is part of `version`, platform levels come from the SDK with `[app]` only for overrides, and name, id, icon, splash and permissions belong to the native projects the user edits in Xcode and Android Studio, so each value has one place. |
 | The archive built outside Xcode and linked as an XCFramework | Building in Xcode's own phase means Run in Xcode, `xcodebuild` and `vex run` all build the same way, for only the architectures needed. |
 
 ## Devices
@@ -378,7 +388,7 @@ What has to be installed:
 ## Toolchain features used
 
 - V-515 extension commands, templates and doctor checks, `VEX` and `VEX_SDK` in the child's environment, extension commands in `vex help`.
-- V-300 and V-400 cross-compilation for iOS and Android.
+- V-300 and V-400 cross-compilation for iOS and Android; `vex build --xcode` (V-832) in the Xcode build phase.
 - V-500 hot reload, for `vex run`.
 - Path dependencies (V-611) while the framework is developed in this repository.
 - `vex:fs`, `vex:json`, `vex:compress` (PNG decoding and encoding for icons) and isolates, in the extension's executable.
@@ -387,7 +397,7 @@ What has to be installed:
 
 V-515 changes, all in its manifest and dispatch:
 
-1. **Claimed project table.** `[project] table` and `commands`: built-in commands in the list hand projects whose `package.toml` has that top-level table to the extension, unparsed; `package.toml` accepts that table and its subtables; `vex help <cmd>` appends the extension's help; two extensions claiming one table or one command for the same table are an error.
+1. **Claimed projects.** `[project] markers` and `commands`: built-in commands in the list hand projects with one of the marker folders beside `package.toml` to the extension, unparsed; `vex help <cmd>` appends the extension's help; two extensions claiming one table or one command for the same table are an error.
 2. **`VEX_EXTENSION`.** Set in every extension child; a `vex` started with it never hands a command on.
 3. **`exec`.** The executable that runs all of an extension's commands, called as `<exec> <cmd> args...`, `<exec> help <cmd>` and `<exec> doctor --json <id>...`, with the doctor result format above.
 4. **Template flags and parameters.** `flag` makes `vex new --<flag>` a shorthand for `--template <name>`; `[[template.param]]` declares `--<param>` values with defaults; files are copied with `{{name}}`, `{{Name}}` and parameter substitution.
@@ -397,7 +407,7 @@ V-515 changes, all in its manifest and dispatch:
 
 Other vex-lang changes:
 
-- **`vex build --xcode` (new).** Run from an Xcode build phase: reads `PLATFORM_NAME`, `ARCHS`, `CONFIGURATION`, `IPHONEOS_DEPLOYMENT_TARGET` and `BUILT_PRODUCTS_DIR`, builds the archive for each architecture with `--min-os` (debug for Debug, optimised for Release), joins them with `lipo`, and writes the library and `Generated.xcconfig`. Until it lands, `package:ui`'s `platform/ios/xcode-build.sh` does the same.
+- **Versions and platform levels (confirmed, not yet built).** `version = "1.0.0+N"` in `[package]`, `--build-name` and `--build-number`, the `[platforms]` table in packages and the optional `[app]` overrides, `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` and `VEX_IOS_DEPLOYMENT_TARGET` in `Generated.xcconfig`, and `vex build --gradle` writing `vex.properties` (with `vex build --print-app-info --json` until then). Until they land, `package:ui` keeps its levels in `platforms.toml`, and `platform/ios/xcode-build.sh` runs `vex build --xcode` and writes the versions into `ios/Vex/Versions.xcconfig`, which the committed xcconfigs also include.
 
 - **Target names (V-300, V-400) and library outputs (V-616).** `ios-arm64`, `ios-sim-arm64`, `ios-sim-x64`, `android-arm64`, `android-armv7` and `android-x64`, and `vex build --archive` (static library) and `--shared` (shared library) whose entry point the host calls instead of a process `main`.
 - **C sources of packages (V-614).** The `[c]` section of a dependency built into the program for every target, `.m` files included for iOS; packages.md lists it as not done yet. `package:ui`'s C runtime needs it.

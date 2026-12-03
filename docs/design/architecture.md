@@ -174,7 +174,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Environment](environment.md) | U-208 | Values passed down the tree: reading per value, overriding per subtree, keys for apps, platform values, headless |
 | [Event model](events.md) | U-107 | Event kinds, routing, handlers and async tasks, `vex_poll` on the platform run loop, text input, gesture arbitration |
 | [Platform contract](platform-contract.md) | U-108 | `vxui.h`, `vxui_backend`, start-up, applying, the id table, measuring, environment, factories, threading, conformance |
-| [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the `[app]` table, generated host projects, builds and devices |
+| [App commands](tool.md) | U-109 | The `ui` extension, `vex` command names, the project layout with committed native projects, versions and platform levels, builds and devices |
 | [Testing strategy](testing.md) | U-110 | Unit, view and contract tests, one suite on three backends, snapshots, C runtime tests, benchmarks |
 | [Error handling](errors.md) | U-111 | Thrown errors, misuse checks, runtime errors, the debug error screen and crash reports |
 | [iOS layer](ios.md) | U-301 to U-309 | The host and run loop, the UIKit backend, building an app, the Xcode host project, simulator tests |

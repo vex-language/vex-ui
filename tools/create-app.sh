@@ -88,11 +88,25 @@ find "$dir" -type f ! -name '*.png' -exec perl -pi -e '
 	s/\{\{ui\}\}/$ENV{CREATE_UI}/g;
 ' {} +
 
-"$ui/platform/ios/xcode-build.sh" generate "$dir" "$VEX_ROOT"
+# Writes ios/Vex before the first Xcode build, so it links on the first try.
+"$ui/platform/ios/xcode-build.sh" generate "$dir" "$VEX_ROOT" >/dev/null
+
+# Prints the value of key $1 in package:ui's platforms.toml.
+platform() {
+	sed -n "s/^$1 *= *\"*\([^\"]*\)\"*$/\1/p" "$ui/platforms.toml"
+}
+version=$(sed -n 's/^version *= *"\(.*\)"$/\1/p' "$dir/package.toml" | head -n 1)
+code=1
+case "$version" in *+*) code=${version#*+} ;; esac
 cat >"$dir/android/vex.properties" <<EOF
 # Written by vex for this machine; never edit or commit it.
 vex.sdk=$VEX_ROOT
 vex.ui=$ui
+version.name=${version%%+*}
+version.code=$code
+sdk.min=$(platform android-min)
+sdk.target=$(platform android-target)
+sdk.compile=$(platform android-compile)
 EOF
 
 git_note=
