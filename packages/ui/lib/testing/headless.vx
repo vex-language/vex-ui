@@ -156,6 +156,12 @@ pub struct HeadlessBackend {
         )
     }
 
+    /// Reports the window and settings in this backend's fields to the core
+    /// again, as a platform does when one of them changes.
+    pub fn reportEnvironment() {
+        vxui_headless_environment_changed(environment(), locale)
+    }
+
     /// Returns the window and settings in this backend's fields, as the
     /// platform contract describes them.
     fn environment() -> NativeEnvironment => NativeEnvironment(

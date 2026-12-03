@@ -138,6 +138,44 @@ test "safe area edges follow the window's direction" {
     expect(label(h.window) == "ColorScheme.light en LayoutDirection.rightToLeft 1.0 47.0,0.0,34.0,10.0 AppPhase.active")
 }
 
+test "a platform change rebuilds only the views that read it" {
+    let h = attachedWith(ui.Column {
+        Scheme()
+        Scale()
+        Plain()
+    })
+    expect(runs == ["scheme": 1, "scale": 1, "plain": 1])
+    h.colorScheme = .dark
+    h.reportEnvironment()
+    h.pump()
+    expect(runs == ["scheme": 2, "scale": 1, "plain": 1])
+    expect(labels(h.window) == ["ColorScheme.dark", "1.0", "plain"])
+    h.textScale = 2
+    h.reportEnvironment()
+    h.pump()
+    expect(runs == ["scheme": 2, "scale": 2, "plain": 1])
+    expect(labels(h.window) == ["ColorScheme.dark", "2.0", "plain"])
+}
+
+test "a report that changes nothing rebuilds nothing" {
+    let h = attachedWith(Scheme())
+    let frames = h.frames
+    h.reportEnvironment()
+    h.pump()
+    expect(runs["scheme"] == 1)
+    expect(h.frames == frames)
+}
+
+test "a phase change rebuilds the views that read the phase" {
+    let h = attachedWith(Phase())
+    expect(label(h.window) == "AppPhase.active")
+    h.phase = .background
+    h.reportEnvironment()
+    h.pump()
+    expect(label(h.window) == "AppPhase.background")
+    expect(runs["phase"] == 2)
+}
+
 test "outside a body the environment is the window's" {
     attachedWith(Plain(), setUp: fn(h) { h.colorScheme = .dark })
     expect(ui.Environment.current().colorScheme == .dark)
@@ -181,6 +219,46 @@ test "a reader inside a direction modifier reads that direction" {
     },
         setUp: fn(h) { h.direction = .rightToLeft })
     expect(labels(h.window) == ["LayoutDirection.rightToLeft", "LayoutDirection.leftToRight"])
+}
+
+test "a direction change lays the window out again" {
+    let h = attachedWith(ui.Column(alignment: .leading) {
+        ui.Text("ab")
+        Direction()
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "ab" 0,47 16x20
+          label (Text) "LayoutDirection.leftToRight" 0,67 216x20
+        """)
+    h.direction = .rightToLeft
+    h.reportEnvironment()
+    h.pump()
+    expect(h.printout() == """
+        window 390x844 scale 1 rtl safe 47,0,34,0
+          label (Text) "ab" 374,47 16x20
+          label (Text) "LayoutDirection.rightToLeft" 174,67 216x20
+        """)
+}
+
+test "a safe area change moves the content" {
+    let h = attachedWith(ui.Text("a").fill(alignment: .topLeading))
+    expect(h.printout().contains("label (Text) \"a\" 0,47 8x20"))
+    h.safeTop = 20
+    h.safeLeft = 12
+    h.reportEnvironment()
+    h.pump()
+    expect(h.printout().contains("label (Text) \"a\" 12,20 8x20"))
+}
+
+test "a window resize lays the window out again" {
+    let h = attachedWith(ui.Text("a"))
+    h.width = 200
+    h.height = 400
+    h.reportEnvironment()
+    h.pump()
+    expect(h.printout().contains("label (Text) \"a\" 96,197 8x20"))
 }
 
 test "a font set outside a rebuilt view still reaches its text" {

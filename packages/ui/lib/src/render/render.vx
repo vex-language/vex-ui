@@ -171,6 +171,20 @@ internal struct Renderer {
         return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf)
     }
 
+    /// Lays the window out again for [env], whose values the environment has
+    /// taken already, in the next frame.
+    internal fn resize(env: NativeEnvironment) {
+        let values = reactive.platformValues
+        let insets = values.safeArea.value
+        if let w = window.layout as? WindowLayout, w.insets != insets {
+            window.update(WindowLayout(insets: insets))
+        }
+        engine.size = layout.Size(width: env.width, height: env.height)
+        engine.scale = env.scale
+        engine.direction = values.layoutDirection.value
+        reactive.requestFrame()
+    }
+
     /// Mounts [view] as the root and commits the first frame.
     internal fn mount(view: core.View) {
         root = reconciler.mountRoot(view)
