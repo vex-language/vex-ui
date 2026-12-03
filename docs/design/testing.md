@@ -87,10 +87,9 @@ A change that makes a benchmark more than 10 per cent worse says why in its pull
 ## Language features used
 
 - `test` blocks, `expect`, `vex test` with filters, sanitizer builds and timeouts.
-- Async functions and the event loop, for `settle()`.
+- Async functions and the event loop, and the test clock (V-516: `time.testClock()` and `advance(ms)`, read by `now()`, sleeps, timeouts and `datetime.now()`), for `settle()`.
 - Path dependencies (V-611) and `vex test ./...` (V-612), for example apps and test host projects.
 
 ## Language features missing
 
 - **Testing module folders.** `vex test` refuses a module folder inside a package (`package:ui/state`) because it has no `package.toml`; the framework's tests live in module folders from Phase 2. Filed as V-613, due before the first module folder.
-- **A fake clock.** `vex:time` and `vex:datetime` read the real clock, and timers can't be advanced by a test. The framework can route its own timers through an injectable clock, but app code that calls `vex:time` directly can't be tested without waiting. Filed as V-516: a fake clock for `vex test` that `now()`, sleeps, timers and `vex:datetime` read, advanced without waiting.
