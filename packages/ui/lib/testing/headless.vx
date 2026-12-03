@@ -1,5 +1,6 @@
 import "vex:math"
 import ".." as ui
+import "../src/core"
 import "../src/layout"
 import "../src/render"
 
@@ -255,8 +256,8 @@ pub struct HeadlessBackend {
     /// per native view, indented under its parent.
     ///
     /// Each view's line gives its native kind, the view type that produced
-    /// it, its text, its other properties sorted by name, the events
-    /// switched on, and its frame relative to its parent.
+    /// it, the test ids marking it, its text, its other properties sorted by
+    /// name, the events switched on, and its frame relative to its parent.
     pub fn printout() -> string {
         let dir = if direction == .rightToLeft { "rtl" } else { "ltr" }
         var lines = [
@@ -273,6 +274,9 @@ pub struct HeadlessBackend {
         var line = "  ".repeat(depth) + n.kind
         if let name = ui.viewTypeName(n.id) {
             line += " ({name})"
+        }
+        for t in core.testIdsOf(n.id) {
+            line += " #{t}"
         }
         if let t = n.props["text"] {
             line += " {t}"

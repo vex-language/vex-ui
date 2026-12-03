@@ -41,7 +41,16 @@ test "adding a task shows it" {
 - **Async work.** Effects and tasks run on the test's event loop; `settle()` waits for them. Network and storage are replaced by fakes the app passes in; the tester never reaches the network.
 - **Counting.** The tester reports `body` runs and patch operations per frame, so a test can assert that a change updated only what it should (state core, Testing).
 
-The exact API is designed with U-217.
+The API, from U-217 (`package:ui/testing`):
+
+- `ViewTester(root, backend: HeadlessBackend())` makes `root` the app's root view and attaches the backend; `tester.backend` gives its frame records (`lastFrame`, `frames`) and native tree.
+- `find(text:, label:, testId:, type:)` gives a `Finder` for the views matching every criterion given; `type` is the view type's name (`"Text"`), and a text field without an accessibility label is labelled by its placeholder. A finder is looked up again each time it is used, so one made before a frame sees the views after it. `finder.exists` and `finder.count` never fail; when a view and the one view it is made of both match, only the inner one counts.
+- `tap(finder)`, `enterText(text, into: finder)` and `typeText(text, into: finder)` act on the one view found and then run the frame they asked for. Finding none or several, a view shown by more than one native view, or one without the handler stops the test with a message naming them, followed by the printed tree.
+- `text(of: finder)` gives the text the view shows; `printout()` the printed tree.
+- `pump()` runs a frame if one was asked for and says whether it ran. `settle()` is async (`run(tester.settle())`): it pumps and awaits the tasks of mounted views until no frame is asked for and none is left.
+- `.testId("id")` marks a view for tests; it adds no native view and changes nothing on screen, and the printed tree shows it after the view type: `button (Button) #add "Add"`.
+
+Long press, drag, scroll, `back()`, `setPhase` and `showKeyboard` are added with the views and environment values they act on.
 
 ### Snapshots
 

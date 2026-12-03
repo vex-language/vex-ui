@@ -1,0 +1,71 @@
+import "../layout"
+import "../render"
+
+/// A view marked with an id by [View.testId], for tests to find it.
+///
+/// It has no native view or layout of its own: its content takes part in
+/// its parent's layout as if written there. It passes the inherited styling
+/// through unchanged, so paint modifiers fold through it as through a
+/// styling modifier.
+internal struct TestIdentified: Primitive, Parent, render.Styling {
+    /// The view marked.
+    internal content: View
+    /// The id tests find [content] by.
+    internal testId: string
+
+    /// No font, so the inherited one is kept.
+    let font: layout.Font? = nil
+    /// No colour, so the inherited one is kept.
+    let color: render.Color? = nil
+
+    fn childViews() -> [View] => [content]
+}
+
+pub extension View {
+    /// Returns this view marked with [id], which tests find it by; it changes
+    /// nothing on screen.
+    fn testId(id: string) -> View => TestIdentified(content: self, testId: id)
+}
+
+/// Returns the test ids that mark [e]: those of the [TestIdentified] views
+/// around it, up to the nearest ancestor that shows more than [e] or has a
+/// native view, nearest first.
+internal fn testIds(e: Element) -> [string] {
+    var ids: [string] = []
+    var at = e.parent
+    while let a = at {
+        if a.host != 0 || a.children.len != 1 {
+            break
+        }
+        if let t = a.view as? TestIdentified {
+            ids.push(t.testId)
+        }
+        at = a.parent
+    }
+    return ids
+}
+
+/// Returns the test ids that mark the view owning the native view [id], or
+/// none when no mounted element owns it.
+internal fn testIdsOf(id: int) -> [string] {
+    guard let r = renderer, let e = r.hosts[id] else {
+        return []
+    }
+    return testIds(e)
+}
+
+/// Returns the root element of the attached window's tree, or nil when
+/// nothing is mounted or no view in it has a native view.
+internal fn mountedRoot() -> Element? {
+    guard let r = renderer else {
+        return nil
+    }
+    for _, e in r.hosts {
+        var top = e
+        while let p = top.parent {
+            top = p
+        }
+        return top
+    }
+    return nil
+}
