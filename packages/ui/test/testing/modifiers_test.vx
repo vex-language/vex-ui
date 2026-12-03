@@ -1,72 +1,72 @@
-import ".." as ui
+import "package:ui"
 
 /// A composed view whose label's font size, colour and background follow
 /// bindings.
-struct Styled: ui.View {
-    size: ui.Binding<float>
-    tint: ui.Binding<ui.Color>
-    fill: ui.Binding<ui.Color>
+struct Styled: View {
+    size: Binding<float>
+    tint: Binding<Color>
+    fill: Binding<Color>
 
-    fn body() -> ui.View => ui.Text("Hi").font(ui.Font(size: size.value)).foregroundColor(tint.value).background(fill.value)
+    fn body() -> View => Text("Hi").font(Font(size: size.value)).foregroundColor(tint.value).background(fill.value)
 }
 
 /// A composed view that shows a text, or a button while [button], under one
 /// background.
-struct Swapped: ui.View {
-    button: ui.Binding<bool>
+struct Swapped: View {
+    button: Binding<bool>
 
-    fn body() -> ui.View => Inner(button: button).background(red)
+    fn body() -> View => Inner(button: button).background(red)
 }
 
 /// A composed view that shows a text or a button.
-struct Inner: ui.View {
-    button: ui.Binding<bool>
+struct Inner: View {
+    button: Binding<bool>
 
-    fn body() -> ui.View {
+    fn body() -> View {
         if button.value {
-            return ui.Button("Go") {}
+            return Button("Go") {}
         }
-        return ui.Text("Go")
+        return Text("Go")
     }
 }
 
 /// A composed view with no state that shows one text.
-struct Child: ui.View {
-    fn body() -> ui.View => ui.Text("x")
+struct Child: View {
+    fn body() -> View => Text("x")
 }
 
 /// A composed view that sets the font of [Child] from [size].
-struct Sized: ui.View {
-    size: ui.Binding<float>
+struct Sized: View {
+    size: Binding<float>
 
-    fn body() -> ui.View => Child().font(ui.Font(size: size.value))
+    fn body() -> View => Child().font(Font(size: size.value))
 }
 
 /// A composed view that shows a text, or a column of two while [column],
 /// under one background.
-struct Grown: ui.View {
-    column: ui.Binding<bool>
+struct Grown: View {
+    column: Binding<bool>
 
-    fn body() -> ui.View => Body(column: column).background(red)
+    fn body() -> View => Body(column: column).background(red)
 }
 
 /// A composed view that shows a text or a column.
-struct Body: ui.View {
-    column: ui.Binding<bool>
+struct Body: View {
+    column: Binding<bool>
 
-    fn body() -> ui.View {
+    fn body() -> View {
         if column.value {
-            return ui.Column {
-                ui.Text("a")
-                ui.Text("b")
+            return Column {
+                Text("a")
+                Text("b")
             }
         }
-        return ui.Text("a")
+        return Text("a")
     }
 }
 
-let red = ui.Color(red: 1, green: 0, blue: 0)
-let blue = ui.Color.hex(0x0000FF)
+let red = Color(red: 1, green: 0, blue: 0)
+let blue = Color.hex(0x0000FF)
 
 /// Returns the lines of [h]'s printout after the window's.
 fn views(h: HeadlessBackend) -> [string] {
@@ -75,11 +75,11 @@ fn views(h: HeadlessBackend) -> [string] {
 }
 
 test "a font sets the size of the text below it" {
-    let h = attached(ui.Column {
-        ui.Text("ab")
-        ui.Text("cd")
+    let h = attached(Column {
+        Text("ab")
+        Text("cd")
     }
-            .font(ui.Font(size: 24)))
+            .font(Font(size: 24)))
     expect(views(h) == [
         "  label (Text) \"ab\" fontSize=24 183,399 24x30",
         "  label (Text) \"cd\" fontSize=24 183,429 24x30",
@@ -87,25 +87,25 @@ test "a font sets the size of the text below it" {
 }
 
 test "the nearest font wins" {
-    let h = attached(ui.Column {
-        ui.Text("ab").font(ui.Font(size: 10))
-        ui.Text("cd")
+    let h = attached(Column {
+        Text("ab").font(Font(size: 10))
+        Text("cd")
     }
-            .font(ui.Font(size: 24)))
+            .font(Font(size: 24)))
     expect(h.printout().contains("\"ab\" fontSize=10"))
     expect(h.printout().contains("\"cd\" fontSize=24"))
 }
 
 test "a font sizes a button's title" {
-    let h = attached(ui.Button("Go") {}.font(ui.Font(size: 32)))
+    let h = attached(Button("Go") {}.font(Font(size: 32)))
     expect(views(h) == ["  button (Button) \"Go\" fontSize=32 on=tap 167,401 56x56"])
 }
 
 test "a foreground colour sets the colour of text" {
-    let h = attached(ui.Column {
-        ui.Text("a").foregroundColor(.secondary)
-        ui.Text("b").foregroundColor(red)
-        ui.TextField("Name", text: ui.constant("")).foregroundColor(blue)
+    let h = attached(Column {
+        Text("a").foregroundColor(.secondary)
+        Text("b").foregroundColor(red)
+        TextField("Name", text: constant("")).foregroundColor(blue)
     })
     expect(h.printout().contains("\"a\" color=semantic(2)"))
     expect(h.printout().contains("\"b\" color=rgba(1,0,0,1)"))
@@ -113,9 +113,9 @@ test "a foreground colour sets the colour of text" {
 }
 
 test "a changed style sends only what changed" {
-    let size = ui.State(16.0)
-    let tint = ui.State(ui.Color.primary)
-    let fill = ui.State(red)
+    let size = State(16.0)
+    let tint = State(Color.primary)
+    let fill = State(red)
     let h = attached(Styled(size: size, tint: tint, fill: fill))
     let id = h.window.children[0].id
     expect(views(h) == ["  label (Text) \"Hi\" background=rgba(1,0,0,1) color=semantic(1) 187,419 16x20"])
@@ -131,12 +131,12 @@ test "a changed style sends only what changed" {
 }
 
 test "a background folds into the native view of its content" {
-    let h = attached(ui.Text("a").background(red).padding(8))
+    let h = attached(Text("a").background(red).padding(8))
     expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) 191,419 8x20"])
 }
 
 test "a background around padding gets a container" {
-    let h = attached(ui.Text("a").padding(8).background(red))
+    let h = attached(Text("a").padding(8).background(red))
     expect(views(h) == [
         "  container (Background) background=rgba(1,0,0,1) 183,411 24x36",
         "    label (Text) \"a\" 8,8 8x20",
@@ -144,9 +144,9 @@ test "a background around padding gets a container" {
 }
 
 test "a background around a column gets a container" {
-    let h = attached(ui.Column {
-        ui.Text("a")
-        ui.Text("b")
+    let h = attached(Column {
+        Text("a")
+        Text("b")
     }
             .background(red))
     expect(views(h) == [
@@ -157,7 +157,7 @@ test "a background around a column gets a container" {
 }
 
 test "a second background gets a container around the first" {
-    let h = attached(ui.Text("a").background(red).background(blue))
+    let h = attached(Text("a").background(red).background(blue))
     expect(views(h) == [
         "  container (Background) background=rgba(0,0,1,1) 191,419 8x20",
         "    label (Text) \"a\" background=rgba(1,0,0,1) 0,0 8x20",
@@ -165,7 +165,7 @@ test "a second background gets a container around the first" {
 }
 
 test "a background follows its content when the host is replaced" {
-    let button = ui.State(false)
+    let button = State(false)
     let h = attached(Swapped(button: button))
     expect(views(h) == ["  label (Text) \"Go\" background=rgba(1,0,0,1) 187,419 16x20"])
     button.value = true
@@ -175,7 +175,7 @@ test "a background follows its content when the host is replaced" {
 
 test "a tap handler folds into a label" {
     var taps = 0
-    let h = attached(ui.Text("a").onTap { taps += 1 })
+    let h = attached(Text("a").onTap { taps += 1 })
     expect(views(h) == ["  label (Text) \"a\" on=tap 191,419 8x20"])
     h.tap(h.window.children[0].id)
     expect(taps == 1)
@@ -184,7 +184,7 @@ test "a tap handler folds into a label" {
 test "a tap handler on a button gets a container" {
     var taps = 0
     var outer = 0
-    let h = attached(ui.Button("Go") { taps += 1 }.onTap { outer += 1 })
+    let h = attached(Button("Go") { taps += 1 }.onTap { outer += 1 })
     expect(views(h) == [
         "  container (Tappable) on=tap 175,411 40x36",
         "    button (Button) \"Go\" on=tap 0,0 40x36",
@@ -196,14 +196,14 @@ test "a tap handler on a button gets a container" {
 }
 
 test "a tap handler on a text field gets a container" {
-    let h = attached(ui.TextField("Name", text: ui.constant("")).onTap {})
+    let h = attached(TextField("Name", text: constant("")).onTap {})
     expect(h.window.children[0].kind == "container")
     expect(h.window.children[0].events == ["tap"])
 }
 
 test "a tap handler folds into a background's container" {
     var taps = 0
-    let h = attached(ui.Column { ui.Text("a") }.background(red).onTap { taps += 1 })
+    let h = attached(Column { Text("a") }.background(red).onTap { taps += 1 })
     expect(views(h) == [
         "  container (Background) background=rgba(1,0,0,1) on=tap 191,419 8x20",
         "    label (Text) \"a\" 0,0 8x20",
@@ -213,7 +213,7 @@ test "a tap handler folds into a background's container" {
 }
 
 test "a tap handler through a composed view folds into its label" {
-    let button = ui.State(false)
+    let button = State(false)
     var taps = 0
     let h = attached(Inner(button: button).onTap { taps += 1 })
     h.tap(h.window.children[0].id)
@@ -221,7 +221,7 @@ test "a tap handler through a composed view folds into its label" {
 }
 
 test "a changed font restyles the text inside a composed child" {
-    let size = ui.State(16.0)
+    let size = State(16.0)
     let h = attached(Sized(size: size))
     let id = h.window.children[0].id
     size.value = 24
@@ -231,7 +231,7 @@ test "a changed font restyles the text inside a composed child" {
 }
 
 test "a background keeps its colour when its content becomes a column" {
-    let column = ui.State(false)
+    let column = State(false)
     let h = attached(Grown(column: column))
     expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) 191,419 8x20"])
     column.value = true

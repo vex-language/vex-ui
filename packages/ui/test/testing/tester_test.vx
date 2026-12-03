@@ -1,59 +1,59 @@
-import ".." as ui
+import "package:ui"
 import "vex:time"
 
 /// A composed view with a count and a button that adds one to it.
-struct Clicker: ui.View {
-    count: ui.Binding<int>
+struct Clicker: View {
+    count: Binding<int>
 
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("Count: {count.value}")
-        ui.Button("Add") { count.value += 1 }
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
     }
 }
 
 /// A composed view that shows its title, for finding by type.
-struct Heading: ui.View {
+struct Heading: View {
     title: string
 
-    fn body() -> ui.View => ui.Text(title)
+    fn body() -> View => Text(title)
 }
 
 /// A composed view with two headings in a column.
-struct Page: ui.View {
-    fn body() -> ui.View => ui.Column {
+struct Page: View {
+    fn body() -> View => Column {
         Heading("One").testId("first")
         Heading("Two")
-        ui.Text("Two").testId("plain")
+        Text("Two").testId("plain")
     }
 }
 
 /// A composed view with a text field for a name and a greeting.
-struct Greeter: ui.View {
-    name: ui.Binding<string>
+struct Greeter: View {
+    name: Binding<string>
 
-    fn body() -> ui.View => ui.Column(spacing: 8, alignment: .leading) {
-        ui.TextField("Name", text: name)
-        ui.Text("Hello, {name.value}")
+    fn body() -> View => Column(spacing: 8, alignment: .leading) {
+        TextField("Name", text: name)
+        Text("Hello, {name.value}")
     }
 }
 
 /// A composed view with a code field whose binding upper-cases what is
 /// typed.
-struct CodeField: ui.View {
-    code: ui.Binding<string>
+struct CodeField: View {
+    code: Binding<string>
 
-    fn body() -> ui.View => ui.TextField("Code", text: code.field(get: fn(v) => v, set: fn(old, v) => v.upper()))
+    fn body() -> View => TextField("Code", text: code.field(get: fn(v) => v, set: fn(old, v) => v.upper()))
 }
 
 /// A composed view whose button saves after [ms] milliseconds and then shows
 /// that it saved.
-struct SaveButton: ui.View {
-    saved: ui.Binding<int>
+struct SaveButton: View {
+    saved: Binding<int>
     ms: int
 
-    fn body() -> ui.View => ui.Column {
-        ui.Text("Saved {saved.value}")
-        ui.Button("Save") {
+    fn body() -> View => Column {
+        Text("Saved {saved.value}")
+        Button("Save") {
             await time.sleep(ms)
             saved.value += 1
         }
@@ -61,7 +61,7 @@ struct SaveButton: ui.View {
 }
 
 test "tapping a button runs its action and the next frame" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     tester.tap(tester.find(text: "Add"))
     expect(count.value == 1)
@@ -70,7 +70,7 @@ test "tapping a button runs its action and the next frame" {
 }
 
 test "a finder looks the views up again after each frame" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     let add = tester.find(type: "Button")
     tester.tap(add)
@@ -105,21 +105,21 @@ test "test ids are printed with their native views" {
 }
 
 test "a test id changes nothing on screen" {
-    let marked = ViewTester(ui.Column {
-        ui.Text("a").testId("a")
-        ui.Text("b")
+    let marked = ViewTester(Column {
+        Text("a").testId("a")
+        Text("b")
     })
     let lines = marked.printout().replace(" #a", "")
     marked.backend.shutdown()
-    let plain = ViewTester(ui.Column {
-        ui.Text("a")
-        ui.Text("b")
+    let plain = ViewTester(Column {
+        Text("a")
+        Text("b")
     })
     expect(lines == plain.printout())
 }
 
 test "a text field is found by its placeholder as its label" {
-    let name = ui.State("")
+    let name = State("")
     let tester = ViewTester(Greeter(name: name))
     tester.enterText("Ada", into: tester.find(label: "Name"))
     expect(name.value == "Ada")
@@ -128,7 +128,7 @@ test "a text field is found by its placeholder as its label" {
 }
 
 test "typing sends an edit per character and keeps the binding's changes" {
-    let code = ui.State("")
+    let code = State("")
     let tester = ViewTester(CodeField(code: code))
     let field = tester.find(label: "Code")
     tester.typeText("ab", into: field)
@@ -138,7 +138,7 @@ test "typing sends an edit per character and keeps the binding's changes" {
 }
 
 test "entering text that the binding keeps sends no text back" {
-    let name = ui.State("")
+    let name = State("")
     let tester = ViewTester(Greeter(name: name))
     tester.enterText("Ada", into: tester.find(label: "Name"))
     expect(!tester.backend.lastFrame.any { it.contains(" text \"Ada\"") && it.startsWith("set 1 ") })
@@ -146,7 +146,7 @@ test "entering text that the binding keeps sends no text back" {
 
 test "settle waits for the tasks of the views under the test clock" {
     let clock = time.testClock()
-    let saved = ui.State(0)
+    let saved = State(0)
     let tester = ViewTester(SaveButton(saved: saved, ms: 5000))
     tester.tap(tester.find(text: "Save"))
     expect(saved.value == 0, "the task waits")
@@ -159,7 +159,7 @@ test "settle waits for the tasks of the views under the test clock" {
 }
 
 test "settle returns at once when nothing is waiting" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     count.value = 3
     run(tester.settle())
@@ -168,7 +168,7 @@ test "settle returns at once when nothing is waiting" {
 }
 
 test "pump runs a frame only when one was asked for" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     expect(!tester.pump())
     count.value = 1
@@ -177,7 +177,7 @@ test "pump runs a frame only when one was asked for" {
 }
 
 test "a finder that finds nothing is reported with the tree" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     let p = tester.problem(tester.find(text: "Remove"), op: "tap", event: "tap") ?? ""
     expect(p.startsWith("tap: find(text: \"Remove\") found no view\nwindow 390x844"))
@@ -191,14 +191,14 @@ test "a finder that finds several is reported with each of them" {
 }
 
 test "a view shown by several native views is reported" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     let p = tester.problem(tester.find(type: "Clicker"), op: "tap") ?? ""
     expect(p.startsWith("tap: find(type: \"Clicker\") found Clicker, shown by 2 native views; find one of them\n"))
 }
 
 test "tapping a view without a tap handler is reported" {
-    let count = ui.State(0)
+    let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     let p = tester.problem(tester.find(text: "Count: 0"), op: "tap", event: "tap") ?? ""
     expect(p.startsWith("tap: Text \"Count: 0\" has no tap handler\n"))
@@ -208,10 +208,10 @@ test "tapping a view without a tap handler is reported" {
 }
 
 test "paint modifiers fold through a test id" {
-    let marked = ViewTester(ui.Text("a").testId("a").background(ui.Color.accent).onTap {})
+    let marked = ViewTester(Text("a").testId("a").background(Color.accent).onTap {})
     let lines = marked.printout().replace(" #a", "")
     marked.backend.shutdown()
-    let plain = ViewTester(ui.Text("a").background(ui.Color.accent).onTap {})
+    let plain = ViewTester(Text("a").background(Color.accent).onTap {})
     expect(lines == plain.printout())
     expect(!lines.contains("container"))
 }

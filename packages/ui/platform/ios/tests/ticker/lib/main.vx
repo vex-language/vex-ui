@@ -5,18 +5,18 @@ import "vex:isolate"
 import "vex:time"
 
 /// Two texts, each changed once by a task started when it appears.
-pub struct Ticker: ui.View {
+pub struct Ticker: View {
     /// What the timer's text shows.
-    timer = ui.State("waiting")
+    timer = State("waiting")
     /// What the worker's text shows.
-    worker = ui.State("waiting")
+    worker = State("waiting")
 
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("timer: {timer.value}").task {
+    fn body() -> View => Column(spacing: 8) {
+        Text("timer: {timer.value}").task {
             await time.sleep(200)
             timer.value = "fired"
         }
-        ui.Text("worker: {worker.value}").task {
+        Text("worker: {worker.value}").task {
             let out = Channel<string>()
             isolate.spawn(async fn() {
                 await time.sleep(400)
@@ -30,5 +30,5 @@ pub struct Ticker: ui.View {
 }
 
 fn main() {
-    ui.app(Ticker())
+    app(Ticker())
 }

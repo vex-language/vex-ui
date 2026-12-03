@@ -1,4 +1,4 @@
-import ".." as ui
+import "package:ui"
 
 /// The number of body runs of each reader below, by name.
 var runs: [string: int] = [:]
@@ -9,48 +9,48 @@ fn ran(name: string) {
 }
 
 /// A composed view that shows every platform value it reads.
-struct Platform: ui.View {
-    fn body() -> ui.View {
-        let env = ui.Environment.current()
+struct Platform: View {
+    fn body() -> View {
+        let env = Environment.current()
         let s = env.safeArea
-        return ui.Text("{env.colorScheme} {env.locale} {env.layoutDirection} {env.textScale} {s.top},{s.leading},{s.bottom},{s.trailing} {env.phase}")
+        return Text("{env.colorScheme} {env.locale} {env.layoutDirection} {env.textScale} {s.top},{s.leading},{s.bottom},{s.trailing} {env.phase}")
     }
 }
 
 /// A composed view that shows the colour scheme.
-struct Scheme: ui.View {
-    fn body() -> ui.View {
+struct Scheme: View {
+    fn body() -> View {
         ran("scheme")
-        return ui.Text("{ui.Environment.current().colorScheme}")
+        return Text("{Environment.current().colorScheme}")
     }
 }
 
 /// A composed view that shows the text scale.
-struct Scale: ui.View {
-    fn body() -> ui.View {
+struct Scale: View {
+    fn body() -> View {
         ran("scale")
-        return ui.Text("{ui.Environment.current().textScale}")
+        return Text("{Environment.current().textScale}")
     }
 }
 
 /// A composed view that reads nothing from the environment.
-struct Plain: ui.View {
-    fn body() -> ui.View {
+struct Plain: View {
+    fn body() -> View {
         ran("plain")
-        return ui.Text("plain")
+        return Text("plain")
     }
 }
 
 /// A composed view that shows the layout direction.
-struct Direction: ui.View {
-    fn body() -> ui.View => ui.Text("{ui.Environment.current().layoutDirection}")
+struct Direction: View {
+    fn body() -> View => Text("{Environment.current().layoutDirection}")
 }
 
 /// A composed view that shows the app phase.
-struct Phase: ui.View {
-    fn body() -> ui.View {
+struct Phase: View {
+    fn body() -> View {
         ran("phase")
-        return ui.Text("{ui.Environment.current().phase}")
+        return Text("{Environment.current().phase}")
     }
 }
 
@@ -59,22 +59,22 @@ struct Theme: Equatable {
     name: string
 }
 
-let themeKey = ui.EnvironmentKey(Theme(name: "plain"))
-let sizeKey = ui.EnvironmentKey(1)
+let themeKey = EnvironmentKey(Theme(name: "plain"))
+let sizeKey = EnvironmentKey(1)
 
 /// A composed view that shows the theme.
-struct Themed: ui.View {
-    fn body() -> ui.View {
+struct Themed: View {
+    fn body() -> View {
         ran("themed")
-        return ui.Text(ui.Environment.current().value(themeKey).name)
+        return Text(Environment.current().value(themeKey).name)
     }
 }
 
 /// A composed view that sets the theme of its children from [name].
-struct ThemeRoot: ui.View {
-    name: ui.Binding<string>
+struct ThemeRoot: View {
+    name: Binding<string>
 
-    fn body() -> ui.View => ui.Column {
+    fn body() -> View => Column {
         Themed()
         Themed().environment(themeKey, value: Theme(name: "inner"))
     }
@@ -83,9 +83,9 @@ struct ThemeRoot: ui.View {
 
 /// Returns a headless backend attached to an app showing [root], after
 /// [setUp] has set its fields.
-fn attachedTo(root: ui.View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
+fn attachedTo(root: View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBackend {
     runs = [:]
-    ui.app(root, config: ui.AppConfig(debugBanner: false))
+    app(root, config: AppConfig(debugBanner: false))
     let h = HeadlessBackend()
     setUp(h)
     h.attach()
@@ -139,7 +139,7 @@ test "safe area edges follow the window's direction" {
 }
 
 test "a platform change rebuilds only the views that read it" {
-    let h = attachedTo(ui.Column {
+    let h = attachedTo(Column {
         Scheme()
         Scale()
         Plain()
@@ -178,25 +178,25 @@ test "a phase change rebuilds the views that read the phase" {
 
 test "outside a body the environment is the window's" {
     attachedTo(Plain(), setUp: fn(h) { h.colorScheme = .dark })
-    expect(ui.Environment.current().colorScheme == .dark)
-    expect(ui.Environment.current().font == ui.Font())
-    expect(ui.Environment.current().foregroundColor == nil)
+    expect(Environment.current().colorScheme == .dark)
+    expect(Environment.current().font == Font())
+    expect(Environment.current().foregroundColor == nil)
 }
 
 test "a key no view sets gives its default" {
     let h = attachedTo(Themed())
     expect(label(h.window) == "plain")
-    expect(ui.Environment.current().value(sizeKey) == 1)
+    expect(Environment.current().value(sizeKey) == 1)
 }
 
 test "the nearest value set for a key wins" {
-    let name = ui.State("outer")
+    let name = State("outer")
     let h = attachedTo(ThemeRoot(name: name))
     expect(labels(h.window) == ["outer", "inner"])
 }
 
 test "a changed value reaches the views that read it" {
-    let name = ui.State("outer")
+    let name = State("outer")
     let h = attachedTo(ThemeRoot(name: name))
     let id = h.window.children[0].id
     name.value = "next"
@@ -207,13 +207,13 @@ test "a changed value reaches the views that read it" {
 }
 
 test "keys of the same type are told apart" {
-    let other = ui.EnvironmentKey(Theme(name: "other"))
+    let other = EnvironmentKey(Theme(name: "other"))
     let h = attachedTo(Themed().environment(other, value: Theme(name: "set")))
     expect(label(h.window) == "plain")
 }
 
 test "a reader inside a direction modifier reads that direction" {
-    let h = attachedTo(ui.Column {
+    let h = attachedTo(Column {
         Direction()
         Direction().layoutDirection(.leftToRight)
     },
@@ -222,8 +222,8 @@ test "a reader inside a direction modifier reads that direction" {
 }
 
 test "a direction change lays the window out again" {
-    let h = attachedTo(ui.Column(alignment: .leading) {
-        ui.Text("ab")
+    let h = attachedTo(Column(alignment: .leading) {
+        Text("ab")
         Direction()
     }
             .fill(alignment: .topLeading))
@@ -243,7 +243,7 @@ test "a direction change lays the window out again" {
 }
 
 test "a safe area change moves the content" {
-    let h = attachedTo(ui.Text("a").fill(alignment: .topLeading))
+    let h = attachedTo(Text("a").fill(alignment: .topLeading))
     expect(h.printout().contains("label (Text) \"a\" 0,47 8x20"))
     h.safeTop = 20
     h.safeLeft = 12
@@ -253,7 +253,7 @@ test "a safe area change moves the content" {
 }
 
 test "a window resize lays the window out again" {
-    let h = attachedTo(ui.Text("a"))
+    let h = attachedTo(Text("a"))
     h.width = 200
     h.height = 400
     h.reportEnvironment()
@@ -262,7 +262,7 @@ test "a window resize lays the window out again" {
 }
 
 test "a font set outside a rebuilt view still reaches its text" {
-    let h = attachedTo(Plain().font(ui.Font(size: 24)).foregroundColor(.secondary))
+    let h = attachedTo(Plain().font(Font(size: 24)).foregroundColor(.secondary))
     expect(h.printout().contains("label (Text) \"plain\" color=semantic(2) fontSize=24"))
 }
 

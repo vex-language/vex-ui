@@ -1,16 +1,17 @@
-import ".." as ui
+import "package:ui"
+import "../src/core"
 import "../src/debug"
 import "../src/render"
 import "vex:os"
 import "vex:time"
 
 /// A count and a button that adds one to it.
-struct Count: ui.View {
-    count = ui.State(0)
+struct Count: View {
+    count = State(0)
 
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("Count: {count.value}")
-        ui.Button("Add") { count.value += 1 }
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
     }
 }
 
@@ -18,7 +19,7 @@ struct Count: ui.View {
 /// frame log.
 fn withBanner() -> ViewTester {
     debug.resetBanner()
-    return ViewTester(Count(), config: ui.AppConfig(debugBanner: true))
+    return ViewTester(Count(), config: AppConfig(debugBanner: true))
 }
 
 /// Returns the line of [tester]'s printout that shows [text].
@@ -54,7 +55,7 @@ test "the banner shows in debug builds and leaves the app's layout alone" {
 
 test "the banner is off when the configuration turns it off" {
     debug.resetBanner()
-    let tester = ViewTester(Count(), config: ui.AppConfig(debugBanner: false))
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: false))
     expect(!tester.find(text: "DEBUG").exists)
 }
 
@@ -68,7 +69,7 @@ test "tapping the banner opens and closes the panel" {
     tester.tap(banner)
     expect(tester.find(text: "frame").exists)
     expect(tester.find(text: "memory").exists)
-    expect(tester.find(text: "ui {ui.version}").exists)
+    expect(tester.find(text: "ui {version}").exists)
     expect(!tester.find(text: "reload").exists)
     tester.tap(banner)
     expect(!tester.find(text: "frame").exists)
@@ -86,7 +87,7 @@ test "hide removes the banner for the rest of the process" {
     tester.tap(tester.find(text: "Add"))
     expect(!tester.find(text: "DEBUG").exists)
     tester.backend.shutdown()
-    let again = ViewTester(Count(), config: ui.AppConfig(debugBanner: true))
+    let again = ViewTester(Count(), config: AppConfig(debugBanner: true))
     expect(!again.find(text: "DEBUG").exists)
     debug.resetBanner()
 }
@@ -146,4 +147,17 @@ test "a burst of app frames refreshes the banner at most twice a second" {
     expect(tester.backend.frames - before <= 3)
     expect(tester.find(text: "Count: 10").exists)
     clock.advance(0)
+}
+
+test "paths start at the app's root, not the banner's wrapper" {
+    guard os.isDebug else {
+        return
+    }
+    withBanner()
+    guard let root = core.mountedRoot() else {
+        return
+    }
+    let count = root.children[0].children[0]
+    expect(count.path() == "Count")
+    expect(count.children[0].path() == "Count > Column")
 }

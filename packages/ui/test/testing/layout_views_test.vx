@@ -1,20 +1,20 @@
-import ".." as ui
+import "package:ui"
 import "test/support"
 
 /// A composed view whose label is padded by [amount].
-struct Padded: ui.View {
-    amount: ui.Binding<float>
+struct Padded: View {
+    amount: Binding<float>
 
-    fn body() -> ui.View => support.TestText("x").padding(amount.value).fill(alignment: .topLeading)
+    fn body() -> View => support.TestText("x").padding(amount.value).fill(alignment: .topLeading)
 }
 
 /// A composed view with a row of a label, a spacer and a label showing [count].
-struct Spread: ui.View {
-    count: ui.Binding<int>
+struct Spread: View {
+    count: Binding<int>
 
-    fn body() -> ui.View => ui.Row {
+    fn body() -> View => Row {
         support.TestText("a")
-        ui.Spacer()
+        Spacer()
         support.TestText("{count.value}")
     }
         .frame(width: 100)
@@ -22,10 +22,10 @@ struct Spread: ui.View {
 }
 
 /// A composed view whose label grows in a row while [grows], and is padded otherwise.
-struct Switched: ui.View {
-    grows: ui.Binding<bool>
+struct Switched: View {
+    grows: Binding<bool>
 
-    fn body() -> ui.View => ui.Row {
+    fn body() -> View => Row {
         if grows.value {
             support.TestText("a").fill(axes: .horizontal, alignment: .leading).flex()
         } else {
@@ -38,28 +38,28 @@ struct Switched: ui.View {
 }
 
 /// A layout written as apps write theirs: each child below and trailing of the one before.
-struct Diagonal: ui.Layout {
-    children: [ui.View]
+struct Diagonal: Layout {
+    children: [View]
 
-    fn body() -> ui.View => self
+    fn body() -> View => self
 
-    fn measure(proposal: ui.Proposal, children: [ui.LayoutChild]) -> ui.Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         var w = 0.0
         var h = 0.0
         for c in children {
-            let s = c.measure(ui.Proposal()).size
+            let s = c.measure(Proposal()).size
             w += s.width
             h += s.height
         }
-        return ui.Measured(size: ui.Size(width: w, height: h))
+        return Measured(size: Size(width: w, height: h))
     }
 
-    fn place(size: ui.Size, children: [ui.LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         var x = 0.0
         var y = 0.0
         for c in children {
-            let s = c.measure(ui.Proposal()).size
-            c.place(ui.Rect.make(x: x, y: y, width: s.width, height: s.height))
+            let s = c.measure(Proposal()).size
+            c.place(Rect.make(x: x, y: y, width: s.width, height: s.height))
             x += s.width
             y += s.height
         }
@@ -67,7 +67,7 @@ struct Diagonal: ui.Layout {
 }
 
 test "a padded column prints its labels' frames" {
-    let h = attached(ui.Column(spacing: 4, alignment: .leading) {
+    let h = attached(Column(spacing: 4, alignment: .leading) {
         support.TestText("ab")
         support.TestText("abcd")
     }
@@ -81,7 +81,7 @@ test "a padded column prints its labels' frames" {
 }
 
 test "each size modifier wraps a leaf" {
-    let h = attached(ui.Column(alignment: .leading) {
+    let h = attached(Column(alignment: .leading) {
         support.TestText("aa").frame(width: 40, height: 30, alignment: .bottomTrailing)
         support.TestText("aa").offset(x: 4, y: 2)
         support.TestText("aa").paddingEdges(leading: 10)
@@ -104,18 +104,18 @@ test "each size modifier wraps a leaf" {
 }
 
 test "flex, priority and direction act in a row" {
-    let h = attached(ui.Column(alignment: .leading) {
-        ui.Row {
+    let h = attached(Column(alignment: .leading) {
+        Row {
             support.TestText("aa").fill(axes: .horizontal, alignment: .leading).flex()
             support.TestText("bb")
         }
             .frame(width: 100)
-        ui.Row {
+        Row {
             support.TestText("aa bb")
             support.TestText("cc dd").layoutPriority(1)
         }
             .frame(width: 56, alignment: .leading)
-        ui.Row {
+        Row {
             support.TestText("a")
             support.TestText("b")
         }
@@ -135,7 +135,7 @@ test "flex, priority and direction act in a row" {
 }
 
 test "a spacer pushes the next label to the trailing edge, also after a rebuild" {
-    let count = ui.State(1)
+    let count = State(1)
     let h = attached(Spread(count: count))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
@@ -148,7 +148,7 @@ test "a spacer pushes the next label to the trailing edge, also after a rebuild"
 }
 
 test "a changed modifier moves its view" {
-    let amount = ui.State(8.0)
+    let amount = State(8.0)
     let h = attached(Padded(amount: amount))
     expect(h.printout().contains("\"x\" 8,55 8x20"))
     amount.value = 16
@@ -157,7 +157,7 @@ test "a changed modifier moves its view" {
 }
 
 test "a modifier can turn into another in an update" {
-    let grows = ui.State(true)
+    let grows = State(true)
     let h = attached(Switched(grows: grows))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0

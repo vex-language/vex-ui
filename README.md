@@ -32,7 +32,7 @@ tools/vex.sh test packages/ui                 # every module
 tools/vex.sh test packages/ui/lib/src/core    # one module
 ```
 
-`tools/check.sh` runs every check a change must pass: formatting, the tests of every module, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
+`tools/check.sh` runs every check a change must pass: formatting, the tests of every module in debug and release builds, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
 
 ## Editor
 

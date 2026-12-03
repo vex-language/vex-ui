@@ -1,3 +1,4 @@
+import "../debug"
 import "../layout"
 import "../render"
 import "../reactive"
@@ -90,9 +91,16 @@ internal struct Element {
     internal fn path() -> string {
         var names = [str(self)]
         var p = parent
+        var top: Element = self
         while let e = p {
             names.insert(str(e), at: 0)
+            top = e
             p = e.parent
+        }
+        // The debug banner's wrapper and its stack are left out, so the path
+        // starts at the app's root.
+        if top.view is debug.DebugRoot && names.len > 2 {
+            names = names.slice(2, names.len)
         }
         return names.join(" > ")
     }

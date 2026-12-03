@@ -1,10 +1,11 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of every module, and the C runtime's tests with sanitizers.
+# tests of every module in debug and release builds, and the C runtime's
+# tests with sanitizers.
 #
 # Usage: tools/check.sh [--sanitize]
-#   --sanitize  also run the Vex tests with the address and undefined
-#               behaviour sanitizers
+#   --sanitize  also run the debug build's Vex tests with the address and
+#               undefined behaviour sanitizers
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,13 +41,16 @@ step check
 "$vex" check tools/bench_compare.vx || failed="$failed check"
 
 # Vex tests: every project under the root, such as packages/ui and the
-# examples, and in each every module with tests in test/ or beside it.
+# examples, and in each every module with tests in test/ or beside it. The
+# release pass runs the tests of the paths that debug builds stop at.
 step "test"
 "$vex" test ./... || failed="$failed test"
 if [ -n "$sanitize" ]; then
 	step "test (sanitizers)"
 	"$vex" test ./... --sanitize=address,undefined || failed="$failed sanitize"
 fi
+step "test (release)"
+"$vex" test ./... --release || failed="$failed release"
 
 # C tests: each runtime/tests/*_test.c is a program built with the runtime's
 # sources and run under the sanitizers.
