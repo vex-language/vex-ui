@@ -34,7 +34,7 @@ Views are cheap, short-lived values. A parent creates its children anew every ti
 
 There are two kinds of view:
 
-- **Primitive views** are the ones the framework draws: `Text`, `Button`, `Column`, `Image`, the wrappers that modifiers return, and the rest of the built-in set. Each maps to a native view or to a layout.
+- **Primitive views** are the ones the framework draws: `Text`, `Button`, `Column`, `Image`, the wrappers that modifiers return, and the rest of the built-in set. Each maps to a native view or to a layout. Layout primitives (`Column`, `Row`, `Stack`, `Spacer`, padding, frames) have no native view of their own; a plain container is created only when something needs one (U-105, U-106).
 - **Composed views** are everything else, including every view an app writes. They are drawn by resolving `body` until only primitives remain.
 
 ```swift
@@ -60,7 +60,7 @@ Alternatives:
 
 ### Primitives from outside the framework
 
-A sealed interface can only be implemented in its own module, so packages can't add primitives. Native views from packages (maps, web views, a camera preview) and from apps go through one open primitive, `PlatformView` (U-1101), which carries a factory per platform that creates the native view, plus functions to update it and to measure it. Everything else a package needs is a composed view.
+A sealed interface can only be implemented in its own module, so packages can't add primitives. Native views from packages (maps, web views, a camera preview) and from apps go through one open primitive, `PlatformView` (U-1101), which names a factory each platform registers with these operations: create, set (a property), event, destroy, plus measure (U-108). Everything else a package needs is a composed view.
 
 ### Modifiers
 
@@ -81,7 +81,7 @@ An *element* is the framework's record of one place in the tree. It lives from t
 - the current view at that place;
 - the view's state (U-104);
 - its child elements;
-- for primitives, the id of its native view;
+- the id of its top-level native view, if it has one (an element owns zero or one);
 - its effects and tasks (U-207), its environment (U-208) and its layout results (U-106).
 
 Elements are internal: apps never see them. Package hooks reach them through the state model's tracking scopes.
@@ -171,7 +171,7 @@ fn main() {
 
 ## Testing the model
 
-The headless backend (U-216) prints the element tree, with each element's type, key and native properties, so view tests can check what was mounted, updated and unmounted after an update. The spike's tests are the first cases: a counter that keeps its count when its parent rebuilds, keyed rows whose state follows a reorder, and a single dirty element rebuilding without its siblings.
+The headless backend (U-216) prints the native tree, each line with the native kind, the view type that produced it, its properties and its frame (`label (Text) "Buy milk" 16,63 64x20`), and `debugTree` (U-105) prints the element tree with types and keys, so view tests can check what was mounted, updated and unmounted after an update. The spike's tests are the first cases: a counter that keeps its count when its parent rebuilds, keyed rows whose state follows a reorder, and a single dirty element rebuilding without its siblings.
 
 ## Language features used
 
