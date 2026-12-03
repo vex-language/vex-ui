@@ -594,12 +594,18 @@ fn positionOf(e: core.Element, list: [core.Element]) -> int {
 /// element without one, those of its children.
 fn layoutNodes(elements: [core.Element]) -> [layout.LayoutNode] {
     var out: [layout.LayoutNode] = []
+    collectNodes(elements, out)
+    return out
+}
+
+/// Adds the layout nodes of [elements] to [out], as [layoutNodes] returns
+/// them.
+fn collectNodes(elements: [core.Element], out: [layout.LayoutNode]) {
     for e in elements {
         if let n = e.node {
             out.push(n)
         } else {
-            out = [...out, ...layoutNodes(e.children)]
+            collectNodes(e.children, out)
         }
     }
-    return out
 }
