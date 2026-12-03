@@ -345,7 +345,7 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow (M)
 - [ ] **U-1208** Code push: release baselines, building and verifying patches, the in-app updater (XL)
 - [ ] **U-1209** Framework SDK archives for macOS, Linux and Windows embedding the pinned Vex SDK, signed and checksummed; self-update (L)
-- [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui` (in `platforms.toml` until vex reads it), toolchain checks in every building command, minimums below the floor as build errors (M)
+- [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui`, toolchain checks in every building command, minimums below the floor as build errors (M)
 
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 

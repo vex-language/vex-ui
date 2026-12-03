@@ -11,6 +11,7 @@
 		5A1E00000000000000000102 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000203 /* Assets.xcassets */; };
 		5A1E00000000000000000103 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000301 /* LaunchScreen.storyboard */; };
 		5A1E00000000000000000104 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000205 /* PrivacyInfo.xcprivacy */; };
+		5A1E00000000000000000105 /* lib{{name}}.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000209 /* lib{{name}}.a */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,7 @@
 		5A1E00000000000000000206 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		5A1E00000000000000000207 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		5A1E00000000000000000208 /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A1E00000000000000000209 /* lib{{name}}.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = "lib{{name}}.a"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -29,6 +31,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A1E00000000000000000105 /* lib{{name}}.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -61,6 +64,7 @@
 			children = (
 				5A1E00000000000000000206 /* Debug.xcconfig */,
 				5A1E00000000000000000207 /* Release.xcconfig */,
+				5A1E00000000000000000209 /* lib{{name}}.a */,
 			);
 			path = Vex;
 			sourceTree = "<group>";
@@ -84,6 +88,7 @@
 				5A1E00000000000000000402 /* Sources */,
 				5A1E00000000000000000403 /* Frameworks */,
 				5A1E00000000000000000404 /* Resources */,
+				5A1E00000000000000000405 /* Set Version */,
 			);
 			buildRules = (
 			);
@@ -154,7 +159,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ -n \"${VEX_XCODE_BUILD:-}\" ]; then exec /bin/sh \"$VEX_XCODE_BUILD\"; fi\nif [ -n \"${VEX_ROOT:-}\" ]; then exec \"$VEX_ROOT/bin/vex\" build --xcode; fi\necho \"error: ios/Vex/Generated.xcconfig is missing: run vex build ios once, or set VEX_ROOT\" >&2\nexit 1\n";
+			shellScript = "if [ -z \"${VEX_ROOT:-}\" ]; then\n  echo \"error: ios/Vex/Generated.xcconfig is missing: run vex build ios once, or set VEX_ROOT\" >&2\n  exit 1\nfi\nexec \"$VEX_ROOT/bin/vex\" build --xcode\n";
+		};
+		5A1E00000000000000000405 /* Set Version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Set Version";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$VEX_ROOT/bin/vex\" build --xcode-info-plist\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
