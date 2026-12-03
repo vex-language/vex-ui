@@ -1,0 +1,46 @@
+import "../protocol"
+/// Lists every device: the headless backend, then iOS, then Android.
+pub async fn list() -> Listing {
+    let apple = Listing()
+    let android = Listing()
+    let a = listApple(apple)
+    let b = listAndroid(android)
+    await a
+    await b
+    let out = Listing(devices: [headless])
+    for l in [apple, android] {
+        for d in l.devices {
+            out.devices.push(d)
+        }
+        for m in l.missing {
+            out.missing.push(m)
+        }
+    }
+    return out
+}
+
+/// The changes between two listings, as watch events.
+pub fn changes(before: [Device], after: [Device]) -> [protocol.Line] {
+    var out: [protocol.Line] = []
+    var old: [string: Device] = [:]
+    for d in before {
+        old[d.id] = d
+    }
+    var seen: Set<string> = Set()
+    for d in after {
+        seen.insert(d.id)
+        if let o = old[d.id] {
+            if o.line().toString() != d.line().toString() {
+                out.push(protocol.event("changed").value("device", d.line().asJson))
+            }
+        } else {
+            out.push(protocol.event("added").value("device", d.line().asJson))
+        }
+    }
+    for d in before {
+        if !seen.contains(d.id) {
+            out.push(protocol.event("removed").value("device", d.line().asJson))
+        }
+    }
+    return out
+}

@@ -1,0 +1,68 @@
+/// The command line that lists devices, boots them and runs apps on them,
+/// for people, scripts and editors alike.
+import "src/devices"
+import "src/protocol"
+import "vex:os"
+
+/// The usage text printed for `help` and for usage errors.
+const usage = """
+    Usage:
+      vex-ui version [--json]
+      vex-ui devices [--json] [--watch]
+      vex-ui devices boot <id> [--json]
+      vex-ui emulators launch <avd> [--json]
+    """
+
+/// Prints [message] and the usage, and exits with status 2.
+fn usageError(message: string) {
+    os.stderr.writeln("vex-ui: {message}\n\n{usage}")
+    os.exit(2)
+}
+
+async fn main() {
+    var words: [string] = []
+    var json = false
+    var watch = false
+    for a in os.args() {
+        match a {
+            "--json" => json = true
+            "--watch" => watch = true
+            "-h" => words = ["help"]
+            "--help" => words = ["help"]
+            _ => {
+                if a.startsWith("-") {
+                    usageError("unknown flag {a}")
+                }
+                words.push(a)
+            }
+        }
+    }
+    let out = protocol.Output(isJson: json)
+    try await dispatch(out, words, watch: watch) catch e {
+        out.error(e.message)
+        os.exit(1)
+    }
+}
+
+/// Runs the command named by [words].
+async fn dispatch(out: protocol.Output, words: [string], watch: bool) throws {
+    let command = words.join(" ")
+    if words.isEmpty || words[0] == "help" {
+        os.stdout.writeln(usage)
+    } else if command == "version" {
+        out.emit(protocol.header("version"))
+        out.show("vex-ui {protocol.version} (protocol {protocol.protocol})")
+    } else if command == "devices" {
+        if watch {
+            await devices.watch(out)
+        } else {
+            await devices.devices(out)
+        }
+    } else if words.len == 3 && words[0] == "devices" && words[1] == "boot" {
+        try await devices.boot(out, words[2])
+    } else if words.len == 3 && words[0] == "emulators" && words[1] == "launch" {
+        try await devices.launch(out, words[2])
+    } else {
+        usageError("unknown command {command}")
+    }
+}
