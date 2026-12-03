@@ -6,6 +6,15 @@ import "../views"
 import "vex:runtime"
 import "vex:time"
 
+/// The banner's background: a dark slate, nearly opaque.
+let ink = render.Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.92)
+/// The colour of the banner's labels.
+let bright = render.Color.hex(0xF8FAFC)
+/// The colour of the banner's numbers.
+let muted = render.Color.hex(0x94A3B8)
+/// The colour of the banner's dot.
+let live = render.Color.hex(0x34D399)
+
 /// The time between two refreshes of the banner, in nanoseconds.
 const refreshNanos = 500000000
 
@@ -23,7 +32,7 @@ internal struct DebugRoot: core.View {
     fn body() -> core.View => layout.Stack {
         content
         if !hidden.value {
-            DebugBanner(onHide: hide).paddingEdges(top: 8, trailing: 8).fill(alignment: .topTrailing)
+            DebugBanner(onHide: hide).paddingEdges(top: 10, trailing: 20).fill(alignment: .topTrailing)
         }
     }
 
@@ -50,34 +59,34 @@ struct DebugBanner: core.View {
             refresher.attach(e, shown: shown)
         }
         let text = shown.value
-        let dot = views.Text("●").foregroundColor(if text.active { render.Color.success } else { render.Color.tertiary })
-        let title = views.Text("DEBUG").font(layout.Font(size: 11, weight: .bold, design: .monospaced))
+        let dot = layout.Spacer().frame(width: 6, height: 6).background(live).cornerRadius(3)
+        let title = views.Text("DEBUG").font(layout.Font(size: 10, weight: .medium, design: .monospaced))
         let body: core.View = if expanded.value {
             layout.Column(spacing: 4, alignment: .leading) {
                 layout.Row(spacing: 6) {
                     dot
                     title
                     layout.Spacer(minLength: 24)
-                    views.Text("ui {core.version}")
+                    views.Text("vex {runtime.version}").foregroundColor(muted)
                 }
                 row("frame", text.frame)
                 row("renders", text.renders)
                 row("layout", text.layout)
                 row("memory", text.memory)
-                views.Button("hide") { onHide() }
+                views.Button("hide") { onHide() }.foregroundColor(muted)
             }
         } else {
             layout.Row(spacing: 6) {
                 dot
                 title
-                views.Text(text.pill)
+                views.Text(text.pill).foregroundColor(muted)
             }
         }
         return body
-            .font(layout.Font(size: 11, design: .monospaced))
-            .foregroundColor(render.Color.white)
-            .paddingAxes(horizontal: 10, vertical: 5)
-            .background(render.Color(red: 0, green: 0, blue: 0, alpha: 0.75))
+            .font(layout.Font(size: 10, design: .monospaced))
+            .foregroundColor(bright)
+            .paddingAxes(horizontal: 10, vertical: 6)
+            .background(ink)
             .cornerRadius(12)
             .onTap { toggle() }
     }
@@ -93,7 +102,7 @@ struct DebugBanner: core.View {
     /// Returns a line of the panel: [label] and its [value].
     fn row(label: string, value: string) -> core.View => layout.Row(spacing: 0) {
         views.Text(label).frame(width: 64, alignment: .leading)
-        views.Text(value)
+        views.Text(value).foregroundColor(muted)
     }
 }
 
