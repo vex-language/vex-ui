@@ -84,6 +84,7 @@
 				5A1E00000000000000000402 /* Sources */,
 				5A1E00000000000000000403 /* Frameworks */,
 				5A1E00000000000000000404 /* Resources */,
+				5A1E00000000000000000405 /* Set Version */,
 			);
 			buildRules = (
 			);
@@ -154,7 +155,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ -n \"${VEX_XCODE_BUILD:-}\" ]; then exec /bin/sh \"$VEX_XCODE_BUILD\"; fi\nif [ -n \"${VEX_ROOT:-}\" ]; then exec \"$VEX_ROOT/bin/vex\" build --xcode; fi\necho \"error: ios/Vex/Generated.xcconfig is missing: run vex build ios once, or set VEX_ROOT\" >&2\nexit 1\n";
+			shellScript = "if [ -z \"${VEX_ROOT:-}\" ]; then\n  echo \"error: ios/Vex/Generated.xcconfig is missing: run vex build ios once, or set VEX_ROOT\" >&2\n  exit 1\nfi\nexec \"$VEX_ROOT/bin/vex\" build --xcode\n";
+		};
+		5A1E00000000000000000405 /* Set Version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Set Version";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$VEX_ROOT/bin/vex\" build --xcode-info-plist\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
