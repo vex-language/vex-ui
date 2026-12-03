@@ -103,7 +103,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [x] **U-304** Applying computed frames to native views, with batching per frame (M)
 - [x] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
 - [x] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
-- [ ] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex/Generated.xcconfig`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
+- [ ] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex` with `vex build --xcode`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
 - [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
 - [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
@@ -129,7 +129,7 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 - [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
 - [ ] **U-408** View tests on the emulator, the same suite as headless and iOS (M)
 - [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
-- [ ] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI, `compileSdk` and `targetSdk` from `platforms.toml`, versions from `package.toml`) and `MainActivity` on the package's host activity (M)
+- [ ] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
 
 **Phase 4 done when:** one codebase runs the todo app on iOS and Android, and one test suite passes on headless, iOS and Android.
 
@@ -273,15 +273,15 @@ Goal: interaction and motion that feel native. Animation runs on the platform's 
 
 Goal: day-to-day work on a par with the best mobile frameworks: create, run, reload, inspect and debug from the terminal and the editor.
 
-Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker in the editor plugins).
+Needs from the language repo: V-500 (hot reload runtime, with the parts listed in the [hot reload design](docs/design/hot-reload.md)), V-513 (device picker in the editor plugins).
 
 - [ ] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex`, help, version, the embedded Vex SDK (M)
 - [ ] **U-1002** `vex` command for new apps: app, package and native package templates, the app template with its committed iOS and Android projects (U-311) (M)
 - [x] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
 - [ ] **U-1004** `vex run` for apps: debug build, install, launch and logs on any device (L)
-- [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart (XL)
+- [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart. Done when U-1015 to U-1019 are ([design](docs/design/hot-reload.md)) (XL)
 - [ ] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
-- [ ] **U-1007** Icons command: writes the app icons and launch screens of the committed native projects again from `[app.icon]` and `[app.splash]`, on request (M)
+- [ ] **U-1007** Icons command: writes the app icons and launch screens of the committed native projects again from one source image and a background colour, on request (M)
 - [ ] **U-1008** DevTools: view tree, layout bounds, environment and logs for a running app (XL)
 - [ ] **U-1009** DevTools: state, rebuild counts, dependency graph and event log with stepping back (L)
 - [ ] **U-1010** Performance overlay and frame timeline (was V-740) (M)
@@ -289,6 +289,13 @@ Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker i
 - [ ] **U-1012** Editor integration: run, reload and DevTools from the VS Code and JetBrains plugins (M)
 - [ ] **U-1013** Upgrade command: applies the documented patches between `VEX_TEMPLATE_VERSION`s to an app's `ios/` and `android/`, editing only the lines each patch names (M)
 - [x] **U-1014** Debug stats banner: a pill in a top corner of debug builds with frame time and frames per second, opening to a panel with renders, layout time and memory; timed from the framework's own frames, its own frames excluded, never waking an idle app; `AppConfig.debugBanner` to turn it off ([design](docs/design/debug-banner.md)) (M)
+- [ ] **U-1015** Hot restart on simulators, for U-1005 and U-1012: the `run` command reads `reload`, `restart` and `stop` from stdin, rebuilds the Vex library, relinks Runner into the installed bundle with Xcode's objects, signs it ad hoc and relaunches on the same console, falling back to `xcodebuild` when `ios/`, assets or `package.toml` changed; `reloading`, `diagnostic`, `reloadFailed` and `reloaded` events with timing and the fallback's reason; compile errors keep the old app running; phones restart through `devicectl`; `tools/reload-check.sh` on `vex-temp` ([design](docs/design/hot-reload.md)) (L)
+- [ ] **U-1016** Editor reload, U-1012's reload part: `vexui.hotReloadOnSave` (default on), Hot Reload (`$(zap)`) and Hot Restart (`$(debug-restart)`) in the debug toolbar, the toolbar's Restart as a hot restart, status bar messages with timing, reload compile errors in Problems ([design](docs/design/hot-reload.md)) (M)
+- [ ] **U-1017** Reloadable app library on simulators, for U-1005: the iOS layer stays in Runner and reaches the core through a `vxui_entry` table; the program, `package:ui` and the runtimes come from a library the debug loader swaps from the app's data container on a control file, with detach, stop, load, start and attach between frames; restart after 20 reloads or 256 MB kept until `vex_stop` (L)
+- [ ] **U-1018** State transplant, for U-1005: `State` values carried by element path, field position and shape fingerprint, shared structure kept, states of changed shapes reset and reported, restart for `main`, root or `AppConfig` changes; scroll offsets and focus carried by element path (L)
+- [ ] **U-1019** Headless reload host, for U-1005 and U-1012: `vxui-reload-host` loads the app library on the Mac with the headless backend for `run --device headless`; versioned fixture apps test what each kind of change keeps, in `tools/check.sh` (M)
+- [ ] **U-1020** The debug banner's `reload` row: `ready` with the last time, `reloading`, `failed` with the error count, `restart only`, shown only under a reload session ([design](docs/design/hot-reload.md)) (S)
+- [ ] **U-1021** Reload on phones: try a library signed with the developer's identity and copied into the app's container; if iOS refuses it, phones keep hot restart and `launched` says so (M)
 
 **Phase 10 done when:** a new developer goes from install to an app on their phone with hot reload in under ten minutes, following only the docs.
 
@@ -329,7 +336,7 @@ Each one is designed and approved before it is built; versioned and released wit
 
 Goal: store-ready apps, built the same way on a Mac and on CI.
 
-- [ ] **U-1201** App manifest: app id, name, version, build number, platform minimums, usage text, icon and splash settings (M)
+- [ ] **U-1201** App settings: `version = "1.0.0+N"` as the single version, the `[platforms]` levels of packages with `[app]` overrides, `--build-name` and `--build-number`, and their checks; id, name, icon, splash and usage text stay in the native projects (M)
 - [ ] **U-1202** Flavors: separate ids, names, icons and settings per environment (M)
 - [ ] **U-1203** iOS release: archive, export for App Store, ad hoc and development, upload to App Store Connect (L)
 - [ ] **U-1204** Android release: signed App Bundle and APK, upload key handling (M)
@@ -338,7 +345,7 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow (M)
 - [ ] **U-1208** Code push: release baselines, building and verifying patches, the in-app updater (XL)
 - [ ] **U-1209** Framework SDK archives for macOS, Linux and Windows embedding the pinned Vex SDK, signed and checksummed; self-update (L)
-- [ ] **U-1210** Version enforcement: `platforms.toml`, toolchain checks in every building command, minimums below the floor as build errors (M)
+- [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui` (in `platforms.toml` until vex reads it), toolchain checks in every building command, minimums below the floor as build errors (M)
 
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 
@@ -380,6 +387,12 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-300 iOS cross-compilation | Phase 3 |
 | V-400 Android NDK cross-compilation | Phase 4 |
 | V-500 Hot reload runtime | U-1005 |
+| V-500: reloadable app build (program and runtimes in a dylib, host-side C in an archive) and the `[c.ios]` frameworks linked into `--shared` builds | U-1017, U-1019 |
+| V-500: `[c] exports` for package C symbols in shared builds | U-1017, U-1019 |
+| V-500: `vex_stop()` ending a library's runtime and freeing its heap | U-1017 |
+| V-500: `--opt` levels for builds that keep `os.isDebug`, read by `--xcode` | U-1015 |
+| V-500: `runtime.shapeOf`, `runtime.snapshot` and `runtime.restore` in debug builds | U-1018 |
+| Incremental compile per module (filed when a sample app's `-O0` build passes 1 s) | Hot reload under 300 ms |
 | V-513 Device picker in the editor plugins | U-1012 |
 | V-306 Objective-C and Swift bindings | Phase 11 |
 | V-405 Java bindings | Phase 11 |
@@ -409,3 +422,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | Every command is a `vex` command: the framework has no tool of its own. App commands (creating an app, running on a device, building for a store) are `vex` subcommands that `vex` hands to the framework installed with it; U-109 designs the names and the hand-off with vex-lang |
 | 2026-12-03 | The repository is laid out as an SDK: `package:ui` moves into `packages/ui/`, with the C runtime and platform layers inside it, and only documents and scripts at the root. Sources move to `lib/` and tests to `test/` once vex-lang supports them (V-623, V-624) |
 | 2026-12-03 | App projects hold committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, kept thin, with machine-specific values in git-ignored generated files; this reverses U-109's generated host projects (owner's decision) |
+| 2026-12-03 | An app's version is `[package] version = "1.0.0+N"`, N the build number; platform levels come from the SDK's `[platforms]` table, with an optional `[app]` table only for overrides; an app project is marked by its `ios/` or `android/` folders; name, id, icon, splash and permissions live in the native projects (owner's decision) |

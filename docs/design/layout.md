@@ -17,33 +17,35 @@ Layout is two passes over the layout tree. In the **measure** pass a parent prop
 
 ```swift
 pub struct Size: Equatable {
-    pub width: float
-    pub height: float
+    pub let width: float
+    pub let height: float
 }
 
 pub struct Point: Equatable {
-    pub x: float
-    pub y: float
+    pub let x: float
+    pub let y: float
 }
 
 pub struct Rect: Equatable {
-    pub origin: Point
-    pub size: Size
+    pub let origin: Point
+    pub let size: Size
 }
 
 /// The space a parent offers a child; `nil` on an axis means no limit.
 pub struct Proposal: Equatable {
-    pub width: float? = nil
-    pub height: float? = nil
+    pub let width: float? = nil
+    pub let height: float? = nil
 }
 
 /// A child's answer: its size and, when it shows text, its baselines from its top edge.
 pub struct Measured: Equatable {
-    pub size: Size
-    pub firstBaseline: float? = nil
-    pub lastBaseline: float? = nil
+    pub let size: Size
+    pub let firstBaseline: float? = nil
+    pub let lastBaseline: float? = nil
 }
 ```
+
+Their fields are `let`, and they list no interface besides `Equatable`, so the compiler stores them by value: a proposal, an answer or a frame is passed, returned and kept in a list or a field without allocating, which is what lets a pass that answers from caches allocate nothing. `TextMetrics` (section 3) follows the same rule.
 
 A proposal asks one of three questions on each axis:
 
@@ -145,10 +147,10 @@ pub struct TextRequest {
 }
 
 pub struct TextMetrics {
-    pub size: Size
-    pub firstBaseline: float
-    pub lastBaseline: float
-    pub lineCount: int
+    pub let size: Size
+    pub let firstBaseline: float
+    pub let lastBaseline: float
+    pub let lineCount: int
 }
 
 /// Measures what layout can't compute itself, with the platform's own text layout and controls.
@@ -343,7 +345,7 @@ Modifiers, all methods of `extension View` returning `View`:
 | `ignoresKeyboard` | none |
 | `layoutDirection` | `direction: LayoutDirection` |
 
-Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`. For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
+Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs, with `let` fields and stored by value: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`. For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
 
 `GridColumns` is an enum rather than two `Grid` forms because the column rule is data an app computes, from a `SizeReader` for example. `frame` and `frameLimits` are separate because a fixed length and a range fight when given together. In use:
 
@@ -364,9 +366,14 @@ Stack(alignment: .bottomTrailing) {
 }
 ```
 
+## Breaking changes
+
+- **Geometry fields are `let`.** The fields of `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured` and `TextMetrics` changed from `var` to `let`, so that these structs are stored by value (section 1). Code that assigned a field after creation, such as `rect.origin = p` or `insets.top += 8`, no longer compiles; it makes a new value instead: `Rect(origin: p, size: rect.size)`. Reading the fields, creating the values and comparing them with `==` are unchanged.
+
 ## Language features used
 
 - Structs with defaults and `Equatable`; optionals for "no limit" proposals and limits.
+- Structs stored by value (all fields `let`, no interfaces besides `Equatable`, at most 64 bytes, never compared with `===`), for the geometry types, so layout passes don't allocate them.
 - Enums with and without values, `.case` shorthand, getters on enums, `match` with alternatives.
 - Interfaces with getters met by stored fields, interfaces extending interfaces (`Layout: View`), interface values in lists.
 - `extension View` for modifiers; `Set<Edge>` with a list-literal default.
@@ -376,3 +383,4 @@ Stack(alignment: .bottomTrailing) {
 ## Language features missing
 
 - **Hashing optionals (V-198).** `float?` and `int?` can't be hashed, so a struct with an optional field can't list `Hashable` ("field 'width' is float?, which can't be hashed, so TextRequest can't be Hashable"), and `hash(width)` on one is rejected too. The text cache is keyed by `TextRequest`, whose `width` and `lineLimit` are optional by design; the only ways round it are sentinels, which the conventions forbid.
+- **Enum cases without values allocate.** Making a case of an enum without values, such as `Axis.vertical` or the `.horizontal` that `Axis.cross` returns, allocates an object each time, while passing or matching one already made doesn't. Layout loops work out such values once before the loop, but each `arrange(.vertical, ...)` of a column still allocates one. Stored by value like the structs above, they would cost nothing.

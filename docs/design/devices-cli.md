@@ -177,11 +177,11 @@ stdin is reserved for commands, one JSON object per line, for `run` only. None i
 
 | Command | Meaning | Task |
 |---|---|---|
-| `{"command":"reload"}` | Hot reload: apply the changed code, keeping state | U-1005, V-500 |
-| `{"command":"restart"}` | Hot restart: apply the changed code, resetting state | U-1005 |
+| `{"command":"reload"}` | Hot reload: apply the changed code, keeping state | U-1015, U-1017, U-1018, V-500 |
+| `{"command":"restart"}` | Hot restart: apply the changed code, resetting state | U-1015 |
 | `{"command":"stop"}` | Stop the app, as SIGINT does | |
 
-Until the channel exists the CLI doesn't read stdin, so a reader may leave it open or closed.
+Until the channel exists the CLI doesn't read stdin, so a reader may leave it open or closed. The requests' fields and the events they produce are in [hot reload](hot-reload.md).
 
 ## Finding the CLI
 

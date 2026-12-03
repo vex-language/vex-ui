@@ -40,7 +40,7 @@ fi
 
 step "git ignores generated files"
 untracked=$(git status --porcelain --untracked-files=all | sed 's/^?? //')
-leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/Generated\.xcconfig|android/vex\.properties)|xcuserdata|DerivedData' || true)
+leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|Versions\.xcconfig|lib.*\.a|.*\.h)|android/vex\.properties)|xcuserdata|DerivedData' || true)
 if [ -n "$leaked" ]; then
 	echo "template-check: git would commit generated files:" >&2
 	echo "$leaked" >&2

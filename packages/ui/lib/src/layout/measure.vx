@@ -100,13 +100,13 @@ pub struct TextRequest: Hashable {
 /// The size and baselines of measured text.
 pub struct TextMetrics: Equatable {
     /// The width of the widest line and the height of all lines.
-    pub size: Size
+    pub let size: Size
     /// The distance from the top edge to the first line's baseline.
-    pub firstBaseline: float
+    pub let firstBaseline: float
     /// The distance from the top edge to the last line's baseline.
-    pub lastBaseline: float
+    pub let lastBaseline: float
     /// The number of lines.
-    pub lineCount: int
+    pub let lineCount: int
 }
 
 /// Measures what layout can't compute itself, with the platform's own text layout and controls.
