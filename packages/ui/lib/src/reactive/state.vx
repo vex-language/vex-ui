@@ -28,6 +28,8 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
     /// The value the state starts with when its view is first mounted.
     pub let initial: T
     storage: StateBox<T>? = nil
+    /// Where the state was created, which messages about it name.
+    internal origin: SourceLocation = #callerLocation
 
     /// The storage this state shares with the states it replaced.
     get box -> StateBox<T> {
@@ -112,8 +114,12 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
     }
 
     /// Returns how messages name this state: by its position among the
-    /// state fields of the view that owns it, when that is known.
-    fn source() -> string {
+    /// state fields of the view that owns it, when that is known, and where
+    /// it was created.
+    fn source() -> string => "{owned()} (created at {origin})"
+
+    /// Returns the part of [source] before the creation site.
+    fn owned() -> string {
         let name = self.runtimeType.name
         let mine = box
         guard let owner = mine.owner else {
