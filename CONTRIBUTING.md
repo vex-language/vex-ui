@@ -20,7 +20,10 @@ Small experiments that prove a design compiles and runs go on a `spike/<name>` b
   ```
 
 - A branch that builds on another unmerged branch starts from it, and its pull request targets that branch.
-- The pull request lists the backlog task IDs and the checks that ran. Tasks are ticked (`[x]`) in the branch that completes them.
+- A pull request is opened when it is ready for review: no drafts, no labels. It lists the backlog task IDs, the checks that ran and the `VEX_COMMIT` they ran on. Tasks are ticked (`[x]`) in the branch that completes them.
+- A pull request stays under about 800 changed lines of code; tests and generated files don't count. A larger task is split into stacked pull requests.
+- A task is usually two to five commits, one per logical step (the type, its tests, its docs). Commits aren't squashed; changes asked for in review are new commits.
+- Changes to public API, design decisions, licensing, dependencies or behaviour need an approved review before merging. Compiler bumps, backlog ticks, check-script changes and typo fixes in approved docs are merged once the checks pass.
 - Pull requests are merged with merge commits, never squashed or rebased. After the merge, remove the worktree and delete the branch.
 
 ## Commit messages
