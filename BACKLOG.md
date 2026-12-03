@@ -37,16 +37,16 @@ Goal: a repo that builds, tests and checks itself on every push before any frame
 Goal: the shape of the framework is written down and approved before it is built. Each doc lists the language features it relies on and any that are missing. (V-200 split into parts.)
 
 - [ ] **U-101** Architecture doc: layers (app, `package:ui`, C runtime, platform layers), what lives in Vex and what in C, threading, ownership across the C boundary (M)
-- [ ] **U-102** API conventions: naming, no overloading (named parameters, defaults and distinct names instead), modifiers as `View` extension methods, builder blocks for children, units, colours, durations, errors (M)
-- [ ] **U-103** View model: the `View` interface, `body()`, leaf views versus composed views, identity (position, `id:` keys), lifetime of a view's place in the tree (M)
-- [ ] **U-104** State model: `State<T>`, `Binding<T>`, what reading and writing do, the frame scheduler, batching writes in one event, equality cutoff; the hooks a state package builds on (M)
-- [ ] **U-105** Render pipeline: view tree → element tree → diff → patch operations; the patch operation set and its C ABI, which every backend implements (L)
-- [ ] **U-106** Layout model: measure and place passes, flex rules, alignment, min/max/ideal sizes, text measurement from the platform, right-to-left, safe areas (L)
+- [x] **U-102** API conventions: naming, no overloading (named parameters, defaults and distinct names instead), modifiers as `View` extension methods, builder blocks for children, units, colours, durations, errors (M)
+- [x] **U-103** View model: the `View` interface, `body()`, leaf views versus composed views, identity (position, `id:` keys), lifetime of a view's place in the tree (M)
+- [x] **U-104** State model: `State<T>`, `Binding<T>`, what reading and writing do, the frame scheduler, batching writes in one event, equality cutoff; the hooks a state package builds on (M)
+- [x] **U-105** Render pipeline: view tree → element tree → diff → patch operations; the patch operation set and its C ABI, which every backend implements (L)
+- [x] **U-106** Layout model: measure and place passes, flex rules, alignment, min/max/ideal sizes, text measurement from the platform, right-to-left, safe areas (L)
 - [ ] **U-107** Event model: native event → C runtime → handler → write → frame; main-thread rules; how the Vex event loop and isolates sit next to the UIKit run loop and the Android Looper (M)
 - [ ] **U-108** Platform layer contract: what each backend must provide (create, update, insert, remove, measure, events), versioned so headless, iOS and Android stay in step (M)
-- [ ] **U-109** Tool design: the app commands under `vex` (creating an app, run, devices, build and the rest), how `vex` hands them to the framework installed with it, how the framework's archive embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
-- [ ] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
-- [ ] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
+- [x] **U-109** Tool design: the app commands under `vex` (creating an app, run, devices, build and the rest), how `vex` hands them to the framework installed with it, how the framework's archive embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
+- [x] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
+- [x] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
 
 **Phase 1 done when:** U-101 to U-111 are approved and their missing language features are filed in `../VEX/BACKLOG.md`.
 
