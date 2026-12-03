@@ -10,7 +10,7 @@ fn keyedBox(keys: [int]) -> View => support.TestBox {
 fn keysOf(children: [Element]) -> [int] {
     var out: [int] = []
     for c in children {
-        if let key = c.key, let k = key as? int {
+        if let k = c.key as? int {
             out.push(k)
         }
     }
