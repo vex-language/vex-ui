@@ -1,3 +1,4 @@
+import "vex:os"
 import "vex:random"
 import "test/support"
 
@@ -123,6 +124,10 @@ test "moving one child of many is one move" {
 }
 
 test "a duplicate key mounts a new element" {
+    // Debug builds stop at a duplicate key.
+    guard !os.isDebug else {
+        return
+    }
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1]))
     let one = root.children[0]
@@ -130,6 +135,16 @@ test "a duplicate key mounts a new element" {
     expect(root.children[0] === one)
     expect(root.children[1] !== one)
     expect(keysOf(root.children) == [1, 1])
+}
+
+test "a duplicate key is reported with both children and their parent" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2]))
+    let children = flatten([support.TestLabel("a").id(2), support.TestBox().id(1), support.TestLabel("c").id(1)])
+    expect(duplicateKey(root, children) == "duplicate key 1 among the children of TestBox: TestBox (child 2) and TestLabel (child 3); keys must be unique among siblings, such as an item's id")
+    let unique = ForEach([3, 1, 4], id: fn(k) => k) { k in support.TestLabel("{k}") }
+    expect(duplicateKey(root, flatten([unique])) == nil)
+    expect(duplicateKey(root, flatten([support.TestLabel("a"), support.TestLabel("b")])) == nil)
 }
 
 test "random reorders reach the target with the fewest moves" {
