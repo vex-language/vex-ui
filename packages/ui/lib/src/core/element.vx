@@ -71,6 +71,18 @@ internal struct Element {
         tasks = []
     }
 
+    /// Returns the element's place in the tree, from the root down, such as
+    /// `Screen > Column > TaskRow#3`.
+    internal fn path() -> string {
+        var names = [str(self)]
+        var p = parent
+        while let e = p {
+            names.insert(str(e), at: 0)
+            p = e.parent
+        }
+        return names.join(" > ")
+    }
+
     fn toString() -> string {
         if let key {
             return "{typeId.name}#{key}"

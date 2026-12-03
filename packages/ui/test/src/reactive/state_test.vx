@@ -535,3 +535,21 @@ test "another view's state in a State field is reported by both views" {
     expect(giver.count.claim(root) == nil)
     expect(owns(root, giver.count) == os.isDebug)
 }
+
+/// The [buildingPath] seen by the latest [PathProbe] body.
+var seenPath: string? = nil
+
+/// A composed view that records the path of the body running.
+struct PathProbe: core.View {
+    fn body() -> core.View {
+        seenPath = buildingPath()
+        return support.TestLabel("probe")
+    }
+}
+
+test "the path of the running body names the view and its ancestors" {
+    let r = core.Reconciler()
+    r.mountRoot(support.TestBox { PathProbe().id(7) })
+    expect(seenPath == "TestBox > PathProbe#7")
+    expect(buildingPath() == nil)
+}
