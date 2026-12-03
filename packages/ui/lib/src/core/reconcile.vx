@@ -71,10 +71,9 @@ internal struct Reconciler {
     /// positions stay; the others move, which is the fewest moves possible.
     internal fn reconcileChildren(parent: Element, views: [View]) {
         let next = flatten(views)
-        if os.isDebug {
-            checkKeys(parent, next)
-        }
         let old = parent.children
+        let same = sameSlots(old, next)
+        checkKeys(parent, next, changed: !same)
         if old.isEmpty {
             for child in next {
                 let c = mount(child, parent)
@@ -83,7 +82,7 @@ internal struct Reconciler {
             }
             return
         }
-        if sameSlots(old, next) {
+        if same {
             for i in 0..next.len {
                 update(old[i], next[i].view)
             }
@@ -177,14 +176,29 @@ internal struct Reconciler {
     }
 }
 
-/// Stops the program when two of [children], the new children of [parent],
-/// share a key.
+/// Checks that the keys of [children], the new children of [parent], are
+/// unique.
 ///
-/// Debug builds only: release builds mount the later duplicates as new
-/// children.
-fn checkKeys(parent: Element, children: [Child]) {
+/// Debug builds stop the program at a duplicate. Release builds mount the
+/// later duplicates as new children and report the first duplicate through
+/// [reportDuplicateKey], when the children's slots [changed]: children that
+/// match the old ones slot for slot were checked when they last changed.
+fn checkKeys(parent: Element, children: [Child], changed: bool) {
+    if os.isDebug {
+        if let problem = duplicateKey(parent, children) {
+            panic(problem)
+        }
+    } else if changed {
+        reportDuplicateKey(parent, children)
+    }
+}
+
+/// Reports the first key that two of [children], the new children of
+/// [parent], share to the app's error handler, as a mistake in the `body`
+/// of the view that gave them; reports nothing when the keys are unique.
+fn reportDuplicateKey(parent: Element, children: [Child]) {
     if let problem = duplicateKey(parent, children) {
-        panic(problem)
+        report(Error(problem), .body(view: ownerName(parent)))
     }
 }
 

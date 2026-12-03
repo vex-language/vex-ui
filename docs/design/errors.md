@@ -45,12 +45,14 @@ pub enum ErrorSource {
     disappear(view: string)     // .onDisappear
     change(view: string)        // .onChange
     phaseChange(view: string)   // .onPhaseChange
+    body(view: string)          // a view's body: a mistake the framework works around in release builds
 
     pub get view -> string
 }
 ```
 
 - `view` is the type name of the nearest composed view at or above the element that ran the code: the view whose `body` attached the handler or effect, such as `Profile`, not `Button`. It prints as `onAppear of Profile`.
+- `body` is used in release builds for misuse the framework recovers from in what a `body` gave, such as duplicate keys among the children of a `Column` in `Profile`'s body, which prints as `body of Profile`; debug builds stop instead (below). Once a hook before runtime errors exists (V-517), it also names the view whose `body` was running when one happened.
 - Actions, effect actions and tasks are typed `throws` (`fn() throws`, `async fn() throws`, `fn(T, T) throws`), and a plain closure is accepted wherever one is expected. A sync action is called inside `try ... catch`; an async one runs inside a wrapper task that awaits it and catches, so an error after an `await` is caught too.
 - A cancelled task stops without an error, so nothing is reported for it.
 - In debug builds each error is also printed to standard error as `error in onAppear of Profile: <message>`; with no handler set, that is all that happens. The trace and DevTools follow with U-1008.
@@ -61,7 +63,7 @@ Wrong use that the compiler can't catch is checked at run time:
 
 | Check | Debug build | Release build |
 |---|---|---|
-| Duplicate keys among siblings | Stops, naming both views and their lines | Keeps the first, drops the rest, reports once to the error handler |
+| Duplicate keys among siblings | Stops, naming both views and their lines | Keeps every child: the first with a key keeps its element and state, each later duplicate mounts as a new element, so no content disappears. Reports to the error handler once per parent per frame in which its children change, with the duplicate-key message and `.body` of the view that gave them |
 | State written during `body` | Stops, naming the view and the state | Applies the write in the next frame |
 | A view holds another view's state in a `State` field | Stops, naming both views and the fields' positions | Nothing; the child takes the state over |
 | An element scheduled more than 30 frames in a row without settling | Stops, naming the element and the states that keep changing | Same: an endless update loop would freeze the app |

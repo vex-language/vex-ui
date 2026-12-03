@@ -239,7 +239,7 @@ fn main() {
 ```
 
 - `app(root: View, config: AppConfig = AppConfig())`. Settings that apply to the whole app and are given once go in `AppConfig`, a struct of fields with defaults, so a new setting is a new field and never a new parameter of `app`. Calling `app` again replaces both.
-- `AppConfig.onError: (fn(Error, ErrorSource))?` receives uncaught errors from actions, effects and tasks ([error handling](errors.md)).
+- `AppConfig.onError: (fn(Error, ErrorSource))?` receives uncaught errors from actions, effects and tasks, and in release builds the misuse the framework recovers from, such as duplicate keys ([error handling](errors.md)).
 
 Alternatives:
 
