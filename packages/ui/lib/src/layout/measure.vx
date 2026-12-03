@@ -1,3 +1,4 @@
+import "../render"
 import "vex:math"
 
 /// A resolved font, as text measurement sees it.
@@ -30,16 +31,24 @@ pub struct TextMetrics: Equatable {
     pub lineCount: int
 }
 
-/// Measures what layout can't compute itself, with the platform's own text layout.
+/// Measures what layout can't compute itself, with the platform's own text layout and controls.
 pub interface Measurer {
     /// Returns the metrics of [request], with lines broken by the platform's line breaker.
     fn text(request: TextRequest) -> TextMetrics
+
+    /// Returns the size of a native control of [kind] for [proposal]; [props] holds only the size-affecting properties of [kind] that aren't at their defaults.
+    fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured
 }
 
 /// The headless backend's measurer, with fixed metrics so that frames are whole numbers on every machine.
 ///
 /// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
+///
+/// Controls have fixed sizes: a button is its title's line with 12 added on each side and 8 above and below; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
 internal struct FixedMetrics: Measurer {
+    /// The size of each image asset, by name; an asset not listed measures zero.
+    internal assets: [string: Size] = [:]
+
     /// Returns the fixed metrics of [request].
     internal fn text(request: TextRequest) -> TextMetrics {
         let advance = request.font.size / 2.0
@@ -78,6 +87,56 @@ internal struct FixedMetrics: Measurer {
             lineCount: count
         )
     }
+
+    /// Returns the fixed size of a control of [kind] described by [props].
+    internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
+        let font = Font()
+        match kind {
+            button => {
+                let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                return Measured(size: Size(width: line.width + 24, height: line.height + 16))
+            }
+            textField => {
+                let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                let hint = text(TextRequest(text: stringOf(props[.placeholder]), font: font)).size
+                let width = proposal.width ?? math.max(line.width, hint.width) + 16
+                return Measured(size: Size(width: width, height: line.height + 16))
+            }
+            image => {
+                if props[.url] != nil {
+                    return Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+                }
+                return Measured(size: assets[stringOf(props[.asset])] ?? Size(width: 0, height: 0))
+            }
+            _ => return Measured(size: Size(width: 0, height: 0))
+        }
+    }
+}
+
+/// Returns the text [value] holds, or "" when it holds none.
+fn stringOf(value: render.PlatformValue?) -> string {
+    if let v = value {
+        if v case stringValue(s) {
+            return s
+        }
+    }
+    return ""
+}
+
+/// A leaf layout that measures a native control by description through a [Measurer], so a control created in the same frame is measured before it exists.
+internal struct ControlLayout: NodeLayout {
+    /// The kind of native view measured.
+    internal kind: render.NativeKind
+    /// The size-affecting properties of the control that aren't at their defaults.
+    internal props: [render.Prop: render.PlatformValue] = [:]
+    /// The measurer asked.
+    internal measurer: Measurer
+
+    /// Returns the measurer's answer for [proposal].
+    internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => measurer.control(kind, props, proposal)
+
+    /// Places nothing: a control has no children.
+    internal fn place(size: Size, children: [LayoutChild]) {}
 }
 
 /// A cache of text measurements keyed by request, least recently used out first, so a repeated string never reaches the [Measurer] twice.
