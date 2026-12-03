@@ -1,19 +1,20 @@
+import "../core"
 import "vex:math"
 
 /// A modifier layout that proposes its proposal less [insets] and answers its child's size plus [insets].
-pub struct PaddingLayout: NodeLayout {
+internal struct PaddingLayout: ModifierLayout {
     /// The space added on each edge.
-    pub insets: EdgeInsets
+    internal insets: EdgeInsets
 
     /// Returns the child's answer to the inset proposal, with the insets added.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let m = only(children).measure(inset(proposal))
         let size = Size(width: m.size.width + insets.horizontal, height: m.size.height + insets.vertical)
         return Measured(size: size, firstBaseline: m.firstBaseline, lastBaseline: m.lastBaseline).shifted(insets.top)
     }
 
     /// Places the child inside the insets.
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         let child = only(children)
         let m = child.measure(inset(Proposal.exactly(size)))
         child.place(Rect(origin: Point(x: insets.leading, y: insets.top), size: m.size))
@@ -28,39 +29,39 @@ pub struct PaddingLayout: NodeLayout {
 }
 
 /// A modifier layout that fixes the width, the height or both, and places its child in that space by [alignment].
-pub struct FrameLayout: NodeLayout {
+internal struct FrameLayout: ModifierLayout {
     /// The fixed width, or `nil` to use the child's.
-    pub width: float? = nil
+    internal width: float? = nil
     /// The fixed height, or `nil` to use the child's.
-    pub height: float? = nil
+    internal height: float? = nil
     /// Where the child sits when it is smaller than the frame.
-    pub alignment: Alignment = .center
+    internal alignment: Alignment = .center
 
     /// Returns the fixed lengths, and the child's answer on an axis without one.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let m = only(children).measure(Proposal(width: width ?? proposal.width, height: height ?? proposal.height))
         let size = Size(width: width ?? m.size.width, height: height ?? m.size.height)
         return m.shifted(verticalOffset(alignment.vertical, free: size.height - m.size.height)).resized(size)
     }
 
     /// Places the child in [size] by [alignment].
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: Proposal(width: width ?? size.width, height: height ?? size.height), size: size, alignment: alignment)
     }
 }
 
 /// A modifier layout that keeps its proposal and its answer within limits on each axis.
-pub struct FrameLimitsLayout: NodeLayout {
+internal struct FrameLimitsLayout: ModifierLayout {
     /// The least width.
-    pub minWidth: float? = nil
+    internal minWidth: float? = nil
     /// The greatest width.
-    pub maxWidth: float? = nil
+    internal maxWidth: float? = nil
     /// The least height.
-    pub minHeight: float? = nil
+    internal minHeight: float? = nil
     /// The greatest height.
-    pub maxHeight: float? = nil
+    internal maxHeight: float? = nil
     /// Where the child sits when it is smaller than the space.
-    pub alignment: Alignment = .center
+    internal alignment: Alignment = .center
 
     init {
         for limit in [minWidth, maxWidth, minHeight, maxHeight] {
@@ -71,14 +72,14 @@ pub struct FrameLimitsLayout: NodeLayout {
     }
 
     /// Returns the child's answer to the clamped proposal, clamped to the limits.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let m = only(children).measure(clamped(proposal))
         let size = Size(width: limit(m.size.width, low: minWidth, high: maxWidth), height: limit(m.size.height, low: minHeight, high: maxHeight))
         return m.shifted(verticalOffset(alignment.vertical, free: size.height - m.size.height)).resized(size)
     }
 
     /// Places the child in [size] by [alignment].
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: clamped(Proposal.exactly(size)), size: size, alignment: alignment)
     }
 
@@ -91,14 +92,14 @@ pub struct FrameLimitsLayout: NodeLayout {
 }
 
 /// A modifier layout that takes the whole proposal on [axes] when it is finite.
-pub struct FillLayout: NodeLayout {
+internal struct FillLayout: ModifierLayout {
     /// The axes to fill.
-    pub axes: Axes = .both
+    internal axes: Axes = .both
     /// Where the child sits in the filled space.
-    pub alignment: Alignment = .center
+    internal alignment: Alignment = .center
 
     /// Returns the proposal on the filled axes where it is finite, and the child's answer elsewhere.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let m = only(children).measure(proposal)
         let w = if axes.includesHorizontal { proposal.width ?? m.size.width } else { m.size.width }
         let h = if axes.includesVertical { proposal.height ?? m.size.height } else { m.size.height }
@@ -106,22 +107,22 @@ pub struct FillLayout: NodeLayout {
     }
 
     /// Places the child in [size] by [alignment].
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: Proposal.exactly(size), size: size, alignment: alignment)
     }
 }
 
 /// A modifier layout that proposes no limit on [axes], so its child takes its ideal length there even when it is larger than offered.
-pub struct FixedSizeLayout: NodeLayout {
+internal struct FixedSizeLayout: ModifierLayout {
     /// The axes on which the child takes its ideal length.
-    pub axes: Axes = .both
+    internal axes: Axes = .both
 
     /// Returns the child's answer with no limit on [axes].
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
         only(children).measure(unlimited(proposal))
 
     /// Places the child at its ideal length, centred in [size].
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: unlimited(Proposal.exactly(size)), size: size, alignment: .center)
     }
 
@@ -134,18 +135,18 @@ pub struct FixedSizeLayout: NodeLayout {
 }
 
 /// A modifier layout that answers the largest ([ContentMode.fit]) or smallest ([ContentMode.fill]) size with [ratio] around its proposal.
-pub struct AspectRatioLayout: NodeLayout {
+internal struct AspectRatioLayout: ModifierLayout {
     /// The width divided by the height.
-    pub ratio: float
+    internal ratio: float
     /// Whether the size fits inside the proposal or covers it.
-    pub mode: ContentMode = .fit
+    internal mode: ContentMode = .fit
 
     init {
         assert(ratio.isFinite && ratio > 0.0, "an aspect ratio must be finite and positive")
     }
 
     /// Returns the size with [ratio] around [proposal], or around the child's ideal size when nothing limits it.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let child = only(children)
         let size = target(proposal, child: child)
         child.measure(Proposal.exactly(size))
@@ -153,7 +154,7 @@ pub struct AspectRatioLayout: NodeLayout {
     }
 
     /// Proposes [size] to the child and centres it.
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: Proposal.exactly(size), size: size, alignment: .center)
     }
 
@@ -180,17 +181,17 @@ pub struct AspectRatioLayout: NodeLayout {
 }
 
 /// A modifier layout that moves its child after it is placed, without changing any size; positive [x] points towards the trailing edge.
-pub struct OffsetLayout: NodeLayout {
+internal struct OffsetLayout: ModifierLayout {
     /// The distance towards the trailing edge.
-    pub x: float = 0
+    internal x: float = 0
     /// The distance downwards.
-    pub y: float = 0
+    internal y: float = 0
 
     /// Returns the child's answer unchanged.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => only(children).measure(proposal)
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => only(children).measure(proposal)
 
     /// Places the child moved by [x] and [y].
-    pub fn place(size: Size, children: [LayoutChild]) {
+    fn place(size: Size, children: [LayoutChild]) {
         let child = only(children)
         let m = child.measure(Proposal.exactly(size))
         child.place(Rect(origin: Point(x: x, y: y), size: m.size))
@@ -198,7 +199,7 @@ pub struct OffsetLayout: NodeLayout {
 }
 
 /// A modifier layout that passes its proposal and frame straight to its child, for modifiers that only set values read elsewhere.
-struct ForwardLayout: NodeLayout {
+internal interface ForwardLayout: ModifierLayout {
     /// Returns the child's answer unchanged.
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured => only(children).measure(proposal)
 
@@ -208,6 +209,88 @@ struct ForwardLayout: NodeLayout {
         let m = child.measure(Proposal.exactly(size))
         child.place(Rect(origin: Point(x: 0, y: 0), size: m.size))
     }
+}
+
+/// A modifier layout that makes its child grow by [grow] in a row or column.
+internal struct FlexLayout: ForwardLayout {
+    /// The share of free space taken.
+    internal grow: float = 1
+
+    init {
+        assert(grow.isFinite && grow >= 0.0, "a grow factor must be finite and not negative")
+    }
+}
+
+/// A modifier layout that makes its child shrink after siblings of lower [priority] in a row or column.
+internal struct PriorityLayout: ForwardLayout {
+    /// The shrinking order, lowest first.
+    internal priority: int
+}
+
+/// A modifier layout that lays out its child's subtree in [direction].
+internal struct DirectionLayout: ForwardLayout {
+    /// The direction the subtree runs in.
+    internal direction: LayoutDirection
+}
+
+/// A layout that wraps exactly one child and changes only how it is measured or placed.
+internal interface ModifierLayout: NodeLayout {}
+
+/// A view wrapped in a modifier layout, which the renderer folds into the layout tree.
+internal struct LayoutModifier: core.Primitive, core.Parent {
+    /// The view the modifier applies to.
+    internal content: core.View
+    /// The layout that measures and places [content].
+    internal layout: ModifierLayout
+
+    fn childViews() -> [core.View] => [content]
+}
+
+pub extension core.View {
+    /// Returns this view padded by [length] on every edge.
+    fn padding(length: float = 16) -> core.View => modified(PaddingLayout(insets: EdgeInsets(top: length, leading: length, bottom: length, trailing: length)))
+
+    /// Returns this view padded by [horizontal] on the leading and trailing edges and [vertical] on the top and bottom.
+    fn paddingAxes(horizontal: float = 0, vertical: float = 0) -> core.View =>
+        modified(PaddingLayout(insets: EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)))
+
+    /// Returns this view padded by a separate length on each edge.
+    fn paddingEdges(top: float = 0, leading: float = 0, bottom: float = 0, trailing: float = 0) -> core.View =>
+        modified(PaddingLayout(insets: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing)))
+
+    /// Returns this view in a frame of fixed [width], [height] or both, placed in it by [alignment].
+    fn frame(width: float? = nil, height: float? = nil, alignment: Alignment = .center) -> core.View =>
+        modified(FrameLayout(width: width, height: height, alignment: alignment))
+
+    /// Returns this view kept within the given limits, placed in the space by [alignment].
+    fn frameLimits(minWidth: float? = nil, maxWidth: float? = nil, minHeight: float? = nil, maxHeight: float? = nil, alignment: Alignment = .center) -> core.View =>
+        modified(FrameLimitsLayout(minWidth: minWidth, maxWidth: maxWidth, minHeight: minHeight, maxHeight: maxHeight, alignment: alignment))
+
+    /// Returns this view taking the whole space offered on [axes], placed in it by [alignment].
+    fn fill(axes: Axes = .both, alignment: Alignment = .center) -> core.View => modified(FillLayout(axes: axes, alignment: alignment))
+
+    /// Returns this view at its ideal length on [axes], even when that is more than offered.
+    fn fixedSize(axes: Axes = .both) -> core.View => modified(FixedSizeLayout(axes: axes))
+
+    /// Returns this view sized to [ratio], width over height, fitting or covering the space offered by [mode].
+    fn aspectRatio(ratio: float, mode: ContentMode = .fit) -> core.View => modified(AspectRatioLayout(ratio: ratio, mode: mode))
+
+    /// Returns this view growing by [grow] in a row or column.
+    fn flex(grow: float = 1) -> core.View => modified(FlexLayout(grow: grow))
+
+    /// Returns this view shrinking after siblings of lower [priority] in a row or column.
+    fn layoutPriority(priority: int) -> core.View => modified(PriorityLayout(priority: priority))
+
+    /// Returns this view moved by [x] towards the trailing edge and [y] down after it is placed, without changing any size.
+    fn offset(x: float = 0, y: float = 0) -> core.View => modified(OffsetLayout(x: x, y: y))
+
+    /// Returns this view with its subtree laid out in [direction].
+    fn layoutDirection(direction: LayoutDirection) -> core.View => modified(DirectionLayout(direction: direction))
+}
+
+extension core.View {
+    /// Returns this view wrapped in [layout].
+    fn modified(layout: ModifierLayout) -> core.View => LayoutModifier(content: self, layout: layout)
 }
 
 extension Measured {
@@ -230,11 +313,8 @@ extension LayoutNode {
         wrap(PaddingLayout(insets: EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing)))
 
     /// Returns this node in a frame of fixed [width], [height] or both.
-    internal fn frame(width: float? = nil, height: float? = nil, alignment: Alignment = .center) -> LayoutNode {
-        let node = wrap(FrameLayout(width: width, height: height, alignment: alignment))
-        node.isFixed = width != nil && height != nil
-        return node
-    }
+    internal fn frame(width: float? = nil, height: float? = nil, alignment: Alignment = .center) -> LayoutNode =>
+        wrap(FrameLayout(width: width, height: height, alignment: alignment))
 
     /// Returns this node kept within the given limits.
     internal fn frameLimits(minWidth: float? = nil, maxWidth: float? = nil, minHeight: float? = nil, maxHeight: float? = nil, alignment: Alignment = .center) -> LayoutNode =>
@@ -252,24 +332,21 @@ extension LayoutNode {
         wrap(AspectRatioLayout(ratio: ratio, mode: mode))
 
     /// Returns this node growing by [grow] in a row or column.
-    internal fn flex(grow: float = 1) -> LayoutNode {
-        assert(grow.isFinite && grow >= 0.0, "a grow factor must be finite and not negative")
-        return LayoutNode(layout: ForwardLayout(), ownGrow: grow, isModifier: true, children: [self])
-    }
+    internal fn flex(grow: float = 1) -> LayoutNode => wrap(FlexLayout(grow: grow))
 
     /// Returns this node shrinking after siblings of lower [priority] in a row or column.
     internal fn layoutPriority(priority: int) -> LayoutNode =>
-        LayoutNode(layout: ForwardLayout(), ownPriority: priority, isModifier: true, children: [self])
+        wrap(PriorityLayout(priority: priority))
 
     /// Returns this node moved by [x] towards the trailing edge and [y] down after placement.
     internal fn offset(x: float = 0, y: float = 0) -> LayoutNode => wrap(OffsetLayout(x: x, y: y))
 
     /// Returns this node with its subtree laid out in [direction].
     internal fn layoutDirection(direction: LayoutDirection) -> LayoutNode =>
-        LayoutNode(layout: ForwardLayout(), direction: direction, isModifier: true, children: [self])
+        wrap(DirectionLayout(direction: direction))
 
     /// Returns a modifier node with [modifier] wrapping this node.
-    fn wrap(modifier: NodeLayout) -> LayoutNode => LayoutNode(layout: modifier, isModifier: true, children: [self])
+    fn wrap(modifier: ModifierLayout) -> LayoutNode => LayoutNode(layout: modifier, children: [self])
 }
 
 /// Returns the single child of a modifier layout.

@@ -165,7 +165,7 @@ test "marking a node dirty measures it and its ancestors again" {
 
 test "dirty marks stop at a layout boundary" {
     let leaf = box(40, height: 20)
-    let boundary = LayoutNode(layout: Stack(children: []), isFixed: true) { leaf }
+    let boundary = LayoutNode(layout: FrameLayout(width: 100, height: 50)) { leaf }
     let column = LayoutNode(layout: Column(children: [])) {
         boundary
         box(60, height: 20)

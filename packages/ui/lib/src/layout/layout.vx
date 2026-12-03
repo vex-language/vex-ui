@@ -116,15 +116,15 @@ internal struct LayoutNode: LayoutChild {
     internal hasNativeView = false
     /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
     internal nativeId = 0
-    /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's.
+    /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's; set from [layout].
     internal direction: LayoutDirection? = nil
-    /// The grow factor set on this node by [flex].
+    /// The grow factor set on this node by [flex]; set from [layout].
     ownGrow: float? = nil
-    /// The priority set on this node by [layoutPriority].
+    /// The priority set on this node by [layoutPriority]; set from [layout].
     ownPriority: int? = nil
-    /// Whether this node is a single-child modifier, which passes on its child's grow and priority.
+    /// Whether this node is a single-child modifier, which passes on its child's grow and priority; set from [layout].
     isModifier = false
-    /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree.
+    /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree; set from [layout].
     isFixed = false
     /// The parent node, or `nil` for the root.
     internal private(set) parent: LayoutNode? = nil
@@ -166,6 +166,7 @@ internal struct LayoutNode: LayoutChild {
     internal private(set) children: [LayoutNode] = []
 
     init {
+        configure()
         attach()
     }
 
@@ -198,10 +199,31 @@ internal struct LayoutNode: LayoutChild {
     }
 
     /// Replaces this node's layout with [newLayout] and marks this node dirty.
+    ///
+    /// Whether the node is fixed on both axes is checked again, since dirty marks from below stop at a fixed node.
     internal fn update(newLayout: NodeLayout) {
         layout = newLayout
+        configure()
         attach()
         markDirty()
+    }
+
+    /// Sets what a modifier layout says about this node: whether it is one, its grow factor, priority and direction, and whether it is fixed.
+    fn configure() {
+        isModifier = layout is ModifierLayout
+        isFixed = false
+        ownGrow = nil
+        ownPriority = nil
+        direction = nil
+        if let f = layout as? FlexLayout {
+            ownGrow = f.grow
+        } else if let p = layout as? PriorityLayout {
+            ownPriority = p.priority
+        } else if let d = layout as? DirectionLayout {
+            direction = d.direction
+        } else if let f = layout as? FrameLayout {
+            isFixed = f.width != nil && f.height != nil
+        }
     }
 
     /// Marks this node's answers out of date, and its ancestors' up to the nearest layout boundary, which is laid out again on the next pass.

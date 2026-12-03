@@ -42,27 +42,14 @@ internal struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
     fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool => false
 }
 
-/// A primitive for tests with no native view, whose [layout] places its
-/// children.
-internal struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
-    internal layout: lay.NodeLayout
-    internal children: [core.View] = []
-
-    fn childViews() -> [core.View] => children
-
-    fn makeLayout(cache: lay.TextCache) -> lay.NodeLayout => layout
-}
-
 /// The view of layout.md's headless example.
 internal struct Reminder: core.View {
-    fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
-        TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            lay.Column(spacing: 8, alignment: .leading) {
-                TestText("Buy milk")
-                TestText("Due tomorrow")
-            }
-        }
+    fn body() -> core.View => lay.Column(spacing: 8, alignment: .leading) {
+        TestText("Buy milk")
+        TestText("Due tomorrow")
     }
+        .padding(16)
+        .fill(alignment: .topLeading)
 }
 
 /// A composed view with a title and a count read through a binding.
