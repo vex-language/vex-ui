@@ -63,13 +63,8 @@ internal struct Reconciler {
             }
             return
         }
-        let oldSlots = numbered(old.map { e in
-            if let key = e.key { Slot(typeId: e.typeId, key: key) } else { Slot(typeId: e.typeId, key: nil) }
-        })
-        let newSlots = numbered(next.map { c in
-            let t = c.view.runtimeType
-            if let key = c.key { Slot(typeId: t, key: key) } else { Slot(typeId: t, key: nil) }
-        })
+        let oldSlots = numbered(old.map { Slot(typeId: it.typeId, key: it.key) })
+        let newSlots = numbered(next.map { Slot(typeId: it.view.runtimeType, key: it.key) })
 
         var start = 0
         while start < old.len && start < next.len && oldSlots[start] == newSlots[start] {

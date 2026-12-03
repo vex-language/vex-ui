@@ -154,11 +154,7 @@ extension Reconciler {
     fn mount(child: Child, parent: Element?) -> Element {
         let view = child.view
         let depth = if let parent { parent.depth + 1 } else { 0 }
-        let element = if let key = child.key {
-            Element(view: view, typeId: view.runtimeType, key: key, parent: parent, depth: depth)
-        } else {
-            Element(view: view, typeId: view.runtimeType, parent: parent, depth: depth)
-        }
+        let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
         ops.push(.create(element))
         reactive.tracking(element) {
             for next in flatten(childViews(element)) {
