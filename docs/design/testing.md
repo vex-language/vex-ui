@@ -1,0 +1,96 @@
+# Testing strategy
+
+Status: proposed (2026-12-03). U-110.
+
+How the framework is tested, and what it gives apps for testing their own views. Every layer has a test that runs without a phone, and the same view tests run against the headless backend, iOS and Android, so a backend can't drift from the others unnoticed.
+
+## Layers and what tests them
+
+| Layer | Tests | Where they run |
+|---|---|---|
+| Views, state, diff, layout (Vex) | `vex test` unit tests and view tests on the headless backend | Mac and Linux, in seconds |
+| C runtime | C tests built with the address and undefined behaviour sanitizers | Mac and Linux |
+| Patch operations and the platform contract | Contract tests: one suite of patch sequences each backend must apply with the same result | Headless, iOS Simulator, Android Emulator |
+| iOS and Android layers | The view test suite run on the backend | Simulator and Emulator, then real devices |
+| Whole apps | Integration tests that drive the app on a device | Simulator, Emulator, devices |
+| Speed and size | Benchmarks with stored baselines | Mac, then devices |
+
+## Unit tests
+
+Pure Vex code (layout maths, the diff, keyed matching, the scheduler, formatting) is tested with plain `test` blocks next to the code, in `<name>_test.vx`. These are the bulk of the tests and must stay fast: the whole unit suite runs in under a minute, so it runs before every pull request.
+
+## View tests on the headless backend
+
+The headless backend (U-216) applies patch operations to an in-memory tree of nodes with the same properties a native view has, uses fixed text metrics (U-213), and prints the tree. The view tester (U-217) drives it:
+
+```swift
+import "package:ui"
+import "package:ui/testing"
+
+test "adding a task shows it" {
+    let tester = ViewTester(TaskList())
+    tester.enterText("Buy milk", into: tester.find(label: "New task"))
+    tester.tap(tester.find(text: "Add"))
+    expect(tester.find(text: "Buy milk").exists)
+}
+```
+
+- **Finding.** By text, by accessibility label, by `.testId(...)`, by type; finders that match none or several are reported with the tree around them.
+- **Acting.** Tap, long press, enter text, scroll, swipe, all delivered as the same events a backend sends, so they go through the real event path (U-107).
+- **Time.** `pump()` runs one frame: the flush, layout and patches. `settle()` pumps until no work is scheduled, advancing a fake clock for timers and animations, so tests never sleep.
+- **Async work.** Effects and tasks run on the test's event loop; `settle()` waits for them. Network and storage are replaced by fakes the app passes in; the tester never reaches the network.
+- **Counting.** The tester reports `body` runs and patch operations per frame, so a test can assert that a change updated only what it should (state core, Testing).
+
+The exact API is designed with U-217.
+
+### Snapshots
+
+A snapshot test compares the printed tree, with frames, with a file stored next to the test (`<test>.snap`); `vex test --update-snapshots` rewrites them (U-218). The printed form is stable and readable: one node per line, indented, properties sorted, frames rounded to the pixel grid. Snapshots record the result of layout and patches, not pixels; pixel comparison belongs to platform tests.
+
+## One suite, three backends
+
+View tests don't know which backend they run on. The same files run:
+
+1. on the headless backend, with `vex test`, always;
+2. on the iOS Simulator and the Android Emulator, through the integration runner (below), which installs a test host app, runs the tests inside it and reads back each native view's properties to compare with what headless printed.
+
+A test that passes headless and fails on a platform is a backend bug by definition. The comparison covers the properties the contract defines (text, colours, frames, enabled, hidden, accessibility); platform-only details are compared by platform tests.
+
+### Contract tests
+
+The platform contract (U-108) is checked by a suite of patch sequences, independent of views: create, update, insert, move, remove, set frames, attach handlers, destroy. Each backend applies them and reports its resulting tree in the headless printed form. Every backend must produce identical output. This suite gates every change to a platform layer.
+
+## Integration tests
+
+Integration tests run a whole app on a simulator, emulator or device (U-1206): they live in `integration/` in an app project, use an app tester with the same finders and actions as the view tester plus device actions (rotate, background and resume, deep links, permission prompts), and take screenshots on failure. The command that runs them is set in U-109.
+
+## C runtime tests
+
+Each `runtime/tests/*_test.c` is built with the runtime's sources and run under the address and undefined behaviour sanitizers by `tools/check.sh`. The diff and patch encoding are also fuzzed: random trees diffed against each other must produce patches that turn one into the other, checked by applying them headless.
+
+## Benchmarks
+
+Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
+
+- rebuild, diff and layout for 100, 1,000 and 10,000 views, and one change in a 10,000-row list;
+- allocations per frame for a single label update;
+- launch time, memory and app size of the sample apps on device.
+
+A change that makes a benchmark more than 10 per cent worse says why in its pull request.
+
+## Running the tests
+
+- `tools/check.sh --sanitize` runs formatting, unit and view tests and the C tests, before every pull request (CI is off during the beta; see CONTRIBUTING.md).
+- Platform runs (simulator, emulator) are added to the check script when Phases 3 and 4 add the backends, and to the manual CI run on macOS.
+- Device runs happen before each preview release, on a list of devices kept in `tests/devices.md` with that phase.
+
+## Language features used
+
+- `test` blocks, `expect`, `vex test` with filters, sanitizer builds and timeouts.
+- Async functions and the event loop, for `settle()`.
+- Path dependencies (V-611) and `vex test ./...` (V-612), for example apps and test host projects.
+
+## Language features missing
+
+- **Testing module folders.** `vex test` refuses a module folder inside a package (`package:ui/state`) because it has no `package.toml`; the framework's tests live in module folders from Phase 2. Filed as V-613, due before the first module folder.
+- **A fake clock.** `vex:time` and `vex:datetime` read the real clock, and timers can't be advanced by a test. The framework can route its own timers through an injectable clock, but app code that calls `vex:time` directly can't be tested without waiting. A test clock in the standard library would close that gap.
