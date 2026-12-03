@@ -84,15 +84,29 @@ struct Reader {
 }
 
 /// The elements that read a value during their latest body runs.
+///
+/// Entries from older runs are ignored, and dropped once the list has grown
+/// to twice the entries kept by the last drop, plus eight, so recording a
+/// reader costs amortized constant time.
 struct Readers {
     list: [Reader] = []
+    /// The length at which [record] next drops the stale entries.
+    pruneAt = 8
 
     /// Records the element whose body is running, if any, as a reader.
     fn record() {
         guard let e = currentReader else {
             return
         }
-        list.removeWhere { it.element === e || it.run != it.element.rebuilds }
+        // A body's reads of one value come together, so a repeat is last;
+        // one that isn't only leaves a harmless duplicate.
+        if let last = list.last, last.element === e && last.run == e.rebuilds {
+            return
+        }
+        if list.len >= pruneAt {
+            list.removeWhere { it.run != it.element.rebuilds }
+            pruneAt = list.len * 2 + 8
+        }
         list.push(Reader(element: e, run: e.rebuilds))
     }
 
