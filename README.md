@@ -36,7 +36,7 @@ tools/vex.sh test packages/ui/lib/src/core    # one module
 
 ## Editor
 
-The [Vex UI extension](editors/vscode/README.md) for Visual Studio Code works next to the Vex language extension in app projects: it picks the simulator, emulator or phone to run on and creates new apps. `tools/vscode-check.sh` checks and packages it.
+The [Vex UI extension](editors/vscode/README.md) for Visual Studio Code works next to the Vex language extension in app projects: it picks the simulator, emulator or phone to run on, creates new apps, and runs them with the `vex-ui` debug type, with their output in the Debug Console and compile errors in Problems. `tools/vscode-check.sh` checks and packages it.
 
 ## License
 

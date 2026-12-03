@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { CliCommand } from "./cli";
+import { DEBUG_TYPE, RunAdapterFactory, RunConfigurationProvider } from "./debug";
 import { Devices } from "./devices";
 import { newApp } from "./newApp";
 import { expandHome, isAppProject, resolveCli } from "./project";
@@ -43,10 +44,19 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   refresh();
 
+  const problems = vscode.languages.createDiagnosticCollection("vex-ui");
   const manifests = vscode.workspace.createFileSystemWatcher("**/package.toml", false, false, true);
   context.subscriptions.push(
     log,
+    problems,
     manifests,
+    vscode.debug.registerDebugConfigurationProvider(DEBUG_TYPE, new RunConfigurationProvider(getDevices, () => root)),
+    vscode.debug.registerDebugConfigurationProvider(
+      DEBUG_TYPE,
+      { provideDebugConfigurations: () => new RunConfigurationProvider(getDevices, () => root).provideDebugConfigurations() },
+      vscode.DebugConfigurationProviderTriggerKind.Dynamic,
+    ),
+    vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, new RunAdapterFactory(getDevices, cliFor, () => root, problems, log)),
     manifests.onDidCreate(refresh),
     manifests.onDidChange(refresh),
     vscode.workspace.onDidChangeWorkspaceFolders(refresh),

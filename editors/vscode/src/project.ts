@@ -118,3 +118,28 @@ export function appIdError(id: string): string | undefined {
   if (!/^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)+$/.test(id)) return "Use a reverse-domain id such as com.example.app.";
   return undefined;
 }
+
+/** Returns the nearest folder at or above [start] that holds a `package.toml`. */
+export function projectRootOf(start: string): string | undefined {
+  let dir = isDir(start) ? start : path.dirname(start);
+  for (;;) {
+    if (isFile(path.join(dir, "package.toml"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * Returns the folder to run the tools in and the `program` to pass them for a launch [program].
+ *
+ * The tools build a whole project, so a file or folder inside one runs that project, with the
+ * program left out since it is the folder the tools run in. A file outside any project is passed on.
+ */
+export function runTarget(folder: string, program: string | undefined): { cwd: string; program?: string } {
+  const target = path.resolve(folder, expandHome(program && program !== "" ? program : "."));
+  const root = projectRootOf(target);
+  if (root) return { cwd: root };
+  if (isDir(target)) return { cwd: target };
+  return { cwd: path.dirname(target), program: path.basename(target) };
+}
