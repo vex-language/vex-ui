@@ -93,7 +93,7 @@ struct Settings: View {
 
 - `constant(value)` is a binding that never changes, for previews and tests.
 
-`field` is a generic method on the `Binding` interface, which needs V-196; until then it is a top-level function, `fieldOf(task, get:, set:)`.
+`field` is a generic method added to the `Binding` interface (V-196).
 
 ## From a write to the screen
 
@@ -152,11 +152,10 @@ These are public for package authors and documented as such; apps never use them
 
 - Generic structs and interfaces with getters and setters (`State<T>`, `Binding<T>`).
 - Structs as shared references, for the box that several handles point at.
-- Closures and trailing blocks (`update { }`), `copy` for field bindings.
+- Closures and trailing blocks (`update { }`), `copy` for field bindings, and a generic method added to `Binding` for `field` (V-196).
 - Top-level variables for the scheduler, one per isolate.
 - Async functions and isolates for work off the main thread.
 
 ## Language features missing
 
 - **V-199**: listing a struct's fields whose type implements an interface, derived by the compiler and required by `View`. It is what lets a plain `State` field survive a parent rebuild. Without it, core falls back to state created by calls in `body`.
-- **V-196**: generic methods added to interfaces, for `binding.field(get:, set:)`.
