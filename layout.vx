@@ -81,6 +81,8 @@ pub struct LayoutNode: LayoutChild {
     pub layout: Layout = EmptyLayout()
     /// Whether this node has a native view, so that its descendants' frames are relative to it.
     pub hasNativeView = false
+    /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
+    nativeId = 0
     /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's.
     pub direction: LayoutDirection? = nil
     /// The grow factor set on this node by [flex].

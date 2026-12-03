@@ -20,6 +20,14 @@ struct Element {
     dirty = false
     /// The number of times [view]'s body has run.
     rebuilds = 0
+    /// The id of the element's native view, or 0 when it has none.
+    host = 0
+    /// The element's node in the layout tree, or nil when its children take
+    /// part in its parent's layout directly.
+    node: LayoutNode? = nil
+    /// Where the element's native views stand while a frame's changes are
+    /// recorded.
+    placement: Placement = .placed
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
