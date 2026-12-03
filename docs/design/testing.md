@@ -104,7 +104,7 @@ A change that makes a benchmark more than 10 per cent worse says why in its pull
 - **Time:** the median got more than twice as slow (`--time-factor`) and by more than 0.05 ms. Times move by tens of per cent between runs and machines, so only a large change counts.
 - **Allocations:** the median count grew by more than 1% (`--alloc-tolerance`). Counts are exact; frames that lay out text move by a few hundredths of a per cent between runs.
 
-A benchmark missing from either side, or one that allocates less, is noted without failing. The `bench` job of the CI workflow runs the comparison on macOS (Apple Silicon, like the machine the baseline was recorded on) and keeps the results and the comparison as the `bench-results` artifact.
+A benchmark missing from either side, or one that allocates less, is noted without failing. The `bench` job of the CI workflow runs the comparison on the `macos-latest` runner and keeps the results and the comparison as the `bench-results` artifact. The baseline is taken from that runner's results, so the times it holds are the runner's; a local run on a faster Mac reports lower times, which never fail.
 
 To update the baseline, after a change that makes the core faster, allocate less, or more for a reason the pull request gives:
 

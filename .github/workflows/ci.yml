@@ -17,11 +17,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # setup-go reads a module file only when it is named go.mod.
       - name: Fetch the Go version vex is built with
-        run: curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go.mod"
+        run: mkdir -p "$RUNNER_TEMP/vex-go" && curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go/go.mod"
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ runner.temp }}/vex-go.mod
+          go-version-file: ${{ runner.temp }}/vex-go/go.mod
       - name: Install clang
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y clang
@@ -37,11 +38,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # setup-go reads a module file only when it is named go.mod.
       - name: Fetch the Go version vex is built with
-        run: curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go.mod"
+        run: mkdir -p "$RUNNER_TEMP/vex-go" && curl -fsSL "https://raw.githubusercontent.com/vex-language/vex-lang/$(cat VEX_COMMIT)/go.mod" -o "$RUNNER_TEMP/vex-go/go.mod"
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ runner.temp }}/vex-go.mod
+          go-version-file: ${{ runner.temp }}/vex-go/go.mod
       - name: Run the benchmarks
         run: tools/bench.sh --json > bench-results.jsonl
       - name: Compare with the baseline
