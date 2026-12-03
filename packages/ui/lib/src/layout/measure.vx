@@ -5,6 +5,84 @@ import "vex:math"
 pub struct Font: Hashable {
     /// The font size, in points.
     pub size: float = 16
+    /// How thick the strokes are.
+    pub weight: FontWeight = .regular
+    /// The family of the system font: standard, serif, rounded, or
+    /// monospaced, with every character the same width.
+    pub design: FontDesign = .standard
+}
+
+/// How thick a font's strokes are, from the thinnest to the heaviest.
+pub enum FontWeight {
+    /// The thinnest weight, 100.
+    ultraLight
+    /// 200.
+    thin
+    /// 300.
+    light
+    /// The weight of body text, 400.
+    regular
+    /// 500.
+    medium
+    /// 600.
+    semibold
+    /// 700.
+    bold
+    /// 800.
+    heavy
+    /// The heaviest weight, 900.
+    black
+
+    /// The weight's number, from 100 for [ultraLight] to 900 for [black].
+    internal get number -> int => match self {
+        ultraLight => 100
+        thin => 200
+        light => 300
+        regular => 400
+        medium => 500
+        semibold => 600
+        bold => 700
+        heavy => 800
+        black => 900
+    }
+
+    /// Returns the weight whose number is nearest to [n].
+    internal static fn from(n: int) -> FontWeight {
+        let all: [FontWeight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let i = math.min(math.max((n + 50) / 100 - 1, 0), 8)
+        return all[i]
+    }
+}
+
+/// The family of the system font a [Font] uses.
+///
+/// A platform without a face for a design uses its closest family.
+pub enum FontDesign {
+    /// The platform's standard sans-serif face.
+    standard
+    /// A face with serifs.
+    serif
+    /// A face with rounded stroke ends.
+    rounded
+    /// A face in which every character has the same width.
+    monospaced
+
+    /// The design's number in patch records: 0 for [standard] to 3 for
+    /// [monospaced].
+    internal get number -> int => match self {
+        standard => 0
+        serif => 1
+        rounded => 2
+        monospaced => 3
+    }
+
+    /// Returns the design numbered [n], or [standard] for an unknown one.
+    internal static fn from(n: int) -> FontDesign => match n {
+        1 => .serif
+        2 => .rounded
+        3 => .monospaced
+        _ => .standard
+    }
 }
 
 /// A description of text to measure: the string, the font, the line limit and the width to wrap at.
@@ -90,12 +168,7 @@ internal struct FixedMetrics: Measurer {
 
     /// Returns the fixed size of a control of [kind] described by [props].
     internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
-        var font = Font()
-        if let v = props[.fontSize] {
-            if v case floatValue(size) {
-                font = Font(size: size)
-            }
-        }
+        let font = fontOf(props)
         match kind {
             button => {
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
@@ -116,6 +189,22 @@ internal struct FixedMetrics: Measurer {
             _ => return Measured(size: Size(width: 0, height: 0))
         }
     }
+}
+
+/// Returns the font the size-affecting properties [props] of a control
+/// describe.
+internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
+    var font = Font()
+    if let v = props[.fontSize], v case floatValue(size) {
+        font.size = size
+    }
+    if let v = props[.fontWeight], v case intValue(n) {
+        font.weight = FontWeight.from(n)
+    }
+    if let v = props[.fontDesign], v case intValue(n) {
+        font.design = FontDesign.from(n)
+    }
+    return font
 }
 
 /// Returns the text [value] holds, or "" when it holds none.

@@ -1,18 +1,21 @@
 plugins {
     alias(libs.plugins.android.application)
-    // Builds the Vex library for each ABI and sets compileSdk, targetSdk and
-    // the version from package:ui and package.toml.
+    // Builds the Vex library for each ABI. Its `vex` extension reads
+    // vex.properties: the version from package.toml and the API levels from
+    // the SDK. Replace any of them below with a literal to set it yourself.
     id("org.vexlang.ui")
 }
 
 android {
     namespace = "{{id}}"
-    compileSdk = 36
+    compileSdk = vex.compileSdkVersion
 
     defaultConfig {
         applicationId = "{{id}}"
-        minSdk = 29
-        targetSdk = 36
+        minSdk = vex.minSdkVersion
+        targetSdk = vex.targetSdkVersion
+        versionCode = vex.versionCode
+        versionName = vex.versionName
     }
 
     compileOptions {

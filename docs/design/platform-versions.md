@@ -6,32 +6,26 @@ Vex UI supports a short, fixed window of iOS, Android and toolchain versions and
 
 ## The versions table
 
-One file in the framework, `packages/ui/platforms.toml`, holds every version the framework depends on. Nothing else in the repository or the extension writes a version number of its own; the app template's minimums and pins are copied from it when an app is created.
+The SDK sets the levels every app builds for; apps may raise them. `package:ui` declares them in a `[platforms]` table of its `package.toml`, the one place they are written:
 
 ```toml
-[ios]
-minimum = "18.0"         # oldest iOS an app may run on
-sdk = "26.0"             # SDK the framework builds and tests against
-xcode = "26.0"           # oldest Xcode accepted
-
-[android]
-minimum = 29             # oldest API level an app may run on (Android 10)
-target = 36              # targetSdk of every app
-compile = 36             # compileSdk
-ndk = "28"               # NDK major
-jdk = 17                 # oldest JDK accepted
-gradle = "pinned"        # wrapper version, pinned by the host template
-plugin = "pinned"        # Android Gradle plugin, pinned by the host template
+[platforms]
+ios = "..."              # oldest iOS an app may run on
+android-min = ...        # oldest API level an app may run on
+android-target = ...     # targetSdk of every app
+android-compile = ...    # compileSdk
 ```
 
-The values above are the starting point; U-1210 sets the pinned ones when the host templates are written.
+`vex` reads the table for every app that depends on the package (the highest value wins when several packages declare one) and passes the levels to the native projects through `ios/Vex/Generated.xcconfig` and `android/vex.properties` ([app commands](tool.md), Versions and platform levels); neither the app template nor these docs repeat the numbers. Until vex-lang accepts the table in `package.toml`, it lives in `packages/ui/platforms.toml`, read by the framework's interim scripts.
+
+The toolchain floors (the Xcode and iOS SDK versions, the NDK major, the JDK, and the Gradle and Android Gradle plugin versions the template pins) are checked by the extension (U-1210) and follow the same rules.
 
 ## Rules
 
 - **Store requirements are the floor, not the goal.** The window always satisfies the current App Store and Google Play upload rules (today: Xcode 26 with the iOS 26 SDK; target API 36), and moves before each announced deadline, not after it.
-- **iOS: the current and previous major releases.** Today that is iOS 26 and 18, so the minimum is 18.0; when iOS 27 ships, the minimum becomes 26.0, well above the store's own iOS 15 floor reported for April 2027. **Android: the last eight releases**, API 29 (Android 10) to 36 today, raised by one level with each new release.
-- **Apps can raise minimums, never lower them.** The deployment target of the app's Xcode project and `minSdk` in `android/app/build.gradle.kts` start at the table's values and may name newer versions; an older one is a build error naming the framework's floor, raised by the Xcode build phase and the Gradle plugin. An app can't choose its own `target`, `compile`, SDK, NDK, Gradle or plugin version: the plugin sets `compileSdk` and `targetSdk` from the table and stops a build whose project names others, so every app targets what the framework tests against.
-- **The toolchain is checked on every command that builds, not only by `vex doctor`.** For an app project, `vex build`, `vex run` and `vex test` hand the command to the framework's extension first (V-515), which checks the table and the toolchains and then calls the compiler for each target with `--min-os` from the table (V-300, V-400), so the C is built for the same minimum as the native project. Plain packages without `[app]` aren't checked. `vex build`, `vex run` and `vex test --device` stop before compiling when Xcode, the iOS SDK, the NDK, the Android platform, or the JDK is older than the table, with the version found, the version needed and how to update. `vex doctor` reports the same checks as errors.
+- **iOS: the current and previous major releases**, so when a new major release ships the minimum moves up to the one before it, well above the store's own floor. **Android: the last eight releases**, raised by one level with each new release.
+- **Apps can raise minimums, never lower them.** An app raises a level with the same key in its optional `[app]` table, or by assigning `IPHONEOS_DEPLOYMENT_TARGET` after the include in its committed xcconfigs or a literal `minSdk` in `android/app/build.gradle.kts`; a level below the SDK's floor is a build error naming the floor. An app can't choose its own SDK, NDK, Gradle or plugin version, and `targetSdk` and `compileSdk` come from the table, so every app targets what the framework tests against.
+- **The toolchain is checked on every command that builds, not only by `vex doctor`.** For an app project, `vex build`, `vex run` and `vex test` hand the command to the framework's extension first (V-515), which checks the table and the toolchains and then calls the compiler for each target with `--min-os` from the resolved levels (V-300, V-400), so the C is built for the same minimum as the native project. Plain packages without `ios/` or `android/` folders aren't checked. `vex build`, `vex run` and `vex test --device` stop before compiling when Xcode, the iOS SDK, the NDK, the Android platform, or the JDK is older than the table, with the version found, the version needed and how to update. `vex doctor` reports the same checks as errors.
 - **The framework itself builds with platform deprecations as errors.** The Objective-C layer builds with `-Werror=deprecated-declarations` against the table's SDK and the Kotlin layer with `allWarningsAsErrors`, so a native API that the newest SDK deprecates fails the framework's own checks and is replaced before release; apps never inherit deprecated native calls from the framework.
 
 ## Moving the window

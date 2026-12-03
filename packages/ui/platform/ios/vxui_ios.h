@@ -70,8 +70,14 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r);
 // Returns the colour [c] stands for.
 UIColor *vxui_ios_color(vxui_color c);
 // Returns the font of [size] points, [weight] and [italic], in the interned
-// [family] when it names an installed font, else the system font.
-UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic);
+// [family] when it names an installed font, else the system font of
+// [design] (standard 0, serif 1, rounded 2, monospaced 3).
+UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic, uint8_t design);
+// Returns the font size, weight and design last set on the text view [v].
+void vxui_ios_text_style(UIView *v, double *size, int64_t *weight, int64_t *design);
+// Returns the corner radius last set on [v], before it is limited to half
+// the shorter side.
+double vxui_ios_corner_radius(UIView *v);
 // Returns the UTF-16 index of the UTF-8 offset [offset] in [s], moved back
 // to the start of the character it falls in.
 NSUInteger vxui_ios_utf16_index(NSString *s, int64_t offset);

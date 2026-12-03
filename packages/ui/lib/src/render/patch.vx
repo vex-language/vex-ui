@@ -72,6 +72,9 @@ extern struct NativeTextRequest {
     wraps: uint8
     /// The most lines shown; 0 for no limit.
     lineLimit: int32
+    /// The design of the system font: standard 0, serif 1, rounded 2,
+    /// monospaced 3.
+    design: uint8
     width: float64
 }
 

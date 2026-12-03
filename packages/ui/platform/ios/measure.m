@@ -4,10 +4,11 @@
 #include <math.h>
 
 static UIFontWeight weight_of(uint16_t w) {
+    if (w == 0) return UIFontWeightRegular;
     if (w <= 150) return UIFontWeightUltraLight;
     if (w <= 250) return UIFontWeightThin;
     if (w <= 350) return UIFontWeightLight;
-    if (w <= 450 || w == 0) return UIFontWeightRegular;
+    if (w <= 450) return UIFontWeightRegular;
     if (w <= 550) return UIFontWeightMedium;
     if (w <= 650) return UIFontWeightSemibold;
     if (w <= 750) return UIFontWeightBold;
@@ -15,13 +16,26 @@ static UIFontWeight weight_of(uint16_t w) {
     return UIFontWeightBlack;
 }
 
-UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic) {
+static UIFontDescriptorSystemDesign design_of(uint8_t d) {
+    switch (d) {
+    case 1: return UIFontDescriptorSystemDesignSerif;
+    case 2: return UIFontDescriptorSystemDesignRounded;
+    case 3: return UIFontDescriptorSystemDesignMonospaced;
+    default: return UIFontDescriptorSystemDesignDefault;
+    }
+}
+
+UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic, uint8_t design) {
     UIFont *font = nil;
     NSString *name = family != 0 ? vxui_ios_interned(family) : nil;
     if (name != nil) font = [UIFont fontWithName:name size:size];
     if (font == nil) {
         UIFontWeight w = weight_of(weight);
         font = w == UIFontWeightRegular ? [UIFont systemFontOfSize:size] : [UIFont systemFontOfSize:size weight:w];
+        if (design != 0) {
+            UIFontDescriptor *d = [font.fontDescriptor fontDescriptorWithDesign:design_of(design)];
+            if (d != nil) font = [UIFont fontWithDescriptor:d size:size];
+        }
     }
     if (italic) {
         UIFontDescriptor *d = [font.fontDescriptor
@@ -40,7 +54,7 @@ vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, c
     (void)ctx;
     static UILabel *label;
     if (label == nil) label = (UILabel *)vxui_ios_make(VXUI_KIND_label);
-    UIFont *font = vxui_ios_font(r->size, r->family, r->weight, r->italic != 0);
+    UIFont *font = vxui_ios_font(r->size, r->family, r->weight, r->italic != 0, r->design);
     label.font = font;
     label.numberOfLines = r->line_limit > 0 ? r->line_limit : 0;
     label.text = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";

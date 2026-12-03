@@ -16,10 +16,6 @@ xcuserdata/
 .build/
 .swiftpm/
 
-# Written by vex for this machine and build
-Vex/Generated.xcconfig
-Vex/ephemeral/
-
 # Build outputs
 *.ipa
 *.dSYM.zip
