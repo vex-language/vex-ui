@@ -1,6 +1,7 @@
 import "../layout"
 import "../render"
 import "../reactive"
+import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
@@ -212,7 +213,11 @@ extension Reconciler {
             if let r = view as? Reading {
                 r.read()
             }
-            for next in flatten(childViews(element)) {
+            let children = flatten(childViews(element))
+            if os.isDebug {
+                checkKeys(element, children)
+            }
+            for next in children {
                 let c = mount(next, element)
                 element.children.push(c)
                 ops.push(.insert(c, parent: element, before: nil))
