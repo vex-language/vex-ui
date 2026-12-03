@@ -9,7 +9,8 @@
 # test app, whose texts change from a timer and a worker isolate, and the
 # environment test app, which shows what the platform reports.
 #
-# Usage: tools/ios-check.sh
+# Usage: tools/ios-check.sh [app...]
+#   app              only build and run these apps, such as EnvironmentTests
 #   VEXUI_SIMULATOR  the simulator to run on, by UDID; else the shared
 #                    simulator vex-temp, created if missing
 set -eu
@@ -26,6 +27,14 @@ cc="xcrun --sdk iphonesimulator clang"
 common="-arch $arch -mios-simulator-version-min=$min -g -O1 -Wall -Wextra -Werror"
 objc="-DVEX_DEBUG=1 -fobjc-arc -Werror=deprecated-declarations -Werror=unguarded-availability-new"
 frameworks="-framework UIKit -framework QuartzCore -framework CoreGraphics"
+apps="$*"
+
+# Succeeds when the app <name> was asked for, or no app was.
+wanted() {
+	[ -z "$apps" ] && return 0
+	case " $apps " in *" $1 "*) return 0 ;; esac
+	return 1
+}
 
 # Writes the app bundle $out/<name>.app from the objects in $out/<name>/ and
 # the archives given.
@@ -41,19 +50,21 @@ bundle() {
 	codesign --force --sign - "$app" >/dev/null 2>&1
 }
 
-printf '== build BackendTests\n'
-mkdir -p "$out/BackendTests"
-for f in "$pkg"/runtime/*.c; do
-	# shellcheck disable=SC2086
-	$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
-done
-for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
-	# The host needs a Vex program, which only CounterTests links.
-	[ "$(basename "$f")" = host.m ] && continue
-	# shellcheck disable=SC2086
-	$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
-done
-bundle BackendTests
+if wanted BackendTests; then
+	printf '== build BackendTests\n'
+	mkdir -p "$out/BackendTests"
+	for f in "$pkg"/runtime/*.c; do
+		# shellcheck disable=SC2086
+		$cc $common -std=c11 -c "$f" -o "$out/BackendTests/$(basename "$f" .c).o"
+	done
+	for f in "$ios"/*.m "$ios/tests/backend_test.m"; do
+		# The host needs a Vex program, which only CounterTests links.
+		[ "$(basename "$f")" = host.m ] && continue
+		# shellcheck disable=SC2086
+		$cc $common $objc -c "$f" -o "$out/BackendTests/$(basename "$f" .m).m.o"
+	done
+	bundle BackendTests
+fi
 
 target=ios-sim-arm64
 [ "$arch" = x86_64 ] && target=ios-sim-x64
@@ -61,6 +72,7 @@ target=ios-sim-arm64
 # simulator archive, and the test <source> that runs it.
 vex_app() {
 	name=$1
+	wanted "$name" || return 0
 	printf '== build %s\n' "$name"
 	mkdir -p "$out/$name"
 	(cd "$2" && "$root/tools/vex.sh" build --target "$target" --archive -o "$out/$name/lib.a" >/dev/null)
@@ -94,6 +106,7 @@ failed=
 run() {
 	name=$1
 	shift
+	wanted "$name" || return 0
 	id=org.vexlang.ui.$(echo "$name" | tr 'A-Z' 'a-z')
 	printf '\n== run %s on %s\n' "$name" "$device"
 	xcrun simctl install "$device" "$out/$name.app"
