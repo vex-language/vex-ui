@@ -382,7 +382,10 @@ void vxui_shutdown(void);
 
 // Called by the core.
 
-// Registers the core's event sink, kept for the program's lifetime.
+// Each handler's context is kept until another replaces it, which passes the
+// previous context to vex_release.
+
+// Registers the core's event sink.
 void vxui_set_event_sink(void (*sink)(void *ctx, vxui_event e, const char *text), void *ctx);
 // Registers the core's frame handler.
 void vxui_set_frame_handler(void (*handler)(void *ctx, double time), void *ctx);
