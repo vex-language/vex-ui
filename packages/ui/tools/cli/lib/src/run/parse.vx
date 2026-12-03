@@ -105,3 +105,8 @@ pub fn parseTermination(log: string, pid: int) -> Ending? {
     }
     return found
 }
+
+/// Returns whether [line] is vex's request to build again, printed when a
+/// build changed a settings file Xcode had already read.
+pub fn isBuildAgain(line: string) -> bool =>
+    line.contains("changed, and Xcode read the old one before this build began; build again")
