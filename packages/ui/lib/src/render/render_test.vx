@@ -1,5 +1,5 @@
 import "../core"
-import "../layout"
+import "../layout" as lay
 import "../state"
 
 /// A text leaf for tests, shown by a label.
@@ -9,22 +9,22 @@ struct TestText: core.Primitive, NativePrimitive {
 
     get nativeKind -> NativeKind => .label
 
-    fn makeLayout(cache: layout.TextCache) -> layout.Layout => layout.TextLayout(text: text, cache: cache)
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
 
     fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool {
         var o: TestText? = nil
         if let old {
             o = old as? TestText
         }
-        var resized = false
+        var layout = false
         if o?.text != text {
             vxui_set_string(out, id, .text, text)
-            resized = true
+            layout = true
         }
         if (o?.hidden ?? false) != hidden {
             vxui_set_bool(out, id, .hidden, hidden)
         }
-        return resized
+        return layout
     }
 }
 
@@ -36,27 +36,27 @@ struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
 
     fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: layout.TextCache) -> layout.Layout => layout.Stack(alignment: .topLeading)
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Stack(alignment: .topLeading)
 
     fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool => false
 }
 
-/// A primitive for tests with no native view, whose [arrangement] places its
+/// A primitive for tests with no native view, whose [layout] places its
 /// children.
 struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
-    arrangement: layout.Layout
+    layout: lay.Layout
     children: [core.View] = []
 
     fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: layout.TextCache) -> layout.Layout => arrangement
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => layout
 }
 
 /// The view of layout.md's headless example.
 struct Reminder: core.View {
-    fn body() -> core.View => TestLayout(layout.FillLayout(alignment: .topLeading)) {
-        TestLayout(layout.PaddingLayout(insets: layout.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
+    fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
+        TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
+            TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
                 TestText("Buy milk")
                 TestText("Due tomorrow")
             }
@@ -68,7 +68,7 @@ struct Reminder: core.View {
 struct Tally: core.View {
     count: state.Binding<int>
 
-    fn body() -> core.View => TestLayout(layout.Column(spacing: 8, alignment: .leading)) {
+    fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
         TestText("Count: {count.value}")
     }
@@ -80,9 +80,9 @@ struct PanelRows: core.View {
     items: state.Binding<[string]>
 
     fn body() -> core.View => TestPanel {
-        TestLayout(layout.Column(alignment: .leading)) {
+        TestLayout(lay.Column(alignment: .leading)) {
             TestText("header")
-            TestLayout(layout.Column(alignment: .leading)) {
+            TestLayout(lay.Column(alignment: .leading)) {
                 core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
             }
             TestText("footer")
@@ -94,7 +94,7 @@ struct PanelRows: core.View {
 struct FlatRows: core.View {
     items: state.Binding<[string]>
 
-    fn body() -> core.View => TestLayout(layout.Column(alignment: .leading)) {
+    fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
         core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
     }
 }
@@ -104,10 +104,10 @@ struct FlatRows: core.View {
 struct Extras: core.View {
     shown: state.Binding<bool>
 
-    fn body() -> core.View => TestLayout(layout.Column()) {
+    fn body() -> core.View => TestLayout(lay.Column()) {
         TestText("top")
         if shown.value {
-            TestLayout(layout.Row()) {
+            TestLayout(lay.Row()) {
                 TestText("a")
                 TestText("b")
             }
@@ -142,7 +142,7 @@ struct Show: core.View {
 /// [view] mounted and its records not yet taken.
 fn rendering(view: core.View) -> Renderer {
     let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34))
-    r.text = layout.TextCache(measurer: layout.FixedMetrics())
+    r.text = lay.TextCache(measurer: lay.FixedMetrics())
     r.root = r.reconciler.mountRoot(view)
     return r
 }
@@ -230,7 +230,7 @@ test "mounting records views, inserts and frames, with no native view for layout
 
 test "a new native subtree is filled before it is inserted" {
     let r = rendering(TestPanel {
-        TestLayout(layout.Column()) {
+        TestLayout(lay.Column()) {
             TestText("a")
             TestText("b")
         }
@@ -293,7 +293,7 @@ test "several writes before a frame ask the runtime for one frame" {
 test "writes during the flush go to the next frame" {
     let source = state.State(1)
     let copy = state.State(0)
-    let r = rendering(TestLayout(layout.Column()) {
+    let r = rendering(TestLayout(lay.Column()) {
         Show(value: copy)
         Echo(source: source, copy: copy)
     })
