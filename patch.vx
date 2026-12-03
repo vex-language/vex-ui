@@ -37,6 +37,52 @@ extern struct PatchRecord {
     arg: uint32
 }
 
+/// The window and the settings views read, as a backend reports them.
+extern struct NativeEnvironment {
+    width: float64
+    height: float64
+    /// Device pixels per point.
+    scale: float64
+    safeTop: float64
+    safeLeft: float64
+    safeBottom: float64
+    safeRight: float64
+    /// The keyboard's overlap from the bottom edge.
+    keyboard: float64
+    /// The text scale; 1 is the platform's default size.
+    textScale: float64
+    colorScheme: uint8
+    contrast: uint8
+    /// 0 for left-to-right, 1 for right-to-left.
+    direction: uint8
+    phase: uint8
+    flags: uint32
+}
+
+/// What a backend measures a text with.
+extern struct NativeTextRequest {
+    /// The font size, text scale applied.
+    size: float64
+    /// The interned font family; 0 is the system font.
+    family: uint32
+    weight: uint16
+    italic: uint8
+    /// 1 when [width] is set.
+    wraps: uint8
+    /// The most lines shown; 0 for no limit.
+    lineLimit: int32
+    width: float64
+}
+
+/// The size and baselines of a text a backend measured.
+extern struct NativeTextMetrics {
+    width: float64
+    height: float64
+    firstBaseline: float64
+    lastBaseline: float64
+    lineCount: int32
+}
+
 /// The results of [vxui_reader_next].
 extern enum DecodeStatus: int32 {
     /// The buffer is malformed; [vxui_reader_error] says why.
@@ -143,3 +189,9 @@ extern fn vxui_frame_requested() -> bool
 extern fn vxui_frame(time: float)
 /// Hands the records of [b] to the backend in one call and resets [b].
 extern fn vxui_commit(b: PatchBuffer)
+/// Registers the closure that mounts the root when a backend attaches.
+extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
+/// Registers the closure that unmounts everything before the backend is released.
+extern fn vxui_set_shutdown_handler(handler: fn())
+/// Measures [len] bytes of UTF-8 [text] through the backend.
+extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int) -> NativeTextMetrics
