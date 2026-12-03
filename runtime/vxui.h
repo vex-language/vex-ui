@@ -1,0 +1,144 @@
+// The C interface between the Vex UI core and its backends: the patch buffer
+// and its writer, the shared decoder, native ids, and the entry points a host
+// or backend calls on the main thread.
+#ifndef VXUI_H
+#define VXUI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "the patch buffer is little-endian and only little-endian targets are supported"
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VXUI_VERSION(major, minor) enum { VXUI_ABI_MAJOR = (major), VXUI_ABI_MINOR = (minor) };
+#include "ops.def"
+
+// The ABI version, major << 16 | minor.
+#define VXUI_ABI (((uint32_t)VXUI_ABI_MAJOR << 16) | (uint32_t)VXUI_ABI_MINOR)
+
+// A patch operation.
+typedef enum {
+#define VXUI_OP(name, number, payload, since) VXUI_OP_##name = (number),
+#include "ops.def"
+} vxui_op;
+
+// The kind of value a record's payload holds.
+typedef enum {
+#define VXUI_VALUE(name, number, since) VXUI_VALUE_##name = (number),
+#include "ops.def"
+} vxui_value;
+
+// A kind of native view.
+typedef enum {
+#define VXUI_KIND(name, mask, number, since) VXUI_KIND_##name = (number),
+#include "ops.def"
+} vxui_kind;
+
+// A property of a native view.
+typedef enum {
+#define VXUI_PROP(name, number, value, kinds, layout, initial, since) VXUI_PROP_##name = (number),
+#include "ops.def"
+} vxui_prop;
+
+// A kind of event a backend sends.
+typedef enum {
+#define VXUI_EVENT(name, number, kinds, since) VXUI_EVENT_##name = (number),
+#include "ops.def"
+} vxui_event_kind;
+
+// The phase of a continuous event; discrete events have phase 0.
+typedef enum {
+#define VXUI_PHASE(name, number, since) VXUI_PHASE_##name = (number),
+#include "ops.def"
+} vxui_phase;
+
+// A colour the platform resolves, so it follows light and dark; 0 is fixed.
+typedef enum {
+#define VXUI_COLOR(name, number, since) VXUI_COLOR_##name = (number),
+#include "ops.def"
+} vxui_semantic_color;
+
+// The shape of an op's payload.
+typedef enum {
+    VXUI_PAYLOAD_NONE,   // nothing after the header
+    VXUI_PAYLOAD_VALUE,  // one value of the kind in the header's value field
+    VXUI_PAYLOAD_ANCHOR, // a uint32 anchor id, padded to 8 bytes
+    VXUI_PAYLOAD_RECT,   // x, y, width and height as float64
+} vxui_payload;
+
+// The event flag bit of an event record that switches the event on.
+#define VXUI_EVENT_ON 1u
+
+// The bits of an id that index the id table; the top 8 bits are its generation.
+#define VXUI_ID_INDEX 0xffffffu
+
+// The header at the start of every patch buffer.
+typedef struct {
+    uint32_t abi;      // VXUI_ABI of the writer
+    uint32_t size;     // the whole buffer in bytes, this header included
+    uint32_t count;    // the number of records
+    uint32_t reserved; // 0
+} vxui_buffer_header;
+
+// The header of every record, followed by its payload.
+typedef struct {
+    uint16_t op;   // vxui_op
+    uint8_t value; // vxui_value: the kind of payload
+    uint8_t flags;
+    uint32_t size; // the whole record in bytes, a multiple of 8
+    uint32_t id;
+    uint32_t arg;
+} vxui_record;
+
+// A colour in extended sRGB, with the semantic colour that replaces it when
+// it isn't 0.
+typedef struct {
+    float r, g, b, a;
+    uint32_t semantic;
+} vxui_color;
+
+// A frame relative to the nearest native ancestor.
+typedef struct {
+    double x, y, width, height;
+} vxui_rect;
+
+// The facts ops.def gives about a property.
+typedef struct {
+    const char *name;
+    uint16_t number;
+    uint8_t value;      // vxui_value
+    uint8_t layout;     // 1 when a change affects layout
+    uint32_t kinds;     // a bit (1 << kind) for each native kind that takes it
+    const char *initial; // the default, in text form
+    uint32_t since;     // the ABI version that added it
+} vxui_prop_info;
+
+// Returns the name of [op], or NULL when ops.def has no such op.
+const char *vxui_op_name(uint16_t op);
+// Returns the payload shape of [op], or -1 when ops.def has no such op.
+int vxui_op_payload(uint16_t op);
+// Returns the name of the value kind [value], or NULL when it is unknown.
+const char *vxui_value_name(uint8_t value);
+// Returns the name of the native kind [kind], or NULL when it is unknown.
+const char *vxui_kind_name(uint16_t kind);
+// Returns the name of the event kind [kind], or NULL when it is unknown.
+const char *vxui_event_name(uint16_t kind);
+// Returns the bits of the native kinds that send the event [kind], or 0 when it is unknown.
+uint32_t vxui_event_kinds(uint16_t kind);
+// Returns what ops.def says about the property [prop], or NULL when it is unknown.
+const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
+// Returns whether a backend of version [backend] can apply buffers of a core
+// of version [core]: the same major and a minor at least the core's.
+bool vxui_abi_compatible(uint32_t backend, uint32_t core);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

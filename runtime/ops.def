@@ -1,0 +1,152 @@
+// The table of patch operations, value kinds, native kinds, properties, event
+// kinds, event phases and semantic colours shared by the core and every
+// backend.
+//
+// The C header expands it with X-macros, and tools/opsgen.sh writes the Vex
+// enums in ops.vx from it, so each number is written here once. Every entry
+// stays on one line. Numbers are never reused; adding an entry is a minor
+// version bump, changing one a major bump. A comment line directly above an
+// entry is its doc comment. Including this file expands the macros the
+// includer defines and ignores the rest.
+//
+// VXUI_VERSION(major, minor)
+// VXUI_OP(name, number, payload, since)
+// VXUI_VALUE(name, number, since)
+// VXUI_KIND(name, mask, number, since)
+// VXUI_PROP(name, number, value kind, native kinds, affects layout, default, since)
+// VXUI_EVENT(name, number, native kinds, since)
+// VXUI_PHASE(name, number, since)
+// VXUI_COLOR(name, number, since)
+
+#ifndef VXUI_VERSION
+#define VXUI_VERSION(major, minor)
+#endif
+#ifndef VXUI_OP
+#define VXUI_OP(name, number, payload, since)
+#endif
+#ifndef VXUI_VALUE
+#define VXUI_VALUE(name, number, since)
+#endif
+#ifndef VXUI_KIND
+#define VXUI_KIND(name, mask, number, since)
+#endif
+#ifndef VXUI_PROP
+#define VXUI_PROP(name, number, value, kinds, layout, initial, since)
+#endif
+#ifndef VXUI_EVENT
+#define VXUI_EVENT(name, number, kinds, since)
+#endif
+#ifndef VXUI_PHASE
+#define VXUI_PHASE(name, number, since)
+#endif
+#ifndef VXUI_COLOR
+#define VXUI_COLOR(name, number, since)
+#endif
+
+VXUI_VERSION(1, 0)
+
+// Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
+VXUI_OP(create, 1, VALUE, 0x10000)
+// Destroys the view [id] and its descendants.
+VXUI_OP(destroy, 2, NONE, 0x10000)
+// Inserts the view [id] into the parent in [arg], before the anchor in the payload, or last for anchor 0.
+VXUI_OP(insert, 3, ANCHOR, 0x10000)
+// Moves the view [id] within the parent in [arg], before the anchor in the payload, or last for anchor 0.
+VXUI_OP(move, 4, ANCHOR, 0x10000)
+// Sets the property in [arg] of the view [id] to the value in the payload.
+VXUI_OP(set, 5, VALUE, 0x10000)
+// Sets the frame of the view [id]: x, y, width and height, relative to its nearest native ancestor.
+VXUI_OP(frame, 6, RECT, 0x10000)
+// Switches the event kind in [arg] of the view [id] on or off, by bit 0 of the flags.
+VXUI_OP(event, 7, NONE, 0x10000)
+// Interns the string payload as the name numbered [arg], for platform view properties and events.
+VXUI_OP(intern, 8, VALUE, 0x10000)
+
+// No payload.
+VXUI_VALUE(none, 0, 0x10000)
+// A signed 64-bit integer.
+VXUI_VALUE(int, 1, 0x10000)
+// A 64-bit float.
+VXUI_VALUE(float, 2, 0x10000)
+// A boolean, stored as a 64-bit 0 or 1.
+VXUI_VALUE(bool, 3, 0x10000)
+// UTF-8 text: a 32-bit byte count, the bytes and a NUL.
+VXUI_VALUE(string, 4, 0x10000)
+// Red, green, blue and alpha as 32-bit floats in extended sRGB, then a 32-bit semantic colour.
+VXUI_VALUE(color, 5, 0x10000)
+// A 32-bit byte count and the bytes.
+VXUI_VALUE(bytes, 6, 0x10000)
+// A 32-bit case of an enumerated property.
+VXUI_VALUE(enum, 7, 0x10000)
+
+// A plain view that holds children.
+VXUI_KIND(container, CONTAINER, 1, 0x10000)
+// A text label.
+VXUI_KIND(label, LABEL, 2, 0x10000)
+// A push button.
+VXUI_KIND(button, BUTTON, 3, 0x10000)
+// An image.
+VXUI_KIND(image, IMAGE, 4, 0x10000)
+// A single-line editable text field.
+VXUI_KIND(textField, TEXT_FIELD, 5, 0x10000)
+// A scroll view.
+VXUI_KIND(scroll, SCROLL, 6, 0x10000)
+// A view made by a registered platform view factory.
+VXUI_KIND(platform, PLATFORM, 7, 0x10000)
+
+// The text a label, button or text field shows.
+VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD, 1, "", 0x10000)
+// The background colour.
+VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "clear", 0x10000)
+// Whether the view is hidden; a hidden view keeps its frame.
+VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "false", 0x10000)
+// The foreground colour of text.
+VXUI_PROP(color, 4, color, LABEL | BUTTON | TEXT_FIELD, 0, "label", 0x10000)
+// Whether a control accepts input.
+VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD, 0, "true", 0x10000)
+// The label read by assistive technologies.
+VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "", 0x10000)
+
+// A tap or click.
+VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
+// A long press, with phases.
+VXUI_EVENT(longPress, 2, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
+// The text of a field changed; carries the whole text.
+VXUI_EVENT(textChange, 3, TEXT_FIELD, 0x10000)
+// The selection of a field changed.
+VXUI_EVENT(selectionChange, 4, TEXT_FIELD, 0x10000)
+// The return key was pressed in a field.
+VXUI_EVENT(submit, 5, TEXT_FIELD, 0x10000)
+// The view gained focus (began) or lost it (ended).
+VXUI_EVENT(focus, 6, TEXT_FIELD, 0x10000)
+// The scroll offset changed, with phases.
+VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
+// An event of a platform view, named by an interned number.
+VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
+
+// A continuous event started.
+VXUI_PHASE(began, 1, 0x10000)
+// A continuous event moved on.
+VXUI_PHASE(changed, 2, 0x10000)
+// A continuous event finished.
+VXUI_PHASE(ended, 3, 0x10000)
+// The platform took over a continuous event.
+VXUI_PHASE(cancelled, 4, 0x10000)
+
+// The colour of primary text.
+VXUI_COLOR(label, 1, 0x10000)
+// The colour of secondary text.
+VXUI_COLOR(secondaryLabel, 2, 0x10000)
+// The colour of a screen's background.
+VXUI_COLOR(background, 3, 0x10000)
+// The app's accent colour.
+VXUI_COLOR(accent, 4, 0x10000)
+
+#undef VXUI_VERSION
+#undef VXUI_OP
+#undef VXUI_VALUE
+#undef VXUI_KIND
+#undef VXUI_PROP
+#undef VXUI_EVENT
+#undef VXUI_PHASE
+#undef VXUI_COLOR
