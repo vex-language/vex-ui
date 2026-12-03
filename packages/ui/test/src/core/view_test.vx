@@ -1,26 +1,16 @@
-/// A leaf primitive for tests, standing in for a text label.
-struct TestLabel: Primitive {
-    text: string
-}
-
-/// A primitive with children for tests, standing in for a column.
-struct TestBox: Primitive, Parent {
-    children: [View] = []
-
-    fn childViews() -> [View] => children
-}
+import "test/support"
 
 /// A composed view for tests.
 struct TestCard: View {
     title: string
 
-    fn body() -> View => TestBox {
-        TestLabel(title)
+    fn body() -> View => support.TestBox {
+        support.TestLabel(title)
     }
 }
 
 test "a primitive's body is the view itself" {
-    let v: View = TestLabel("a")
+    let v: View = support.TestLabel("a")
     expect(v.body() === v)
     expect(v is Primitive)
     let c: View = TestCard("a")
@@ -29,18 +19,18 @@ test "a primitive's body is the view itself" {
 
 test "a composed view's body builds new views" {
     let v: View = TestCard("a")
-    expect(v.body() is TestBox)
+    expect(v.body() is support.TestBox)
 }
 
 test "builder blocks fill a group with if and for" {
     let show = false
     let g = Group {
-        TestLabel("a")
+        support.TestLabel("a")
         if show {
-            TestLabel("hidden")
+            support.TestLabel("hidden")
         }
         for i in 0..3 {
-            TestLabel("{i}")
+            support.TestLabel("{i}")
         }
         EmptyView()
     }
@@ -48,18 +38,18 @@ test "builder blocks fill a group with if and for" {
 }
 
 test "id wraps a view with its key" {
-    let v = TestLabel("a").id(7)
+    let v = support.TestLabel("a").id(7)
     guard let i = v as? Identified else {
         expect(false, "not an Identified")
         return
     }
-    expect(i.content is TestLabel)
+    expect(i.content is support.TestLabel)
     expect(i.key == 7)
     expect(i.key != "7")
 }
 
 test "a ForEach body keys each row by its item" {
-    let rows = ForEach(["a", "b"], id: fn(s) => s.upper()) { s in TestLabel(s) }
+    let rows = ForEach(["a", "b"], id: fn(s) => s.upper()) { s in support.TestLabel(s) }
     let v: View = rows
     expect(v is ForEach)
     guard let g = rows.body() as? Group else {
@@ -69,6 +59,6 @@ test "a ForEach body keys each row by its item" {
     expect(g.children.len == 2)
     if let first = g.children[0] as? Identified {
         expect(first.key == "A")
-        expect((first.content as? TestLabel)?.text == "a")
+        expect((first.content as? support.TestLabel)?.text == "a")
     }
 }

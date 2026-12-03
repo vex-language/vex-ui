@@ -1,8 +1,9 @@
 import "vex:random"
+import "test/support"
 
 /// Returns a box with one keyed label per key.
-fn keyedBox(keys: [int]) -> View => TestBox {
-    ForEach(keys, id: fn(k) => k) { k in TestLabel("{k}") }
+fn keyedBox(keys: [int]) -> View => support.TestBox {
+    ForEach(keys, id: fn(k) => k) { k in support.TestLabel("{k}") }
 }
 
 /// Returns the key of each child of [e], as an int.

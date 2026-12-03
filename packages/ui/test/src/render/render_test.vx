@@ -1,142 +1,7 @@
 import "../core"
 import "../layout" as lay
 import "../reactive"
-
-/// A text leaf for tests, shown by a label.
-struct TestText: core.Primitive, NativePrimitive {
-    text: string
-    hidden = false
-
-    get nativeKind -> NativeKind => .label
-
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
-
-    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool {
-        var o: TestText? = nil
-        if let old {
-            o = old as? TestText
-        }
-        var layout = false
-        if o?.text != text {
-            vxui_set_string(out, id, .text, text)
-            layout = true
-        }
-        if (o?.hidden ?? false) != hidden {
-            vxui_set_bool(out, id, .hidden, hidden)
-        }
-        return layout
-    }
-}
-
-/// A container for tests, shown by a native view, that layers its children.
-struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
-    children: [core.View] = []
-
-    get nativeKind -> NativeKind => .container
-
-    fn childViews() -> [core.View] => children
-
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Stack(alignment: .topLeading)
-
-    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool => false
-}
-
-/// A primitive for tests with no native view, whose [layout] places its
-/// children.
-struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
-    layout: lay.Layout
-    children: [core.View] = []
-
-    fn childViews() -> [core.View] => children
-
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => layout
-}
-
-/// The view of layout.md's headless example.
-struct Reminder: core.View {
-    fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
-        TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
-                TestText("Buy milk")
-                TestText("Due tomorrow")
-            }
-        }
-    }
-}
-
-/// A composed view with a title and a count read through a binding.
-struct Tally: core.View {
-    count: reactive.Binding<int>
-
-    fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
-        TestText("Tally")
-        TestText("Count: {count.value}")
-    }
-}
-
-/// A composed view that lists keyed rows inside a panel, between a header
-/// and a footer, with the rows inside a column of their own.
-struct PanelRows: core.View {
-    items: reactive.Binding<[string]>
-
-    fn body() -> core.View => TestPanel {
-        TestLayout(lay.Column(alignment: .leading)) {
-            TestText("header")
-            TestLayout(lay.Column(alignment: .leading)) {
-                core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
-            }
-            TestText("footer")
-        }
-    }
-}
-
-/// A composed view that lists keyed rows straight in the window.
-struct FlatRows: core.View {
-    items: reactive.Binding<[string]>
-
-    fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
-        core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
-    }
-}
-
-/// A composed view that shows a row of two labels, and a panel, while
-/// [shown].
-struct Extras: core.View {
-    shown: reactive.Binding<bool>
-
-    fn body() -> core.View => TestLayout(lay.Column()) {
-        TestText("top")
-        if shown.value {
-            TestLayout(lay.Row()) {
-                TestText("a")
-                TestText("b")
-            }
-            TestPanel { TestText("inside") }
-        }
-        TestText("bottom")
-    }
-}
-
-/// A composed view whose body copies [source] into [copy] while it runs.
-struct Echo: core.View {
-    source: reactive.Binding<int>
-    copy: reactive.Binding<int>
-
-    fn body() -> core.View {
-        let v = source.value
-        if copy.value != v {
-            copy.value = v
-        }
-        return TestText("{v}")
-    }
-}
-
-/// A composed view that shows [value].
-struct Show: core.View {
-    value: reactive.Binding<int>
-
-    fn body() -> core.View => TestText("copy {value.value}")
-}
+import "test/support"
 
 /// Returns a renderer for a 390 by 844 window with fixed text metrics, with
 /// [view] mounted and its records not yet taken.
@@ -190,9 +55,6 @@ fn trace(b: PatchBuffer) -> [string] {
     return lines
 }
 
-/// Returns the records of [lines] whose op is [op].
-fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }
-
 /// Applies the insert and move records of [lines] for the children of the
 /// native view [parent] to [children], its child ids in order.
 fn applyMoves(lines: [string], parent: int, children: [int]) {
@@ -215,7 +77,7 @@ fn applyMoves(lines: [string], parent: int, children: [int]) {
 }
 
 test "mounting records views, inserts and frames, with no native view for layout" {
-    let r = rendering(Reminder())
+    let r = rendering(support.Reminder())
     expect(records(r) == [
         "create 1 label",
         "set 1 text \"Buy milk\"",
@@ -229,10 +91,10 @@ test "mounting records views, inserts and frames, with no native view for layout
 }
 
 test "a new native subtree is filled before it is inserted" {
-    let r = rendering(TestPanel {
-        TestLayout(lay.Column()) {
-            TestText("a")
-            TestText("b")
+    let r = rendering(support.TestPanel {
+        support.TestLayout(lay.Column()) {
+            support.TestText("a")
+            support.TestText("b")
         }
     })
     expect(records(r) == [
@@ -253,7 +115,7 @@ test "a new native subtree is filled before it is inserted" {
 
 test "a state write records only what changed" {
     let count = reactive.State(9)
-    let r = rendering(Tally(count: count))
+    let r = rendering(support.Tally(count: count))
     records(r)
     count.value = 9
     expect(nextFrame(r).isEmpty)
@@ -269,7 +131,7 @@ test "a state write records only what changed" {
 
 test "several writes before a frame ask the runtime for one frame" {
     let count = reactive.State(0)
-    let r = rendering(Tally(count: count))
+    let r = rendering(support.Tally(count: count))
     records(r)
     var runs = 0
     var lines: [string] = []
@@ -293,9 +155,9 @@ test "several writes before a frame ask the runtime for one frame" {
 test "writes during the flush go to the next frame" {
     let source = reactive.State(1)
     let copy = reactive.State(0)
-    let r = rendering(TestLayout(lay.Column()) {
-        Show(value: copy)
-        Echo(source: source, copy: copy)
+    let r = rendering(support.TestLayout(lay.Column()) {
+        support.Show(value: copy)
+        support.Echo(source: source, copy: copy)
     })
     records(r)
     expect(reactive.frameRequested, "the write in the mount asks for a frame")
@@ -309,13 +171,13 @@ test "writes during the flush go to the next frame" {
 
 test "a keyed reorder records the fewest moves, each before a placed view" {
     let items = reactive.State(["a", "b", "c", "d"])
-    let r = rendering(FlatRows(items: items))
+    let r = rendering(support.FlatRows(items: items))
     records(r)
     items.value = ["d", "c", "b", "a"]
     let lines = nextFrame(r)
-    let moves = ofOp(lines, op: "move")
+    let moves = support.ofOp(lines, op: "move")
     expect(moves.len == 3)
-    expect(moves.len + ofOp(lines, op: "frame").len == lines.len)
+    expect(moves.len + support.ofOp(lines, op: "frame").len == lines.len)
     let order = [1, 2, 3, 4]
     applyMoves(lines, parent: 0, children: order)
     expect(order == [4, 3, 2, 1])
@@ -323,8 +185,8 @@ test "a keyed reorder records the fewest moves, each before a placed view" {
 
 test "rows under layout-only nodes go before the next native view" {
     let items = reactive.State(["a", "b"])
-    let r = rendering(PanelRows(items: items))
-    expect(ofOp(records(r), op: "insert") == [
+    let r = rendering(support.PanelRows(items: items))
+    expect(support.ofOp(records(r), op: "insert") == [
         "insert 2 1 0",
         "insert 3 1 0",
         "insert 4 1 0",
@@ -333,13 +195,13 @@ test "rows under layout-only nodes go before the next native view" {
     ])
     items.value = []
     let removed = nextFrame(r)
-    expect(ofOp(removed, op: "destroy") == ["destroy 3", "destroy 4"])
+    expect(support.ofOp(removed, op: "destroy") == ["destroy 3", "destroy 4"])
     items.value = ["c", "d"]
     let added = nextFrame(r)
     // The freed indexes come back with their generation bumped.
     let c = (1 << 24) | 3
     let d = (1 << 24) | 4
-    expect(ofOp(added, op: "insert") == ["insert {c} 1 5", "insert {d} 1 5"], "before the footer")
+    expect(support.ofOp(added, op: "insert") == ["insert {c} 1 5", "insert {d} 1 5"], "before the footer")
     items.value = ["d", "e", "c"]
     let order = [2, c, d, 5]
     applyMoves(nextFrame(r), parent: 1, children: order)
@@ -348,14 +210,14 @@ test "rows under layout-only nodes go before the next native view" {
 
 test "removal destroys only the top-most native views" {
     let flag = reactive.State(true)
-    let r = rendering(Extras(shown: flag))
+    let r = rendering(support.Extras(shown: flag))
     records(r)
     flag.value = false
     let lines = nextFrame(r)
-    expect(ofOp(lines, op: "destroy") == ["destroy 2", "destroy 3", "destroy 4"])
+    expect(support.ofOp(lines, op: "destroy") == ["destroy 2", "destroy 3", "destroy 4"])
     expect(!vxui_id_live(r.ids, 5), "the panel's label is freed with it")
     expect(r.hosts.len == 2)
     flag.value = true
-    expect(ofOp(nextFrame(r), op: "create").len == 4)
+    expect(support.ofOp(nextFrame(r), op: "create").len == 4)
     expect(r.hosts.len == 6)
 }

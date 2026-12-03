@@ -1,15 +1,10 @@
-/// Returns the recorded operations as text, and clears them.
-fn take(r: Reconciler) -> [string] {
-    let out = r.ops.map { str(it) }
-    r.ops = []
-    return out
-}
+import "test/support"
 
 /// Returns the texts of the [TestLabel] children of [e].
 fn texts(e: Element) -> [string] {
     var out: [string] = []
     for c in e.children {
-        if let l = c.view as? TestLabel {
+        if let l = c.view as? support.TestLabel {
             out.push(l.text)
         }
     }
@@ -23,11 +18,11 @@ fn isChild(e: Element, of: Element) -> bool {
 
 test "mounting creates the subtree before inserting it" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox {
-        TestLabel("a")
+    let root = r.mountRoot(support.TestBox {
+        support.TestLabel("a")
         TestCard("b")
     })
-    expect(take(r) == [
+    expect(support.take(r) == [
         "create TestBox",
         "create TestLabel",
         "insert TestLabel into TestBox before -",
@@ -49,24 +44,24 @@ test "mounting creates the subtree before inserting it" {
 
 test "a child of the same type at the same position is updated" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestLabel("a") })
+    let root = r.mountRoot(support.TestBox { support.TestLabel("a") })
     let label = root.children[0]
-    take(r)
-    r.updateRoot(root, TestBox { TestLabel("b") })
+    support.take(r)
+    r.updateRoot(root, support.TestBox { support.TestLabel("b") })
     expect(root.children[0] === label)
     expect(texts(root) == ["b"])
-    expect(take(r) == ["update TestBox", "update TestLabel"])
+    expect(support.take(r) == ["update TestBox", "update TestLabel"])
 }
 
 test "a type change remounts the child" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestLabel("a") })
+    let root = r.mountRoot(support.TestBox { support.TestLabel("a") })
     let label = root.children[0]
-    take(r)
-    r.updateRoot(root, TestBox { TestCard("a") })
+    support.take(r)
+    r.updateRoot(root, support.TestBox { TestCard("a") })
     expect(!label.mounted)
     expect(root.children[0].view is TestCard)
-    expect(take(r) == [
+    expect(support.take(r) == [
         "update TestBox",
         "remove TestLabel from TestBox",
         "create TestCard",
@@ -80,39 +75,39 @@ test "a type change remounts the child" {
 
 test "a key change remounts the child" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestLabel("a").id(1) })
+    let root = r.mountRoot(support.TestBox { support.TestLabel("a").id(1) })
     let label = root.children[0]
     expect(label.key == 1)
-    take(r)
-    r.updateRoot(root, TestBox { TestLabel("a").id(2) })
+    support.take(r)
+    r.updateRoot(root, support.TestBox { support.TestLabel("a").id(2) })
     expect(!label.mounted)
-    expect(take(r) == [
+    expect(support.take(r) == [
         "update TestBox",
         "remove TestLabel#1 from TestBox",
         "create TestLabel#2",
         "insert TestLabel#2 into TestBox before -",
     ])
-    r.updateRoot(root, TestBox { TestLabel("b").id(2) })
-    expect(take(r) == ["update TestBox", "update TestLabel#2"])
+    r.updateRoot(root, support.TestBox { support.TestLabel("b").id(2) })
+    expect(support.take(r) == ["update TestBox", "update TestLabel#2"])
 }
 
 test "a keyed and an unkeyed child don't match" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestLabel("a") })
+    let root = r.mountRoot(support.TestBox { support.TestLabel("a") })
     let label = root.children[0]
-    r.updateRoot(root, TestBox { TestLabel("a").id("a") })
+    r.updateRoot(root, support.TestBox { support.TestLabel("a").id("a") })
     expect(!label.mounted)
 }
 
 test "a root of another type replaces the root" {
     let r = Reconciler()
     let root = r.mountRoot(TestCard("a"))
-    take(r)
-    let next = r.updateRoot(root, TestLabel("a"))
+    support.take(r)
+    let next = r.updateRoot(root, support.TestLabel("a"))
     expect(next !== root)
     expect(!root.mounted)
     expect(!root.children[0].children[0].mounted)
-    expect(take(r) == [
+    expect(support.take(r) == [
         "remove TestCard from -",
         "create TestLabel",
         "insert TestLabel into - before -",
@@ -121,22 +116,22 @@ test "a root of another type replaces the root" {
 
 test "siblings of other types keep their elements when an if changes" {
     let r = Reconciler()
-    fn view(banner: bool) -> View => TestBox {
+    fn view(banner: bool) -> View => support.TestBox {
         if banner {
             TestCard("banner")
         }
-        TestLabel("name")
-        TestBox()
+        support.TestLabel("name")
+        support.TestBox()
     }
     let root = r.mountRoot(view(true))
     let label = root.children[1]
     let box = root.children[2]
-    take(r)
+    support.take(r)
     r.updateRoot(root, view(false))
     expect(root.children.len == 2)
     expect(root.children[0] === label)
     expect(root.children[1] === box)
-    expect(take(r) == [
+    expect(support.take(r) == [
         "update TestBox",
         "remove TestCard from TestBox",
         "update TestLabel",
@@ -144,16 +139,16 @@ test "siblings of other types keep their elements when an if changes" {
     ])
     r.updateRoot(root, view(true))
     expect(root.children[1] === label)
-    expect(take(r).last == "insert TestCard into TestBox before TestLabel")
+    expect(support.take(r).last == "insert TestCard into TestBox before TestLabel")
 }
 
 test "unkeyed siblings of the same type match by position" {
     let r = Reconciler()
-    fn view(first: bool) -> View => TestBox {
+    fn view(first: bool) -> View => support.TestBox {
         if first {
-            TestLabel("first")
+            support.TestLabel("first")
         }
-        TestLabel("second")
+        support.TestLabel("second")
     }
     let root = r.mountRoot(view(true))
     let first = root.children[0]
@@ -166,15 +161,15 @@ test "unkeyed siblings of the same type match by position" {
 
 test "a group's children join the parent's children" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox {
-        TestLabel("a")
+    let root = r.mountRoot(support.TestBox {
+        support.TestLabel("a")
         Group {
-            TestLabel("b")
-            Group { TestLabel("c") }
+            support.TestLabel("b")
+            Group { support.TestLabel("c") }
             EmptyView()
         }
         EmptyView()
-        TestLabel("d")
+        support.TestLabel("d")
     })
     expect(texts(root) == ["a", "b", "c", "d"])
     expect(root.children.all { isChild(it, of: root) })
@@ -182,7 +177,7 @@ test "a group's children join the parent's children" {
 
 test "a composed view's body is flattened" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { Pair() })
+    let root = r.mountRoot(support.TestBox { Pair() })
     let pair = root.children[0]
     expect(pair.children.len == 2)
     let empty = r.mountRoot(Nothing())
@@ -192,18 +187,18 @@ test "a composed view's body is flattened" {
 test "a group at the root is an element" {
     let r = Reconciler()
     let root = r.mountRoot(Group {
-        TestLabel("a")
-        TestLabel("b")
+        support.TestLabel("a")
+        support.TestLabel("b")
     })
     expect(texts(root) == ["a", "b"])
 }
 
 test "a key on a group reaches each of its children" {
     let r = Reconciler()
-    fn view(k: int) -> View => TestBox {
+    fn view(k: int) -> View => support.TestBox {
         Group {
-            TestLabel("a")
-            TestLabel("b").id("b")
+            support.TestLabel("a")
+            support.TestLabel("b").id("b")
         }.id(k)
     }
     let root = r.mountRoot(view(1))
@@ -218,32 +213,32 @@ test "a key on a group reaches each of its children" {
 
 test "nested ids key the view and then its content" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestLabel("a").id("inner").id("outer") })
+    let root = r.mountRoot(support.TestBox { support.TestLabel("a").id("inner").id("outer") })
     let outer = root.children[0]
     expect(outer.key == "outer")
     expect(outer.view is Identified)
     expect(outer.children[0].key == "inner")
-    expect(outer.children[0].view is TestLabel)
+    expect(outer.children[0].view is support.TestLabel)
 }
 
 test "ForEach keys its rows by item" {
     let r = Reconciler()
-    fn view(items: [string]) -> View => TestBox {
-        TestLabel("header")
-        ForEach(items, id: fn(s) => s) { s in TestLabel(s) }
+    fn view(items: [string]) -> View => support.TestBox {
+        support.TestLabel("header")
+        ForEach(items, id: fn(s) => s) { s in support.TestLabel(s) }
     }
     let root = r.mountRoot(view(["a", "b", "c"]))
     expect(root.children.map { str(it) } == ["TestLabel", "TestLabel#a", "TestLabel#b", "TestLabel#c"])
     let header = root.children[0]
     let a = root.children[1]
     let c = root.children[3]
-    take(r)
+    support.take(r)
     r.updateRoot(root, view(["c", "a"]))
     expect(texts(root) == ["header", "c", "a"])
     expect(root.children[0] === header)
     expect(root.children[1] === c)
     expect(root.children[2] === a)
-    expect(take(r) == [
+    expect(support.take(r) == [
         "update TestBox",
         "remove TestLabel#b from TestBox",
         "update TestLabel",
@@ -255,17 +250,17 @@ test "ForEach keys its rows by item" {
 
 test "a composed view runs its body on each update" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestCard("a") })
+    let root = r.mountRoot(support.TestBox { TestCard("a") })
     let card = root.children[0]
-    r.updateRoot(root, TestBox { TestCard("b") })
-    r.updateRoot(root, TestBox { TestCard("c") })
+    r.updateRoot(root, support.TestBox { TestCard("b") })
+    r.updateRoot(root, support.TestBox { TestCard("c") })
     expect(card.rebuilds == 3)
     expect(texts(card.children[0]) == ["c"])
 }
 
 test "unmounting marks the whole subtree" {
     let r = Reconciler()
-    let root = r.mountRoot(TestBox { TestCard("a") })
+    let root = r.mountRoot(support.TestBox { TestCard("a") })
     r.unmount(root)
     expect(!root.mounted)
     expect(!root.children[0].mounted)
@@ -275,8 +270,8 @@ test "unmounting marks the whole subtree" {
 /// A composed view whose body is two views.
 struct Pair: View {
     fn body() -> View => Group {
-        TestLabel("a")
-        TestLabel("b")
+        support.TestLabel("a")
+        support.TestLabel("b")
     }
 }
 
