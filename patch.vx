@@ -1,0 +1,145 @@
+// The C runtime's patch buffer, decoder, native ids and frame entry points,
+// declared for the core. The numbers they take come from ops.vx.
+
+/// A patch buffer in C memory: one frame's records, reset after each commit.
+extern type PatchBuffer as "vxui_buffer" release "vxui_buffer_free"
+
+/// A reader over one patch buffer, which checks every record it returns.
+extern type PatchReader as "vxui_reader" release "vxui_reader_free"
+
+/// The allocator of native ids: 24 bits of index and 8 of generation.
+extern type IdTable as "vxui_ids" release "vxui_ids_delete"
+
+/// A colour in extended sRGB, replaced by [semantic] when that isn't 0.
+extern struct PatchColor {
+    r: float32
+    g: float32
+    b: float32
+    a: float32
+    semantic: uint32
+}
+
+/// A frame relative to the nearest native ancestor.
+extern struct PatchRect {
+    x: float64
+    y: float64
+    width: float64
+    height: float64
+}
+
+/// The header of a decoded record.
+extern struct PatchRecord {
+    op: uint16
+    value: uint8
+    flags: uint8
+    size: uint32
+    id: uint32
+    arg: uint32
+}
+
+/// The results of [vxui_reader_next].
+extern enum DecodeStatus: int32 {
+    /// The buffer is malformed; [vxui_reader_error] says why.
+    error = -1
+    /// Every record was read.
+    end = 0
+    /// A record was read.
+    record = 1
+    /// A record this build doesn't know was skipped.
+    unknown = 2
+}
+
+/// Returns a new, empty patch buffer.
+extern fn vxui_buffer_new() -> PatchBuffer
+/// Empties [b] for the next frame, keeping its memory.
+extern fn vxui_buffer_reset(b: PatchBuffer)
+/// Returns the bytes of [b], valid until the next write or reset.
+extern fn vxui_buffer_data(b: PatchBuffer) -> Pointer<uint8>
+/// Returns the size of [b] in bytes, header included.
+extern fn vxui_buffer_size(b: PatchBuffer) -> int
+/// Returns the number of records in [b].
+extern fn vxui_buffer_count(b: PatchBuffer) -> int
+
+/// Appends a create record for a view [id] of the native [kind].
+extern fn vxui_create(b: PatchBuffer, id: uint32, kind: NativeKind)
+/// Appends a create record for a platform view [id] made by [factory].
+extern fn vxui_create_platform(b: PatchBuffer, id: uint32, factory: string)
+/// Appends a destroy record for [id] and its descendants.
+extern fn vxui_destroy(b: PatchBuffer, id: uint32)
+/// Appends an insert of [id] into [parent] before [anchor], or last for anchor 0.
+extern fn vxui_insert(b: PatchBuffer, id: uint32, parent: uint32, anchor: uint32)
+/// Appends a move of [id] within [parent] before [anchor], or last for anchor 0.
+extern fn vxui_move(b: PatchBuffer, id: uint32, parent: uint32, anchor: uint32)
+/// Appends a set of the integer property [prop] of [id].
+extern fn vxui_set_int(b: PatchBuffer, id: uint32, prop: Prop, v: int)
+/// Appends a set of the float property [prop] of [id].
+extern fn vxui_set_float(b: PatchBuffer, id: uint32, prop: Prop, v: float)
+/// Appends a set of the boolean property [prop] of [id].
+extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
+/// Appends a set of the string property [prop] of [id].
+extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
+/// Appends a set of the colour property [prop] of [id].
+extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
+/// Appends a set of the bytes property [prop] of [id].
+extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
+/// Appends a set of the enumerated property [prop] of [id] to case [c].
+extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint32)
+/// Appends the frame of [id].
+extern fn vxui_set_frame(b: PatchBuffer, id: uint32, x: float, y: float, width: float, height: float)
+/// Appends a record switching the event [kind] of [id] on or off.
+extern fn vxui_set_event(b: PatchBuffer, id: uint32, kind: EventKind, on: bool)
+/// Appends a record interning [name] as [number].
+extern fn vxui_intern(b: PatchBuffer, number: uint32, name: string)
+
+/// Returns a reader over [len] bytes at [data], which must outlive it.
+extern fn vxui_reader_new(data: Pointer<uint8>, len: int) -> PatchReader
+/// Reads the next record of [r].
+extern fn vxui_reader_next(r: PatchReader) -> DecodeStatus
+/// Returns the header of the record read last.
+extern fn vxui_reader_record(r: PatchReader) -> PatchRecord
+/// Returns the integer payload of the record read last.
+extern fn vxui_reader_int(r: PatchReader) -> int
+/// Returns the float payload of the record read last.
+extern fn vxui_reader_float(r: PatchReader) -> float
+/// Returns the boolean payload of the record read last.
+extern fn vxui_reader_bool(r: PatchReader) -> bool
+/// Returns the enum case payload of the record read last.
+extern fn vxui_reader_enum(r: PatchReader) -> uint32
+/// Returns the anchor of the insert or move read last.
+extern fn vxui_reader_anchor(r: PatchReader) -> uint32
+/// Returns the colour payload of the record read last.
+extern fn vxui_reader_color(r: PatchReader) -> PatchColor
+/// Returns the frame of the frame record read last.
+extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
+/// Returns the string payload of the record read last, up to its first NUL.
+extern fn vxui_reader_string(r: PatchReader) -> string
+/// Returns the bytes payload of the record read last.
+extern fn vxui_reader_bytes(r: PatchReader) -> Pointer<uint8>?
+/// Returns the byte count of the string or bytes payload read last.
+extern fn vxui_reader_length(r: PatchReader) -> int
+/// Returns why the last read failed, or "" when it didn't.
+extern fn vxui_reader_error(r: PatchReader) -> string
+
+/// Returns a new id table with no live ids.
+extern fn vxui_ids_new() -> IdTable
+/// Returns a new id, reusing the lowest free index with its generation bumped.
+extern fn vxui_id_alloc(t: IdTable) -> uint32
+/// Frees [id] for reuse after the next commit; false when it isn't live.
+extern fn vxui_id_free(t: IdTable, id: uint32) -> bool
+/// Returns whether [id] is live with its generation.
+extern fn vxui_id_live(t: IdTable, id: uint32) -> bool
+/// Makes the indexes freed since the last commit reusable.
+extern fn vxui_ids_commit(t: IdTable)
+/// Returns the number of live ids.
+extern fn vxui_ids_live_count(t: IdTable) -> int
+
+/// Registers the closure that runs each frame, kept for the program's lifetime.
+extern fn vxui_set_frame_handler(handler: fn(float))
+/// Asks the backend for one frame; repeated requests before it runs are dropped.
+extern fn vxui_request_frame()
+/// Returns whether a frame was requested and hasn't run yet.
+extern fn vxui_frame_requested() -> bool
+/// Runs the requested frame; called by hosts, and by tests in place of one.
+extern fn vxui_frame(time: float)
+/// Hands the records of [b] to the backend in one call and resets [b].
+extern fn vxui_commit(b: PatchBuffer)

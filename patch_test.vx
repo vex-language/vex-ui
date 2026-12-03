@@ -1,0 +1,97 @@
+/// Reads every record of [b] into lines of text, one per record.
+fn dump(b: PatchBuffer) -> [string] {
+    let r = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b))
+    defer { r.close() }
+    var lines: [string] = []
+    while true {
+        let status = vxui_reader_next(r)
+        if status == .end {
+            break
+        }
+        if status != .record {
+            lines.push("error {vxui_reader_error(r)}")
+            break
+        }
+        let h = vxui_reader_record(r)
+        let f = vxui_reader_rect(r)
+        let c = vxui_reader_color(r)
+        let value = if h.op == Op.insert.rawValue || h.op == Op.move.rawValue {
+            " {vxui_reader_anchor(r)}"
+        } else if h.op == Op.frame.rawValue {
+            " {f.x} {f.y} {f.width} {f.height}"
+        } else if h.value == ValueKind.stringValue.rawValue {
+            " \"{vxui_reader_string(r)}\""
+        } else if h.value == ValueKind.intValue.rawValue {
+            " {vxui_reader_int(r)}"
+        } else if h.value == ValueKind.boolValue.rawValue {
+            " {vxui_reader_bool(r)}"
+        } else if h.value == ValueKind.colorValue.rawValue {
+            " {c.r} {c.g} {c.b} {c.a} {c.semantic}"
+        } else {
+            ""
+        }
+        lines.push("{h.op} {h.id} {h.arg} {h.flags}{value}")
+    }
+    return lines
+}
+
+test "ops written from Vex read back through the decoder" {
+    let b = vxui_buffer_new()
+    let ids = vxui_ids_new()
+    let label = vxui_id_alloc(ids)
+    let button = vxui_id_alloc(ids)
+    vxui_create(b, label, .label)
+    vxui_set_string(b, label, .text, "Count: 1")
+    vxui_set_color(b, label, .color, PatchColor(r: 1, a: 0.5, semantic: SemanticColor.accent.rawValue))
+    vxui_set_bool(b, label, .hidden, true)
+    vxui_create(b, button, .button)
+    vxui_set_event(b, button, .tap, true)
+    vxui_insert(b, label, 0, 0)
+    vxui_insert(b, button, 0, label)
+    vxui_set_frame(b, label, 16, 63, 64, 20.5)
+    vxui_intern(b, 1, "zoom")
+    expect(vxui_buffer_count(b) == 10)
+    expect(vxui_buffer_size(b) % 8 == 0)
+    let lines = dump(b)
+    expect(lines.len == 10)
+    expect(lines[0] == "1 1 2 0")
+    expect(lines[1] == "5 1 1 0 \"Count: 1\"")
+    expect(lines[2] == "5 1 4 0 1.0 0.0 0.0 0.5 4")
+    expect(lines[3] == "5 1 3 0 true")
+    expect(lines[5] == "7 2 1 1")
+    expect(lines[7] == "3 2 0 0 1")
+    expect(lines[8] == "6 1 0 0 16.0 63.0 64.0 20.5")
+    expect(lines[9] == "8 0 1 0 \"zoom\"")
+    vxui_buffer_reset(b)
+    expect(dump(b).len == 0)
+}
+
+test "ids are reused with a new generation after a commit" {
+    let ids = vxui_ids_new()
+    let a = vxui_id_alloc(ids)
+    expect(a == 1)
+    expect(vxui_id_free(ids, a))
+    expect(!vxui_id_free(ids, a))
+    expect(vxui_id_alloc(ids) == 2)
+    vxui_ids_commit(ids)
+    let c = vxui_id_alloc(ids)
+    expect(c == (1 << 24) | 1)
+    expect(vxui_id_live(ids, c))
+    expect(!vxui_id_live(ids, a))
+    expect(vxui_ids_live_count(ids) == 2)
+}
+
+test "a frame request runs the frame handler once" {
+    var frames: [float] = []
+    vxui_set_frame_handler(fn(t: float) { frames.push(t) })
+    vxui_request_frame()
+    vxui_request_frame()
+    expect(vxui_frame_requested())
+    vxui_frame(0.25)
+    expect(!vxui_frame_requested())
+    expect(frames == [0.25])
+    let b = vxui_buffer_new()
+    vxui_destroy(b, 3)
+    vxui_commit(b)
+    expect(vxui_buffer_count(b) == 0)
+}
