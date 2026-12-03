@@ -221,6 +221,20 @@ internal var dirtyElements: [core.Element] = []
 /// Whether a frame has been requested since the last flush.
 internal var frameRequested = false
 
+/// Queues the nearest composed view at or above [element] to be rebuilt in
+/// the next frame, for a primitive whose native view must be compared with
+/// its view again.
+internal fn invalidate(element: core.Element) {
+    var e: core.Element? = element
+    while let x = e {
+        if !(x.view is core.Primitive) {
+            markDirty(x)
+            return
+        }
+        e = x.parent
+    }
+}
+
 /// Queues [element] to be rebuilt in the next frame, unless it is already
 /// queued or has left the tree.
 fn markDirty(element: core.Element) {
