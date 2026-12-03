@@ -6,6 +6,13 @@
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0F172A",
+    "theme": "dark"
+  },
+  "preview": true,
+  "pricing": "Free",
   "homepage": "https://ui.vexlang.org",
   "repository": {
     "type": "git",
@@ -15,6 +22,7 @@
   "bugs": {
     "url": "https://github.com/vex-language/vex-ui/issues"
   },
+  "qna": "https://github.com/vex-language/vex-ui/issues",
   "engines": {
     "vscode": "^1.91.0"
   },

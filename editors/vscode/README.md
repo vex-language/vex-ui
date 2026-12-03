@@ -1,6 +1,6 @@
 # Vex UI for Visual Studio Code
 
-Editor support for apps built with [Vex UI](https://github.com/vex-language/vex-ui), the UI framework for the Vex language. It adds what app projects need on top of the [Vex extension](https://marketplace.visualstudio.com/items?itemName=vex-language.vex), which keeps highlighting, the language server, formatting, tests and plain program runs.
+Editor support for apps built with [Vex UI](https://github.com/vex-language/vex-ui), the UI framework for the Vex language: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save. It adds what app projects need on top of the [Vex extension](https://marketplace.visualstudio.com/items?itemName=vex-language.vex), which keeps highlighting, the language server, formatting, tests and plain program runs.
 
 The extension is active only in app projects: a folder whose `package.toml` has an `[app]` table, or that has an `ios/` or `android/` folder.
 
