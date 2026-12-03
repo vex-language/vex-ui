@@ -531,9 +531,11 @@ test "another view's state in a State field is reported by both views" {
     }
     let taker = Taker(count: giver.count)
     let user = core.Element(view: taker, typeId: taker.runtimeType)
+    // Release builds record no owner at mount, so the first claim records it.
+    expect(giver.count.claim(root) == nil)
     expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
     expect(giver.count.claim(root) == nil)
-    expect(owns(root, giver.count) == os.isDebug)
+    expect(owns(root, giver.count))
 }
 
 /// The [buildingPath] seen by the latest [PathProbe] body.
