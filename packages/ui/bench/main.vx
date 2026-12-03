@@ -1,13 +1,12 @@
 // Benchmarks of the core: rebuild, diff and layout cost for lists of rows.
 //
-// The fixtures implement the package's sealed and internal interfaces, so
-// tools/bench.sh compiles this file into the package's root module, in a
-// copy of the package, and builds that copy as a program.
-import "src/core"
-import "src/layout" as lay
-import "src/reactive"
-import "src/render"
-import "testing" as headless
+// It lives in the package's bench folder, so its fixtures can implement the
+// package's sealed and internal interfaces. Run it with tools/bench.sh.
+import "../lib/src/core"
+import "../lib/src/layout" as lay
+import "../lib/src/reactive"
+import "../lib/src/render"
+import "package:ui/testing" as headless
 import "vex:os"
 import "vex:random"
 import "vex:time"
