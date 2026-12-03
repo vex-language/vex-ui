@@ -2,12 +2,12 @@
 import "package:ui"
 
 /// The first screen: a count and a button that adds one to it.
-pub struct Home: ui.View {
+pub struct Home: View {
     /// The number of taps so far.
-    count = ui.State(0)
+    count = State(0)
 
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("Count: {count.value}")
-        ui.Button("Add") { count.value += 1 }
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
     }
 }
