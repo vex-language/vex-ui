@@ -1,0 +1,300 @@
+import "vex:random"
+import "testing"
+
+/// A composed view that lists keyed rows of two labels each, with no native
+/// view per row.
+struct PairRows: View {
+    items: Binding<[string]>
+
+    fn body() -> View => TestLayout(Column()) {
+        TestText("header")
+        ForEach(items.value, id: fn(s) => s) { s in
+            TestLayout(Row()) {
+                TestText("{s}a")
+                TestText("{s}b")
+            }
+        }
+        TestText("footer")
+    }
+}
+
+/// Returns a headless backend attached to an app showing [root].
+fn attached(root: View, direction: LayoutDirection = .leftToRight) -> testing.HeadlessBackend {
+    app(root)
+    let h = testing.HeadlessBackend(direction: direction)
+    h.attach()
+    return h
+}
+
+/// Returns the text of each label under [n], in tree order.
+fn shown(n: testing.HeadlessNode) -> [string] {
+    var out: [string] = []
+    for c in n.children {
+        if let t = c.props["text"] {
+            out.push(t[1..t.len - 1])
+        }
+        out = [...out, ...shown(c)]
+    }
+    return out
+}
+
+/// Returns the id of the label showing [text] under [n], or 0.
+fn idOf(text: string, n: testing.HeadlessNode) -> int {
+    for c in n.children {
+        if c.props["text"] == "\"{text}\"" {
+            return c.id
+        }
+        let id = idOf(text, c)
+        if id != 0 {
+            return id
+        }
+    }
+    return 0
+}
+
+test "mount prints the tree" {
+    let h = attached(Reminder())
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "Buy milk" 16,63 64x20
+          label (TestText) "Due tomorrow" 16,91 96x20
+        """)
+    expect(h.frames == 1)
+    expect(h.lastFrame == [
+        "create 1 label",
+        "set 1 text \"Buy milk\"",
+        "create 2 label",
+        "set 2 text \"Due tomorrow\"",
+        "insert 1 0 0",
+        "insert 2 0 0",
+        "frame 1 16 63 64 20",
+        "frame 2 16 91 96 20",
+    ])
+}
+
+test "right-to-left frames are mirrored" {
+    let h = attached(Reminder(), direction: .rightToLeft)
+    expect(h.printout() == """
+        window 390x844 scale 1 rtl safe 47,0,34,0
+          label (TestText) "Buy milk" 310,63 64x20
+          label (TestText) "Due tomorrow" 278,91 96x20
+        """)
+}
+
+test "a new native subtree is built detached and inserted once" {
+    let h = attached(TestPanel {
+        TestLayout(Column()) {
+            TestText("a")
+            TestText("b")
+        }
+    })
+    expect(h.lastFrame.slice(0, 7) == [
+        "create 1 container",
+        "create 2 label",
+        "set 2 text \"a\"",
+        "create 3 label",
+        "set 3 text \"b\"",
+        "insert 2 1 0",
+        "insert 3 1 0",
+    ])
+    expect(h.lastFrame[7] == "insert 1 0 0")
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          container (TestPanel) 191,409 8x40
+            label (TestText) "a" 0,0 8x20
+            label (TestText) "b" 0,20 8x20
+        """)
+}
+
+test "a state write gives one frame with only the changed records" {
+    let count = State(0)
+    let h = attached(Tally(count: count))
+    let label = idOf("Count: 0", h.window)
+    expect(h.requests == 0)
+    count.value = 1
+    expect(h.requests == 1)
+    expect(h.pump())
+    expect(h.frames == 2)
+    expect(h.lastFrame == ["set {label} text \"Count: 1\""])
+    expect(!h.pump(), "nothing is left for another frame")
+}
+
+test "several writes in one event give one frame" {
+    let count = State(0)
+    let h = attached(Tally(count: count))
+    let label = idOf("Count: 0", h.window)
+    count.value = 1
+    count.value = 2
+    count.update { _ in }
+    count.value = 3
+    expect(h.requests == 1)
+    expect(h.pump())
+    expect(!h.pump())
+    expect(h.frames == 2)
+    expect(h.lastFrame == ["set {label} text \"Count: 3\""])
+}
+
+test "a write that changes nothing visible sends no buffer" {
+    let count = State(0)
+    let h = attached(Tally(count: count))
+    count.value = 0
+    expect(h.pump())
+    expect(h.frames == 1)
+}
+
+test "frames appear in the printout and change with the layout" {
+    let count = State(9)
+    let h = attached(Tally(count: count))
+    let label = idOf("Count: 9", h.window)
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "Tally" 163,405 40x20
+          label (TestText) "Count: 9" 163,433 64x20
+        """)
+    count.value = 10
+    h.pump()
+    expect(h.lastFrame == [
+        "set {label} text \"Count: 10\"",
+        "frame {idOf("Tally", h.window)} 159 405 40 20",
+        "frame {label} 159 433 72 20",
+    ])
+    expect(h.printout().contains("\"Count: 10\" 159,433 72x20"))
+}
+
+test "a write during the flush shows in the next frame" {
+    let source = State(1)
+    let copy = State(0)
+    let h = attached(TestLayout(Column()) {
+        Show(value: copy)
+        Echo(source: source, copy: copy)
+    })
+    expect(shown(h.window) == ["copy 0", "1"], "the copy lands in the next frame")
+    expect(h.requests == 1)
+    expect(h.pump())
+    expect(shown(h.window) == ["copy 1", "1"])
+    source.value = 2
+    expect(h.pump())
+    expect(shown(h.window) == ["copy 1", "2"])
+    expect(h.pump())
+    expect(shown(h.window) == ["copy 2", "2"])
+    expect(!h.pump())
+}
+
+test "keyed reorders print in the right order with stable ids" {
+    let items = State(["a", "b", "c", "d"])
+    let h = attached(FlatRows(items: items))
+    var ids: [string: int] = [:]
+    for s in ["a", "b", "c", "d"] {
+        ids[s] = idOf(s, h.window)
+    }
+    items.value = ["d", "c", "b", "a"]
+    h.pump()
+    expect(shown(h.window) == ["d", "c", "b", "a"])
+    for s in ["a", "b", "c", "d"] {
+        expect(idOf(s, h.window) == ids[s] ?? -1, "{s} keeps its id")
+    }
+    let moves = ofOp(h.lastFrame, op: "move")
+    expect(moves.len == 3, "the fewest moves")
+    expect(ofOp(h.lastFrame, op: "create").isEmpty)
+    expect(ofOp(h.lastFrame, op: "destroy").isEmpty)
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "d" 191,389 8x20
+          label (TestText) "c" 191,409 8x20
+          label (TestText) "b" 191,429 8x20
+          label (TestText) "a" 191,449 8x20
+        """)
+}
+
+test "keyed rows under layout-only nodes keep their place among siblings" {
+    let items = State(["a", "b", "c"])
+    let h = attached(PanelRows(items: items))
+    let panel = h.window.children[0]
+    expect(shown(h.window) == ["header", "a", "b", "c", "footer"])
+    expect(panel.children.len == 5, "the columns add no native views")
+    let b = idOf("b", h.window)
+    items.value = ["c", "x", "b"]
+    h.pump()
+    expect(shown(h.window) == ["header", "c", "x", "b", "footer"])
+    expect(idOf("b", h.window) == b)
+    items.value = []
+    h.pump()
+    expect(shown(h.window) == ["header", "footer"])
+    items.value = ["y", "z"]
+    h.pump()
+    expect(shown(h.window) == ["header", "y", "z", "footer"])
+}
+
+test "random keyed changes match the expected native order" {
+    let rng = random.Random(seed: 7)
+    let items = State<[string]>([])
+    let h = attached(PanelRows(items: items))
+    for _ in 0..200 {
+        var next: [string] = []
+        for i in 0..8 {
+            if rng.nextBool() {
+                next.push("{i}")
+            }
+        }
+        rng.shuffle(next)
+        items.value = next
+        h.pump()
+        expect(shown(h.window) == ["header", ...next, "footer"])
+    }
+}
+
+test "random keyed changes move every native view of a row" {
+    let rng = random.Random(seed: 11)
+    let items = State<[string]>([])
+    let h = attached(PairRows(items: items))
+    for _ in 0..200 {
+        var next: [string] = []
+        for i in 0..6 {
+            if rng.nextBool() {
+                next.push("{i}")
+            }
+        }
+        rng.shuffle(next)
+        items.value = next
+        h.pump()
+        var expected = ["header"]
+        for k in next {
+            expected = [...expected, "{k}a", "{k}b"]
+        }
+        expected.push("footer")
+        expect(shown(h.window) == expected)
+    }
+}
+
+test "removal destroys the top-most native views" {
+    let flag = State(true)
+    let h = attached(Extras(shown: flag))
+    expect(shown(h.window) == ["top", "a", "b", "inside", "bottom"])
+    let a = idOf("a", h.window)
+    let inside = idOf("inside", h.window)
+    let panel = h.window.children[3].id
+    flag.value = false
+    h.pump()
+    expect(shown(h.window) == ["top", "bottom"])
+    let destroys = ofOp(h.lastFrame, op: "destroy")
+    expect(destroys.len == 3, "two labels from the row and the panel, not its label")
+    expect(destroys.contains("destroy {panel}"))
+    expect(!destroys.contains("destroy {inside}"))
+    expect(h.node(a) == nil)
+    expect(h.node(inside) == nil)
+    expect(viewTypeName(a) == nil)
+    flag.value = true
+    h.pump()
+    expect(shown(h.window) == ["top", "a", "b", "inside", "bottom"])
+    expect(idOf("a", h.window) != a, "a new view gets a new id")
+    expect(idOf("a", h.window) & 0xffffff == a & 0xffffff, "its index is reused with a new generation")
+}
+
+test "shutdown unmounts the tree and releases the backend" {
+    let count = State(0)
+    let h = attached(Tally(count: count))
+    h.shutdown()
+    expect(viewTypeName(1) == nil)
+    count.value = 1
+    expect(!h.pump())
+}
