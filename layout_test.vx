@@ -1,0 +1,266 @@
+import "vex:math"
+import "vex:time"
+
+/// A test leaf that is [width] wide at most, [minWidth] at least, and [height] tall, with an optional baseline.
+struct ProbeLayout: Layout {
+    minWidth: float
+    width: float
+    height: float
+    baseline: float? = nil
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        var w = width
+        if let p = proposal.width { w = math.max(minWidth, math.min(p, width)) }
+        return Measured(size: Size(width: w, height: height), firstBaseline: baseline, lastBaseline: baseline)
+    }
+
+    fn place(size: Size, children: [LayoutChild]) {}
+}
+
+/// A test leaf that takes every length offered, and [ideal] when offered none.
+struct GreedyLayout: Layout {
+    ideal: float = 0
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? ideal, height: proposal.height ?? ideal))
+
+    fn place(size: Size, children: [LayoutChild]) {}
+}
+
+/// Returns a leaf of fixed [width] and [height].
+fn box(width: float, height: float, native: bool = true) -> LayoutNode =>
+    LayoutNode(layout: ProbeLayout(minWidth: width, width: width, height: height), hasNativeView: native)
+
+/// Returns a leaf that shrinks from [ideal] down to [min] wide.
+fn shrinkable(min: float, ideal: float, height: float = 10) -> LayoutNode =>
+    LayoutNode(layout: ProbeLayout(minWidth: min, width: ideal, height: height), hasNativeView: true)
+
+/// Returns an engine for [root] in a window [width] by [height], after its first pass.
+fn laidOut(root: LayoutNode, width: float = 390, height: float = 844, scale: float = 1, direction: LayoutDirection = .leftToRight) -> LayoutEngine {
+    let engine = LayoutEngine(root: root, size: Size(width: width, height: height), scale: scale, direction: direction)
+    engine.layout()
+    return engine
+}
+
+test "a proposal asks for the ideal, the minimum or a fit" {
+    let node = shrinkable(min: 20, ideal: 100)
+    expect(node.measure(Proposal()).size.width == 100.0)
+    expect(node.measure(Proposal(width: 0)).size.width == 20.0)
+    expect(node.measure(Proposal(width: 50)).size.width == 50.0)
+    expect(node.measure(Proposal(width: 500)).size.width == 100.0)
+    expect(node.measure(Proposal(width: 5)).size.width == 20.0, "answers its minimum and overflows")
+}
+
+test "a repeated proposal is answered from the cache" {
+    let node = shrinkable(min: 20, ideal: 100)
+    node.measure(Proposal(width: 50))
+    node.measure(Proposal(width: 50))
+    expect(node.measureCount == 1)
+    node.measure(Proposal())
+    node.measure(Proposal(width: 0))
+    node.measure(Proposal(width: 60))
+    node.measure(Proposal())
+    expect(node.measureCount == 4, "four answers fit in the cache")
+    node.measure(Proposal(width: 70))
+    node.measure(Proposal(width: 50))
+    expect(node.measureCount == 6, "a fifth answer pushes out the oldest")
+}
+
+test "a second pass with nothing dirty measures nothing" {
+    let leaf = box(40, height: 20)
+    let column = LayoutNode(layout: Column(spacing: 4)) {
+        leaf
+        box(60, height: 20)
+    }
+    let root = LayoutNode(layout: Stack()) { column }
+    let engine = laidOut(root)
+    let measures = column.measureCount + leaf.measureCount
+    let places = leaf.placeCount
+    expect(engine.layout().len == 0)
+    expect(column.measureCount + leaf.measureCount == measures)
+    expect(leaf.placeCount == places)
+}
+
+test "frames are relative to the nearest native ancestor" {
+    let inner = box(20, height: 10)
+    let card = LayoutNode(layout: Stack(alignment: .topLeading), hasNativeView: true) {
+        inner
+    }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+        LayoutNode(layout: Column(alignment: .leading)) {
+            box(100, height: 30)
+            card
+        }
+    }
+    let engine = laidOut(root)
+    expect(card.windowFrame == Rect.make(x: 0, y: 30, width: 20, height: 10))
+    expect(inner.windowFrame == Rect.make(x: 0, y: 30, width: 20, height: 10))
+    expect(inner.hostFrame == Rect.make(x: 0, y: 0, width: 20, height: 10))
+    expect(card.hostFrame == Rect.make(x: 0, y: 30, width: 20, height: 10))
+    expect(engine.root.hostFrame.size == Size(width: 390, height: 844))
+}
+
+test "the first pass reports every native frame" {
+    let a = box(10, height: 10)
+    let b = box(10, height: 10)
+    let hidden = box(10, height: 10, native: false)
+    let root = LayoutNode(layout: Row()) {
+        a
+        b
+        hidden
+    }
+    let engine = LayoutEngine(root: root, size: Size(width: 100, height: 100))
+    let changed = engine.layout()
+    expect(changed.len == 2)
+}
+
+test "edges are rounded to the pixel grid at 2x and 3x" {
+    for scale in [2.0, 3.0] {
+        let a = box(10.4, height: 10.3)
+        let b = box(10.4, height: 10.3)
+        let c = box(10.4, height: 10.3)
+        let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+            LayoutNode(layout: Row(alignment: .top)) {
+                a
+                b
+                c
+            }
+        }
+        laidOut(root, scale: scale)
+        for node in [a, b, c] {
+            let f = node.windowFrame
+            for edge in [f.origin.x, f.origin.y, f.origin.x + f.size.width, f.origin.y + f.size.height] {
+                let pixels = edge * scale
+                expect(math.absf(pixels - math.round(pixels)) < 0.000001, "{edge} at {scale}x")
+            }
+        }
+        expect(a.windowFrame.origin.x + a.windowFrame.size.width == b.windowFrame.origin.x, "no gap or overlap")
+        expect(b.windowFrame.origin.x + b.windowFrame.size.width == c.windowFrame.origin.x, "no gap or overlap")
+        let right = c.windowFrame.origin.x + c.windowFrame.size.width
+        expect(right == math.floor(31.2 * scale + 0.5) / scale)
+    }
+}
+
+test "marking a node dirty measures it and its ancestors again" {
+    let leaf = box(40, height: 20)
+    let sibling = box(60, height: 20)
+    let column = LayoutNode(layout: Column(alignment: .leading)) {
+        leaf
+        sibling
+    }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let engine = laidOut(root)
+    let columnMeasures = column.measureCount
+    let siblingMeasures = sibling.measureCount
+    let siblingPlaces = sibling.placeCount
+    leaf.update(ProbeLayout(minWidth: 40, width: 40, height: 30))
+    let changed = engine.layout()
+    expect(column.measureCount > columnMeasures)
+    expect(sibling.measureCount == siblingMeasures, "a clean sibling answers from its cache")
+    expect(leaf.windowFrame == Rect.make(x: 0, y: 0, width: 40, height: 30))
+    expect(sibling.windowFrame == Rect.make(x: 0, y: 30, width: 60, height: 20))
+    expect(sibling.placeCount == siblingPlaces + 1, "the sibling moved")
+    expect(changed.len == 2)
+}
+
+test "dirty marks stop at a layout boundary" {
+    let leaf = box(40, height: 20)
+    let boundary = LayoutNode(layout: Stack(), isFixed: true) { leaf }
+    let column = LayoutNode(layout: Column()) {
+        boundary
+        box(60, height: 20)
+    }
+    let root = LayoutNode(layout: Stack()) { column }
+    let engine = laidOut(root)
+    let columnMeasures = column.measureCount
+    let boundaryMeasures = boundary.measureCount
+    let leafMeasures = leaf.measureCount
+    leaf.markDirty()
+    expect(!column.stale && !column.needsPlace, "the mark stops below the column")
+    expect(boundary.needsPlace && !boundary.stale)
+    engine.layout()
+    expect(column.measureCount == columnMeasures)
+    expect(boundary.measureCount == boundaryMeasures)
+    expect(leaf.measureCount == leafMeasures + 1, "measured again after the mark")
+}
+
+test "replacing children lays them out" {
+    let column = LayoutNode(layout: Column(alignment: .leading))
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let engine = laidOut(root)
+    let added = box(30, height: 15)
+    column.replaceChildren([box(10, height: 5), added])
+    let changed = engine.layout()
+    expect(changed.len == 2)
+    expect(added.windowFrame == Rect.make(x: 0, y: 5, width: 30, height: 15))
+    expect(added.parent != nil)
+}
+
+test "a window resize lays out again" {
+    let leaf = box(40, height: 20)
+    let root = LayoutNode(layout: Stack()) { leaf }
+    let engine = laidOut(root, width: 100, height: 100)
+    expect(leaf.windowFrame.origin == Point(x: 30, y: 40))
+    engine.size = Size(width: 200, height: 100)
+    let changed = engine.layout()
+    expect(changed.len == 1)
+    expect(leaf.windowFrame.origin == Point(x: 80, y: 40))
+}
+
+test "a custom layout gets right-to-left for free" {
+    let a = box(30, height: 10)
+    let b = box(50, height: 10)
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+        LayoutNode(layout: DiagonalLayout()) {
+            a
+            b
+        }
+    }
+    laidOut(root, width: 200, height: 100, direction: .rightToLeft)
+    expect(a.windowFrame == Rect.make(x: 170, y: 0, width: 30, height: 10))
+    expect(b.windowFrame == Rect.make(x: 120, y: 10, width: 50, height: 10))
+}
+
+/// A custom test layout that places each child below and trailing of the one before.
+struct DiagonalLayout: Layout {
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        var w = 0.0
+        var h = 0.0
+        for c in children {
+            let s = c.measure(Proposal()).size
+            w += s.width
+            h += s.height
+        }
+        return Measured(size: Size(width: w, height: h))
+    }
+
+    fn place(size: Size, children: [LayoutChild]) {
+        var x = 0.0
+        var y = 0.0
+        for c in children {
+            let s = c.measure(Proposal()).size
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+            x += s.width
+            y += s.height
+        }
+    }
+}
+
+test "a thousand rows lay out and relayout quickly" {
+    var rows: [LayoutNode] = []
+    for i in 0..1000 { rows.push(box(float(i % 300), height: 20)) }
+    let column = LayoutNode(layout: Column(spacing: 2, alignment: .leading))
+    column.replaceChildren(rows)
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) { column }
+    let engine = LayoutEngine(root: root, size: Size(width: 390, height: 844))
+    let first = time.nanos()
+    expect(engine.layout().len == 1000)
+    let firstMs = float(time.nanos() - first) / 1000000.0
+    for r in rows { r.markDirty() }
+    let start = time.nanos()
+    engine.layout()
+    let relayoutMs = float(time.nanos() - start) / 1000000.0
+    expect(rows[999].windowFrame.origin.y == 999.0 * 22.0)
+    expect(relayoutMs < 1000.0)
+    println("1,000 views: first layout {firstMs:.3} ms, relayout of all dirty {relayoutMs:.3} ms")
+}

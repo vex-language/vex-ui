@@ -137,6 +137,7 @@ pub struct LayoutNode: LayoutChild {
     /// The grow factor read by an enclosing row or column.
     pub get grow -> float {
         if let g = ownGrow { return g }
+        if layout is Spacer { return 1.0 }
         if isModifier && children.len == 1 { return children[0].grow }
         return 0.0
     }
@@ -261,10 +262,22 @@ pub struct LayoutNode: LayoutChild {
         layout.place(newSize, handles)
     }
 
-    /// Links the children to this node.
+    /// Links the children to this node and tells spacers below it which axis they stretch along.
     fn attach() {
         for c in children { c.parent = self }
         handles = children
+        let axis: Axis? = if layout is Row {
+            .horizontal
+        } else if layout is Column {
+            .vertical
+        } else {
+            nil
+        }
+        for c in children {
+            var node = c
+            while node.isModifier && node.children.len == 1 { node = node.children[0] }
+            if let s = node.layout as? Spacer { s.axis = axis }
+        }
     }
 
     /// Returns the number of ancestors above this node.
