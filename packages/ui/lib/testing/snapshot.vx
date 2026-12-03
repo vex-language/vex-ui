@@ -1,0 +1,142 @@
+import "vex:fs"
+import "vex:testing" as run
+
+extension ViewTester {
+    /// Compares the printed tree, with frames, with the snapshot stored for
+    /// the running test, and stops the test, showing where they differ,
+    /// when they don't match.
+    ///
+    /// Snapshots are kept beside the test file, in a file of the same name
+    /// ending in `.snap` (`counter_test.snap` for `counter_test.vx`), one
+    /// section per snapshot under a `=== ` line naming the test, followed by
+    /// [name] for a test that takes several. `vex test --update-snapshots`
+    /// writes the snapshots of the tests it runs; until then a snapshot
+    /// missing from the file fails.
+    pub fn expectSnapshot(name: string? = nil) {
+        let key = snapshotKey(run.testName, name: name)
+        let path = snapshotPath(run.testFile)
+        let actual = printout()
+        var text = ""
+        if fs.exists(path) {
+            text = (try? fs.read(path)) ?? ""
+        }
+        let file = SnapshotFile.parse(text)
+        if run.updateSnapshots {
+            if file.get(key) != actual {
+                file.put(key, actual)
+                try fs.write(path, file.text()) catch e {
+                    panic("expectSnapshot: can't write {path}: {e.message}")
+                }
+            }
+            return
+        }
+        guard let expected = file.get(key) else {
+            panic("expectSnapshot: no snapshot \"{key}\" in {path}; run vex test --update-snapshots to write it\nThe tree is:\n{actual}")
+        }
+        if let message = snapshotDiff(key, path: path, expected: expected, actual: actual) {
+            panic(message)
+        }
+    }
+}
+
+/// The snapshots of one test file, in the order they are stored.
+struct SnapshotFile {
+    /// The snapshots' keys, in order.
+    keys: [string] = []
+    /// The printed tree of each snapshot, by key.
+    trees: [string: string] = [:]
+
+    /// Returns the snapshots stored in [text].
+    static fn parse(text: string) -> SnapshotFile {
+        let file = SnapshotFile()
+        var key: string? = nil
+        var lines: [string] = []
+        for line in text.lines() {
+            if line.startsWith(marker) {
+                if let k = key {
+                    file.put(k, trimmed(lines))
+                }
+                key = line.substring(marker.len, line.len)
+                lines = []
+            } else if key != nil {
+                lines.push(line)
+            }
+        }
+        if let k = key {
+            file.put(k, trimmed(lines))
+        }
+        return file
+    }
+
+    /// Returns the snapshot stored under [key], or nil.
+    fn get(key: string) -> string? => trees[key]
+
+    /// Stores [tree] under [key], in place of the one there or last.
+    fn put(key: string, tree: string) {
+        if trees[key] == nil {
+            keys.push(key)
+        }
+        trees[key] = tree
+    }
+
+    /// Returns the snapshots as the file stores them: each under its marker
+    /// line, followed by a blank line.
+    fn text() -> string {
+        var out = ""
+        for k in keys {
+            out += "{marker}{k}\n{trees[k] ?? ""}\n\n"
+        }
+        return out
+    }
+}
+
+/// The start of the line that names a snapshot.
+const marker = "=== "
+
+/// Returns [lines] joined, without the blank lines at their end.
+fn trimmed(lines: [string]) -> string {
+    var n = lines.len
+    while n > 0 && lines[n - 1].trim().isEmpty {
+        n -= 1
+    }
+    return lines[0..n].join("\n")
+}
+
+/// Returns the key of a snapshot of the test [test], named [name] when it
+/// is one of several.
+fn snapshotKey(test: string, name: string?) -> string {
+    if let name {
+        return "{test}: {name}"
+    }
+    return test
+}
+
+/// Returns the path of the snapshot file of the test file [testFile]: the
+/// same path with `.snap` in place of `.vx`.
+fn snapshotPath(testFile: string) -> string {
+    if testFile.endsWith(".vx") {
+        return testFile.substring(0, testFile.len - 3) + ".snap"
+    }
+    return testFile + ".snap"
+}
+
+/// Returns a message showing where [actual] differs from [expected], the
+/// snapshot [key] of [path], or nil when they match.
+fn snapshotDiff(key: string, path: string, expected: string, actual: string) -> string? {
+    if expected == actual {
+        return nil
+    }
+    let want = expected.lines()
+    let got = actual.lines()
+    var i = 0
+    while i < want.len && i < got.len && want[i] == got[i] {
+        i += 1
+    }
+    var lines = ["expectSnapshot: the tree differs from snapshot \"{key}\" in {path} at line {i + 1}:"]
+    lines.push("  expected: {if i < want.len { want[i] } else { "(end)" }}")
+    lines.push("  actual:   {if i < got.len { got[i] } else { "(end)" }}")
+    lines.push("The tree is:")
+    lines.push(actual)
+    lines.push("Run vex test --update-snapshots to accept it.")
+    return lines.join("\n")
+}
