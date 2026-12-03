@@ -268,7 +268,7 @@ Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker i
 
 - [ ] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex`, help, version, the embedded Vex SDK (M)
 - [ ] **U-1002** `vex` command for new apps: app, package and native package templates with the iOS and Android host projects (M)
-- [ ] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
+- [x] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
 - [ ] **U-1004** `vex run` for apps: debug build, install, launch and logs on any device (L)
 - [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart (XL)
 - [ ] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
