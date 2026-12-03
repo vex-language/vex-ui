@@ -186,6 +186,94 @@ void vxui_set_event(vxui_buffer *b, uint32_t id, uint16_t kind, bool on);
 // Appends a record interning [name] as [number].
 void vxui_intern(vxui_buffer *b, uint32_t number, const char *name);
 
+// A record read by the decoder, its payload decoded in place.
+typedef struct {
+    uint16_t op;
+    uint8_t value;
+    uint8_t flags;
+    uint32_t size;
+    uint32_t id;
+    uint32_t arg;
+    union {
+        int64_t i;
+        double f;
+        bool b;
+        uint32_t e;
+        uint32_t anchor;
+        vxui_color color;
+        vxui_rect rect;
+        struct {
+            const char *data; // NUL-terminated, inside the buffer
+            uint32_t len;
+        } str;
+        struct {
+            const uint8_t *data; // inside the buffer
+            uint32_t len;
+        } bytes;
+    } as;
+} vxui_decoded;
+
+// Decoder results.
+typedef enum {
+    VXUI_DECODE_ERROR = -1,  // the buffer is malformed; see the decoder's error
+    VXUI_DECODE_END = 0,     // every record was read
+    VXUI_DECODE_RECORD = 1,  // a record was read
+    VXUI_DECODE_UNKNOWN = 2, // a record of an op or value kind this build doesn't know, skipped by its size
+} vxui_decode_status;
+
+// A reader over one patch buffer that checks every record it returns.
+typedef struct {
+    const uint8_t *buf;
+    size_t len;
+    size_t pos;
+    uint32_t abi;
+    uint32_t count;
+    uint32_t seen;
+    const char *error;
+} vxui_decoder;
+
+// Starts [d] on the [len] bytes at [buf]; false, with the reason in [d]'s
+// error, when the buffer header is malformed or of another major version.
+bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len);
+// Reads the next record of [d] into [r]. After an error every later call
+// returns the error again.
+vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r);
+
+// A heap-allocated decoder for callers that can't hold a vxui_decoder, such as Vex.
+typedef struct vxui_reader vxui_reader;
+
+// Returns a reader over the [len] bytes at [buf], which must outlive it; a
+// malformed header makes its first read an error.
+vxui_reader *vxui_reader_new(const uint8_t *buf, int64_t len);
+// Frees [r].
+void vxui_reader_free(vxui_reader *r);
+// Reads the next record; returns a vxui_decode_status.
+int32_t vxui_reader_next(vxui_reader *r);
+// Returns the header of the record read last.
+vxui_record vxui_reader_record(const vxui_reader *r);
+// Returns the integer payload of the record read last.
+int64_t vxui_reader_int(const vxui_reader *r);
+// Returns the float payload of the record read last.
+double vxui_reader_float(const vxui_reader *r);
+// Returns the boolean payload of the record read last.
+bool vxui_reader_bool(const vxui_reader *r);
+// Returns the enum case payload of the record read last.
+uint32_t vxui_reader_enum(const vxui_reader *r);
+// Returns the anchor of the insert or move read last.
+uint32_t vxui_reader_anchor(const vxui_reader *r);
+// Returns the colour payload of the record read last.
+vxui_color vxui_reader_color(const vxui_reader *r);
+// Returns the frame of the frame record read last.
+vxui_rect vxui_reader_rect(const vxui_reader *r);
+// Returns the NUL-terminated string payload of the record read last, or "".
+const char *vxui_reader_string(const vxui_reader *r);
+// Returns the bytes payload of the record read last, or NULL.
+const uint8_t *vxui_reader_bytes(const vxui_reader *r);
+// Returns the byte count of the string or bytes payload read last.
+int64_t vxui_reader_length(const vxui_reader *r);
+// Returns why the last read failed, or "" when it didn't.
+const char *vxui_reader_error(const vxui_reader *r);
+
 #ifdef __cplusplus
 }
 #endif
