@@ -6,8 +6,6 @@ test "a frame fixes the given axes and aligns its child" {
     expect(leaf.windowFrame.origin == Point(x: 60, y: 0))
     let both = box(40, height: 20).frame(width: 100, height: 50)
     expect(both.measure(Proposal(width: 10, height: 10)).size == Size(width: 100, height: 50))
-    expect(both.isBoundary)
-    expect(!framed.isBoundary)
 }
 
 test "a frame proposes its fixed length to its child" {
@@ -153,7 +151,7 @@ test "a dirty mark under a fixed frame stops at the frame" {
     expect(leaf.hostFrame == Rect.make(x: 10, y: 10, width: 30, height: 30))
 }
 
-test "a frame updated to fix fewer axes stops being a boundary" {
+test "a frame updated to fix fewer axes stops holding marks back" {
     let leaf = box(10, height: 10)
     let framed = leaf.frame(width: 50, height: 50)
     let column = LayoutNode(layout: Column(children: [])) {
@@ -161,17 +159,15 @@ test "a frame updated to fix fewer axes stops being a boundary" {
         box(20, height: 20)
     }
     let engine = laidOut(topLeading(column))
-    expect(framed.isBoundary)
     framed.update(FrameLayout(width: 50))
-    expect(!framed.isBoundary)
     engine.layout()
     let measures = column.measureCount
     leaf.update(ProbeLayout(minWidth: 10, width: 10, height: 30))
     engine.layout()
     expect(column.measureCount > measures, "the mark reaches the column")
     expect(column.windowFrame.size.height == 50.0)
+    // Fixed on both axes again.
     framed.update(FrameLayout(width: 50, height: 40))
-    expect(framed.isBoundary, "fixed on both axes again")
     engine.layout()
     let again = column.measureCount
     leaf.update(ProbeLayout(minWidth: 10, width: 10, height: 20))

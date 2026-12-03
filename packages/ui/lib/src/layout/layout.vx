@@ -124,8 +124,6 @@ internal struct LayoutNode: LayoutChild {
     ownPriority: int? = nil
     /// Whether this node is a single-child modifier, which passes on its child's grow and priority; set from [layout].
     isModifier = false
-    /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree; set from [layout].
-    isFixed = false
     /// The parent node, or `nil` for the root.
     internal private(set) parent: LayoutNode? = nil
     /// The engine, set on the root.
@@ -138,8 +136,12 @@ internal struct LayoutNode: LayoutChild {
     cachedAnswers: [Measured] = []
     /// The cache slot replaced next once the cache is full.
     nextSlot = 0
+    /// Whether the cache has dropped an answer since it was emptied, so that it no longer holds every proposal asked.
+    evicted = false
     /// Whether the cached answers are out of date.
     stale = false
+    /// Whether this node waits in its engine's list of dirty nodes.
+    queued = false
     /// Whether this node must place its children again.
     needsPlace = true
     /// Whether this node has been placed at least once.
@@ -185,11 +187,6 @@ internal struct LayoutNode: LayoutChild {
         return 0
     }
 
-    /// Whether this node's size can't depend on its subtree, so that dirty marks stop here.
-    get isBoundary -> bool {
-        return parent == nil || isFixed
-    }
-
     /// Makes the next pass send this node's frame even when it is unchanged, for a native view made again.
     internal fn resendFrame() {
         hostFrame = Rect.make(x: -1, y: -1, width: -1, height: -1)
@@ -205,8 +202,6 @@ internal struct LayoutNode: LayoutChild {
     }
 
     /// Replaces this node's layout with [newLayout] and marks this node dirty.
-    ///
-    /// Whether the node is fixed on both axes is checked again, since dirty marks from below stop at a fixed node.
     internal fn update(newLayout: NodeLayout) {
         layout = newLayout
         configure()
@@ -214,10 +209,9 @@ internal struct LayoutNode: LayoutChild {
         markDirty()
     }
 
-    /// Sets what a modifier layout says about this node: whether it is one, its grow factor, priority and direction, and whether it is fixed.
+    /// Sets what a modifier layout says about this node: whether it is one, its grow factor, priority and direction.
     fn configure() {
         isModifier = layout is ModifierLayout
-        isFixed = false
         ownGrow = nil
         ownPriority = nil
         direction = nil
@@ -227,25 +221,20 @@ internal struct LayoutNode: LayoutChild {
             ownPriority = p.priority
         } else if let d = layout as? DirectionLayout {
             direction = d.direction
-        } else if let f = layout as? FrameLayout {
-            isFixed = f.width != nil && f.height != nil
         }
     }
 
-    /// Marks this node's answers out of date, and its ancestors' up to the nearest layout boundary, which is laid out again on the next pass.
+    /// Marks this node's answers out of date for the next pass, which measures it again and its ancestors while their answers change.
     internal fn markDirty() {
         stale = true
         needsPlace = true
-        var top = self
-        while let p = top.parent {
-            p.needsPlace = true
-            top = p
-            if p.isBoundary { break }
-            p.stale = true
-        }
-        var root = top
+        if queued { return }
+        var root = self
         while let p = root.parent { root = p }
-        root.engine?.schedule(top)
+        if let e = root.engine {
+            queued = true
+            e.dirty.push(self)
+        }
     }
 
     /// Returns this node's answer to [proposal], from the cache when it was asked before.
@@ -256,6 +245,7 @@ internal struct LayoutNode: LayoutChild {
             cachedProposals.clear()
             cachedAnswers.clear()
             nextSlot = 0
+            evicted = false
             stale = false
         }
         for i, p in cachedProposals {
@@ -268,6 +258,7 @@ internal struct LayoutNode: LayoutChild {
             cachedProposals.push(proposal)
             cachedAnswers.push(answer)
         } else {
+            evicted = true
             cachedProposals[nextSlot] = proposal
             cachedAnswers[nextSlot] = answer
             nextSlot = (nextSlot + 1) % cacheSize
@@ -291,7 +282,7 @@ internal struct LayoutNode: LayoutChild {
         apply(Point(x: 0, y: 0), newSize: size, dir: self.direction ?? direction, newScale: scale, newHost: nil, newEngine: engine)
     }
 
-    /// Places this node again where it was, for a dirty layout boundary.
+    /// Places this node again where it was, for a dirty node whose answers stayed the same.
     fn placeAgain() {
         if !placed || !needsPlace { return }
         apply(windowOrigin, newSize: size, dir: resolvedDirection, newScale: scale, newHost: host, newEngine: engine)
@@ -362,6 +353,8 @@ internal struct LayoutNode: LayoutChild {
 }
 
 /// Runs layout passes over a tree of [LayoutNode]s for one window.
+///
+/// A pass measures again only the nodes marked dirty, and each one's ancestors while their answers to the proposals they were last asked change. The first node whose answers stay the same is placed again where it was, so its siblings and ancestors keep their frames; a change that reaches the window places the tree again from the top, where clean nodes answer from their caches and unchanged frames stop the descent.
 internal struct LayoutEngine {
     /// The window's node, placed at the origin with the window's size.
     internal root: LayoutNode
@@ -371,30 +364,72 @@ internal struct LayoutEngine {
     internal scale: float = 1
     /// The window's layout direction.
     internal direction: LayoutDirection = .leftToRight
-    /// The dirty layout boundaries waiting for the next pass.
-    boundaries: [LayoutNode] = []
+    /// The nodes marked dirty since the last pass.
+    dirty: [LayoutNode] = []
+    /// The dirty nodes whose answers stayed the same, placed again where they were.
+    settled: [LayoutNode] = []
     /// The nodes with native views whose frames changed in the current pass.
     changed: [LayoutNode] = []
+    /// The proposals a node answered before [settles] measures it again.
+    oldProposals: [Proposal] = []
+    /// The answers to [oldProposals].
+    oldAnswers: [Measured] = []
 
     init {
         root.engine = self
         root.hasNativeView = true
     }
 
-    /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed.
+    /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed, in a list the next pass reuses.
     internal fn layout() -> [LayoutNode] {
-        changed = []
+        changed.clear()
+        for node in dirty { resolve(node) }
+        dirty.clear()
         root.placeRoot(size, direction: direction, scale: scale, engine: self)
-        if boundaries.len > 1 {
-            boundaries.sort(by: fn(a, b) => a.depth() < b.depth())
+        if settled.len > 1 {
+            settled.sort(by: fn(a, b) => a.depth() < b.depth())
         }
-        for b in boundaries { b.placeAgain() }
-        boundaries.clear()
+        for node in settled { node.placeAgain() }
+        settled.clear()
         return changed
     }
 
-    /// Queues [node], a dirty layout boundary, for the next pass.
-    fn schedule(node: LayoutNode) {
-        if node.parent != nil { boundaries.push(node) }
+    /// Measures [node], marked dirty, again, and then each ancestor whose child's answers changed, until one answers as before; that one is placed again where it was.
+    ///
+    /// A node already measured again in this pass, below an ancestor this pass measured, needs nothing more: its ancestor's answers include its own, and the ancestors between them will place it.
+    fn resolve(node: LayoutNode) {
+        node.queued = false
+        var n = node
+        while n.stale {
+            guard let p = n.parent else {
+                return
+            }
+            if settles(n) {
+                settled.push(n)
+                return
+            }
+            p.stale = true
+            p.needsPlace = true
+            n = p
+        }
+    }
+
+    /// Returns whether [node], marked dirty, gives the same answers as before to every proposal it was asked since its cache was last emptied, measuring it again for them.
+    fn settles(node: LayoutNode) -> bool {
+        if node.evicted || node.cachedProposals.isEmpty {
+            return false
+        }
+        oldProposals.clear()
+        oldAnswers.clear()
+        for i, p in node.cachedProposals {
+            oldProposals.push(p)
+            oldAnswers.push(node.cachedAnswers[i])
+        }
+        for i, p in oldProposals {
+            if node.measure(p) != oldAnswers[i] {
+                return false
+            }
+        }
+        return true
     }
 }
