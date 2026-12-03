@@ -8,6 +8,19 @@ struct Padded: ui.View {
     fn body() -> ui.View => support.TestText("x").padding(amount.value).fill(alignment: .topLeading)
 }
 
+/// A composed view with a row of a label, a spacer and a label showing [count].
+struct Spread: ui.View {
+    count: ui.Binding<int>
+
+    fn body() -> ui.View => ui.Row {
+        support.TestText("a")
+        ui.Spacer()
+        support.TestText("{count.value}")
+    }
+        .frame(width: 100)
+        .fill(alignment: .topLeading)
+}
+
 /// A composed view whose label grows in a row while [grows], and is padded otherwise.
 struct Switched: ui.View {
     grows: ui.Binding<bool>
@@ -119,6 +132,19 @@ test "flex, priority and direction act in a row" {
           label (TestText) "a" 50,107 8x20
           label (TestText) "b" 42,107 8x20
         """)
+}
+
+test "a spacer pushes the next label to the trailing edge, also after a rebuild" {
+    let count = ui.State(1)
+    let h = attached(Spread(count: count))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (TestText) "a" 0,47 8x20
+          label (TestText) "1" 92,47 8x20
+        """)
+    count.value = 2
+    h.pump()
+    expect(h.lastFrame == ["set 2 text \"2\""], "the spacer still stretches, so no frame changes")
 }
 
 test "a changed modifier moves its view" {

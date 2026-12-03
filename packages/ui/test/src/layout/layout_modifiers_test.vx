@@ -152,3 +152,20 @@ test "a dirty mark under a fixed frame stops at the frame" {
     expect(changed.len == 1)
     expect(leaf.hostFrame == Rect.make(x: 10, y: 10, width: 30, height: 30))
 }
+
+test "a spacer keeps its axis when it or a modifier above it is updated" {
+    let spacer = LayoutNode(layout: Spacer())
+    let padded = spacer.padding(0)
+    let b = box(10, height: 10)
+    let row = LayoutNode(layout: Row(children: [])) {
+        padded
+        b
+    }
+    let engine = laidOut(topLeading(row), width: 100, height: 100)
+    padded.update(PaddingLayout(insets: EdgeInsets(leading: 5)))
+    engine.layout()
+    expect(b.windowFrame.origin.x == 90.0)
+    spacer.update(Spacer(minLength: 4))
+    engine.layout()
+    expect(b.windowFrame.origin.x == 90.0)
+}

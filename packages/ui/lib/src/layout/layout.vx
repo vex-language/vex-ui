@@ -319,22 +319,28 @@ internal struct LayoutNode: LayoutChild {
         layout.place(newSize, handles)
     }
 
-    /// Links the children to this node and tells spacers below it which axis they stretch along.
+    /// Links the children to this node and tells the spacers at or below it which axis they stretch along.
     fn attach() {
         for c in children { c.parent = self }
         handles = children
-        let axis: Axis? = if layout is Row {
-            .horizontal
-        } else if layout is Column {
-            .vertical
-        } else {
-            nil
-        }
+        if let s = layout as? Spacer { s.axis = enclosingAxis() }
         for c in children {
             var node = c
             while node.isModifier && node.children.len == 1 { node = node.children[0] }
-            if let s = node.layout as? Spacer { s.axis = axis }
+            if let s = node.layout as? Spacer { s.axis = node.enclosingAxis() }
         }
+    }
+
+    /// Returns the main axis of the row or column this node is a child of, looking through single-child modifiers, or `nil` outside one.
+    fn enclosingAxis() -> Axis? {
+        var node = self
+        while let p = node.parent {
+            if p.layout is Row { return .horizontal }
+            if p.layout is Column { return .vertical }
+            if !p.isModifier || p.children.len != 1 { return nil }
+            node = p
+        }
+        return nil
     }
 
     /// Returns the number of ancestors above this node.
