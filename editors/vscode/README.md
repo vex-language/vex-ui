@@ -13,7 +13,33 @@ The extension is active only in app projects: a folder whose `package.toml` has 
   - **Vex UI: New App…** asks for a folder, a name and an app id, creates the app, runs `git init` in it and opens it.
   - **Vex UI: Show Logs** shows what the extension ran and what the tools printed.
 
+- **Run and debug apps** with the `vex-ui` debug type. **Run > Start Debugging** (F5) builds the app, installs it on the chosen device and launches it. The Debug Console shows the app's output, with progress while it builds, installs and launches. Compile errors go to the Problems view and link to their line. **Stop** ends the app, and **Restart** builds and runs it again.
+
 All device work is done by the framework's own command line tools (`packages/ui/tools/vex-ui`); the extension only shows what they report.
+
+## Launch configurations
+
+Without a `launch.json`, F5 in an app project runs `lib/main.vx` in debug mode on the device in the status bar. **Run > Add Configuration…** adds Debug, Profile and Release configurations:
+
+```json
+{
+  "type": "vex-ui",
+  "request": "launch",
+  "name": "Debug",
+  "program": "lib/main.vx",
+  "mode": "debug"
+}
+```
+
+| Attribute | Meaning |
+|---|---|
+| `program` | The app's entry file or project folder. A file inside a project runs the whole project. |
+| `mode` | `debug`, `profile` or `release`. |
+| `deviceId` | The device to run on, as the device list names it. Defaults to the device chosen in the status bar. |
+| `platform` | `ios`, `android` or `headless`: without `deviceId`, runs on the chosen device if it is of this platform, else on the first ready one. |
+| `oslog` | Also shows the app's unified log entries on iOS. |
+
+Breakpoints and stepping aren't supported yet: a session runs the app and shows its output. Hot reload will use the same session.
 
 ## Requirements
 
