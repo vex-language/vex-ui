@@ -1,13 +1,12 @@
 // Benchmarks of the core: rebuild, diff and layout cost for lists of rows.
 //
-// The fixtures implement the package's sealed and internal interfaces, so
-// tools/bench.sh compiles this file into the package's root module, in a
-// copy of the package, and builds that copy as a program.
-import "src/core"
-import "src/layout" as lay
-import "src/reactive"
-import "src/render"
-import "testing" as headless
+// It lives in the package's bench folder, so its fixtures can implement the
+// package's sealed and internal interfaces. Run it with tools/bench.sh.
+import "../lib/src/core"
+import "../lib/src/layout" as lay
+import "../lib/src/reactive"
+import "../lib/src/render"
+import "package:ui/testing" as headless
 import "vex:os"
 import "vex:random"
 import "vex:time"
@@ -18,28 +17,19 @@ struct BenchText: core.Primitive, render.NativePrimitive {
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
+    fn makeLayout(leaf: render.Leaf) -> lay.NodeLayout => lay.TextLayout(text: text, cache: leaf.text)
 
-    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
         var o: BenchText? = nil
         if let old {
             o = old as? BenchText
         }
         if o?.text != text {
-            render.vxui_set_string(out, id, .text, text)
+            render.vxui_set_string(leaf.out, leaf.id, .text, text)
             return true
         }
         return false
     }
-}
-
-/// A column with no native view of its own.
-struct BenchColumn: core.Primitive, core.Parent, render.LayoutPrimitive {
-    children: [core.View] = []
-
-    fn childViews() -> [core.View] => children
-
-    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Column(alignment: .leading)
 }
 
 /// A row: a composed view showing one label, which reads its own count and
@@ -57,7 +47,7 @@ struct BenchList: core.View {
     items: reactive.Binding<[int]>
     tick: reactive.Binding<int>
 
-    fn body() -> core.View => BenchColumn {
+    fn body() -> core.View => lay.Column(alignment: .leading) {
         core.ForEach(items.value, id: fn(i) => i) { i in BenchRow(id: i, count: counts[i], tick: tick) }
     }
 }
@@ -112,10 +102,17 @@ extern struct BenchTextMetrics {
     lineCount: int32
 }
 
+/// A size, or a proposal in which a negative length means none on that axis.
+extern struct BenchSize {
+    width: float64
+    height: float64
+}
+
 extern fn nullAttach(
     apply: fn(Pointer<uint8>, int),
     measure: fn(BenchTextRequest, string) -> BenchTextMetrics,
     request: fn(),
+    control: fn(int, Pointer<uint8>, int, BenchSize) -> BenchSize,
     env: BenchEnvironment,
     locale: string,
 ) as "vxui_headless_attach"
@@ -145,6 +142,7 @@ fn attachNull() {
             )
         },
         fn() {},
+        fn(kind: int, data: Pointer<uint8>, len: int, proposal: BenchSize) -> BenchSize => BenchSize(width: 0, height: 0),
         BenchEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34, textScale: 1),
         "en"
     )
@@ -338,9 +336,9 @@ fn layoutTree(n: int) -> LayoutTree {
         leaf.nativeId = i + 1
         leaves.push(leaf)
     }
-    let column = lay.LayoutNode(layout: lay.Column(alignment: .leading))
+    let column = lay.LayoutNode(layout: lay.Column(alignment: .leading, children: []))
     column.replaceChildren(leaves)
-    let window = lay.LayoutNode(layout: lay.Column(alignment: .leading))
+    let window = lay.LayoutNode(layout: lay.Column(alignment: .leading, children: []))
     window.replaceChildren([column])
     let engine = lay.LayoutEngine(root: window, size: lay.Size(width: 390, height: 844))
     return LayoutTree(engine: engine, leaves: leaves, cache: cache)
