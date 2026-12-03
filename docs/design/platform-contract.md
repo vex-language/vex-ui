@@ -93,7 +93,7 @@ The runtime forwards each call to a Vex closure the core registered once at star
 
 ### Start-up handshake
 
-1. The host starts the core: on iOS the program's `main` calls `app(root)`, which calls `UIApplicationMain` and doesn't return; on Android the `Activity` loads `libapp.so` and calls the program's entry on the main thread, where `app(root)` records the root and returns (see Language features missing). The view tester does the same in-process.
+1. The host starts the core by calling `vex_start()` on the main thread (V-616), which runs the program's `main`, where `app(root)` records the root and returns: on iOS from the host's Objective-C `main`, before it calls `UIApplicationMain`; on Android from a JNI call when the `Activity` starts. The view tester does the same in-process.
 2. When the host has a window, its backend calls `vxui_attach` with its `vxui_backend`, the first environment and the locale. Nothing reaches the screen before this.
 3. The core checks `b->abi` against `VXUI_ABI`: the same major and a backend minor at least the core's, or the program stops with both versions in the message, in every build. The Android C half also checks that the Kotlin half's generated version, passed when it starts, equals its own, since a stale `.aar` is the likeliest mismatch.
 4. The core mounts the root and runs the first frame inside `vxui_attach`, so the first screen is complete before the launch screen goes.
