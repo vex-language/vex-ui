@@ -1,0 +1,2 @@
+/// The version of Vex UI, as in its `package.toml`.
+pub const version = "0.1.0"
