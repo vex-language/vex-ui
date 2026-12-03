@@ -47,17 +47,17 @@ fi
 # A .vx edit must reach the app: build again in the same derived data after
 # changing a string, and look for it in the linked binary.
 step "a .vx edit relinks the app"
-perl -pi -e 's/"Count: /"Edited count: /' lib/screens/home.vx
+perl -pi -e 's/"TAPS"/"EDITED TAPS"/' lib/screens/home.vx
 if xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug \
 	-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
 	-derivedDataPath build/ios build >"$out/xcodebuild2.log" 2>&1 &&
-	strings build/ios/Build/Products/Debug-iphonesimulator/Runner.app/Runner | grep -q 'Edited count: '; then
+	strings build/ios/Build/Products/Debug-iphonesimulator/Runner.app/Runner | grep -q 'EDITED TAPS'; then
 	echo "the rebuilt app has the edited text"
 else
 	echo "template-check: the incremental build didn't relink the edited code" >&2
 	failed="$failed relink"
 fi
-git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"Edited count: /"Count: /' lib/screens/home.vx
+git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"EDITED TAPS"/"TAPS"/' lib/screens/home.vx
 
 step "git ignores generated files"
 untracked=$(git status --porcelain --untracked-files=all | sed 's/^?? //')

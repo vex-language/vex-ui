@@ -1,16 +1,37 @@
 import "package:ui/testing"
 
-test "the app starts with a count of zero" {
+test "the app starts at zero with its name" {
     let tester = ViewTester(App())
     expect(tester.find(text: "{{Name}}").exists)
     expect(tester.find(text: "0").exists)
+    expect(tester.find(text: "0% of today’s goal · 200").exists)
 }
 
-test "tapping + adds one to the count" {
+test "+ adds one and − takes one away, down to zero" {
     let tester = ViewTester(App())
-    let add = tester.find(text: "+")
-    tester.tap(add)
-    expect(tester.find(text: "1").exists)
-    tester.tap(add)
+    tester.tap(tester.find(text: "+"))
+    tester.tap(tester.find(text: "+"))
     expect(tester.find(text: "2").exists)
+    tester.tap(tester.find(text: "−"))
+    expect(tester.find(text: "1").exists)
+    tester.tap(tester.find(text: "−"))
+    tester.tap(tester.find(text: "−"))
+    expect(tester.find(text: "0").exists)
+}
+
+test "↺ starts the count again" {
+    let tester = ViewTester(App())
+    for _ in 0..3 {
+        tester.tap(tester.find(text: "+"))
+    }
+    tester.tap(tester.find(text: "↺"))
+    expect(tester.find(text: "0").exists)
+}
+
+test "the goal text follows the count" {
+    let tester = ViewTester(App())
+    for _ in 0..4 {
+        tester.tap(tester.find(text: "+"))
+    }
+    expect(tester.find(text: "2% of today’s goal · 200").exists)
 }

@@ -4,7 +4,9 @@
 import "package:{{name}}"
 import "package:ui/testing"
 
-test "the app starts with a count of zero" {
+test "the app starts at zero and + counts" {
     let tester = ViewTester(App())
     expect(tester.find(text: "0").exists)
+    tester.tap(tester.find(text: "+"))
+    expect(tester.find(text: "1").exists)
 }
