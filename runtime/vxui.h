@@ -1,0 +1,281 @@
+// The C interface between the Vex UI core and its backends: the patch buffer
+// and its writer, the shared decoder, native ids, and the entry points a host
+// or backend calls on the main thread.
+#ifndef VXUI_H
+#define VXUI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "the patch buffer is little-endian and only little-endian targets are supported"
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VXUI_VERSION(major, minor) enum { VXUI_ABI_MAJOR = (major), VXUI_ABI_MINOR = (minor) };
+#include "ops.def"
+
+// The ABI version, major << 16 | minor.
+#define VXUI_ABI (((uint32_t)VXUI_ABI_MAJOR << 16) | (uint32_t)VXUI_ABI_MINOR)
+
+// A patch operation.
+typedef enum {
+#define VXUI_OP(name, number, payload, since) VXUI_OP_##name = (number),
+#include "ops.def"
+} vxui_op;
+
+// The kind of value a record's payload holds.
+typedef enum {
+#define VXUI_VALUE(name, number, since) VXUI_VALUE_##name = (number),
+#include "ops.def"
+} vxui_value;
+
+// A kind of native view.
+typedef enum {
+#define VXUI_KIND(name, mask, number, since) VXUI_KIND_##name = (number),
+#include "ops.def"
+} vxui_kind;
+
+// A property of a native view.
+typedef enum {
+#define VXUI_PROP(name, number, value, kinds, layout, initial, since) VXUI_PROP_##name = (number),
+#include "ops.def"
+} vxui_prop;
+
+// A kind of event a backend sends.
+typedef enum {
+#define VXUI_EVENT(name, number, kinds, since) VXUI_EVENT_##name = (number),
+#include "ops.def"
+} vxui_event_kind;
+
+// The phase of a continuous event; discrete events have phase 0.
+typedef enum {
+#define VXUI_PHASE(name, number, since) VXUI_PHASE_##name = (number),
+#include "ops.def"
+} vxui_phase;
+
+// A colour the platform resolves, so it follows light and dark; 0 is fixed.
+typedef enum {
+#define VXUI_COLOR(name, number, since) VXUI_COLOR_##name = (number),
+#include "ops.def"
+} vxui_semantic_color;
+
+// The shape of an op's payload.
+typedef enum {
+    VXUI_PAYLOAD_NONE,   // nothing after the header
+    VXUI_PAYLOAD_VALUE,  // one value of the kind in the header's value field
+    VXUI_PAYLOAD_ANCHOR, // a uint32 anchor id, padded to 8 bytes
+    VXUI_PAYLOAD_RECT,   // x, y, width and height as float64
+} vxui_payload;
+
+// The event flag bit of an event record that switches the event on.
+#define VXUI_EVENT_ON 1u
+
+// The bits of an id that index the id table; the top 8 bits are its generation.
+#define VXUI_ID_INDEX 0xffffffu
+
+// The header at the start of every patch buffer.
+typedef struct {
+    uint32_t abi;      // VXUI_ABI of the writer
+    uint32_t size;     // the whole buffer in bytes, this header included
+    uint32_t count;    // the number of records
+    uint32_t reserved; // 0
+} vxui_buffer_header;
+
+// The header of every record, followed by its payload.
+typedef struct {
+    uint16_t op;   // vxui_op
+    uint8_t value; // vxui_value: the kind of payload
+    uint8_t flags;
+    uint32_t size; // the whole record in bytes, a multiple of 8
+    uint32_t id;
+    uint32_t arg;
+} vxui_record;
+
+// A colour in extended sRGB, with the semantic colour that replaces it when
+// it isn't 0.
+typedef struct {
+    float r, g, b, a;
+    uint32_t semantic;
+} vxui_color;
+
+// A frame relative to the nearest native ancestor.
+typedef struct {
+    double x, y, width, height;
+} vxui_rect;
+
+// The facts ops.def gives about a property.
+typedef struct {
+    const char *name;
+    uint16_t number;
+    uint8_t value;      // vxui_value
+    uint8_t layout;     // 1 when a change affects layout
+    uint32_t kinds;     // a bit (1 << kind) for each native kind that takes it
+    const char *initial; // the default, in text form
+    uint32_t since;     // the ABI version that added it
+} vxui_prop_info;
+
+// Returns the name of [op], or NULL when ops.def has no such op.
+const char *vxui_op_name(uint16_t op);
+// Returns the payload shape of [op], or -1 when ops.def has no such op.
+int vxui_op_payload(uint16_t op);
+// Returns the name of the value kind [value], or NULL when it is unknown.
+const char *vxui_value_name(uint8_t value);
+// Returns the name of the native kind [kind], or NULL when it is unknown.
+const char *vxui_kind_name(uint16_t kind);
+// Returns the name of the event kind [kind], or NULL when it is unknown.
+const char *vxui_event_name(uint16_t kind);
+// Returns the bits of the native kinds that send the event [kind], or 0 when it is unknown.
+uint32_t vxui_event_kinds(uint16_t kind);
+// Returns what ops.def says about the property [prop], or NULL when it is unknown.
+const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
+// Returns whether a backend of version [backend] can apply buffers of a core
+// of version [core]: the same major and a minor at least the core's.
+bool vxui_abi_compatible(uint32_t backend, uint32_t core);
+
+// The writer: a growable buffer holding one frame's records.
+typedef struct vxui_buffer vxui_buffer;
+
+// Returns a new, empty buffer; stops the program when memory runs out.
+vxui_buffer *vxui_buffer_new(void);
+// Frees [b] and its memory.
+void vxui_buffer_free(vxui_buffer *b);
+// Empties [b] for the next frame, keeping its memory.
+void vxui_buffer_reset(vxui_buffer *b);
+// Returns the bytes of [b], header included, valid until the next write or reset.
+const uint8_t *vxui_buffer_data(const vxui_buffer *b);
+// Returns the size of [b] in bytes, header included.
+int64_t vxui_buffer_size(const vxui_buffer *b);
+// Returns the number of records in [b].
+int64_t vxui_buffer_count(const vxui_buffer *b);
+
+// Appends a create record for a view [id] of the native [kind].
+void vxui_create(vxui_buffer *b, uint32_t id, uint16_t kind);
+// Appends a create record for a platform view [id] made by [factory].
+void vxui_create_platform(vxui_buffer *b, uint32_t id, const char *factory);
+// Appends a destroy record for [id] and its descendants.
+void vxui_destroy(vxui_buffer *b, uint32_t id);
+// Appends an insert of [id] into [parent] before [anchor], or last for anchor 0.
+void vxui_insert(vxui_buffer *b, uint32_t id, uint32_t parent, uint32_t anchor);
+// Appends a move of [id] within [parent] before [anchor], or last for anchor 0.
+void vxui_move(vxui_buffer *b, uint32_t id, uint32_t parent, uint32_t anchor);
+// Appends a set of the integer property [prop] of [id].
+void vxui_set_int(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t v);
+// Appends a set of the float property [prop] of [id].
+void vxui_set_float(vxui_buffer *b, uint32_t id, uint16_t prop, double v);
+// Appends a set of the boolean property [prop] of [id].
+void vxui_set_bool(vxui_buffer *b, uint32_t id, uint16_t prop, bool v);
+// Appends a set of the string property [prop] of [id] to the NUL-terminated UTF-8 [s].
+void vxui_set_string(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s);
+// Appends a set of the string property [prop] of [id] to [len] bytes of UTF-8 at [s].
+void vxui_set_string_n(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s, size_t len);
+// Appends a set of the colour property [prop] of [id].
+void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
+// Appends a set of the bytes property [prop] of [id] to [len] bytes at [p].
+void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
+// Appends a set of the enumerated property [prop] of [id] to case [c].
+void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
+// Appends the frame of [id].
+void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height);
+// Appends a record switching the event [kind] of [id] on or off.
+void vxui_set_event(vxui_buffer *b, uint32_t id, uint16_t kind, bool on);
+// Appends a record interning [name] as [number].
+void vxui_intern(vxui_buffer *b, uint32_t number, const char *name);
+
+// A record read by the decoder, its payload decoded in place.
+typedef struct {
+    uint16_t op;
+    uint8_t value;
+    uint8_t flags;
+    uint32_t size;
+    uint32_t id;
+    uint32_t arg;
+    union {
+        int64_t i;
+        double f;
+        bool b;
+        uint32_t e;
+        uint32_t anchor;
+        vxui_color color;
+        vxui_rect rect;
+        struct {
+            const char *data; // NUL-terminated, inside the buffer
+            uint32_t len;
+        } str;
+        struct {
+            const uint8_t *data; // inside the buffer
+            uint32_t len;
+        } bytes;
+    } as;
+} vxui_decoded;
+
+// Decoder results.
+typedef enum {
+    VXUI_DECODE_ERROR = -1,  // the buffer is malformed; see the decoder's error
+    VXUI_DECODE_END = 0,     // every record was read
+    VXUI_DECODE_RECORD = 1,  // a record was read
+    VXUI_DECODE_UNKNOWN = 2, // a record of an op or value kind this build doesn't know, skipped by its size
+} vxui_decode_status;
+
+// A reader over one patch buffer that checks every record it returns.
+typedef struct {
+    const uint8_t *buf;
+    size_t len;
+    size_t pos;
+    uint32_t abi;
+    uint32_t count;
+    uint32_t seen;
+    const char *error;
+} vxui_decoder;
+
+// Starts [d] on the [len] bytes at [buf]; false, with the reason in [d]'s
+// error, when the buffer header is malformed or of another major version.
+bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len);
+// Reads the next record of [d] into [r]. After an error every later call
+// returns the error again.
+vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r);
+
+// A heap-allocated decoder for callers that can't hold a vxui_decoder, such as Vex.
+typedef struct vxui_reader vxui_reader;
+
+// Returns a reader over the [len] bytes at [buf], which must outlive it; a
+// malformed header makes its first read an error.
+vxui_reader *vxui_reader_new(const uint8_t *buf, int64_t len);
+// Frees [r].
+void vxui_reader_free(vxui_reader *r);
+// Reads the next record; returns a vxui_decode_status.
+int32_t vxui_reader_next(vxui_reader *r);
+// Returns the header of the record read last.
+vxui_record vxui_reader_record(const vxui_reader *r);
+// Returns the integer payload of the record read last.
+int64_t vxui_reader_int(const vxui_reader *r);
+// Returns the float payload of the record read last.
+double vxui_reader_float(const vxui_reader *r);
+// Returns the boolean payload of the record read last.
+bool vxui_reader_bool(const vxui_reader *r);
+// Returns the enum case payload of the record read last.
+uint32_t vxui_reader_enum(const vxui_reader *r);
+// Returns the anchor of the insert or move read last.
+uint32_t vxui_reader_anchor(const vxui_reader *r);
+// Returns the colour payload of the record read last.
+vxui_color vxui_reader_color(const vxui_reader *r);
+// Returns the frame of the frame record read last.
+vxui_rect vxui_reader_rect(const vxui_reader *r);
+// Returns the NUL-terminated string payload of the record read last, or "".
+const char *vxui_reader_string(const vxui_reader *r);
+// Returns the bytes payload of the record read last, or NULL.
+const uint8_t *vxui_reader_bytes(const vxui_reader *r);
+// Returns the byte count of the string or bytes payload read last.
+int64_t vxui_reader_length(const vxui_reader *r);
+// Returns why the last read failed, or "" when it didn't.
+const char *vxui_reader_error(const vxui_reader *r);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

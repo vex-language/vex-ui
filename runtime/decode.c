@@ -1,0 +1,305 @@
+// The shared patch buffer decoder, which checks every record before returning it.
+#include "vxui.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint32_t get32(const uint8_t *p) {
+    uint32_t v;
+    memcpy(&v, p, sizeof v);
+    return v;
+}
+
+static size_t pad8(size_t n) {
+    return (n + 7) & ~(size_t)7;
+}
+
+static bool zeroes(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] != 0) return false;
+    }
+    return true;
+}
+
+// Returns whether an id is 0 or has a nonzero index.
+static bool valid_id(uint32_t id) {
+    return id == 0 || (id & VXUI_ID_INDEX) != 0;
+}
+
+static bool valid_utf8(const uint8_t *s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        uint8_t c = s[i];
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t extra;
+        uint32_t cp;
+        if (c >= 0xc2 && c <= 0xdf) {
+            extra = 1;
+            cp = c & 0x1f;
+        } else if (c >= 0xe0 && c <= 0xef) {
+            extra = 2;
+            cp = c & 0x0f;
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            extra = 3;
+            cp = c & 0x07;
+        } else {
+            return false;
+        }
+        if (n - i <= extra) return false;
+        for (size_t k = 1; k <= extra; k++) {
+            if ((s[i + k] & 0xc0) != 0x80) return false;
+            cp = (cp << 6) | (s[i + k] & 0x3f);
+        }
+        if ((extra == 2 && cp < 0x800) || (extra == 3 && (cp < 0x10000 || cp > 0x10ffff)) ||
+            (cp >= 0xd800 && cp <= 0xdfff)) {
+            return false;
+        }
+        i += extra + 1;
+    }
+    return true;
+}
+
+static vxui_decode_status fail(vxui_decoder *d, const char *message) {
+    d->error = message;
+    return VXUI_DECODE_ERROR;
+}
+
+bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len) {
+    memset(d, 0, sizeof *d);
+    d->buf = buf;
+    d->len = len;
+    d->pos = sizeof(vxui_buffer_header);
+    if (buf == NULL || len < sizeof(vxui_buffer_header)) {
+        d->error = "buffer shorter than its header";
+        return false;
+    }
+    vxui_buffer_header h;
+    memcpy(&h, buf, sizeof h);
+    d->abi = h.abi;
+    d->count = h.count;
+    if ((h.abi >> 16) != VXUI_ABI_MAJOR) {
+        d->error = "buffer of another major version";
+    } else if (h.size != len) {
+        d->error = "buffer size differs from its header";
+    } else if (len % 8 != 0) {
+        d->error = "buffer size not a multiple of 8";
+    } else if (h.reserved != 0) {
+        d->error = "reserved header field not 0";
+    }
+    return d->error == NULL;
+}
+
+// Checks and decodes a value payload of [n] bytes at [p] into [r].
+static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const uint8_t *p, size_t n) {
+    switch (r->value) {
+    case VXUI_VALUE_none:
+        if (n != 0) return fail(d, "payload on a record with no value");
+        return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_int:
+    case VXUI_VALUE_float:
+    case VXUI_VALUE_bool:
+        if (n != 8) return fail(d, "number payload not 8 bytes");
+        if (r->value == VXUI_VALUE_int) {
+            memcpy(&r->as.i, p, 8);
+        } else if (r->value == VXUI_VALUE_float) {
+            memcpy(&r->as.f, p, 8);
+        } else {
+            int64_t v;
+            memcpy(&v, p, 8);
+            if (v != 0 && v != 1) return fail(d, "boolean neither 0 nor 1");
+            r->as.b = v == 1;
+        }
+        return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_enum:
+        if (n != 8) return fail(d, "enum payload not 8 bytes");
+        if (!zeroes(p + 4, 4)) return fail(d, "padding not 0");
+        r->as.e = get32(p);
+        return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_color:
+        if (n != 24) return fail(d, "colour payload not 24 bytes");
+        if (!zeroes(p + 20, 4)) return fail(d, "padding not 0");
+        memcpy(&r->as.color.r, p, 4);
+        memcpy(&r->as.color.g, p + 4, 4);
+        memcpy(&r->as.color.b, p + 8, 4);
+        memcpy(&r->as.color.a, p + 12, 4);
+        r->as.color.semantic = get32(p + 16);
+        return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_string:
+    case VXUI_VALUE_bytes: {
+        if (n < 8) return fail(d, "payload shorter than its count");
+        uint32_t count = get32(p);
+        size_t used = 4 + (size_t)count + (r->value == VXUI_VALUE_string ? 1 : 0);
+        if ((size_t)count > n || pad8(used) != n) return fail(d, "payload size differs from its count");
+        if (!zeroes(p + 4 + count, n - 4 - count)) return fail(d, "padding not 0");
+        if (r->value == VXUI_VALUE_string) {
+            if (!valid_utf8(p + 4, count)) return fail(d, "string not valid UTF-8");
+            r->as.str.data = (const char *)(p + 4);
+            r->as.str.len = count;
+        } else {
+            r->as.bytes.data = p + 4;
+            r->as.bytes.len = count;
+        }
+        return VXUI_DECODE_RECORD;
+    }
+    default:
+        return VXUI_DECODE_UNKNOWN;
+    }
+}
+
+static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const uint8_t *p, size_t n) {
+    switch (vxui_op_payload(r->op)) {
+    case VXUI_PAYLOAD_NONE:
+        if (r->value != VXUI_VALUE_none || n != 0) return fail(d, "payload on an op that takes none");
+        return VXUI_DECODE_RECORD;
+    case VXUI_PAYLOAD_ANCHOR:
+        if (r->value != VXUI_VALUE_none || n != 8) return fail(d, "anchor payload not 8 bytes");
+        if (!zeroes(p + 4, 4)) return fail(d, "padding not 0");
+        r->as.anchor = get32(p);
+        if (!valid_id(r->as.anchor)) return fail(d, "anchor id with index 0");
+        if (r->as.anchor == r->id || r->arg == r->id) return fail(d, "view placed relative to itself");
+        return VXUI_DECODE_RECORD;
+    case VXUI_PAYLOAD_RECT:
+        if (r->value != VXUI_VALUE_none || n != 32) return fail(d, "frame payload not 32 bytes");
+        memcpy(&r->as.rect.x, p, 8);
+        memcpy(&r->as.rect.y, p + 8, 8);
+        memcpy(&r->as.rect.width, p + 16, 8);
+        memcpy(&r->as.rect.height, p + 24, 8);
+        if (!isfinite(r->as.rect.x) || !isfinite(r->as.rect.y) || !isfinite(r->as.rect.width) ||
+            !isfinite(r->as.rect.height)) {
+            return fail(d, "frame not finite");
+        }
+        return VXUI_DECODE_RECORD;
+    case VXUI_PAYLOAD_VALUE:
+        if (r->op == VXUI_OP_create && r->value != VXUI_VALUE_none && r->value != VXUI_VALUE_string) {
+            return fail(d, "create with a value other than a factory name");
+        }
+        if (r->op == VXUI_OP_set && r->value == VXUI_VALUE_none) return fail(d, "set with no value");
+        if (r->op == VXUI_OP_intern && r->value != VXUI_VALUE_string) return fail(d, "intern without a name");
+        return decode_value(d, r, p, n);
+    default:
+        return VXUI_DECODE_UNKNOWN;
+    }
+}
+
+vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r) {
+    if (d->error != NULL) return VXUI_DECODE_ERROR;
+    memset(r, 0, sizeof *r);
+    size_t left = d->len - d->pos;
+    if (left == 0) {
+        if (d->seen != d->count) return fail(d, "fewer records than the header counts");
+        return VXUI_DECODE_END;
+    }
+    if (d->seen == d->count) return fail(d, "more records than the header counts");
+    if (left < sizeof(vxui_record)) return fail(d, "record header truncated");
+    const uint8_t *p = d->buf + d->pos;
+    vxui_record h;
+    memcpy(&h, p, sizeof h);
+    r->op = h.op;
+    r->value = h.value;
+    r->flags = h.flags;
+    r->size = h.size;
+    r->id = h.id;
+    r->arg = h.arg;
+    if (h.size < sizeof(vxui_record) || h.size % 8 != 0) return fail(d, "record size invalid");
+    if (h.size > left) return fail(d, "record truncated");
+    d->pos += h.size;
+    d->seen++;
+    if (vxui_op_name(h.op) == NULL) return VXUI_DECODE_UNKNOWN;
+    if (h.flags != 0 && !(h.op == VXUI_OP_event && h.flags == VXUI_EVENT_ON)) return fail(d, "unknown flags");
+    if (!valid_id(h.id)) return fail(d, "id with index 0");
+    switch (h.op) {
+    case VXUI_OP_create:
+    case VXUI_OP_destroy:
+    case VXUI_OP_insert:
+    case VXUI_OP_move:
+    case VXUI_OP_frame:
+        if (h.id == 0) return fail(d, "op on the root view");
+        break;
+    case VXUI_OP_intern:
+        if (h.id != 0 || h.arg == 0) return fail(d, "intern needs id 0 and a nonzero number");
+        break;
+    default:
+        break;
+    }
+    if ((h.op == VXUI_OP_insert || h.op == VXUI_OP_move) && !valid_id(h.arg)) {
+        return fail(d, "parent id with index 0");
+    }
+    return decode_payload(d, r, p + sizeof h, h.size - sizeof h);
+}
+
+struct vxui_reader {
+    vxui_decoder d;
+    vxui_decoded r;
+};
+
+vxui_reader *vxui_reader_new(const uint8_t *buf, int64_t len) {
+    vxui_reader *x = calloc(1, sizeof *x);
+    if (x == NULL) abort();
+    vxui_decoder_init(&x->d, buf, len < 0 ? 0 : (size_t)len);
+    return x;
+}
+
+void vxui_reader_free(vxui_reader *r) {
+    free(r);
+}
+
+int32_t vxui_reader_next(vxui_reader *r) {
+    return vxui_decode_next(&r->d, &r->r);
+}
+
+vxui_record vxui_reader_record(const vxui_reader *r) {
+    vxui_record h = {r->r.op, r->r.value, r->r.flags, r->r.size, r->r.id, r->r.arg};
+    return h;
+}
+
+int64_t vxui_reader_int(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_int ? r->r.as.i : 0;
+}
+
+double vxui_reader_float(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_float ? r->r.as.f : 0;
+}
+
+bool vxui_reader_bool(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_bool && r->r.as.b;
+}
+
+uint32_t vxui_reader_enum(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_enum ? r->r.as.e : 0;
+}
+
+uint32_t vxui_reader_anchor(const vxui_reader *r) {
+    return vxui_op_payload(r->r.op) == VXUI_PAYLOAD_ANCHOR ? r->r.as.anchor : 0;
+}
+
+vxui_color vxui_reader_color(const vxui_reader *r) {
+    vxui_color none = {0, 0, 0, 0, 0};
+    return r->r.value == VXUI_VALUE_color ? r->r.as.color : none;
+}
+
+vxui_rect vxui_reader_rect(const vxui_reader *r) {
+    vxui_rect none = {0, 0, 0, 0};
+    return r->r.op == VXUI_OP_frame ? r->r.as.rect : none;
+}
+
+const char *vxui_reader_string(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_string && r->r.as.str.data != NULL ? r->r.as.str.data : "";
+}
+
+const uint8_t *vxui_reader_bytes(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_bytes ? r->r.as.bytes.data : NULL;
+}
+
+int64_t vxui_reader_length(const vxui_reader *r) {
+    if (r->r.value == VXUI_VALUE_string) return r->r.as.str.len;
+    if (r->r.value == VXUI_VALUE_bytes) return r->r.as.bytes.len;
+    return 0;
+}
+
+const char *vxui_reader_error(const vxui_reader *r) {
+    return r->d.error != NULL ? r->d.error : "";
+}
