@@ -21,7 +21,7 @@ Pure Vex code (layout maths, the diff, keyed matching, the scheduler, formatting
 
 ## View tests on the headless backend
 
-The headless backend (U-216) applies patch operations to an in-memory tree of nodes with the same properties a native view has, uses fixed text metrics (U-213), and prints the tree. The view tester (U-217) drives it:
+The headless backend (U-216) applies patch operations to an in-memory tree of nodes with the same properties a native view has, uses fixed text metrics (U-213), and prints the tree. Each node links its children, so an insert or move takes constant time; `HeadlessNode.children` is a read-only list built from those links when read. The view tester (U-217) drives it:
 
 ```swift
 import "package:ui"
