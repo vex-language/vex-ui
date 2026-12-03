@@ -82,7 +82,7 @@ test "a key change remounts the child" {
     let r = Reconciler()
     let root = r.mountRoot(TestBox { TestLabel("a").id(1) })
     let label = root.children[0]
-    expect(label.key == AnyHashable(1))
+    expect(label.key == 1)
     take(r)
     r.updateRoot(root, TestBox { TestLabel("a").id(2) })
     expect(!label.mounted)
@@ -220,9 +220,9 @@ test "nested ids key the view and then its content" {
     let r = Reconciler()
     let root = r.mountRoot(TestBox { TestLabel("a").id("inner").id("outer") })
     let outer = root.children[0]
-    expect(outer.key == AnyHashable("outer"))
+    expect(outer.key == "outer")
     expect(outer.view is Identified)
-    expect(outer.children[0].key == AnyHashable("inner"))
+    expect(outer.children[0].key == "inner")
     expect(outer.children[0].view is TestLabel)
 }
 

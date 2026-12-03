@@ -54,8 +54,8 @@ test "id wraps a view with its key" {
         return
     }
     expect(i.content is TestLabel)
-    expect(i.key == AnyHashable(7))
-    expect(i.key != AnyHashable("7"))
+    expect(i.key == 7)
+    expect(i.key != "7")
 }
 
 test "a ForEach body keys each row by its item" {
@@ -68,7 +68,7 @@ test "a ForEach body keys each row by its item" {
     }
     expect(g.children.len == 2)
     if let first = g.children[0] as? Identified {
-        expect(first.key == AnyHashable("A"))
+        expect(first.key == "A")
         expect((first.content as? TestLabel)?.text == "a")
     }
 }
