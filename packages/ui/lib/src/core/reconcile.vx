@@ -63,6 +63,23 @@ internal struct Reconciler {
     /// The number of [reconcileChildren] calls in progress.
     nesting = 0
 
+    /// Empties the scratch lists and map and sets [nesting] to 0, at the
+    /// start of a frame, so a frame that stopped part way can't leave them
+    /// dirty for the next. They keep their capacity.
+    internal fn resetScratch() {
+        positions.clear()
+        oldSlots.clear()
+        newSlots.clear()
+        matched.clear()
+        keep.clear()
+        tails.clear()
+        prev.clear()
+        for list in indexLists {
+            list.clear()
+        }
+        nesting = 0
+    }
+
     /// Matches [views] against the children of [parent], updating, mounting,
     /// moving and removing children so they follow [views] in order.
     ///

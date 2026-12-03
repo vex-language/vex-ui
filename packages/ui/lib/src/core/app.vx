@@ -1,5 +1,6 @@
 import "../render"
 import "../reactive"
+import "vex:os"
 
 /// The view mounted when a backend attaches.
 var appRoot: View? = nil
@@ -10,9 +11,17 @@ var renderer: render.Renderer? = nil
 /// Makes [root] the app's root view, run with [config]: the root is mounted
 /// when a backend attaches, and frames run whenever the backend calls for
 /// them.
+///
+/// It also registers the hook for runtime errors, which names the view whose
+/// body was running when one stopped the program.
 pub fn app(root: View, config: AppConfig = AppConfig()) {
     appRoot = root
     appConfig = config
+    os.onFatalError { e in
+        if let note = buildingNote() {
+            os.stderr.writeln(note)
+        }
+    }
     render.vxui_set_attach_handler(fn(env: render.NativeEnvironment, locale: string) { attach(env, locale) })
     render.vxui_set_environment_handler(fn(env: render.NativeEnvironment, locale: string) { environmentChanged(env, locale) })
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
@@ -64,4 +73,13 @@ pub fn viewTypeName(id: int) -> string? {
         return nil
     }
     return e.typeId.name
+}
+
+/// Returns the line printed before a runtime error's message when a view's
+/// body is running, naming the view by its path, or nil between bodies.
+fn buildingNote() -> string? {
+    guard let path = reactive.buildingPath() else {
+        return nil
+    }
+    return "while building {path}"
 }

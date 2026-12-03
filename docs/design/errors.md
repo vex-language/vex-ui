@@ -52,7 +52,7 @@ pub enum ErrorSource {
 ```
 
 - `view` is the type name of the nearest composed view at or above the element that ran the code: the view whose `body` attached the handler or effect, such as `Profile`, not `Button`. It prints as `onAppear of Profile`.
-- `body` is used in release builds for misuse the framework recovers from in what a `body` gave, such as duplicate keys among the children of a `Column` in `Profile`'s body, which prints as `body of Profile`; debug builds stop instead (below). Once a hook before runtime errors exists (V-517), it also names the view whose `body` was running when one happened.
+- `body` is used in release builds for misuse the framework recovers from in what a `body` gave, such as duplicate keys among the children of a `Column` in `Profile`'s body, which prints as `body of Profile`; debug builds stop instead (below). A runtime error in a `body` doesn't use it: the program is ending, so it goes to the fatal error hook instead (below), never to `onError`.
 - Actions, effect actions and tasks are typed `throws` (`fn() throws`, `async fn() throws`, `fn(T, T) throws`), and a plain closure is accepted wherever one is expected. A sync action is called inside `try ... catch`; an async one runs inside a wrapper task that awaits it and catches, so an error after an `await` is caught too.
 - A cancelled task stops without an error, so nothing is reported for it.
 - In debug builds each error is also printed to standard error as `error in onAppear of Profile: <message>`; with no handler set, that is all that happens. The trace and DevTools follow with U-1008.
@@ -81,6 +81,16 @@ A runtime error stops the program: the language prints the message and the stack
 
 What the framework does around it:
 
+- **In every build**, `app(...)` registers the runtime's fatal error hook, `os.onFatalError` (V-517). When a runtime error stops the program while a view's `body` runs, the hook prints the path of that view before the language's message and trace:
+
+  ```
+  while building Screen > Column > Broken
+  error: index 3 is out of range for a list of length 1
+   --> lib/screen.vx:7
+    at Broken.body (lib/screen.vx:7)
+  ```
+
+  The exit status is unchanged. The hook belongs to the main isolate, which runs the views; a later `os.onFatalError` call replaces it, so an app that registers its own hook after `app(...)` loses this line.
 - **During development** (`vex run` on a device or simulator, U-1004), the device's output is streamed to the terminal, so the message and trace appear where the developer ran the command, with `.vx` lines. The command then offers to restart the app. With hot reload (U-1005), fixing the code and reloading restarts it.
 - **In debug builds on the device**, a native error screen replaces the app's window for the moment before it exits, showing the message, the first lines of the trace and the view whose `body` or action was running, so a developer testing away from the terminal sees what happened. This uses the runtime's fatal error hook (V-517).
 - **In release builds**, the program exits as any crashed app does. The message, trace and the current view are written where crash reporting can collect them (U-1011), through the same hook.
@@ -99,8 +109,9 @@ What the framework does around it:
 - `throws`, typed errors with `throws(E)`, `try`, `try?` and `catch`.
 - Enums with values for loading states; `match` in `body`.
 - Runtime errors with stack traces in debug builds, `assert` and `panic`.
+- The fatal error hook, `os.onFatalError` (V-517).
 
 ## Language features missing
 
-- **A hook before a runtime error exits: V-517.** `os.onFatalError { e in ... }` is called once, on the failing thread, with a `FatalError` holding the message, the failing `.vx` file and line, and the stack frames; the program then exits whatever the hook does. The framework registers it in `app(...)`, keeps the current view and action in a variable it updates as it runs bodies and handlers, and reads that variable in the hook to show the debug error screen or write the crash record. Isolates don't share memory, so the hook sees the breadcrumb only for errors on the main isolate; a fatal error in a worker isolate is recorded as coming from that worker, with the task that started it but no view.
+- **More than one fatal error hook.** `os.onFatalError` keeps one hook per isolate, so the framework's and an app's own replace each other. A way to add a hook beside the others, or to get the one it replaces, would let both run.
 - **Release traces: V-518.** Plain builds record return addresses at a fatal error; `vex build --symbols` writes a `.vxsym` map and `vex symbolize` turns addresses back into `.vx` lines. The framework's release build keeps the `.vxsym` file and its crash reporting uploads it (U-1011), as for any native app's symbols.

@@ -1,0 +1,21 @@
+import "test/support"
+
+/// The notes [NoteProbe] saw, one per body run.
+var notes: [string?] = []
+
+/// A composed view that records the note a runtime error would get while
+/// its body runs.
+struct NoteProbe: View {
+    fn body() -> View {
+        notes.push(buildingNote())
+        return support.TestLabel("probe")
+    }
+}
+
+test "a runtime error during a body names the view being built" {
+    notes = []
+    let r = Reconciler()
+    r.mountRoot(support.TestBox { NoteProbe() })
+    expect(notes == ["while building TestBox > NoteProbe"])
+    expect(buildingNote() == nil)
+}
