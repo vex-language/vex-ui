@@ -26,7 +26,7 @@ memory    12 MB
 Tapping the panel closes it again. Tapping `hide` removes the banner until the process ends.
 
 - **Header.** `ui` and the framework's [version] constant, and nothing else. The mockup asked for the Vex version, which no API gives yet; vex-lang is adding `runtime.version` (see Language features missing), and the header shows it once it lands.
-- **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder.
+- **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder. Its texts are in [hot reload](hot-reload.md) (U-1020).
 - **Look.** Text in the system monospaced font at 11 points, semibold for `DEBUG`, white on black at 75% opacity, so it reads the same over light and dark screens. The dot is the semantic success colour while frames run and the tertiary colour while the app is idle.
 - **Hiding.** The design asked for a long press. The event system has a `longPress` event kind but no public modifier yet; adding one is gesture API that belongs to U-902. **Proposal:** the panel's `hide` button, a tap, until U-902 adds `onLongPress`, after which a long press on the pill hides it too.
 
