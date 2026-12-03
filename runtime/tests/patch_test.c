@@ -1,0 +1,286 @@
+// Tests of the patch buffer writer and the encoding it produces.
+#include "../vxui.h"
+#include "check.h"
+
+#include <string.h>
+
+static uint32_t get32(const uint8_t *p) {
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static int64_t get64(const uint8_t *p) {
+    int64_t v;
+    memcpy(&v, p, 8);
+    return v;
+}
+
+// Writes one record of every op, decodes them and checks each field.
+static void test_every_op_round_trips(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_create(b, 1, VXUI_KIND_label);
+    vxui_create_platform(b, 2, "maps.view");
+    vxui_destroy(b, 3);
+    vxui_insert(b, 1, 0, 2);
+    vxui_move(b, 2, 5, 0);
+    vxui_set_int(b, 1, 7, -42);
+    vxui_set_float(b, 1, 8, 2.5);
+    vxui_set_bool(b, 1, VXUI_PROP_hidden, true);
+    vxui_set_string(b, 1, VXUI_PROP_text, "Count: 1");
+    vxui_color c = {0.25f, 0.5f, 0.75f, 1.0f, VXUI_COLOR_accent};
+    vxui_set_color(b, 1, VXUI_PROP_color, c);
+    const uint8_t raw[] = {0, 1, 2, 255, 0};
+    vxui_set_bytes(b, 4, 9, raw, sizeof raw);
+    vxui_set_enum(b, 1, 10, 3);
+    vxui_set_frame(b, 1, 16, 63.5, 64, 20);
+    vxui_set_event(b, 3, VXUI_EVENT_tap, true);
+    vxui_set_event(b, 3, VXUI_EVENT_tap, false);
+    vxui_intern(b, 1, "zoom");
+    CHECK(vxui_buffer_count(b) == 16);
+
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    CHECK(d.abi == VXUI_ABI);
+    vxui_decoded r;
+    bool seen[256] = {false};
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_create && r.id == 1 && r.arg == VXUI_KIND_label && r.value == VXUI_VALUE_none);
+    CHECK(r.size == 16);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_create && r.arg == VXUI_KIND_platform && r.value == VXUI_VALUE_string);
+    CHECK(r.as.str.len == 9 && strcmp(r.as.str.data, "maps.view") == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_destroy && r.id == 3 && r.size == 16);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_insert && r.id == 1 && r.arg == 0 && r.as.anchor == 2 && r.size == 24);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_move && r.id == 2 && r.arg == 5 && r.as.anchor == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_set && r.value == VXUI_VALUE_int && r.arg == 7 && r.as.i == -42);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_float && r.as.f == 2.5);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_bool && r.as.b && r.arg == VXUI_PROP_hidden);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_string && r.arg == VXUI_PROP_text && strcmp(r.as.str.data, "Count: 1") == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_color && memcmp(&r.as.color, &c, sizeof c) == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_bytes && r.as.bytes.len == sizeof raw);
+    CHECK(memcmp(r.as.bytes.data, raw, sizeof raw) == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_enum && r.as.e == 3);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_frame && r.size == 48);
+    CHECK(r.as.rect.x == 16 && r.as.rect.y == 63.5 && r.as.rect.width == 64 && r.as.rect.height == 20);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_event && r.arg == VXUI_EVENT_tap && r.flags == VXUI_EVENT_ON);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_event && r.flags == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_intern && r.id == 0 && r.arg == 1 && strcmp(r.as.str.data, "zoom") == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+
+#define VXUI_OP(name, number, payload, since) CHECK(seen[number]);
+#include "../ops.def"
+    vxui_buffer_free(b);
+}
+
+// Checks that every record starts on an 8-byte boundary and has a size that is a multiple of 8.
+static void test_alignment(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    for (int n = 0; n < 40; n++) {
+        char s[64];
+        memset(s, 'a', (size_t)n);
+        s[n] = '\0';
+        vxui_set_string(b, 1, VXUI_PROP_text, s);
+        uint8_t raw[40] = {0};
+        vxui_set_bytes(b, 1, 9, raw, n);
+    }
+    vxui_set_enum(b, 1, 10, 1);
+    vxui_set_color(b, 1, VXUI_PROP_background, (vxui_color){0, 0, 0, 0, 0});
+    const uint8_t *data = vxui_buffer_data(b);
+    size_t size = (size_t)vxui_buffer_size(b);
+    CHECK(size % 8 == 0);
+    size_t pos = sizeof(vxui_buffer_header);
+    int count = 0;
+    while (pos < size) {
+        uint32_t len = get32(data + pos + 4);
+        CHECK(pos % 8 == 0);
+        CHECK(len % 8 == 0 && len >= 16);
+        pos += len;
+        count++;
+    }
+    CHECK(pos == size);
+    CHECK(count == vxui_buffer_count(b));
+    vxui_buffer_free(b);
+}
+
+// Checks the exact bytes of the buffer header, a string record and a colour record.
+static void test_string_and_color_bytes(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_set_string(b, 7, VXUI_PROP_text, "h\xc3\xa9llo");
+    const uint8_t *p = vxui_buffer_data(b);
+    CHECK(get32(p) == VXUI_ABI);
+    CHECK(get32(p + 4) == 16 + 32);
+    CHECK(get32(p + 8) == 1);
+    CHECK(get32(p + 12) == 0);
+    p += 16;
+    CHECK(p[0] == VXUI_OP_set && p[1] == 0);
+    CHECK(p[2] == VXUI_VALUE_string && p[3] == 0);
+    CHECK(get32(p + 4) == 32); // 16 header + 4 count + 6 bytes + NUL, padded to 32
+    CHECK(get32(p + 8) == 7);
+    CHECK(get32(p + 12) == VXUI_PROP_text);
+    CHECK(get32(p + 16) == 6);
+    CHECK(memcmp(p + 20, "h\xc3\xa9llo", 6) == 0);
+    for (int i = 26; i < 32; i++) CHECK(p[i] == 0);
+
+    vxui_buffer_reset(b);
+    vxui_set_string(b, 7, VXUI_PROP_text, "");
+    p = vxui_buffer_data(b) + 16;
+    CHECK(get32(p + 4) == 24 && get32(p + 16) == 0 && p[20] == 0);
+
+    vxui_buffer_reset(b);
+    vxui_color c = {1.5f, -0.25f, 0.0f, 0.5f, VXUI_COLOR_label};
+    vxui_set_color(b, 9, VXUI_PROP_color, c);
+    p = vxui_buffer_data(b) + 16;
+    CHECK(p[2] == VXUI_VALUE_color && get32(p + 4) == 40);
+    float f[4];
+    memcpy(f, p + 16, sizeof f);
+    CHECK(f[0] == 1.5f && f[1] == -0.25f && f[2] == 0.0f && f[3] == 0.5f);
+    CHECK(get32(p + 32) == VXUI_COLOR_label);
+    CHECK(get32(p + 36) == 0);
+
+    vxui_buffer_reset(b);
+    vxui_set_bool(b, 1, VXUI_PROP_enabled, false);
+    vxui_set_bool(b, 1, VXUI_PROP_enabled, true);
+    p = vxui_buffer_data(b) + 16;
+    CHECK(get64(p + 16) == 0 && get64(p + 24 + 16) == 1);
+
+    vxui_buffer_reset(b);
+    vxui_set_string_n(b, 1, VXUI_PROP_text, "a\0b", 3);
+    vxui_decoder d;
+    vxui_decoded r;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.as.str.len == 3 && memcmp(r.as.str.data, "a\0b", 4) == 0);
+    vxui_buffer_free(b);
+}
+
+// Checks that a reset empties the buffer and keeps it usable, and that it grows past its first block.
+static void test_reset_and_growth(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    CHECK(vxui_buffer_size(b) == 16 && vxui_buffer_count(b) == 0);
+    for (uint32_t i = 1; i <= 2000; i++) vxui_set_frame(b, i, i, i, 1, 1);
+    CHECK(vxui_buffer_count(b) == 2000);
+    CHECK(vxui_buffer_size(b) == 16 + 2000 * 48);
+    vxui_decoder d;
+    vxui_decoded r;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    uint32_t n = 0;
+    while (vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD) {
+        n++;
+        CHECK(r.id == n && r.as.rect.x == n);
+    }
+    CHECK(n == 2000 && d.error == NULL);
+
+    vxui_buffer_reset(b);
+    CHECK(vxui_buffer_size(b) == 16 && vxui_buffer_count(b) == 0);
+    CHECK(get32(vxui_buffer_data(b) + 4) == 16 && get32(vxui_buffer_data(b) + 8) == 0);
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), 16));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+
+    char big[10000];
+    memset(big, 'x', sizeof big - 1);
+    big[sizeof big - 1] = '\0';
+    vxui_set_string(b, 1, VXUI_PROP_text, big);
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.as.str.len == sizeof big - 1 && strcmp(r.as.str.data, big) == 0);
+    vxui_buffer_free(b);
+}
+
+// Checks the Vex-facing reader over the same records.
+static void test_reader(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_set_string(b, 3, VXUI_PROP_accessibilityLabel, "Save");
+    vxui_insert(b, 3, 1, 2);
+    vxui_set_frame(b, 3, 1, 2, 3, 4);
+    vxui_reader *r = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
+    vxui_record h = vxui_reader_record(r);
+    CHECK(h.op == VXUI_OP_set && h.id == 3 && h.arg == VXUI_PROP_accessibilityLabel);
+    CHECK(strcmp(vxui_reader_string(r), "Save") == 0 && vxui_reader_length(r) == 4);
+    CHECK(vxui_reader_int(r) == 0 && vxui_reader_bytes(r) == NULL);
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_anchor(r) == 2 && vxui_reader_record(r).arg == 1);
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
+    vxui_rect rect = vxui_reader_rect(r);
+    CHECK(rect.x == 1 && rect.y == 2 && rect.width == 3 && rect.height == 4);
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_END);
+    CHECK(strcmp(vxui_reader_error(r), "") == 0);
+    vxui_reader_free(r);
+
+    r = vxui_reader_new(vxui_buffer_data(b), 8);
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_ERROR);
+    CHECK(strcmp(vxui_reader_error(r), "") != 0);
+    vxui_reader_free(r);
+    vxui_buffer_free(b);
+}
+
+// Checks the tables generated from ops.def.
+static void test_tables(void) {
+    CHECK(strcmp(vxui_op_name(VXUI_OP_insert), "insert") == 0);
+    CHECK(vxui_op_name(0) == NULL && vxui_op_payload(999) == -1);
+    CHECK(vxui_op_payload(VXUI_OP_frame) == VXUI_PAYLOAD_RECT);
+    CHECK(strcmp(vxui_value_name(VXUI_VALUE_enum), "enum") == 0);
+    CHECK(strcmp(vxui_kind_name(VXUI_KIND_textField), "textField") == 0);
+    CHECK(strcmp(vxui_event_name(VXUI_EVENT_tap), "tap") == 0);
+    CHECK(vxui_event_kinds(VXUI_EVENT_tap) & (1u << VXUI_KIND_button));
+    const vxui_prop_info *text = vxui_prop_lookup(VXUI_PROP_text);
+    CHECK(text != NULL && text->value == VXUI_VALUE_string && text->layout == 1);
+    CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField)));
+    CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_color)->initial, "label") == 0);
+    CHECK(vxui_prop_lookup(VXUI_PROP_hidden)->value == VXUI_VALUE_bool);
+    CHECK(vxui_prop_lookup(VXUI_PROP_enabled)->since == 0x10000);
+    CHECK(vxui_prop_lookup(VXUI_PROP_accessibilityLabel) != NULL);
+    CHECK(vxui_prop_lookup(VXUI_PROP_background)->value == VXUI_VALUE_color);
+    CHECK(vxui_prop_lookup(999) == NULL);
+    CHECK(VXUI_ABI == 0x10000u);
+}
+
+int main(void) {
+    RUN(test_every_op_round_trips);
+    RUN(test_alignment);
+    RUN(test_string_and_color_bytes);
+    RUN(test_reset_and_growth);
+    RUN(test_reader);
+    RUN(test_tables);
+    return finish();
+}
