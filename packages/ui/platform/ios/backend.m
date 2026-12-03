@@ -44,6 +44,7 @@ static NSMutableArray *views;
 static slot *slots;
 static size_t capacity;
 static NSMutableDictionary<NSNumber *, NSString *> *interned;
+static bool applying;
 
 static void fail(const vxui_decoded *r, const char *message) {
     const char *op = vxui_op_name(r->op);
@@ -99,6 +100,10 @@ uint32_t vxui_ios_events_on(uint32_t id) {
 
 NSString *vxui_ios_interned(uint32_t number) {
     return interned[@(number)];
+}
+
+bool vxui_ios_applying(void) {
+    return applying;
 }
 
 // Returns the live view the record [r] names in [id], stopping the program
@@ -322,6 +327,7 @@ static void create(const vxui_decoded *r) {
     v.tag = (NSInteger)r->id;
     views[i] = v;
     slots[i] = (slot){r->id, kind, 0, 0};
+    if (kind == VXUI_KIND_textField) vxui_ios_watch_field((UITextField *)v);
 }
 
 static void place(const vxui_decoded *r) {
@@ -373,8 +379,10 @@ static void event(const vxui_decoded *r) {
     }
     slot *s = slot_of(r->id);
     if (s == NULL || (kinds & (1u << s->kind)) == 0) fail(r, "the view's kind doesn't send the event");
+    bool on = (r->flags & VXUI_EVENT_ON) != 0;
     uint32_t bit = r->arg < 32 ? 1u << r->arg : 0;
-    s->events = (r->flags & VXUI_EVENT_ON) ? (s->events | bit) : (s->events & ~bit);
+    s->events = on ? (s->events | bit) : (s->events & ~bit);
+    vxui_ios_switch_event(views[r->id & VXUI_ID_INDEX], s->kind, (uint16_t)r->arg, on);
 }
 
 static void apply_record(const vxui_decoded *r) {
@@ -418,6 +426,7 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
         abort();
     }
     vxui_decoder *dp = &d;
+    applying = true;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [UIView performWithoutAnimation:^{
@@ -436,6 +445,7 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
         }
     }];
     [CATransaction commit];
+    applying = false;
 }
 
 static void request_frame(void *ctx) {
