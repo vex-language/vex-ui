@@ -1,18 +1,18 @@
-import ".." as ui
+import "package:ui"
 import "vex:os"
 import "test/support"
 
 /// Two keyed lists of labels in a column, each with its own items.
-struct TwoLists: ui.View {
-    first: ui.Binding<[int]>
-    second: ui.Binding<[int]>
+struct TwoLists: View {
+    first: Binding<[int]>
+    second: Binding<[int]>
 
-    fn body() -> ui.View => ui.Column {
-        ui.Column {
-            ui.ForEach(first.value, id: fn(i) => i) { i in support.TestText("a{i}") }
+    fn body() -> View => Column {
+        Column {
+            ForEach(first.value, id: fn(i) => i) { i in support.TestText("a{i}") }
         }
-        ui.Column {
-            ui.ForEach(second.value, id: fn(i) => i) { i in support.TestText("b{i}") }
+        Column {
+            ForEach(second.value, id: fn(i) => i) { i in support.TestText("b{i}") }
         }
     }
 }
@@ -23,8 +23,8 @@ test "release builds report duplicate keys once per parent per frame" {
         return
     }
     var log: [string] = []
-    let first = ui.State([1, 2])
-    let second = ui.State([1, 2])
+    let first = State([1, 2])
+    let second = State([1, 2])
     let h = attachedWith(TwoLists(first: first, second: second), config: logging(log))
     expect(log.isEmpty)
 
@@ -51,10 +51,10 @@ test "release builds report duplicate keys once per parent per frame" {
 }
 
 /// A column of two texts given the same key.
-struct SameKeys: ui.View {
-    fn body() -> ui.View => ui.Column {
-        ui.Text("a").id(1)
-        ui.Text("b").id(1)
+struct SameKeys: View {
+    fn body() -> View => Column {
+        Text("a").id(1)
+        Text("b").id(1)
     }
 }
 
