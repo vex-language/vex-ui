@@ -47,7 +47,7 @@ Goal: the shape of the framework is written down and approved before it is built
 - [x] **U-109** Tool design: the app commands under `vex` (creating an app, run, devices, build and the rest), how `vex` hands them to the framework installed with it, how the framework's archive embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
 - [x] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
 - [x] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
-- [ ] **U-112** Platform versions: the supported window of iOS, Android and toolchain versions, enforced as errors, and how it moves (S)
+- [x] **U-112** Platform versions: the supported window of iOS, Android and toolchain versions, enforced as errors, and how it moves (S)
 
 **Phase 1 done when:** U-101 to U-112 are approved and their missing language features are filed in `../VEX/BACKLOG.md`.
 

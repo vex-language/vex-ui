@@ -1,6 +1,6 @@
 # Platform versions
 
-Status: proposal (U-112).
+Status: approved (U-112).
 
 Vex UI supports a short, fixed window of iOS, Android and toolchain versions and enforces it: a project outside the window doesn't build, and a toolchain older than the framework needs is an error, not a warning. Users update to stay inside the window; the framework never carries code for old platforms.
 
@@ -29,9 +29,9 @@ The values above are the starting point; U-1210 sets the pinned ones when the ho
 ## Rules
 
 - **Store requirements are the floor, not the goal.** The window always satisfies the current App Store and Google Play upload rules (today: Xcode 26 with the iOS 26 SDK; target API 36), and moves before each announced deadline, not after it.
-- **The iOS minimum is the latest major release minus two.** With iOS 26 and 27 shipping, that is iOS 18 until iOS 28 ships. **The Android minimum covers about the last seven releases** (API 29 today), raised by one level a year.
+- **iOS: the current and previous major releases.** Today that is iOS 26 and 18, so the minimum is 18.0; when iOS 27 ships, the minimum becomes 26.0, well above the store's own iOS 15 floor reported for April 2027. **Android: the last eight releases**, API 29 (Android 10) to 36 today, raised by one level with each new release.
 - **Apps can raise minimums, never lower them.** `[app.ios] minimum` and `[app.android] minimum` default to the table and may name a newer version; an older one is a build error naming the framework's floor. An app can't set its own `target`, `compile`, SDK, NDK, Gradle or plugin version: `[app.android] target` is removed from `package.toml` (it moves to the table), so every app targets what the framework tests against.
-- **The toolchain is checked on every command that builds, not only by `vex doctor`.** `vex build`, `vex run` and `vex test --device` stop before compiling when Xcode, the iOS SDK, the NDK, the Android platform, or the JDK is older than the table, with the version found, the version needed and how to update. `vex doctor` reports the same checks as errors.
+- **The toolchain is checked on every command that builds, not only by `vex doctor`.** For an app project, `vex build`, `vex run` and `vex test` hand the command to the framework's extension first (V-515), which checks the table and the toolchains and then calls the compiler for each target with `--min-os` from the table (V-300, V-400), so the C is built for the same minimum as the host project. Plain packages without `[app]` aren't checked. `vex build`, `vex run` and `vex test --device` stop before compiling when Xcode, the iOS SDK, the NDK, the Android platform, or the JDK is older than the table, with the version found, the version needed and how to update. `vex doctor` reports the same checks as errors.
 - **The framework itself builds with platform deprecations as errors.** The Objective-C layer builds with `-Werror=deprecated-declarations` against the table's SDK and the Kotlin layer with `allWarningsAsErrors`, so a native API that the newest SDK deprecates fails the framework's own checks and is replaced before release; apps never inherit deprecated native calls from the framework.
 
 ## Moving the window
