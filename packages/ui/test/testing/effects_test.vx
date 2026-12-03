@@ -270,3 +270,9 @@ test "disappear writing state while siblings reorder rebuilds in the next frame"
     expect(shown(h.window) == ["removed 2", "d", "b", "e"])
     expect(!h.pump())
 }
+
+test "a background folds through an effect into the native view" {
+    let h = attached(ui.Text("a").onAppear {}.background(ui.Color(red: 1, green: 0, blue: 0)).padding(8))
+    let lines = h.printout().split("\n")
+    expect(lines.slice(1, lines.len) == ["  label (Text) \"a\" background=rgba(1,0,0,1) 191,419 8x20"])
+}
