@@ -43,6 +43,10 @@ internal struct Leaf {
     internal text: layout.TextCache
     /// Measures native controls.
     internal measurer: layout.Measurer
+    /// The style the primitive inherits now.
+    internal style: Style = Style()
+    /// The style sent to the native view before, or nil for a new one.
+    internal sentStyle: Style? = nil
 
     /// The id of the native view.
     internal get id -> int => element?.host ?? 0
@@ -143,6 +147,8 @@ internal struct Renderer {
     windowRestructured = false
     /// The events switched on for each native view, by its id.
     switchedOn: [int: [EventKind]] = [:]
+    /// The style sent to each native primitive's view, by its id.
+    styles: [int: Style] = [:]
     /// The number of events dropped because their view was gone or no longer
     /// handled them.
     internal private(set) droppedEvents = 0
@@ -192,6 +198,7 @@ internal struct Renderer {
         reconciler.ops = []
         hosts = [:]
         switchedOn = [:]
+        styles = [:]
     }
 
     /// Records the element changes queued since the last frame and the frames
@@ -247,18 +254,27 @@ internal struct Renderer {
         }
     }
 
-    /// Creates the native view and layout node of [e], if it has them.
+    /// Creates the native view and layout node of [e], if it has them: a
+    /// native primitive's view, or the container of a paint modifier that
+    /// can't fold into the native view below it.
     fn create(e: core.Element) {
         e.placement = .awaitingInsert
         if let n = e.view as? NativePrimitive {
-            let id = vxui_id_alloc(ids)
-            e.host = id
-            hosts[id] = e
-            vxui_create(buffer, id, n.nativeKind)
-            leaf.element = e
+            let id = host(e, kind: n.nativeKind)
+            point(e, sent: nil)
             n.patch(leaf, nil)
+            styles[id] = leaf.style
+            paintFolded(e)
             syncEvents(e)
             let node = layout.LayoutNode(layout: n.makeLayout(leaf), hasNativeView: true)
+            node.nativeId = id
+            e.node = node
+        } else if let p = e.view as? Paint, foldTarget(e) == nil {
+            let id = host(e, kind: .container)
+            p.paint(id, nil, buffer)
+            paintFolded(e)
+            syncEvents(e)
+            let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
             node.nativeId = id
             e.node = node
         } else if let l = layoutOf(e.view) {
@@ -266,19 +282,52 @@ internal struct Renderer {
         }
     }
 
+    /// Gives [e] a new native view of [kind] and returns its id.
+    fn host(e: core.Element, kind: NativeKind) -> int {
+        let id = vxui_id_alloc(ids)
+        e.host = id
+        hosts[id] = e
+        vxui_create(buffer, id, kind)
+        return id
+    }
+
+    /// Points [leaf] at [e], with the style it inherits now and [sent], the
+    /// one its native view shows.
+    fn point(e: core.Element, sent: Style?) {
+        leaf.element = e
+        leaf.style = resolveStyle(e)
+        leaf.sentStyle = sent
+    }
+
+    /// Sets the properties of the paint modifiers folded into [e]'s native
+    /// view on it.
+    fn paintFolded(e: core.Element) {
+        for w in foldedInto(e) {
+            if let p = w.view as? Paint {
+                p.paint(e.host, nil, buffer)
+            }
+        }
+    }
+
     /// Patches the properties of [e] that changed since [old], and gives its
     /// layout node a new layout when that can change its size.
     fn update(e: core.Element, old: core.View) {
-        guard let node = e.node else {
-            return
-        }
-        if let n = e.view as? NativePrimitive {
-            leaf.element = e
+        if let n = e.view as? NativePrimitive, let node = e.node {
+            point(e, sent: styles[e.host])
             if n.patch(leaf, old) {
                 node.update(n.makeLayout(leaf))
             }
+            styles[e.host] = leaf.style
             syncEvents(e)
-        } else if let l = layoutOf(e.view) {
+        } else if let p = e.view as? Paint {
+            if e.host != 0 {
+                p.paint(e.host, old, buffer)
+                syncEvents(e)
+            } else if let t = foldTarget(e), t.host != 0 {
+                p.paint(t.host, old, buffer)
+                syncEvents(t)
+            }
+        } else if let node = e.node, let l = layoutOf(e.view) {
             node.update(l)
         }
     }
@@ -323,6 +372,7 @@ internal struct Renderer {
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)
             switchedOn.remove(e.host)
+            styles.remove(e.host)
             e.host = 0
         }
         for c in e.children {
