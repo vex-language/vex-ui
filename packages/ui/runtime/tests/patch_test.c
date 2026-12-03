@@ -33,11 +33,12 @@ static void test_every_op_round_trips(void) {
     const uint8_t raw[] = {0, 1, 2, 255, 0};
     vxui_set_bytes(b, 4, 9, raw, sizeof raw);
     vxui_set_enum(b, 1, 10, 3);
+    vxui_set_range(b, 1, VXUI_PROP_selection, 2, -5);
     vxui_set_frame(b, 1, 16, 63.5, 64, 20);
     vxui_set_event(b, 3, VXUI_EVENT_tap, true);
     vxui_set_event(b, 3, VXUI_EVENT_tap, false);
     vxui_intern(b, 1, "zoom");
-    CHECK(vxui_buffer_count(b) == 16);
+    CHECK(vxui_buffer_count(b) == 17);
 
     vxui_decoder d;
     CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
@@ -88,6 +89,9 @@ static void test_every_op_round_trips(void) {
 
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     CHECK(r.value == VXUI_VALUE_enum && r.as.e == 3);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_range && r.size == 32 && r.as.range.start == 2 && r.as.range.end == -5);
 
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     seen[r.op] = true;
@@ -232,6 +236,7 @@ static void test_reader(void) {
     vxui_set_string(b, 3, VXUI_PROP_accessibilityLabel, "Save");
     vxui_insert(b, 3, 1, 2);
     vxui_set_frame(b, 3, 1, 2, 3, 4);
+    vxui_set_range(b, 3, VXUI_PROP_selection, 4, 7);
     vxui_reader *r = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
     CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
     vxui_record h = vxui_reader_record(r);
@@ -243,6 +248,9 @@ static void test_reader(void) {
     CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
     vxui_rect rect = vxui_reader_rect(r);
     CHECK(rect.x == 1 && rect.y == 2 && rect.width == 3 && rect.height == 4);
+    CHECK(vxui_reader_range(r).start == 0 && vxui_reader_range(r).end == 0);
+    CHECK(vxui_reader_next(r) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_range(r).start == 4 && vxui_reader_range(r).end == 7);
     CHECK(vxui_reader_next(r) == VXUI_DECODE_END);
     CHECK(strcmp(vxui_reader_error(r), "") == 0);
     vxui_reader_free(r);
@@ -272,7 +280,9 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(VXUI_PROP_accessibilityLabel) != NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_background)->value == VXUI_VALUE_color);
     CHECK(vxui_prop_lookup(999) == NULL);
-    CHECK(VXUI_ABI == 0x10000u);
+    CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
+    CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
+    CHECK(VXUI_ABI == 0x10001u);
 }
 
 int main(void) {

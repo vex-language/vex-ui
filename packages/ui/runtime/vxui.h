@@ -108,6 +108,11 @@ typedef struct {
     double x, y, width, height;
 } vxui_rect;
 
+// A start and an end, such as a selection's UTF-8 offsets.
+typedef struct {
+    int64_t start, end;
+} vxui_range;
+
 // The facts ops.def gives about a property.
 typedef struct {
     const char *name;
@@ -179,6 +184,8 @@ void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
 // Appends a set of the enumerated property [prop] of [id] to case [c].
 void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
+// Appends a set of the range property [prop] of [id] to [start] and [end].
+void vxui_set_range(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t start, int64_t end);
 // Appends the frame of [id].
 void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height);
 // Appends a record switching the event [kind] of [id] on or off.
@@ -202,6 +209,7 @@ typedef struct {
         uint32_t anchor;
         vxui_color color;
         vxui_rect rect;
+        vxui_range range;
         struct {
             const char *data; // NUL-terminated, inside the buffer
             uint32_t len;
@@ -265,6 +273,8 @@ uint32_t vxui_reader_anchor(const vxui_reader *r);
 vxui_color vxui_reader_color(const vxui_reader *r);
 // Returns the frame of the frame record read last.
 vxui_rect vxui_reader_rect(const vxui_reader *r);
+// Returns the range payload of the record read last.
+vxui_range vxui_reader_range(const vxui_reader *r);
 // Returns the NUL-terminated string payload of the record read last, or "".
 const char *vxui_reader_string(const vxui_reader *r);
 // Returns the bytes payload of the record read last, or NULL.
@@ -405,7 +415,9 @@ bool vxui_frame_requested(void);
 void vxui_commit(vxui_buffer *b);
 // Measures [len] bytes of UTF-8 [text] through the backend.
 vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len);
-// Measures a control of [kind] described by [len] bytes of set records at [props].
+// Measures a control of [kind] described by the [len] bytes at [props]: a patch
+// buffer of set records with id 0, one for each size-affecting property not at
+// its default. A negative length in [proposal] means no proposal on that axis.
 vxui_size vxui_measure_control(uint16_t kind, const uint8_t *props, int64_t len, vxui_size proposal);
 
 #ifdef __cplusplus

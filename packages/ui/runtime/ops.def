@@ -43,7 +43,7 @@
 #define VXUI_COLOR(name, number, since)
 #endif
 
-VXUI_VERSION(1, 0)
+VXUI_VERSION(1, 1)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -78,6 +78,8 @@ VXUI_VALUE(color, 5, 0x10000)
 VXUI_VALUE(bytes, 6, 0x10000)
 // A 32-bit case of an enumerated property.
 VXUI_VALUE(enum, 7, 0x10000)
+// A start and an end as signed 64-bit integers, such as a selection's UTF-8 offsets.
+VXUI_VALUE(range, 8, 0x10001)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
@@ -106,6 +108,16 @@ VXUI_PROP(color, 4, color, LABEL | BUTTON | TEXT_FIELD, 0, "label", 0x10000)
 VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD, 0, "true", 0x10000)
 // The label read by assistive technologies.
 VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "", 0x10000)
+// The text a field shows, dimmed, while it is empty.
+VXUI_PROP(placeholder, 7, string, TEXT_FIELD, 1, "", 0x10001)
+// The name of the asset an image shows.
+VXUI_PROP(asset, 8, string, IMAGE, 1, "", 0x10001)
+// The address of an image loaded from the network.
+VXUI_PROP(url, 9, string, IMAGE, 1, "", 0x10001)
+// The edit serial of the field's text the core last saw; a field edited since drops the next text set.
+VXUI_PROP(textSerial, 10, int, TEXT_FIELD, 0, "0", 0x10001)
+// The selection of a field, as UTF-8 offsets; equal ends place the cursor.
+VXUI_PROP(selection, 11, range, TEXT_FIELD, 0, "0,0", 0x10001)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
