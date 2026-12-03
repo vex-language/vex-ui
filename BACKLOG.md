@@ -69,8 +69,8 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 
 ### Layout
 - [x] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
-- [ ] **U-211** Size modifiers: fixed, min/max, fill, flex grow, aspect ratio (M)
-- [ ] **U-212** Padding, alignment, offsets and right-to-left mirroring (M)
+- [x] **U-211** Size modifiers: fixed, min/max, fill, flex grow, aspect ratio (M)
+- [x] **U-212** Padding, alignment, offsets and right-to-left mirroring (M)
 - [ ] **U-213** Text measurement interface, with fixed metrics on the headless backend (M)
 
 ### First views and modifiers

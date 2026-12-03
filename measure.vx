@@ -1,0 +1,163 @@
+import "vex:math"
+
+/// A resolved font, as text measurement sees it.
+pub struct Font: Hashable {
+    /// The font size, in points.
+    pub size: float = 16
+}
+
+/// A description of text to measure: the string, the font, the line limit and the width to wrap at.
+pub struct TextRequest: Hashable {
+    /// The text, with paragraphs separated by `\n`.
+    pub text: string
+    /// The resolved font.
+    pub font: Font = Font()
+    /// The most lines shown, or `nil` for no limit.
+    pub lineLimit: int? = nil
+    /// The width to wrap at, or `nil` for one line per paragraph.
+    pub width: float? = nil
+}
+
+/// The size and baselines of measured text.
+pub struct TextMetrics: Equatable {
+    /// The width of the widest line and the height of all lines.
+    pub size: Size
+    /// The distance from the top edge to the first line's baseline.
+    pub firstBaseline: float
+    /// The distance from the top edge to the last line's baseline.
+    pub lastBaseline: float
+    /// The number of lines.
+    pub lineCount: int
+}
+
+/// Measures what layout can't compute itself, with the platform's own text layout.
+pub interface Measurer {
+    /// Returns the metrics of [request], with lines broken by the platform's line breaker.
+    fn text(request: TextRequest) -> TextMetrics
+}
+
+/// The headless backend's measurer, with fixed metrics so that frames are whole numbers on every machine.
+///
+/// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
+pub struct FixedMetrics: Measurer {
+    /// Returns the fixed metrics of [request].
+    pub fn text(request: TextRequest) -> TextMetrics {
+        let advance = request.font.size / 2.0
+        let lineHeight = request.font.size * 1.25
+        var lines: [int] = []
+        for paragraph in request.text.split("\n") {
+            var current = -1
+            for word in paragraph.split(" ") {
+                if current < 0 {
+                    current = word.len
+                    continue
+                }
+                let joined = current + 1 + word.len
+                if let width = request.width, float(joined) * advance > width {
+                    lines.push(current)
+                    current = word.len
+                } else {
+                    current = joined
+                }
+            }
+            lines.push(math.max(current, 0))
+        }
+        var widths: [float] = []
+        for n in lines { widths.push(float(n) * advance) }
+        if let limit = request.lineLimit, limit > 0, widths.len > limit {
+            widths = widths.slice(0, limit)
+            if let width = request.width { widths[limit - 1] = width }
+        }
+        var widest = 0.0
+        for w in widths { widest = math.max(widest, w) }
+        let count = widths.len
+        return TextMetrics(
+            size: Size(width: widest, height: float(count) * lineHeight),
+            firstBaseline: request.font.size,
+            lastBaseline: float(count - 1) * lineHeight + request.font.size,
+            lineCount: count
+        )
+    }
+}
+
+/// A cache of text measurements keyed by request, least recently used out first, so a repeated string never reaches the [Measurer] twice.
+///
+/// Once a text's ideal width is known, any request at that width or more returns the ideal answer. Answers are rounded up to the pixel grid.
+pub struct TextCache {
+    /// The measurer asked on a miss.
+    pub measurer: Measurer
+    /// The number of device pixels per point.
+    pub scale: float = 1
+    /// The most entries kept.
+    pub capacity = 4096
+    /// The cached answers, least recently used first.
+    entries: [TextRequest: TextMetrics] = [:]
+    /// How many requests reached the measurer.
+    pub private(set) misses = 0
+
+    /// Returns the metrics of [request], from the cache when possible.
+    pub fn measure(request: TextRequest) -> TextMetrics {
+        if let hit = entries[request] {
+            touch(request, metrics: hit)
+            return hit
+        }
+        if let width = request.width {
+            let ideal = request.copy(width: nil)
+            if let hit = entries[ideal], width >= hit.size.width {
+                touch(ideal, metrics: hit)
+                return hit
+            }
+        }
+        misses += 1
+        let m = measurer.text(request)
+        let rounded = TextMetrics(
+            size: Size(width: roundUp(m.size.width), height: roundUp(m.size.height)),
+            firstBaseline: m.firstBaseline,
+            lastBaseline: m.lastBaseline,
+            lineCount: m.lineCount
+        )
+        entries[request] = rounded
+        if entries.len > capacity {
+            for key in entries {
+                entries.remove(key)
+                break
+            }
+        }
+        return rounded
+    }
+
+    /// Empties the cache, for a change of text scale, locale or fonts.
+    pub fn clear() {
+        entries = [:]
+    }
+
+    /// Moves [request] to the most recently used end.
+    fn touch(request: TextRequest, metrics: TextMetrics) {
+        entries.remove(request)
+        entries[request] = metrics
+    }
+
+    /// Returns [value] rounded up to the pixel grid.
+    fn roundUp(value: float) -> float => math.ceil(value * scale) / scale
+}
+
+/// A leaf layout that measures text through a [TextCache], wrapping at the width offered.
+pub struct TextLayout: Layout {
+    /// The text, with paragraphs separated by `\n`.
+    pub text: string
+    /// The resolved font.
+    pub font: Font = Font()
+    /// The most lines shown, or `nil` for no limit.
+    pub lineLimit: int? = nil
+    /// The cache the text is measured through.
+    pub cache: TextCache
+
+    /// Returns the text's size wrapped at the proposed width, and its baselines.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let m = cache.measure(TextRequest(text: text, font: font, lineLimit: lineLimit, width: proposal.width))
+        return Measured(size: m.size, firstBaseline: m.firstBaseline, lastBaseline: m.lastBaseline)
+    }
+
+    /// Places nothing: text has no children.
+    pub fn place(size: Size, children: [LayoutChild]) {}
+}
