@@ -1,0 +1,17 @@
+# Build output
+/build/
+/dist/
+*.o
+*.a
+*.so
+*.dylib
+*.app
+*.ipa
+*.apk
+*.aab
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+*.log

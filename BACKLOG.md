@@ -1,0 +1,386 @@
+# Vex UI Backlog
+
+Vex UI is the UI framework for the Vex language: declarative views written in plain Vex, drawn with each platform's own widgets (UIKit on iOS, Android views on Android), with no drawing engine and no bridge. State changes rebuild a view tree, the tree is diffed, and only the native views that changed are updated. One flex layout model, computed in Vex, places views the same way on both platforms.
+
+Pipeline: app `.vx` → `package:ui` (views, state, diff, layout) → patch operations → platform layer (Objective-C / JNI) → native views.
+
+The compiler knows nothing about UI ([architecture](../VEX/docs/design/architecture.md)). A missing language feature becomes a task in `../VEX/BACKLOG.md`, never a workaround here.
+
+**Status:** `[ ]` todo · `[~]` in progress · `[x]` done
+**Size:** S (≤ ½ day) · M (1–2 days) · L (3–5 days) · XL (1–2 weeks)
+**IDs:** `U-<phase><nn>`. Tasks that replace a language-repo task name it, such as (was V-201).
+
+Every public API is designed and approved by the owner before it is built. The site at ui.vexlang.org is a sketch to borrow ideas from, not a specification; where they differ, this backlog and the approved design docs win, and the site is updated afterwards.
+
+### Done for a view or modifier
+A view or modifier task is done when it has an approved API, works on the headless backend, on iOS and on Android, has view tests that pass on all three, has accessibility (label, role, value, Dynamic Type or font scale), works in light, dark and right-to-left, and has a doc comment on every public declaration. Platform work that comes later is a separate task, never a half-done tick.
+
+---
+
+## Phase 0: Foundation (v0.0)
+
+Goal: a repo that builds, tests and checks itself on every push before any framework code exists.
+
+- [ ] **U-001** Repo layout: `package.toml` for `package:ui`, `lib/`, `runtime/` (C), `platform/ios/`, `platform/android/`, `tools/`, `tests/`, `examples/`, `docs/design/` (S)
+- [ ] **U-002** Pin the Vex toolchain by commit: a `VEX_COMMIT` file names the vex-lang commit the framework builds with, and a script checks the local `vex` against it; switch to a release version once vex-lang tags a release that has what the framework needs (S)
+- [ ] **U-003** License files, matching the language repo's choice (S)
+- [ ] **U-004** CI workflow on macOS and Linux: `vex fmt --check`, `vex test`, the C runtime's own tests with sanitizers. Added but disabled during the beta, as in vex-lang: checks run locally, with one full CI run after the last PR of a batch (M)
+- [ ] **U-005** Contributing guide: branches, commit style, design-doc process, one script that runs every check locally, and when CI runs while it is disabled (S)
+- [ ] **U-006** Move the state model note into `docs/design/state.md` as the starting draft for U-104 (S)
+
+**Phase 0 done when:** a trivial `package:ui` test passes with the local check script, and the disabled CI workflow passes when run by hand.
+
+---
+
+## Phase 1: Design (v0.0)
+
+Goal: the shape of the framework is written down and approved before it is built. Each doc lists the language features it relies on and any that are missing. (V-200 split into parts.)
+
+- [ ] **U-101** Architecture doc: layers (app, `package:ui`, C runtime, platform layers), what lives in Vex and what in C, threading, ownership across the C boundary (M)
+- [ ] **U-102** API conventions: naming, no overloading (named parameters, defaults and distinct names instead), modifiers as `View` extension methods, builder blocks for children, units, colours, durations, errors (M)
+- [ ] **U-103** View model: the `View` interface, `body()`, leaf views versus composed views, identity (position, `id:` keys), lifetime of a view's place in the tree (M)
+- [ ] **U-104** State model: `State<T>`, `Binding<T>`, what reading and writing do, the frame scheduler, batching writes in one event, equality cutoff; the hooks a state package builds on (M)
+- [ ] **U-105** Render pipeline: view tree → element tree → diff → patch operations; the patch operation set and its C ABI, which every backend implements (L)
+- [ ] **U-106** Layout model: measure and place passes, flex rules, alignment, min/max/ideal sizes, text measurement from the platform, right-to-left, safe areas (L)
+- [ ] **U-107** Event model: native event → C runtime → handler → write → frame; main-thread rules; how the Vex event loop and isolates sit next to the UIKit run loop and the Android Looper (M)
+- [ ] **U-108** Platform layer contract: what each backend must provide (create, update, insert, remove, measure, events), versioned so headless, iOS and Android stay in step (M)
+- [ ] **U-109** Tool design: the framework's command (`ui` as in the SDK design, or app subcommands under `vex`), its commands, how it embeds the Vex SDK, project layout and the generated iOS and Android host projects (M)
+- [ ] **U-110** Testing strategy: headless view tests, snapshots, integration tests on simulators and emulators, device CI (S)
+- [ ] **U-111** Error handling: errors in `body` and handlers, the debug error screen, release behaviour, crash reporting hooks (S)
+
+**Phase 1 done when:** U-101 to U-111 are approved and their missing language features are filed in `../VEX/BACKLOG.md`.
+
+---
+
+## Phase 2: Headless core (v0.1, preview 1)
+
+Goal: views, state, diffing and layout work and are unit-tested on a Mac, rendering the tree to text. No phone involved.
+
+### Core
+- [ ] **U-201** `View` interface, `body()`, `EmptyView`, `Group`, conditional and repeated children through builder blocks (was V-201) (L)
+- [ ] **U-202** Element tree: mounting, updating and unmounting views, identity by position and by key (L)
+- [ ] **U-203** `State<T>` and `Binding<T>`: a write schedules a rebuild of the views that read it; derived bindings (was V-202) (L)
+- [ ] **U-204** Frame scheduler: dirty views flushed once per frame, parents before children, writes in one event coalesced (M)
+- [ ] **U-205** C runtime: the virtual view tree and the diff into minimal patch operations (was V-203) (XL)
+- [ ] **U-206** Keyed child diffing: insert, remove and move with stable identity, for lists that reorder (L)
+- [ ] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
+- [ ] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
+- [ ] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
+
+### Layout
+- [ ] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
+- [ ] **U-211** Size modifiers: fixed, min/max, fill, flex grow, aspect ratio (M)
+- [ ] **U-212** Padding, alignment, offsets and right-to-left mirroring (M)
+- [ ] **U-213** Text measurement interface, with fixed metrics on the headless backend (M)
+
+### First views and modifiers
+- [ ] **U-214** First leaf views: `Text`, `Button`, `Image`, `TextField`, `Spacer` (was V-204) (L)
+- [ ] **U-215** First modifiers: font size, colour, padding, background, tap handler (was V-205) (M)
+
+### Headless backend and testing
+- [ ] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
+- [ ] **U-217** View tester: find by text, label or id; tap, type, scroll; pump a frame; settle async work (L)
+- [ ] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
+- [ ] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
+- [ ] **U-220** Benchmarks: rebuild, diff and layout cost for 100, 1,000 and 10,000 views, tracked in CI (M)
+- [ ] **U-221** Example: counter and todo list as headless tests (S)
+
+**Phase 2 done when:** the todo example renders, updates and is fully tested on the headless backend, and the benchmarks have a baseline.
+
+---
+
+## Phase 3: iOS layer (v0.2, preview 2)
+
+Goal: the same todo app running on the iOS Simulator and an iPhone with real UIKit views.
+
+Needs from the language repo: V-300 (iOS cross-compilation).
+
+- [ ] **U-301** iOS host: a `UIApplication` and scene that start the Vex app, with the Vex event loop driven from the main run loop (L)
+- [ ] **U-302** Objective-C platform layer: patch operations to `UILabel`, `UIButton`, `UIImageView`, `UITextField` and plain container views (was V-301) (XL)
+- [ ] **U-303** Text measurement with the system's text layout, matching what `UILabel` draws (M)
+- [ ] **U-304** Applying computed frames to native views, with batching per frame (M)
+- [ ] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
+- [ ] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
+- [ ] **U-307** Build a simulator `.app`, install and launch it, stream its logs (was V-303) (L)
+- [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
+- [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
+- [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
+
+**Phase 3 done when:** the todo app runs on a simulator and an iPhone, and its tests pass on both headless and iOS.
+
+---
+
+## Phase 4: Android layer (v0.3, preview 3)
+
+Goal: the same app running on the Android Emulator and a phone with real Android views.
+
+Needs from the language repo: V-400 (Android NDK cross-compilation).
+
+- [ ] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
+- [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `MaterialButton`, `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
+- [ ] **U-403** Text measurement with Android's text layout, matching what `TextView` draws (M)
+- [ ] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
+- [ ] **U-405** Insets, keyboard, dark mode, font scale, back button and app phases into `Environment` (M)
+- [ ] **U-406** APK build with no Gradle setup for the user: a generated host project and a pinned build (was V-403) (L)
+- [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
+- [ ] **U-408** View tests on the emulator, the same suite as headless and iOS (M)
+- [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
+
+**Phase 4 done when:** one codebase runs the todo app on iOS and Android, and one test suite passes on headless, iOS and Android.
+
+---
+
+## Phase 5: Views and styling (v0.4)
+
+Goal: the views a typical app needs. Each task follows "Done for a view or modifier" above.
+
+### Text and styling
+- [ ] **U-501** Fonts: system text styles, weights, custom fonts bundled with the app, scaling with the user's text size (M)
+- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (M)
+- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed colours, opacity (S)
+- [ ] **U-504** Theme: app-wide colours, fonts, corner radius and spacing, read and overridden per subtree (M)
+- [ ] **U-505** Visual modifiers: background, border, corner radius, shadow, opacity, clipping, hidden, disabled, tint (M)
+- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape (M)
+
+### Controls
+- [ ] **U-507** Buttons: styles, roles, custom content, disabled state (M)
+- [ ] **U-508** Toggle and checkbox (M)
+- [ ] **U-509** Slider and stepper (M)
+- [ ] **U-510** Pickers: menu, segmented and wheel styles (L)
+- [ ] **U-511** Date and time pickers (M)
+- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate (S)
+- [ ] **U-513** Menus and links (M)
+
+### Input
+- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits (L)
+- [ ] **U-515** Secure fields and multi-line text editors (M)
+- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard (M)
+- [ ] **U-517** Forms: grouped sections and validation patterns (M)
+
+### Layout and scrolling
+- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance (L)
+- [ ] **U-519** Grids: fixed columns and adaptive columns (M)
+- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts (M)
+
+### Lists
+- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, plain, inset and grouped styles (XL)
+- [ ] **U-522** Sections with headers and footers (M)
+- [ ] **U-523** Swipe actions, delete and reorder (L)
+- [ ] **U-524** Pull to refresh and loading more at the end (M)
+- [ ] **U-525** Selection and edit mode (M)
+
+### Images and icons
+- [ ] **U-526** Images from assets, with scales per screen density and content modes (M)
+- [ ] **U-527** Images from URLs: async loading, memory and disk cache, placeholders, downsampling (L)
+- [ ] **U-528** Icons: one shared icon name set mapped to the system symbols of each platform (M)
+- [ ] **U-529** Assets pipeline: the assets folder, manifest entries, reading bundled files at run time (M)
+
+**Phase 5 done when:** a settings screen, a form, a long list and a photo grid can be built with no native code, and all their tests pass on both platforms.
+
+---
+
+## Phase 6: Navigation (v0.5)
+
+Goal: multi-screen apps that behave natively on each platform. (was V-600)
+
+- [ ] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration (M)
+- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) (XL)
+- [ ] **U-603** Tabs with badges, each tab keeping its own stack (L)
+- [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks (L)
+- [ ] **U-605** Alerts, confirmation dialogs and toasts (M)
+- [ ] **U-606** Toolbars and bar buttons (M)
+- [ ] **U-607** Android back handling and predictive back; iOS swipe-back (M)
+- [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications (L)
+- [ ] **U-609** State restoration after the system ends the app in the background (L)
+
+**Phase 6 done when:** a tabbed app with stacks, sheets and deep links passes integration tests on both platforms.
+
+---
+
+## Phase 7: State package (v0.5)
+
+Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework. Starts from `docs/design/state.md` (U-006).
+
+- [ ] **U-701** Core hooks: tracking scopes, versioned sources, leaf patching, skipping views; public for package authors (L)
+- [ ] **U-702** App-wide stores and `batch` (M)
+- [ ] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged (L)
+- [ ] **U-704** Observable models with slices that rebuild only when their part changes (M)
+- [ ] **U-705** Rebuild scopes smaller than a view, and leaf updates that skip the diff (L)
+- [ ] **U-706** Skipping views whose inputs are unchanged (M)
+- [ ] **U-707** Keyed stores, freed when nothing reads them (M)
+- [ ] **U-708** Async stores with loading, loaded and failed states and refresh (L)
+- [ ] **U-709** Event stores: changes only through events and a reducer, with an event stream (L)
+- [ ] **U-710** Overrides for subtrees and tests (M)
+- [ ] **U-711** Persisted stores, saved in the background (M)
+- [ ] **U-712** Benchmarks for the targets in the state design doc (M)
+
+**Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
+
+---
+
+## Phase 8: Platform services (v0.6)
+
+Goal: what apps need from the device, built on the language's standard library where it already exists (`vex:storage`, `vex:http`, `vex:datetime`).
+
+- [ ] **U-801** Device and app information, platform checks, orientation (S)
+- [ ] **U-802** Haptics, clipboard, share sheet (M)
+- [ ] **U-803** Opening URLs and other apps (S)
+- [ ] **U-804** Permissions: request and status for camera, microphone, photos, location, notifications, contacts and more, with usage text from the manifest (L)
+- [ ] **U-805** Preferences (`UserDefaults`, `SharedPreferences`) and secure storage (Keychain, Android Keystore) (M)
+- [ ] **U-806** Lifecycle: foreground, background, memory warnings, saving work before suspension (M)
+- [ ] **U-807** Localisation: translation files, lookup, placeholders, plurals, previewing another locale (L)
+- [ ] **U-808** Formatting numbers, currencies, dates and relative times with the platform's formatters (M)
+- [ ] **U-809** Right-to-left layout end to end (M)
+- [ ] **U-810** Accessibility modifiers: labels, hints, values, roles, custom actions, grouping, announcements (L)
+- [ ] **U-811** Accessibility checks in view tests and the debug build: missing labels, small tap targets, contrast (was V-606) (L)
+- [ ] **U-812** Force update: remote minimum and latest versions, blocking and optional prompts (M)
+
+**Phase 8 done when:** a sample app uses every service on both platforms with passing integration tests.
+
+---
+
+## Phase 9: Gestures and animation (v0.7)
+
+Goal: interaction and motion that feel native. Animation runs on the platform's own animators. (was V-700 to V-705)
+
+- [ ] **U-901** Design doc: gestures, implicit and explicit animations, the frame clock, how animations drive state (M)
+- [ ] **U-902** Gestures: tap, double tap, long press, drag, swipe, pinch, rotate, with velocity (L)
+- [ ] **U-903** Gesture conflicts with scrolling and the system's back gestures (M)
+- [ ] **U-904** Frame clock: `CADisplayLink` and `Choreographer` drive a frame stream at the display's rate (M)
+- [ ] **U-905** Implicit animations of opacity, position, size, scale, rotation and colour (L)
+- [ ] **U-906** Explicit animations: controllers, curves, springs, sequences, repeats (L)
+- [ ] **U-907** Transitions for inserted and removed views, and page transitions (L)
+- [ ] **U-908** Gesture-driven animation: flings and springs from a gesture's velocity (L)
+- [ ] **U-909** Reduce Motion respected everywhere (S)
+
+**Phase 9 done when:** a demo of each gesture and animation holds the display's frame rate on a mid-range phone.
+
+---
+
+## Phase 10: Developer tools (v0.8)
+
+Goal: day-to-day work on a par with the best mobile frameworks: create, run, reload, inspect and debug from the terminal and the editor.
+
+Needs from the language repo: V-500 (hot reload runtime), V-513 (device picker in the editor plugins).
+
+- [ ] **U-1001** The framework's command, per U-109: dispatch, help, version, the embedded Vex SDK (M)
+- [ ] **U-1002** `new`: app, package and native package templates with the iOS and Android host projects (M)
+- [ ] **U-1003** `devices` and `emulators`: list and launch simulators, emulators and connected phones (M)
+- [ ] **U-1004** `run`: debug build, install, launch and logs on any device (L)
+- [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart (XL)
+- [ ] **U-1006** `doctor`: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
+- [ ] **U-1007** `icons`: app icons and launch screens for both platforms from one image and a colour (M)
+- [ ] **U-1008** DevTools: view tree, layout bounds, environment and logs for a running app (XL)
+- [ ] **U-1009** DevTools: state, rebuild counts, dependency graph and event log with stepping back (L)
+- [ ] **U-1010** Performance overlay and frame timeline (was V-740) (M)
+- [ ] **U-1011** Debug error screen with the failing `.vx` line; release crash reports with symbols (M)
+- [ ] **U-1012** Editor integration: run, reload and DevTools from the VS Code and JetBrains plugins (M)
+
+**Phase 10 done when:** a new developer goes from install to an app on their phone with hot reload in under ten minutes, following only the docs.
+
+---
+
+## Phase 11: Native code and packages (v0.9)
+
+Goal: anything the framework doesn't cover can be reached from Vex, and wrapped once as a package.
+
+Needs from the language repo: V-306 and V-405 (Objective-C, Swift and Java bindings), V-604 (direct native calls).
+
+- [ ] **U-1101** Native views inside the tree: embedding an existing UIKit or Android view (L)
+- [ ] **U-1102** Native packages: native sources per platform in the package manifest, built with the app (L)
+- [ ] **U-1103** Platform capabilities from packages: Info.plist keys, entitlements, AndroidManifest entries merged into the app (M)
+- [ ] **U-1104** Native SDK dependencies: Swift Package Manager and CocoaPods, Gradle and Maven, declared in packages (L)
+- [ ] **U-1105** Threading rules for native callbacks: delivered on the main thread, background work on isolates (M)
+- [ ] **U-1106** Package testing on both platforms, and a guide to writing packages (M)
+- [ ] **U-1107** Native bindings in packages through the language's `vex bind c`, `vex bind ios` and `vex bind android` (M)
+
+### First-party packages
+Each one is designed and approved before it is built; versioned and released with the framework.
+
+- [ ] **U-1110** Notifications: local notifications, and push through APNs and FCM (L)
+- [ ] **U-1111** Firebase: auth, Firestore, messaging, storage, remote config, crash reports (XL)
+- [ ] **U-1112** Maps: MapKit and Google Maps (L)
+- [ ] **U-1113** Camera: photo, video, barcode scanning (L)
+- [ ] **U-1114** Biometrics: Face ID, Touch ID, BiometricPrompt (M)
+- [ ] **U-1115** In-app purchases: StoreKit 2 and Google Play Billing (L)
+- [ ] **U-1116** Payments: Apple Pay and Google Pay (L)
+- [ ] **U-1117** Web view (M)
+- [ ] **U-1118** Analytics with pluggable providers (M)
+
+**Phase 11 done when:** each first-party package has a sample app and integration tests passing on both platforms.
+
+---
+
+## Phase 12: Build, release and delivery (v0.9)
+
+Goal: store-ready apps, built the same way on a Mac and on CI.
+
+- [ ] **U-1201** App manifest: app id, name, version, build number, platform minimums, usage text, icon and splash settings (M)
+- [ ] **U-1202** Flavors: separate ids, names, icons and settings per environment (M)
+- [ ] **U-1203** iOS release: archive, export for App Store, ad hoc and development, upload to App Store Connect (L)
+- [ ] **U-1204** Android release: signed App Bundle and APK, upload key handling (M)
+- [ ] **U-1205** Signing on CI for both platforms; a reference GitHub Actions workflow (M)
+- [ ] **U-1206** Integration tests on device CI (simulators, emulators, a device farm) (L)
+- [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow (M)
+- [ ] **U-1208** Code push: release baselines, building and verifying patches, the in-app updater (XL)
+- [ ] **U-1209** Framework SDK archives for macOS, Linux and Windows embedding the pinned Vex SDK, signed and checksummed; self-update (L)
+
+**Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
+
+---
+
+## Phase 13: 1.0
+
+Goal: an API that doesn't break within 1.x.
+
+- [ ] **U-1301** Full API review against U-102; rename and remove before the freeze (L)
+- [ ] **U-1302** Deprecation support: warnings that name the replacement, and a policy of one minor release before removal (M)
+- [ ] **U-1303** Reference docs from doc comments; the public site brought in line with the shipped API (L)
+- [ ] **U-1304** Sample apps: todo, shop, chat, news reader, each on both platforms (L)
+- [ ] **U-1305** Performance targets met: launch time, frame rate, memory and app size, against published baselines (L)
+- [ ] **U-1306** Accessibility audit with VoiceOver and TalkBack on every view (M)
+- [ ] **U-1307** Security review: storage, deep links, code push, native boundaries (M)
+- [ ] **U-1308** Release: semantic versioning, changelog, migration guide from the last preview (S)
+
+**1.0 done when:** U-1301 to U-1308 are done and the owner signs off.
+
+---
+
+## After 1.0
+
+- Tablets and foldables: split views, multiple windows, pointer and keyboard input
+- Graphics: canvas drawing, shaders and 3D, from the language roadmap (V-710 to V-732)
+- Vector animation files
+- Home-screen widgets, app extensions, watch apps
+- Desktop (macOS) and web targets
+
+---
+
+## Language dependencies
+
+Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
+
+| Language task | Needed by |
+|---|---|
+| V-300 iOS cross-compilation | Phase 3 |
+| V-400 Android NDK cross-compilation | Phase 4 |
+| V-500 Hot reload runtime | U-1005 |
+| V-513 Device picker in the editor plugins | U-1012 |
+| V-306 Objective-C and Swift bindings | Phase 11 |
+| V-405 Java bindings | Phase 11 |
+| V-604 Direct native calls | Phase 11 |
+
+## Open decisions
+
+- The framework's command: its own tool (`ui`, as in the SDK design) or app subcommands under `vex` (U-109).
+- How several initialisers are expressed without overloading (`Image` from an asset, a URL or bytes; `Button` with a title or custom content) (U-102).
+
+## Decisions log
+| Date | Decision |
+|---|---|
+| 2026-12-03 | The backlog is planned from the language and architecture docs; the public site is a reference sketch, not a specification |
+| 2026-12-03 | Native bindings use the language's `vex bind` (`c`, `ios`, `android`); the site's `vex bindgen` is corrected to match |
+| 2026-12-03 | Cross-compilation for iOS and Android (V-300, V-400) stays in vex-lang, as the architecture doc says |
+| 2026-12-03 | V-200 to V-207, V-301 to V-305, V-401 to V-404, V-600, V-606, V-700 to V-705 and V-740 move to this backlog; V-300, V-400, V-306, V-405, V-500, V-513, V-604 and V-710 to V-732 stay in vex-lang |
+| 2026-12-03 | GitHub CI is disabled during the beta, as in vex-lang; checks run locally |
+| 2026-12-03 | The Vex toolchain is pinned by vex-lang commit until a suitable release is tagged |
