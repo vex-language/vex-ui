@@ -26,8 +26,9 @@ done
 
 if [ -n "$keep" ]; then
 	work=$keep
-	rm -rf "$work"
+	# Only remove what this script made, never the folder itself.
 	mkdir -p "$work"
+	rm -rf "${work:?}/ui" "${work:?}/bench"
 else
 	work=$(mktemp -d)
 	trap 'rm -rf "$work"' EXIT
