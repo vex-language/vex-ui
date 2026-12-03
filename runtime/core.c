@@ -167,6 +167,8 @@ void vex_release(void *ctx);
 
 // Stores [ctx] in [slot] and releases the context it replaces, unless it is
 // the same one.
+// A context is never stored in two slots, so releasing it here can't free
+// one another slot still uses.
 static void keep(void **slot, void *ctx) {
     void *old = *slot;
     *slot = ctx;
