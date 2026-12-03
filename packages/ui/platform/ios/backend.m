@@ -231,7 +231,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         } else {
             VXUITextField *f = (VXUITextField *)v;
             // A field edited since the core's last look keeps the user's text.
-            if (f.serial <= f.textSerial) f.text = s;
+            // Assigning text moves the cursor and cancels marked text, so the
+            // same text, or any text during a composition, isn't assigned.
+            if (f.serial <= f.textSerial && f.markedTextRange == nil && ![f.text isEqualToString:s]) f.text = s;
         }
         break;
     }
@@ -418,6 +420,8 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
         abort();
     }
     vxui_decoder *dp = &d;
+    // Nothing in the block throws: every failure aborts the program, and an
+    // Objective-C exception ends it too, so nothing begun here is left open.
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [UIView performWithoutAnimation:^{
