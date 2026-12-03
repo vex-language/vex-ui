@@ -1,0 +1,150 @@
+import "../protocol"
+import "vex:datetime"
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// How a run was asked to go.
+pub struct Options {
+    /// The id or name of the device to run on.
+    pub let device: string
+    /// `debug`, `profile` or `release`.
+    pub let mode = "debug"
+    /// The app's folder, or a `.vx` file for the headless device.
+    pub let program = "."
+    /// Whether to stream the app's unified log as well.
+    pub let oslog = false
+    /// Whether to report every line of the build's output.
+    pub let verbose = false
+}
+
+/// A run in progress: where its events go, and what the entry script
+/// reads to stop it.
+pub struct Session {
+    /// Where events go.
+    pub let out: protocol.Output
+    /// Log lines read before the app was reported launched.
+    pending: [protocol.Line] = []
+    /// Whether `launched` has been reported.
+    launched = false
+    /// The last lines of the running tool's output, for error details.
+    pub tail: [string] = []
+
+    /// Reports one line of the app's output on [stream].
+    pub fn log(stream: string, text: string, timestamp: string? = nil) {
+        let line = protocol.event("log").text("stream", stream).text("text", text)
+            .text("timestamp", timestamp ?? datetime.now().toUtc().toIso())
+        if launched {
+            out.emit(line)
+        } else {
+            pending.push(line)
+        }
+        if !out.isJson {
+            if stream == "stderr" {
+                os.stderr.writeln(text)
+            } else {
+                out.show(text)
+            }
+        }
+    }
+
+    /// Reports the app launched as [appId] with [pid], then the log lines
+    /// read before it.
+    pub fn markLaunched(appId: string, pid: int) {
+        out.emit(protocol.event("launched").text("appId", appId).number("pid", pid))
+        out.say("Launched {appId} (pid {pid}).")
+        launched = true
+        for line in pending {
+            out.emit(line)
+        }
+        pending = []
+    }
+
+    /// Reports how the app ended.
+    pub fn exited(ending: Ending, stopped: bool) {
+        markLaunchedLogs()
+        out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped))
+        let how = if let s = ending.signal { "with {s}" } else if let c = ending.code { "with code {c}" } else { "" }
+        out.say(if stopped { "Stopped." } else { "The app exited {how}.".replace("  ", " ").replace(" .", ".") })
+    }
+
+    /// Prints log lines still held back, when the app ended before it was
+    /// reported launched.
+    fn markLaunchedLogs() {
+        for line in pending {
+            out.emit(line)
+        }
+        pending = []
+        launched = true
+    }
+
+    /// Reports a compile error.
+    pub fn compileError(d: Diagnostic) {
+        out.emit(protocol.event("error").text("message", d.message).text("file", d.file).number("line", d.line).number("column", d.column))
+        if !out.isJson {
+            os.stderr.writeln("error: {d.message}\n --> {d.file}:{d.line}:{d.column}")
+        }
+    }
+
+    /// Keeps [line] among the last lines of a tool's output.
+    pub fn remember(line: string) {
+        tail.push(line)
+        if tail.len > 30 {
+            tail = tail.slice(tail.len - 30, tail.len)
+        }
+    }
+
+    /// Tells the entry script what to stop on a signal: [state] is
+    /// `child <pid>`, `sim <udid> <appId>` or `phone <udid> <pid>`.
+    pub fn setState(state: string) {
+        if let path = os.env("VEX_UI_STATE") {
+            try fs.write(path, state) catch {}
+        }
+    }
+
+    /// The signal the run was stopped with, or nil while it wasn't.
+    pub fn stopSignal() -> string? {
+        guard let path = os.env("VEX_UI_STOP"), fs.exists(path) else {
+            return nil
+        }
+        let text = try fs.read(path) catch { "stop SIGTERM" }
+        return text.trim().split(" ").last ?? "SIGTERM"
+    }
+
+    /// Reports the run stopped before the app launched, when it was;
+    /// returns whether it was.
+    pub fn stoppedEarly() -> bool {
+        guard let sig = stopSignal() else {
+            return false
+        }
+        exited(Ending(signal: sig), stopped: true)
+        return true
+    }
+
+    /// Runs [args] in [dir] to its end, reading both of its streams line by
+    /// line into [onLine], with its pid given to the entry script so a
+    /// signal stops it.
+    pub async fn step(args: [string], dir: string? = nil, onLine: fn(string, string)) throws -> process.ExitStatus {
+        tail = []
+        let p = try process.start(args, dir: dir, stdin: .discard, stdout: .pipe, stderr: .pipe)
+        setState("child {p.pid}")
+        let a = pump(p.stdout, "stdout", onLine)
+        let b = pump(p.stderr, "stderr", onLine)
+        let status = await p.wait()
+        await a
+        await b
+        setState("")
+        if status.success {
+            tail = []
+        }
+        return status
+    }
+}
+
+/// Calls [onLine] with [stream] and each line [r] reads, carriage returns
+/// removed.
+pub async fn pump(r: process.Reader, stream: string, onLine: fn(string, string)) {
+    for await line in r.lines() {
+        onLine(stream, line.replace("\r", ""))
+    }
+}

@@ -1,0 +1,63 @@
+import "../devices"
+import "../protocol"
+import "vex:os"
+
+/// Returns [path] made absolute against the current folder.
+fn absolute(path: string) -> string {
+    if path.startsWith("/") {
+        return path
+    }
+    let cwd = try os.cwd() catch { "." }
+    if path == "." || path == "" {
+        return cwd
+    }
+    let rest = if path.startsWith("./") { path.substring(2, path.len) } else { path }
+    return "{cwd}/{rest}"
+}
+
+/// Runs an app as [opts] asks, reporting every step to [out]. Returns
+/// whether the run worked; an error has been reported when it didn't.
+pub async fn run(out: protocol.Output, opts: Options) -> bool {
+    let s = Session(out: out)
+    out.emit(protocol.header("run"))
+    try await start(s, opts) catch e {
+        let details = s.tail.join("\n")
+        out.emit(protocol.event("error").text("message", e.message).text("details", if details == "" { nil } else { details }))
+        if !out.isJson {
+            os.stderr.writeln("error: {e.message}")
+            if details != "" {
+                os.stderr.writeln(details)
+            }
+        }
+        return false
+    }
+    return true
+}
+
+/// Finds the device and runs the app on it.
+async fn start(s: Session, opts: Options) throws {
+    if opts.mode != "debug" && opts.mode != "profile" && opts.mode != "release" {
+        throw Error("unknown mode {opts.mode}: use debug, profile or release")
+    }
+    let listing = await devices.list()
+    var device = listing.find(opts.device)
+    if device == nil {
+        let named = listing.devices.filter(fn(d) => d.name == opts.device)
+        if named.len == 1 {
+            device = named[0]
+        }
+    }
+    guard let d = device else {
+        throw Error("no device {opts.device}; vex-ui devices lists them")
+    }
+    let program = absolute(opts.program)
+    if d.platform == "headless" {
+        try await runHeadless(s, opts, program)
+    } else if d.platform == "android" {
+        throw Error("Android apps can't run until the Android layer is built (Phase 4)")
+    } else if d.kind == "simulator" {
+        try await runSimulator(s, opts, d, program)
+    } else {
+        try await runPhone(s, opts, d, program)
+    }
+}
