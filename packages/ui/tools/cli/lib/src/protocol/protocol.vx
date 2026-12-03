@@ -1,0 +1,97 @@
+/// The JSON lines protocol the command line speaks to editors and scripts.
+import "vex:json"
+import "vex:os"
+
+/// The protocol's version, raised only for changes a reader can't ignore.
+pub const protocol = 1
+
+/// The framework version the command line belongs to.
+pub const version = "0.1.0"
+
+/// An object of a JSON line, built field by field in order. Nil values are
+/// left out rather than written as `null`.
+pub struct Line {
+    fields: [string: json.Json] = [:]
+
+    /// Adds the text field [key] when [value] isn't nil.
+    pub fn text(key: string, value: string?) -> Line {
+        if let value {
+            fields[key] = .text(value)
+        }
+        return self
+    }
+
+    /// Adds the whole number field [key] when [value] isn't nil.
+    pub fn number(key: string, value: int?) -> Line {
+        if let value {
+            fields[key] = .integer(value)
+        }
+        return self
+    }
+
+    /// Adds the bool field [key].
+    pub fn flag(key: string, value: bool) -> Line {
+        fields[key] = .boolean(value)
+        return self
+    }
+
+    /// Adds the field [key] holding [value] as it is.
+    pub fn value(key: string, value: json.Json) -> Line {
+        fields[key] = value
+        return self
+    }
+
+    /// The fields as a JSON value.
+    pub get asJson -> json.Json => .object(fields)
+
+    /// Returns the object as one line of JSON.
+    pub fn toString() -> string => json.write(.object(fields))
+}
+
+/// Returns the start of an event line named [name].
+pub fn event(name: string) -> Line => Line().text("event", name)
+
+/// Returns the line every JSON command prints first, for [command].
+pub fn header(command: string) -> Line =>
+    Line().number("protocol", protocol).text("version", version).text("command", command)
+
+/// Where a command's output goes: JSON lines on stdout, or text for people.
+pub struct Output {
+    /// Whether lines are JSON rather than text.
+    pub let isJson: bool
+
+    /// Prints [line] on stdout when the output is JSON.
+    pub fn emit(line: Line) {
+        if isJson {
+            os.stdout.writeln(line.toString())
+            os.stdout.flush()
+        }
+    }
+
+    /// Prints [text] for people: on stdout without JSON, on stderr with it.
+    pub fn say(text: string) {
+        if isJson {
+            os.stderr.writeln(text)
+        } else {
+            os.stdout.writeln(text)
+            os.stdout.flush()
+        }
+    }
+
+    /// Prints [text] on stdout when the output is for people.
+    pub fn show(text: string) {
+        if !isJson {
+            os.stdout.writeln(text)
+            os.stdout.flush()
+        }
+    }
+
+    /// Reports [message] as an error event, or on stderr for people.
+    pub fn error(message: string) {
+        if isJson {
+            emit(event("error").text("message", message))
+        } else {
+            os.stderr.writeln("error: {message}")
+        }
+    }
+}

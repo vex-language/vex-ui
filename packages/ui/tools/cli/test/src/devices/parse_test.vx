@@ -1,0 +1,68 @@
+import "vex:fs"
+import "vex:testing"
+
+/// Returns the fixture file [name] from the testdata folder.
+fn fixture(name: string) -> string {
+    let dir = testing.testFile.substring(0, testing.testFile.lastIndexOf("/") ?? 0)
+    return try fs.read("{dir}/testdata/{name}") catch {
+        panic("missing fixture {name}")
+    }
+}
+
+test "simulators come from iOS runtimes only, with their state" throws {
+    let sims = try parseSimulators(fixture("simctl.json"))
+    expect(sims.len == 3)
+    expect(sims[0].line().toString() == r"""
+        {"id":"9526FF02-5C4C-475F-8DAF-6CFD3252F865","name":"iPhone 17","platform":"ios","kind":"simulator","state":"booted","osVersion":"26.4","runtime":"com.apple.CoreSimulator.SimRuntime.iOS-26-4"}
+        """)
+    expect(sims[1].state == "shutdown")
+    expect(sims[1].isReady == false)
+}
+
+test "an unavailable simulator keeps simctl's reason" throws {
+    let sims = try parseSimulators(fixture("simctl.json"))
+    expect(sims[2].state == "unavailable")
+    expect(sims[2].osVersion == "18.4")
+    expect(sims[2].reason == "runtime profile not found using \"System\" match policy")
+}
+
+test "simctl output that isn't JSON throws" {
+    let sims = try? parseSimulators("simctl: error")
+    expect(sims == nil)
+}
+
+test "phones are listed with why they can't be used" throws {
+    let phones = try parsePhones(fixture("devicectl.json"))
+    expect(phones.len == 3)
+    expect(phones[0].line().toString() == r"""
+        {"id":"00008020-001378E81E3B002E","name":"iPhone","platform":"ios","kind":"physical","state":"unavailable","osVersion":"18.7.9","reason":"not connected"}
+        """)
+    expect(phones[1].state == "connected")
+    expect(phones[1].reason == nil)
+    expect(phones[2].state == "unavailable")
+    expect(phones[2].reason == "not paired: unlock the phone and trust this Mac")
+}
+
+test "adb lists serials, states and properties" {
+    let entries = parseAdbDevices(fixture("adb-devices.txt"))
+    expect(entries.len == 3)
+    expect(entries[0].serial == "emulator-5554")
+    expect(entries[0].state == "device")
+    expect(entries[0].props["model"] == "sdk_gphone64_arm64")
+    expect(entries[1].state == "unauthorized")
+    expect(entries[2].props["model"] == "SM_A546B")
+}
+
+test "adb with nothing attached lists nothing" {
+    expect(parseAdbDevices("List of devices attached\n\n").isEmpty)
+}
+
+test "the emulator's list skips its log lines" {
+    expect(parseAvds(fixture("emulator-avds.txt")) == ["compose_test", "Pixel_9_API_36"])
+}
+
+test "a runtime identifier gives its system and version" {
+    let (system, version) = runtimeVersion("com.apple.CoreSimulator.SimRuntime.iOS-26-4")
+    expect(system == "iOS")
+    expect(version == "26.4")
+}

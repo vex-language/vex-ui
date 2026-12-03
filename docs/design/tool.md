@@ -222,7 +222,7 @@ Status: accepted (owner decision 2026-12-03).
 todo/
   package.toml
   lib/
-    main.vx                fn main() calls ui.app() with the root view
+    main.vx                fn main() calls app() with the root view
     app.vx                 the root view
     screens/home.vx        the first screen; a folder is a module
   test/

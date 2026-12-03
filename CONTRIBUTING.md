@@ -40,15 +40,36 @@ Run them before every pull request:
 tools/check.sh --sanitize
 ```
 
-It checks the formatting of every `.vx` file, runs the tests of every module with `vex test ./...`, and builds and runs the C runtime's tests under the address and undefined behaviour sanitizers. The compiler comes from the vex-lang commit in `VEX_COMMIT`; `tools/vex.sh` builds it the first time.
+It checks the formatting of every `.vx` file, runs the tests of every module with `vex test ./...` three times (a debug build, a debug build with the address and undefined behaviour sanitizers, and a release build with `--release`, where `os.isDebug` is false and the tests of the release-only paths run), and builds and runs the C runtime's tests under the address and undefined behaviour sanitizers. The compiler comes from the vex-lang commit in `VEX_COMMIT`; `tools/vex.sh` builds it the first time.
 
 A change to `packages/ui/platform/ios/`, `packages/ui/runtime/` or `ops.def` also runs `tools/ios-check.sh` on a Mac with Xcode: it builds the iOS layer and its tests into a simulator app with the layer's warning flags, and three Vex programs (the counter example and the ticker and environment test apps) as simulator archives into apps run by the host, runs them on a simulator (`VEXUI_SIMULATOR`, else the shared simulator `vex-temp`, an iPhone 16 it creates if missing and leaves in place; it never uses a simulator someone has booted) and fails when a check fails. Names of apps, such as `tools/ios-check.sh EnvironmentTests`, build and run only those. It isn't part of `tools/check.sh`, which runs on any machine.
 
 A change to `packages/ui/templates/app/`, `tools/create-app.sh`, `packages/ui/platform/ios/xcode-build.sh` or the iOS layer also runs `tools/template-check.sh` on a Mac with Xcode: it creates an app from the template, checks its formatting, runs its tests, builds its Xcode project for the iOS simulator and checks that git sees none of the build's outputs or generated files. It runs nothing on a simulator.
 
+A change to `packages/ui/tools/` also runs `tools/cli-check.sh` on a Mac with Xcode: it lists devices, runs a small app on the simulator `vex-temp` (created once, then reused) with `vex-ui run --json`, stops it with SIGINT and checks the events, a compile error and a headless run. It stays out of `tools/check.sh` for the same reason.
+
 CI is off during the beta. The [CI workflow](.github/workflows/ci.yml) is started by hand for one full run after the last pull request of a batch, so the local checks are what keep `main` working.
 
 A change to the core that may affect speed or allocations also runs `tools/bench.sh --json > results.jsonl` and `tools/bench-compare.sh results.jsonl`, which compares it with the stored baseline; [testing](docs/design/testing.md#baseline) says how to update it.
+
+### The editor extension
+
+A change to `editors/vscode/` also runs `tools/vscode-check.sh`, which needs Node.js and npm. It installs the locked dependencies with `npm ci`, lints and type checks the TypeScript, runs the unit tests (which use a fake command line tool in `test/fixtures/` in place of `packages/ui/tools/vex-ui`) and packages the extension into `editors/vscode/vex-ui-<version>.vsix`. It isn't part of `tools/check.sh`, which needs no Node. The package is never published from a branch.
+
+To try the extension, run `npm install` and `npm run compile` in `editors/vscode/`, then open an app project in an Extension Development Host, a window that loads the extension from the source folder:
+
+```sh
+code --extensionDevelopmentPath="$PWD/editors/vscode" path/to/my_app
+```
+
+Or install the package into a separate profile:
+
+```sh
+code --extensions-dir /tmp/vexui-ext --user-data-dir /tmp/vexui-user \
+    --install-extension editors/vscode/vex-ui-0.1.0.vsix
+```
+
+The Vex language extension must be installed in the same profile, since this one depends on it.
 
 ## Code style
 

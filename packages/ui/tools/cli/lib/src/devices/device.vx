@@ -1,0 +1,76 @@
+/// Devices an app can run on, how they are found and how they are booted.
+import "../protocol"
+
+/// A place an app can run: a simulator, an emulator, a phone or the
+/// headless backend.
+pub struct Device {
+    /// The tool's own id: a UDID, an adb serial or a virtual device's name.
+    pub let id: string
+    /// The name to show.
+    pub let name: string
+    /// `ios`, `android`, `headless` or `macos`.
+    pub let platform: string
+    /// `simulator`, `emulator` or `physical`.
+    pub let kind: string
+    /// `booted`, `shutdown`, `connected` or `unavailable`.
+    pub let state: string
+    /// The operating system's version, or empty when unknown.
+    pub let osVersion = ""
+    /// The identifier of an iOS simulator's runtime.
+    pub let runtime: string? = nil
+    /// Why the device can't be used now, or a note about it.
+    pub let reason: string? = nil
+
+    /// Whether an app can be installed on it now.
+    pub get isReady -> bool => state == "booted" || state == "connected"
+
+    /// The device as the fields of a JSON line.
+    pub fn line() -> protocol.Line =>
+        protocol.Line()
+        .text("id", id)
+        .text("name", name)
+        .text("platform", platform)
+        .text("kind", kind)
+        .text("state", state)
+        .text("osVersion", osVersion)
+        .text("runtime", runtime)
+        .text("reason", reason)
+
+    /// Returns a copy of the device in [state].
+    pub fn with(state: string) -> Device =>
+        Device(id: id, name: name, platform: platform, kind: kind, state: state,
+            osVersion: osVersion, runtime: runtime, reason: reason)
+}
+
+/// The headless backend, listed on every machine.
+pub let headless = Device(id: "headless", name: "Headless", platform: "headless", kind: "simulator", state: "booted")
+
+/// A platform whose tools are missing, and why.
+pub struct Missing {
+    /// The platform: `ios` or `android`.
+    pub let platform: string
+    /// What is missing and how to get it.
+    pub let reason: string
+
+    /// The missing tool as an `unavailable` event.
+    pub fn line() -> protocol.Line =>
+        protocol.event("unavailable").text("platform", platform).text("reason", reason)
+}
+
+/// Every device found, and the platforms whose tools are missing.
+pub struct Listing {
+    /// The devices, the headless backend first.
+    pub devices: [Device] = []
+    /// The platforms that couldn't be listed.
+    pub missing: [Missing] = []
+
+    /// Returns the device with [id], or nil.
+    pub fn find(id: string) -> Device? {
+        for d in devices {
+            if d.id == id {
+                return d
+            }
+        }
+        return nil
+    }
+}

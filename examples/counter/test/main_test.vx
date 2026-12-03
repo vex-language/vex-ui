@@ -1,12 +1,12 @@
 import "package:ui/testing"
 
 test "the count starts at zero" {
-    let tester = testing.ViewTester(Counter())
+    let tester = ViewTester(Counter())
     expect(tester.text(of: tester.find(type: "Text")) == "Count: 0")
 }
 
 test "tapping the button adds one to the count" {
-    let tester = testing.ViewTester(Counter())
+    let tester = ViewTester(Counter())
     let add = tester.find(text: "Add")
     tester.tap(add)
     expect(tester.find(text: "Count: 1").exists)
@@ -17,7 +17,7 @@ test "tapping the button adds one to the count" {
 }
 
 test "a tap changes only the count's text" {
-    let tester = testing.ViewTester(Counter())
+    let tester = ViewTester(Counter())
     tester.tap(tester.find(text: "Add"))
     expect(tester.backend.lastFrame.len == 1)
     expect(tester.backend.lastFrame[0].endsWith(" text \"Count: 1\""))

@@ -1,0 +1,5 @@
+PID	Status	Label
+-	0	com.apple.CoreSimulator.bridge
+86012	0	UIKitApplication:com.example.vexui.cli.fixture[8a1c][rb-legacy]
+-	-9	com.apple.stickersd
+84001	0	UIKitApplication:com.example.vexui.cli.fixtureother[11f2][rb-legacy]

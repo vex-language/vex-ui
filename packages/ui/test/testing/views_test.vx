@@ -1,41 +1,41 @@
-import ".." as ui
+import "package:ui"
 import "../src/render"
 
 /// A composed view with a button that adds one to [count].
-struct Counter: ui.View {
-    count: ui.Binding<int>
+struct Counter: View {
+    count: Binding<int>
 
-    fn body() -> ui.View => ui.Column(spacing: 8) {
-        ui.Text("Count: {count.value}")
-        ui.Button("Add") { count.value += 1 }
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
     }
 }
 
 /// A composed view with a text field editing [name] and a label showing it.
-struct NameForm: ui.View {
-    name: ui.Binding<string>
+struct NameForm: View {
+    name: Binding<string>
 
-    fn body() -> ui.View => ui.Column(spacing: 8, alignment: .leading) {
-        ui.TextField("Name", text: name)
-        ui.Text("Hello, {name.value}")
+    fn body() -> View => Column(spacing: 8, alignment: .leading) {
+        TextField("Name", text: name)
+        Text("Hello, {name.value}")
     }
 }
 
 /// A composed view with a text field whose binding refuses every edit.
-struct Fixed: ui.View {
-    fn body() -> ui.View => ui.TextField("Code", text: ui.constant("x"))
+struct Fixed: View {
+    fn body() -> View => TextField("Code", text: constant("x"))
 }
 
 /// The number of body runs of [FieldHolder].
 var holderRuns = 0
 
 /// A composed view that passes [text] to a field without reading it.
-struct FieldHolder: ui.View {
-    text: ui.Binding<string>
+struct FieldHolder: View {
+    text: Binding<string>
 
-    fn body() -> ui.View {
+    fn body() -> View {
         holderRuns += 1
-        return ui.TextField("Name", text: text)
+        return TextField("Name", text: text)
     }
 }
 
@@ -63,7 +63,7 @@ fn edit(id: int, text: string, cursor: int, serial: int) {
 }
 
 test "a text prints as a label at its measured size" {
-    let h = attached(ui.Text("Buy milk"))
+    let h = attached(Text("Buy milk"))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
           label (Text) "Buy milk" 163,419 64x20
@@ -71,9 +71,9 @@ test "a text prints as a label at its measured size" {
 }
 
 test "a text keeps its line breaks and wraps at the width offered" {
-    let h = attached(ui.Column(spacing: 8, alignment: .leading) {
-        ui.Text("Buy milk\nand eggs")
-        ui.Text("Buy milk").frame(width: 40)
+    let h = attached(Column(spacing: 8, alignment: .leading) {
+        Text("Buy milk\nand eggs")
+        Text("Buy milk").frame(width: 40)
     }
             .fill(alignment: .topLeading))
     expect(h.printout() == """
@@ -84,7 +84,7 @@ test "a text keeps its line breaks and wraps at the width offered" {
 }
 
 test "a changed text sends its text and new frame" {
-    let count = ui.State(1)
+    let count = State(1)
     let h = attached(Counter(count: count))
     let label = idOfKind("label", h)
     count.value = 10
@@ -93,7 +93,7 @@ test "a changed text sends its text and new frame" {
 }
 
 test "a button prints with its title and chrome and switches tap on" {
-    let count = ui.State(0)
+    let count = State(0)
     let h = attached(Counter(count: count))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
@@ -103,7 +103,7 @@ test "a button prints with its title and chrome and switches tap on" {
 }
 
 test "tapping a button runs its action" {
-    let count = ui.State(0)
+    let count = State(0)
     let h = attached(Counter(count: count))
     h.tap(idOfKind("button", h))
     expect(count.value == 1)
@@ -113,8 +113,8 @@ test "tapping a button runs its action" {
 
 test "a button with content holds its views" {
     var taps = 0
-    let h = attached(ui.Button.content(action: fn() { taps += 1 }) {
-        ui.Text("Go")
+    let h = attached(Button.content(action: fn() { taps += 1 }) {
+        Text("Go")
     })
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
@@ -126,11 +126,11 @@ test "a button with content holds its views" {
 }
 
 test "an image takes its asset's size" {
-    ui.app(ui.Row(spacing: 4) {
-        ui.Image("logo")
-        ui.Image("missing")
+    app(Row(spacing: 4) {
+        Image("logo")
+        Image("missing")
     })
-    let h = HeadlessBackend(assets: ["logo": ui.Size(width: 32, height: 24)])
+    let h = HeadlessBackend(assets: ["logo": Size(width: 32, height: 24)])
     h.attach()
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
@@ -140,7 +140,7 @@ test "an image takes its asset's size" {
 }
 
 test "an image from a url takes the size offered" {
-    let h = attached(ui.Image.url("https://example.com/a.png").frame(width: 100, height: 50))
+    let h = attached(Image.url("https://example.com/a.png").frame(width: 100, height: 50))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
           image (Image) url="https://example.com/a.png" 145,404 100x50
@@ -148,7 +148,7 @@ test "an image from a url takes the size offered" {
 }
 
 test "a text field fills the width offered and switches its events on" {
-    let name = ui.State("")
+    let name = State("")
     let h = attached(NameForm(name: name))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
@@ -158,19 +158,19 @@ test "a text field fills the width offered and switches its events on" {
 }
 
 test "a text field offered no width takes its placeholder's" {
-    let name = ui.State("")
-    let h = attached(ui.Row { ui.TextField("Name", text: name) })
+    let name = State("")
+    let h = attached(Row { TextField("Name", text: name) })
     expect(h.printout().contains("textField (TextField) placeholder=\"Name\" on=composition,selectionChange,textChange 171,411 48x36"))
 }
 
 test "a text field shows its binding's value" {
-    let name = ui.State("Ann")
+    let name = State("Ann")
     let h = attached(NameForm(name: name))
     expect(firstOf("textField", h.window)?.props?["text"] == "\"Ann\"")
 }
 
 test "typing writes the binding and sends nothing back" {
-    let name = ui.State("")
+    let name = State("")
     let h = attached(NameForm(name: name))
     let field = idOfKind("textField", h)
     h.enterText("Bob", into: field)
@@ -181,7 +181,7 @@ test "typing writes the binding and sends nothing back" {
 }
 
 test "a binding that changes the text sends it with the cursor kept" {
-    let name = ui.State("")
+    let name = State("")
     let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
     let h = attached(NameForm(name: upper))
     let field = idOfKind("textField", h)
@@ -197,7 +197,7 @@ test "a binding that changes the text sends it with the cursor kept" {
 }
 
 test "a removed character moves the cursor back" {
-    let name = ui.State("abc")
+    let name = State("abc")
     let squeezed = name.field(get: fn(s) => s, set: fn(_, s) => s.replace(" ", ""))
     let h = attached(NameForm(name: squeezed))
     let field = idOfKind("textField", h)
@@ -216,7 +216,7 @@ test "a binding that refuses an edit puts the text back" {
 }
 
 test "a new value from elsewhere replaces the text" {
-    let name = ui.State("")
+    let name = State("")
     let h = attached(NameForm(name: name))
     let field = idOfKind("textField", h)
     h.enterText("Bob", into: field)
@@ -231,7 +231,7 @@ test "a new value from elsewhere replaces the text" {
 }
 
 test "a field edited since the core's last look keeps the user's text" {
-    let name = ui.State("")
+    let name = State("")
     let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
     let h = attached(NameForm(name: upper))
     let field = idOfKind("textField", h)
@@ -243,7 +243,7 @@ test "a field edited since the core's last look keeps the user's text" {
 }
 
 test "a change made during a composition waits until it ends" {
-    let name = ui.State("")
+    let name = State("")
     let upper = name.field(get: fn(s) => s, set: fn(_, s) => s.upper())
     let h = attached(NameForm(name: upper))
     let field = idOfKind("textField", h)
@@ -264,8 +264,8 @@ test "a change made during a composition waits until it ends" {
 }
 
 test "a text field with no composed view above it sees outside changes" {
-    let name = ui.State("")
-    let h = attached(ui.TextField("Name", text: name))
+    let name = State("")
+    let h = attached(TextField("Name", text: name))
     let id = h.window.children[0].id
     name.value = "Ada"
     h.pump()
@@ -275,7 +275,7 @@ test "a text field with no composed view above it sees outside changes" {
 
 test "a text field's binding change updates the field alone" {
     holderRuns = 0
-    let name = ui.State("")
+    let name = State("")
     let h = attached(FieldHolder(text: name))
     name.value = "Ada"
     h.pump()

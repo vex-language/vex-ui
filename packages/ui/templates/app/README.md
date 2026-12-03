@@ -67,7 +67,7 @@ Signing, the team, capabilities, entitlements and schemes are set in Xcode like 
 | Name under the icon | iOS: `CFBundleDisplayName` in `ios/Runner/Info.plist`. Android: `app_name` in `android/app/src/main/res/values/strings.xml` |
 | App id | iOS: Runner's Bundle Identifier in Xcode (`PRODUCT_BUNDLE_IDENTIFIER`). Android: `applicationId` in `android/app/build.gradle.kts` |
 | Version and build number | `version = "1.0.0+1"` in `package.toml`: the store version, then the build number after `+`. Both platforms read it; to set either yourself, assign `MARKETING_VERSION` or `CURRENT_PROJECT_VERSION` in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `versionName` or `versionCode` in `android/app/build.gradle.kts` |
-| Icon | iOS: `ios/Runner/Assets.xcassets/AppIcon.appiconset`. Android: `android/app/src/main/res/mipmap-anydpi-v26` and `values/colors.xml`. The source image is `assets/icon.png` |
+| Icon | iOS: `ios/Runner/Assets.xcassets/AppIcon.appiconset`, one opaque 1024 by 1024 image. Android: the `mipmap-*` folders in `android/app/src/main/res`, with the adaptive icon's background, foreground and monochrome layers. The source image is `assets/icon.png` |
 | Launch screen | iOS: `ios/Runner/Base.lproj/LaunchScreen.storyboard`. Android: the theme in `res/values/themes.xml` |
 | Minimum OS | Set by the SDK; to raise it, assign `IPHONEOS_DEPLOYMENT_TARGET` after the includes in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `minSdk` in `android/app/build.gradle.kts`. A value below the SDK's minimum is an error |
 
