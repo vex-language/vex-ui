@@ -346,10 +346,26 @@ extension LayoutNode {
     fn wrap(modifier: ModifierLayout) -> LayoutNode => LayoutNode(layout: modifier, children: [self])
 }
 
-/// Returns the single child of a modifier layout.
+/// Returns the single child of a modifier layout, or an empty one when the
+/// view it wraps shows nothing, such as a composed view whose body is an
+/// [core.EmptyView].
 fn only(children: [LayoutChild]) -> LayoutChild {
-    assert(children.len == 1, "a modifier layout has exactly one child")
+    assert(children.len <= 1, "a modifier layout has at most one child")
+    if children.isEmpty {
+        return NoChild()
+    }
     return children[0]
+}
+
+/// The child of a modifier layout whose view shows nothing: it takes no
+/// space and has nothing to place.
+struct NoChild: LayoutChild {
+    get grow -> float => 0
+    get priority -> int => 0
+
+    fn measure(proposal: Proposal) -> Measured => Measured(size: Size(width: 0, height: 0))
+
+    fn place(frame: Rect) {}
 }
 
 /// Returns [value] kept between [low] and [high] where they are given.
