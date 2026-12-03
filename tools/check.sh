@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs every check a change must pass: formatting, the tests of each module
-# folder, and the C runtime's tests with sanitizers.
+# Runs every check a change must pass: formatting, the generated ops.vx, the
+# tests of each module folder, and the C runtime's tests with sanitizers.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the Vex tests with the address and undefined
@@ -22,6 +22,14 @@ step format
 if [ -n "$files" ]; then
 	# shellcheck disable=SC2086
 	"$vex" fmt --check $files || failed="$failed format"
+fi
+
+step "ops.vx up to date"
+if [ -f runtime/ops.def ]; then
+	tools/opsgen.sh | cmp -s - ops.vx || {
+		echo "ops.vx differs from runtime/ops.def: run tools/opsgen.sh > ops.vx" >&2
+		failed="$failed opsgen"
+	}
 fi
 
 # Each folder with tests is a module; folders under examples/ are projects of
