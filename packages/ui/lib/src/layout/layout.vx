@@ -556,12 +556,11 @@ internal struct LayoutEngine {
         return columnKept
     }
 
-    /// Places [child] of a column again after its width changed, at the height it had, when nothing has placed it in this pass.
+    /// Places [child] of a column again after its width changed, at the height it had.
+    ///
+    /// It may have been placed earlier in the pass at its old size, as a dirty node that seemed to settle before another change below it, so the frame is worked out again; a column that placed its children itself since then gives the same frame.
     fn placeInColumn(child: LayoutNode) {
-        if !child.needsPlace {
-            return
-        }
-        guard let column = child.parent, let c = column.layout as? Column else {
+        guard let column = child.parent, let c = column.layout as? Column, column.placedPlain else {
             return
         }
         let s = child.measure(Proposal(width: column.size.width)).size
