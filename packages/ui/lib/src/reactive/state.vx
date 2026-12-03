@@ -13,11 +13,11 @@ pub interface AnyState {
     fn adopt(from: AnyState)
 }
 
-/// A value owned by a view that changes over time: reading [value] in the
-/// view's body makes the view a reader, and assigning [value] rebuilds every
+/// A value owned by a view that changes over time: reading [State.value] in the
+/// view's body makes the view a reader, and assigning [State.value] rebuilds every
 /// reader.
 ///
-/// Structs and lists are shared, so changing something inside [value], such
+/// Structs and lists are shared, so changing something inside [State.value], such
 /// as pushing to a list, doesn't assign it and rebuilds nothing. Assign a new
 /// value, or make the change in [update].
 ///
