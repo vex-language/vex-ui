@@ -80,7 +80,7 @@ struct Fetcher: ui.View {
 
     fn body() -> ui.View {
         let n = id.value
-        return support.TestText("item").taskFor(n) {
+        return support.TestText("item").task(id: n) {
             defer { log.push("end {n}") }
             log.push("load {n}")
             await time.sleep(100)
@@ -232,7 +232,7 @@ test "an effect that writes state schedules the next frame" {
     expect(!h.pump(), "the effect ran once")
 }
 
-test "taskFor restarts its task when the value changes" {
+test "a task restarts when its id changes" {
     let clock = time.testClock()
     let id = ui.State(1)
     let log: [string] = []
@@ -275,4 +275,39 @@ test "a background folds through an effect into the native view" {
     let h = attached(ui.Text("a").onAppear {}.background(ui.Color(red: 1, green: 0, blue: 0)).padding(8))
     let lines = h.printout().split("\n")
     expect(lines.slice(1, lines.len) == ["  label (Text) \"a\" background=rgba(1,0,0,1) 191,419 8x20"])
+}
+
+/// A view whose task has the id [id], given as a string.
+struct Named: ui.View {
+    id: ui.Binding<string>
+    other: ui.Binding<int>
+    log: [string]
+
+    fn body() -> ui.View {
+        let name = id.value
+        return support.TestText("{name} {other.value}").task(id: name) { log.push("start {name}") }
+    }
+}
+
+test "a task with an unchanged id keeps running through updates" {
+    let id = ui.State("a")
+    let other = ui.State(0)
+    let log: [string] = []
+    let h = attached(Named(id: id, other: other, log: log))
+    other.value = 1
+    h.pump()
+    expect(log == ["start a"])
+    id.value = "b"
+    h.pump()
+    expect(log == ["start a", "start b"])
+}
+
+test "a task without an id never restarts" {
+    let shown = ui.State(true)
+    let note = ui.State("x")
+    let log: [string] = []
+    let h = attached(Loader(shown: shown, note: note, log: log, ms: 100))
+    note.value = "y"
+    h.pump()
+    expect(log == ["start"])
 }
