@@ -1,0 +1,85 @@
+import "../../../lib/src/protocol"
+
+test "requests are read from JSON lines, with or without an id" {
+    let r = parseRequest("\{\"command\":\"reload\",\"id\":7\}", true, 1)
+    expect(r?.kind == "reload")
+    expect(r?.id == 7)
+    let numbered = parseRequest("\{\"command\":\"restart\"\}", true, 3)
+    expect(numbered?.kind == "restart")
+    expect(numbered?.id == 3)
+    expect(parseRequest("\{\"command\":\"stop\"\}", true, 1)?.kind == "stop")
+    expect(parseRequest("\{\"command\":\"jump\"\}", true, 1) == nil)
+    expect(parseRequest("not json", true, 1) == nil)
+}
+
+test "keys typed in a terminal are requests too" {
+    expect(parseRequest("r", false, 1)?.kind == "reload")
+    expect(parseRequest("R", false, 1)?.kind == "restart")
+    expect(parseRequest(" q ", false, 2)?.kind == "stop")
+    expect(parseRequest("x", false, 1) == nil)
+}
+
+test "one request waits, the latest, and a restart wins over a reload" {
+    let q = Requests()
+    expect(q.take() == nil)
+    q.push(Request(kind: "reload", id: 1))
+    q.push(Request(kind: "reload", id: 2))
+    expect(q.take()?.id == 2)
+    expect(q.take() == nil)
+    q.push(Request(kind: "restart", id: 3))
+    q.push(Request(kind: "reload", id: 4))
+    let w = q.take()
+    expect(w?.kind == "restart")
+    expect(w?.id == 4)
+    q.push(Request(kind: "reload", id: 5))
+    q.push(Request(kind: "restart", id: 6))
+    expect(q.take()?.kind == "restart")
+}
+
+test "link flags come from vex's generated xcconfig, without the library itself" {
+    let generated = """
+        // Written by vex build --xcode. Edits are replaced.
+        OTHER_LDFLAGS = $(inherited) -lhello -framework UIKit -framework QuartzCore -lm
+        LIBRARY_SEARCH_PATHS = $(inherited) "/tmp/hello/ios/Vex"
+        """
+    expect(linkFlags(generated, "hello") == ["-framework", "UIKit", "-framework", "QuartzCore", "-lm"])
+    let older = """
+        VEX_LINK_FLAGS = -framework UIKit -lm
+        OTHER_LDFLAGS = $(inherited) "$(BUILT_PRODUCTS_DIR)/lib$(VEX_APP_NAME).a" $(VEX_LINK_FLAGS)
+        """
+    expect(linkFlags(older, "hello") == ["-framework", "UIKit", "-lm"])
+    expect(xcconfigValue(generated, "LIBRARY_SEARCH_PATHS") == "$(inherited) \"/tmp/hello/ios/Vex\"")
+    expect(xcconfigValue(generated, "MISSING") == nil)
+}
+
+test "the minimum OS comes from vtool's build version" {
+    let out = """
+        Runner:
+        Load command 11
+              cmd LC_BUILD_VERSION
+          cmdsize 32
+         platform IOSSIMULATOR
+            minos 18.0
+              sdk 26.4
+        """
+    expect(minimumOs(out) == "18.0")
+    expect(minimumOs("nothing here") == nil)
+    expect(simulatorTarget("arm64") == "ios-sim-arm64")
+    expect(simulatorTarget("x86_64") == "ios-sim-x64")
+}
+
+test "the host's notes mark the first frame and stay out of the log" {
+    let s = Session(out: protocol.Output(isJson: false))
+    s.markLaunched("com.example.app", 42, reload: "restart")
+    expect(s.frameAt == 0)
+    s.log("stdout", "\u{1e}vxui \{\"frame\":1\}")
+    expect(s.frameAt > 0)
+}
+
+test "timing records each step and the total" {
+    let t = Timing()
+    t.mark("compile")
+    let ms = t.asJson()
+    expect(ms.get("compile")?.asInt != nil)
+    expect(ms.get("total")?.asInt != nil)
+}

@@ -4,6 +4,7 @@
 #import "vxui_ios.h"
 
 #import <QuartzCore/QuartzCore.h>
+#include <stdio.h>
 
 void vex_start(void);
 int64_t vex_poll(void);
@@ -172,6 +173,12 @@ vxui_environment vxui_ios_environment(void) {
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();
     vxui_attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
+#ifdef VEX_DEBUG
+    // Tells a run that the first frame is committed, which ends its restart
+    // timing; the run keeps the line out of the app's log.
+    printf("\x1evxui {\"frame\":1}\n");
+    fflush(stdout);
+#endif
     // The first frame's effects may have started tasks.
     pump();
 }

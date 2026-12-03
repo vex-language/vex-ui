@@ -3,6 +3,7 @@ import "../protocol"
 import "vex:datetime"
 import "vex:fs"
 import "vex:json"
+import "vex:os"
 import "vex:process"
 import "vex:time"
 
@@ -25,9 +26,9 @@ fn builtApp(dir: string) throws -> string {
 }
 
 /// Builds the app in [appDir] for [device] with xcodebuild, reporting
-/// compile errors, and returns the built app, or nil when the run was
-/// stopped.
-async fn build(s: Session, opts: Options, device: devices.Device, appDir: string) throws -> string? {
+/// compile errors to [report], or as errors when it is nil, and returns
+/// the built app, or nil when the run was stopped.
+async fn build(s: Session, opts: Options, device: devices.Device, appDir: string, report: fn(Diagnostic)? = nil) throws -> string? {
     if !fs.exists("{appDir}/ios/Runner.xcodeproj") {
         throw Error("{appDir}/ios/Runner.xcodeproj not found: run from an app's folder, or name it")
     }
@@ -75,7 +76,11 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
             continue
         }
         for d in errors {
-            s.compileError(d)
+            if let report {
+                report(d)
+            } else {
+                s.compileError(d)
+            }
         }
         throw Error("xcodebuild failed with exit code {status.code}")
     }
@@ -113,8 +118,81 @@ fn streamOslog(s: Session, udid: string, exe: string) -> process.Process? {
     return p
 }
 
+/// Launches [appId] on the simulator [udid] on a console of its own,
+/// replacing the running one, with [reloadDir] given to the app.
+fn launchOnSimulator(s: Session, udid: string, appId: string, reloadDir: string?) throws -> Launch {
+    var env: [string: string] = [:]
+    if let reloadDir {
+        env["SIMCTL_CHILD_VEXUI_RELOAD_DIR"] = reloadDir
+    }
+    let p = try process.start(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", udid, appId],
+        env: env, stdin: .discard, stdout: .pipe, stderr: .pipe)
+    let pidLine = "{appId}: "
+    let a = pump(p.stdout, "stdout") { stream, line in
+        if !line.startsWith(pidLine) {
+            s.log("stdout", line)
+        }
+    }
+    let b = pump(p.stderr, "stderr") { stream, line in s.log("stderr", line) }
+    return s.adopt(p, a, b)
+}
+
+/// Returns the pid of [appId] on [udid] once it differs from [old], or nil
+/// when [launch] ends first.
+async fn simulatorPid(udid: string, appId: string, launch: Launch, old: int? = nil) -> int? {
+    while !launch.app.hasExited {
+        let r = try? await process.output(["xcrun", "simctl", "spawn", udid, "launchctl", "list"])
+        if let pid = appPid(r?.stdout ?? "", appId), pid != (old ?? -1) {
+            return pid
+        }
+        await time.sleep(100)
+    }
+    return nil
+}
+
+/// The app running on a simulator, as a restart needs it.
+struct SimulatorApp {
+    let s: Session
+    let opts: Options
+    let device: devices.Device
+    let appDir: string
+    let appId: string
+    let exe: string
+    /// The folder in the app's data container that tells the app how
+    /// reloads go, or nil when it couldn't be made.
+    let reloadDir: string?
+    pid: int? = nil
+    /// The installed app's folder, its executable's minimum iOS and its
+    /// processor, found on the first restart after each install.
+    installed: InstalledApp? = nil
+
+    /// The file a full build leaves, older than any change since.
+    get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
+
+    /// Tells the app how the reload [id] goes: [state] is `reloading`,
+    /// `failed` or `ready`, read by the debug banner.
+    fn tell(state: string, id: int, extra: string = "") {
+        if let dir = reloadDir {
+            let _ = writeWhole("{dir}/state.json", "\{\"state\":\"{state}\",\"id\":{id}{extra}\}\n")
+        }
+    }
+}
+
+/// Returns the folder of [appId]'s data container on [udid] that carries
+/// reload states to the app, made when missing.
+async fn reloadFolder(udid: string, appId: string) -> string? {
+    let r = try? await process.output(["xcrun", "simctl", "get_app_container", udid, appId, "data"])
+    guard let out = r, out.success else {
+        return nil
+    }
+    let dir = "{out.stdout.trim()}/tmp/vexui-reload"
+    let _ = try? await process.output(["mkdir", "-p", dir])
+    return if fs.isDir(dir) { dir } else { nil }
+}
+
 /// Builds, installs and runs the app in [appDir] on the iOS simulator
-/// [device] until it exits or the run is stopped.
+/// [device] until it exits or the run is stopped, restarting it on the
+/// command channel's requests.
 pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, appDir: string) throws {
     guard let app = try await build(s, opts, device, appDir) else {
         return
@@ -133,36 +211,25 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     }
     let appId = try await plistValue(app, "CFBundleIdentifier")
     let exe = try await plistValue(app, "CFBundleExecutable")
+    let sim = SimulatorApp(s: s, opts: opts, device: booted, appDir: appDir, appId: appId, exe: exe,
+        reloadDir: await reloadFolder(booted.id, appId))
+    try fs.makeDir("{appDir}/build/ios/vex") catch {}
+    try fs.write(sim.stamp, "") catch {}
     s.out.emit(protocol.event("launching").text("appId", appId))
     s.setState("sim {booted.id} {appId}")
-    let p = try process.start(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", booted.id, appId],
-        stdin: .discard, stdout: .pipe, stderr: .pipe)
-    let pidLine = "{appId}: "
-    let a = pump(p.stdout, "stdout") { stream, line in
-        if !line.startsWith(pidLine) {
-            s.log("stdout", line)
-        }
-    }
-    let b = pump(p.stderr, "stderr") { stream, line in s.log("stderr", line) }
-    var pid: int? = nil
-    while pid == nil && !p.hasExited {
-        let r = try? await process.output(["xcrun", "simctl", "spawn", booted.id, "launchctl", "list"])
-        pid = appPid(r?.stdout ?? "", appId)
-        if pid == nil {
-            await time.sleep(200)
-        }
-    }
-    if let pid {
-        s.markLaunched(appId, pid)
+    let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir)
+    sim.pid = await simulatorPid(booted.id, appId, first)
+    if let pid = sim.pid {
+        s.markLaunched(appId, pid, reload: "restart")
     }
     let oslog = if opts.oslog { streamOslog(s, booted.id, exe) } else { nil }
-    await p.wait()
-    await a
-    await b
+    let commands = listen(s) { r in restartSimulator(sim, r) }
+    let _ = await s.waitForEnd(first)
+    commands.cancel()
     oslog?.kill()
     s.setState("")
     let stopped = s.stopSignal() != nil
-    guard let launchedPid = pid else {
+    guard let launchedPid = sim.pid else {
         if stopped {
             s.exited(Ending(signal: s.stopSignal()), stopped: true)
             return
@@ -170,6 +237,191 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
         throw Error("{appId} didn't start on {booted.name}")
     }
     s.exited(await simulatorEnding(booted.id, launchedPid), stopped: stopped)
+}
+
+/// Carries out [r] for the app on a simulator: rebuilds the Vex library,
+/// relinks the installed app and relaunches it, or builds and installs
+/// it in full when its native project, assets or manifest changed. The
+/// old app runs on when anything fails before the relaunch.
+async fn restartSimulator(app: SimulatorApp, r: Request) {
+    let s = app.s
+    let timing = Timing()
+    reportReloading(s, r)
+    app.tell("reloading", r.id)
+    var errors: [Diagnostic] = []
+    let fail = fn(e: Error) {
+        for d in errors {
+            reportDiagnostic(s, r, d)
+        }
+        let n = errors.len
+        reportFailed(s, r, if n > 0 { "compile" } else { "load" }, message: e.message, errors: if n > 0 { n } else { nil })
+        app.tell("failed", r.id, extra: ",\"errors\":{n}")
+    }
+    // Checked while the Vex code compiles, since the check starts a process.
+    let changed = changedSinceFullBuild(app.appDir, app.stamp)
+    let full = try await fastRestart(app, timing, changed) { d in errors.push(d) } catch e {
+        fail(e)
+        return
+    }
+    if let reason = full {
+        errors = []
+        try await fullRestart(app, r, timing, reason) { d in errors.push(d) } catch e {
+            fail(e)
+            return
+        }
+        app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
+        reportRestarted(s, r, timing, app.pid, reason)
+        return
+    }
+    app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
+    reportRestarted(s, r, timing, app.pid, if r.kind == "reload" { reloadFallback } else { nil })
+}
+
+/// Rebuilds only the Vex library, links the app's executable again from
+/// Xcode's objects into a file beside the installed one, signs it and
+/// moves it into place, then relaunches. Returns why a full build is
+/// needed instead, from [changed], before touching the installed app.
+async fn fastRestart(app: SimulatorApp, timing: Timing, changed: Future<string?>, report: fn(Diagnostic)) throws -> string? {
+    let s = app.s
+    if app.installed == nil {
+        app.installed = try? await findInstalled(app)
+    }
+    guard let found = app.installed else {
+        return "the installed app wasn't found"
+    }
+    let bundle = found.bundle
+    let installed = "{bundle}/{app.exe}"
+    let minOs = found.minOs
+    let arch = found.arch
+    let config = if app.opts.mode == "debug" { "Debug" } else { "Release" }
+    let fileList = "{app.appDir}/build/ios/Build/Intermediates.noindex/Runner.build/{config}-iphonesimulator/Runner.build/Objects-normal/{arch}/Runner.LinkFileList"
+    if !fs.exists(fileList) {
+        throw Error("Xcode's objects for {arch} are missing: {fileList}")
+    }
+    let name = packageName(app.appDir) ?? app.exe
+    let xcconfig = try fs.read("{app.appDir}/ios/Vex/Generated.xcconfig") catch { "" }
+    let archive = "{app.appDir}/build/ios/vex/lib{name}.a"
+
+    timing.mark("prepare")
+
+    // The Vex library, optimised for compile time in debug runs.
+    let vex = os.env("VEX") ?? "vex"
+    var args = [vex, "build", "--target", simulatorTarget(arch), "--archive", "--min-os", minOs, "-o", archive]
+    if app.opts.mode == "debug" {
+        args.push("--debug")
+    }
+    args.push(".")
+    let reader = ErrorReader(dir: app.appDir)
+    var errors = 0
+    let built = try await s.step(args, dir: app.appDir) { stream, line in
+        s.remember(line)
+        if let d = reader.feed(line) {
+            errors += 1
+            report(d)
+        }
+    }
+    if let reason = await changed {
+        return reason
+    }
+    if !built.success {
+        throw Error(if errors > 0 { "the Vex code has errors" } else { "vex build failed: {s.tail.last ?? ""}" })
+    }
+    timing.mark("compile")
+
+    // Linked beside the installed executable and moved over it only once
+    // linked and signed, so a failure leaves the installed app whole.
+    let temp = "{bundle}/.{app.exe}.vexui-new"
+    var link = ["xcrun", "--sdk", "iphonesimulator", "clang", "-target", "{arch}-apple-ios{minOs}-simulator",
+        "-fobjc-link-runtime", "-filelist", fileList, archive, "-framework", "Foundation"]
+    for f in linkFlags(xcconfig, name) {
+        link.push(f)
+    }
+    link.push("-o")
+    link.push(temp)
+    let linked = try await s.step(link) { stream, line in s.remember(line) }
+    if !linked.success {
+        let _ = try? await process.output(["rm", "-f", temp])
+        throw Error("linking the app failed: {s.tail.last ?? ""}")
+    }
+    timing.mark("link")
+    let signed = try await process.output(["codesign", "-f", "-s", "-", temp])
+    if !signed.success {
+        let _ = try? await process.output(["rm", "-f", temp])
+        throw Error("signing the app failed: {signed.stderr.trim()}")
+    }
+    let moved = try await process.output(["mv", "-f", temp, installed])
+    if !moved.success {
+        throw Error("replacing the installed app failed: {moved.stderr.trim()}")
+    }
+    timing.mark("sign")
+    try await relaunch(app, timing)
+    return nil
+}
+
+/// Builds the app with xcodebuild, installs it and relaunches it, for
+/// changes a relink can't apply.
+async fn fullRestart(app: SimulatorApp, r: Request, timing: Timing, reason: string, report: fn(Diagnostic)) throws {
+    let s = app.s
+    s.out.say("Building in full: {reason}.")
+    guard let built = try await build(s, app.opts, app.device, app.appDir, report: report) else {
+        return
+    }
+    try fs.write(app.stamp, "") catch {}
+    timing.mark("build")
+    s.relaunching = true
+    defer {
+        s.relaunching = false
+    }
+    let install = try await s.step(["xcrun", "simctl", "install", app.device.id, built]) { stream, line in s.remember(line) }
+    if !install.success {
+        throw Error("simctl install failed: {s.tail.last ?? ""}")
+    }
+    s.setState("sim {app.device.id} {app.appId}")
+    app.installed = nil
+    timing.mark("install")
+    try await relaunch(app, timing)
+}
+
+/// Launches the app again, marks the time of its first frame (or of 10
+/// seconds, when it reports none) as `launch` in [timing], then finds its
+/// pid.
+async fn relaunch(app: SimulatorApp, timing: Timing) throws {
+    let s = app.s
+    s.relaunching = true
+    let launch = try launchOnSimulator(s, app.device.id, app.appId, app.reloadDir) catch e {
+        s.relaunching = false
+        throw e
+    }
+    s.relaunching = false
+    let deadline = time.nanos() + 10_000_000_000
+    while s.frameAt == 0 && !launch.app.hasExited && time.nanos() < deadline {
+        await time.sleep(5)
+    }
+    timing.mark("launch")
+    app.pid = await simulatorPid(app.device.id, app.appId, launch, old: app.pid) ?? app.pid
+}
+
+/// Where an app is installed on a simulator, as a relink needs it.
+struct InstalledApp {
+    /// The installed `.app` folder.
+    let bundle: string
+    /// The executable's minimum iOS version.
+    let minOs: string
+    /// The executable's processor, `arm64` or `x86_64`.
+    let arch: string
+}
+
+/// Returns where [app] is installed, from the simulator and its executable.
+async fn findInstalled(app: SimulatorApp) throws -> InstalledApp {
+    let container = try await process.output(["xcrun", "simctl", "get_app_container", app.device.id, app.appId, "app"])
+    if !container.success {
+        throw Error("the installed app wasn't found on {app.device.name}")
+    }
+    let bundle = container.stdout.trim()
+    let exe = "{bundle}/{app.exe}"
+    let build = try await process.output(["xcrun", "vtool", "-show-build", exe])
+    let archs = try await process.output(["lipo", "-archs", exe])
+    return InstalledApp(bundle: bundle, minOs: minimumOs(build.stdout) ?? "18.0", arch: archs.stdout.trim().split(" ").first ?? "arm64")
 }
 
 /// Returns the pid of the process running [exe] on the phone [udid], from

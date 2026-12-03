@@ -174,7 +174,7 @@ When `vex:process` or `vex:os` gains signal handlers, the program handles the si
 
 ### The command channel
 
-stdin is reserved for commands, one JSON object per line, for `run` only. None is implemented yet; a line the CLI doesn't understand is answered with `{"event":"error","message":"unknown command: reload"}` once the channel is read, and the run goes on.
+stdin carries commands, one JSON object per line, for `run` only, read once the app has launched on a simulator (U-1015); runs on phones and the headless device don't read it yet and say so with `reload` `none` on `launched`. A line the CLI doesn't understand is answered with `{"event":"error","message":"unknown command: reload"}` once the channel is read, and the run goes on.
 
 | Command | Meaning | Task |
 |---|---|---|
@@ -182,7 +182,7 @@ stdin is reserved for commands, one JSON object per line, for `run` only. None i
 | `{"command":"restart"}` | Hot restart: apply the changed code, resetting state | U-1015 |
 | `{"command":"stop"}` | Stop the app, as SIGINT does | |
 
-Until the channel exists the CLI doesn't read stdin, so a reader may leave it open or closed. The requests' fields and the events they produce are in [hot reload](hot-reload.md).
+A reader may leave stdin open or closed; it is read through a `cat` child, since reading stdin in the program itself would block it. The requests' fields and the events they produce are in [hot reload](hot-reload.md).
 
 ## Finding the CLI
 
