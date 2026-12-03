@@ -293,6 +293,7 @@ extension core.Reconciler {
     /// An element rebuilt by an ancestor first, or unmounted by one, is
     /// skipped. Elements marked while this runs wait for the next call.
     internal fn rebuildDirty() {
+        resetScratch()
         let queue = dirtyElements
         dirtyElements = []
         frameRequested = false

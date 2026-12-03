@@ -198,6 +198,7 @@ internal fn childViews(element: Element) -> [View] {
 extension Reconciler {
     /// Mounts [view] as the root of a new tree and inserts it into the host.
     internal fn mountRoot(view: View) -> Element {
+        resetScratch()
         let root = mount(Child(view: view), nil)
         ops.push(.insert(root, parent: nil, before: nil))
         return root

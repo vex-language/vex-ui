@@ -373,3 +373,20 @@ test "release builds report a duplicate key when the slots change" {
     expect(log[1].startsWith("TestBox: duplicate key 1 "))
     appConfig = AppConfig()
 }
+
+test "resetting the scratch lists recovers from a frame that stopped part way" {
+    let r = Reconciler()
+    let root = r.mountRoot(keyedBox([1, 2, 3, 4]))
+    // What a runtime error in a nested reconcile leaves behind.
+    r.matched.push(true)
+    r.keep.push(false)
+    r.tails.push(7)
+    r.indexLists = [[3, -1], [0]]
+    r.nesting = 2
+    r.resetScratch()
+    expect(r.nesting == 0)
+    expect(r.matched.isEmpty && r.keep.isEmpty && r.tails.isEmpty)
+    expect(r.indexLists.filter { !it.isEmpty }.isEmpty)
+    r.updateRoot(root, keyedBox([4, 2, 5, 1]))
+    expect(keysOf(root.children) == [4, 2, 5, 1])
+}
