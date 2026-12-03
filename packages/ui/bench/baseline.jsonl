@@ -1,0 +1,54 @@
+{"name":"mount","size":100,"runs":31,"medianNs":133000,"p90Ns":665000,"minNs":125000,"maxNs":3001000,"allocations":16137,"allocatedBytes":630240}
+{"name":"mount, reconcile only","size":100,"runs":31,"medianNs":33000,"p90Ns":39000,"minNs":31000,"maxNs":661000,"allocations":4267,"allocatedBytes":157296}
+{"name":"rebuild, nothing changed","size":100,"runs":31,"medianNs":44000,"p90Ns":52000,"minNs":42000,"maxNs":736000,"allocations":5146,"allocatedBytes":163600}
+{"name":"rebuild, nothing changed, reconcile only","size":100,"runs":31,"medianNs":27000,"p90Ns":31000,"minNs":26000,"maxNs":741000,"allocations":2835,"allocatedBytes":82768}
+{"name":"one row's state","size":100,"runs":31,"medianNs":9000,"p90Ns":13000,"minNs":8000,"maxNs":16000,"allocations":1011,"allocatedBytes":48048}
+{"name":"one row's state, reconcile only","size":100,"runs":31,"medianNs":0,"p90Ns":1000,"minNs":0,"maxNs":1000,"allocations":23,"allocatedBytes":608}
+{"name":"state read by every row","size":100,"runs":31,"medianNs":111000,"p90Ns":266000,"minNs":101000,"maxNs":975000,"allocations":10725,"allocatedBytes":372192}
+{"name":"state read by every row, reconcile only","size":100,"runs":31,"medianNs":24000,"p90Ns":25000,"minNs":23000,"maxNs":26000,"allocations":1916,"allocatedBytes":53888}
+{"name":"keyed reverse","size":100,"runs":31,"medianNs":61000,"p90Ns":64000,"minNs":59000,"maxNs":839000,"allocations":6958,"allocatedBytes":211296}
+{"name":"keyed reverse, reconcile only","size":100,"runs":31,"medianNs":35000,"p90Ns":37000,"minNs":33000,"maxNs":647000,"allocations":3142,"allocatedBytes":98480}
+{"name":"keyed shuffle","size":100,"runs":31,"medianNs":60000,"p90Ns":62000,"minNs":58000,"maxNs":711000,"allocations":6796,"allocatedBytes":207936}
+{"name":"keyed shuffle, reconcile only","size":100,"runs":31,"medianNs":38000,"p90Ns":41000,"minNs":36000,"maxNs":1158000,"allocations":3127,"allocatedBytes":98000}
+{"name":"layout, first pass","size":100,"runs":31,"medianNs":65000,"p90Ns":72000,"minNs":62000,"maxNs":703000,"allocations":4951,"allocatedBytes":233888}
+{"name":"layout, width changed","size":100,"runs":31,"medianNs":39000,"p90Ns":46000,"minNs":35000,"maxNs":759000,"allocations":2290,"allocatedBytes":100576}
+{"name":"layout, one label changed","size":100,"runs":31,"medianNs":11000,"p90Ns":12000,"minNs":10000,"maxNs":37000,"allocations":1176,"allocatedBytes":53632}
+{"name":"mount","size":1000,"runs":15,"medianNs":2995000,"p90Ns":3763000,"minNs":2485000,"maxNs":3921000,"allocations":158524,"allocatedBytes":6043232}
+{"name":"mount, reconcile only","size":1000,"runs":15,"medianNs":411000,"p90Ns":1642000,"minNs":385000,"maxNs":1956000,"allocations":42080,"allocatedBytes":1532464}
+{"name":"rebuild, nothing changed","size":1000,"runs":15,"medianNs":545000,"p90Ns":1671000,"minNs":521000,"maxNs":1712000,"allocations":50180,"allocatedBytes":1560976}
+{"name":"rebuild, nothing changed, reconcile only","size":1000,"runs":15,"medianNs":321000,"p90Ns":1456000,"minNs":301000,"maxNs":2153000,"allocations":28042,"allocatedBytes":811728}
+{"name":"one row's state","size":1000,"runs":15,"medianNs":112000,"p90Ns":140000,"minNs":94000,"maxNs":903000,"allocations":8238,"allocatedBytes":392560}
+{"name":"one row's state, reconcile only","size":1000,"runs":15,"medianNs":0,"p90Ns":1000,"minNs":0,"maxNs":1000,"allocations":23,"allocatedBytes":608}
+{"name":"state read by every row","size":1000,"runs":15,"medianNs":3609000,"p90Ns":4760000,"minNs":2292000,"maxNs":10071000,"allocations":106378,"allocatedBytes":3721392}
+{"name":"state read by every row, reconcile only","size":1000,"runs":15,"medianNs":286000,"p90Ns":1336000,"minNs":265000,"maxNs":1718000,"allocations":19022,"allocatedBytes":528768}
+{"name":"keyed reverse","size":1000,"runs":15,"medianNs":729000,"p90Ns":2019000,"minNs":678000,"maxNs":2317000,"allocations":68201,"allocatedBytes":2018656}
+{"name":"keyed reverse, reconcile only","size":1000,"runs":15,"medianNs":406000,"p90Ns":1604000,"minNs":384000,"maxNs":2130000,"allocations":31052,"allocatedBytes":956848}
+{"name":"keyed shuffle","size":1000,"runs":15,"medianNs":784000,"p90Ns":2776000,"minNs":731000,"maxNs":2988000,"allocations":67619,"allocatedBytes":2006608}
+{"name":"keyed shuffle, reconcile only","size":1000,"runs":15,"medianNs":431000,"p90Ns":2006000,"minNs":417000,"maxNs":2725000,"allocations":30995,"allocatedBytes":955024}
+{"name":"layout, first pass","size":1000,"runs":15,"medianNs":690000,"p90Ns":1844000,"minNs":671000,"maxNs":3860000,"allocations":48190,"allocatedBytes":2189792}
+{"name":"layout, width changed","size":1000,"runs":15,"medianNs":630000,"p90Ns":2305000,"minNs":398000,"maxNs":2673000,"allocations":22109,"allocatedBytes":1029472}
+{"name":"layout, one label changed","size":1000,"runs":15,"medianNs":107000,"p90Ns":353000,"minNs":102000,"maxNs":1673000,"allocations":10206,"allocatedBytes":455680}
+{"name":"mount","size":10000,"runs":9,"medianNs":62010000,"p90Ns":89865000,"minNs":56218000,"maxNs":89865000,"allocations":1824072,"allocatedBytes":70213328}
+{"name":"mount, reconcile only","size":10000,"runs":9,"medianNs":3961000,"p90Ns":18276000,"minNs":3521000,"maxNs":18276000,"allocations":420100,"allocatedBytes":16012128}
+{"name":"rebuild, nothing changed","size":10000,"runs":9,"medianNs":8255000,"p90Ns":64931000,"minNs":5812000,"maxNs":64931000,"allocations":500224,"allocatedBytes":16971574}
+{"name":"rebuild, nothing changed, reconcile only","size":10000,"runs":9,"medianNs":3201000,"p90Ns":16696000,"minNs":3070000,"maxNs":16696000,"allocations":280050,"allocatedBytes":8406966}
+{"name":"one row's state","size":10000,"runs":9,"medianNs":1064000,"p90Ns":3406000,"minNs":961000,"maxNs":3406000,"allocations":80274,"allocatedBytes":4967920}
+{"name":"one row's state, reconcile only","size":10000,"runs":9,"medianNs":0,"p90Ns":1000,"minNs":0,"maxNs":1000,"allocations":23,"allocatedBytes":608}
+{"name":"state read by every row","size":10000,"runs":9,"medianNs":53366000,"p90Ns":60152000,"minNs":50304000,"maxNs":60152000,"allocations":1308477,"allocatedBytes":47362656}
+{"name":"state read by every row, reconcile only","size":10000,"runs":9,"medianNs":2918000,"p90Ns":14800000,"minNs":2665000,"maxNs":14800000,"allocations":190030,"allocatedBytes":5484288}
+{"name":"keyed reverse","size":10000,"runs":9,"medianNs":11310000,"p90Ns":20752000,"minNs":8357000,"maxNs":20752000,"allocations":680256,"allocatedBytes":21517766}
+{"name":"keyed reverse, reconcile only","size":10000,"runs":9,"medianNs":4760000,"p90Ns":20955000,"minNs":4024000,"maxNs":20955000,"allocations":310063,"allocatedBytes":9629078}
+{"name":"keyed shuffle","size":10000,"runs":9,"medianNs":14551000,"p90Ns":33719000,"minNs":13748000,"maxNs":33719000,"allocations":678329,"allocatedBytes":21478006}
+{"name":"keyed shuffle, reconcile only","size":10000,"runs":9,"medianNs":4975000,"p90Ns":17083000,"minNs":4610000,"maxNs":17083000,"allocations":309872,"allocatedBytes":9622966}
+{"name":"layout, first pass","size":10000,"runs":9,"medianNs":29470000,"p90Ns":41890000,"minNs":26735000,"maxNs":41890000,"allocations":610242,"allocatedBytes":25737568}
+{"name":"layout, width changed","size":10000,"runs":9,"medianNs":23394000,"p90Ns":57327000,"minNs":22686000,"maxNs":57327000,"allocations":350137,"allocatedBytes":15443936}
+{"name":"layout, one label changed","size":10000,"runs":9,"medianNs":1927000,"p90Ns":7392000,"minNs":1637000,"maxNs":7392000,"allocations":100246,"allocatedBytes":5708800}
+{"name":"insert block","size":5000,"runs":11,"medianNs":5338000,"p90Ns":21202000,"minNs":4344000,"maxNs":26495000,"allocations":402761,"allocatedBytes":13239628}
+{"name":"insert block, reconcile only","size":5000,"runs":11,"medianNs":2182000,"p90Ns":2365000,"minNs":2011000,"maxNs":16667000,"allocations":189062,"allocatedBytes":6002828}
+{"name":"insert spread","size":5000,"runs":11,"medianNs":11825000,"p90Ns":17144000,"minNs":5046000,"maxNs":24440000,"allocations":402586,"allocatedBytes":13230966}
+{"name":"insert spread, reconcile only","size":5000,"runs":11,"medianNs":2765000,"p90Ns":16005000,"minNs":2566000,"maxNs":21590000,"allocations":189061,"allocatedBytes":5990822}
+{"name":"rebuild, nothing changed, headless","size":5000,"runs":5,"medianNs":2846000,"p90Ns":13679000,"minNs":2805000,"maxNs":13679000,"allocations":250213,"allocatedBytes":8486566}
+{"name":"one row's state, headless","size":5000,"runs":5,"medianNs":593000,"p90Ns":2651000,"minNs":497000,"maxNs":2651000,"allocations":40282,"allocatedBytes":2486528}
+{"name":"state read by every row, headless","size":5000,"runs":5,"medianNs":26902000,"p90Ns":30459000,"minNs":21550000,"maxNs":30459000,"allocations":713754,"allocatedBytes":25154688}
+{"name":"keyed reverse, headless","size":5000,"runs":5,"medianNs":10852000,"p90Ns":13905000,"minNs":6218000,"maxNs":13905000,"allocations":490249,"allocatedBytes":14227670}
+{"name":"keyed shuffle, headless","size":5000,"runs":5,"medianNs":14735000,"p90Ns":21859000,"minNs":8477000,"maxNs":21859000,"allocations":487528,"allocatedBytes":14159814}
