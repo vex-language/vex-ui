@@ -21,7 +21,7 @@ A view or modifier task is done when it has an approved API, works on the headle
 
 Goal: a repo that builds, tests and checks itself on every push before any framework code exists.
 
-- [x] **U-001** Repo layout: `package:ui` at the root (its `.vx` files are the core module, subfolders are `package:ui/<folder>`), `runtime/` (C), `platform/ios/`, `platform/android/`, `tools/`, `examples/`, `docs/design/` (S)
+- [x] **U-001** Repo layout: `package:ui` in `packages/ui/` (its `.vx` files are the core module, subfolders are `package:ui/<folder>`, with `runtime/` (C) and `platform/ios/`, `platform/android/` inside it), `examples/`, `tools/` and `docs/design/` at the root (S)
 - [x] **U-002** Pin the Vex toolchain by commit: a `VEX_COMMIT` file names the vex-lang commit the framework builds with, and a script checks the local `vex` against it; switch to a release version once vex-lang tags a release that has what the framework needs (S)
 - [x] **U-003** License files, matching the language repo's choice (S)
 - [x] **U-004** CI workflow on macOS and Linux running `tools/check.sh --sanitize` (formatting, each module folder's tests, the C runtime's tests with sanitizers). Disabled during the beta, as in vex-lang: it runs only when started by hand, for one full run after the last PR of a batch (M)
@@ -391,3 +391,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | GitHub CI is disabled during the beta, as in vex-lang; checks run locally |
 | 2026-12-03 | The Vex toolchain is pinned by vex-lang commit until a suitable release is tagged |
 | 2026-12-03 | Every command is a `vex` command: the framework has no tool of its own. App commands (creating an app, running on a device, building for a store) are `vex` subcommands that `vex` hands to the framework installed with it; U-109 designs the names and the hand-off with vex-lang |
+| 2026-12-03 | The repository is laid out as an SDK: `package:ui` moves into `packages/ui/`, with the C runtime and platform layers inside it, and only documents and scripts at the root. Sources move to `lib/` and tests to `test/` once vex-lang supports them (V-623, V-624) |
