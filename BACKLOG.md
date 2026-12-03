@@ -76,7 +76,8 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 
 ### First views and modifiers
 - [x] **U-214** First leaf views: `Text`, `Button`, `Image`, `TextField`, `Spacer` (was V-204) (L)
-- [ ] **U-215** First modifiers: font size, colour, padding, background, tap handler (was V-205) (M)
+- [x] **U-215** First modifiers: font size, colour, padding, background, tap handler (was V-205) (M)
+- [x] **U-222** Re-decide whether a paint modifier folds into its content or gets a container when the content's native view changes (S)
 
 ### Headless backend and testing
 - [x] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)

@@ -33,6 +33,7 @@ pub struct TextField: core.Primitive, core.Reading, render.NativePrimitive, rend
         if placeholder != "" {
             props[.placeholder] = .stringValue(placeholder)
         }
+        render.addFont(props, leaf)
         return layout.ControlLayout(kind: .textField, props: props, measurer: leaf.measurer)
     }
 
@@ -43,7 +44,7 @@ pub struct TextField: core.Primitive, core.Reading, render.NativePrimitive, rend
         let id = leaf.id
         let out = leaf.out
         let shown = fieldState(element)
-        var resized = false
+        var resized = render.patchStyle(leaf)
         let hint = if let old { (old as? TextField)?.placeholder ?? "" } else { "" }
         if hint != placeholder {
             render.vxui_set_string(out, id, .placeholder, placeholder)
