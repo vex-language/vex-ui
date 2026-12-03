@@ -1,0 +1,74 @@
+/// A leaf primitive for tests, standing in for a text label.
+struct TestLabel: Primitive {
+    text: string
+}
+
+/// A primitive with children for tests, standing in for a column.
+struct TestBox: Primitive, Parent {
+    children: [View] = []
+
+    fn childViews() -> [View] => children
+}
+
+/// A composed view for tests.
+struct TestCard: View {
+    title: string
+
+    fn body() -> View => TestBox {
+        TestLabel(title)
+    }
+}
+
+test "a primitive's body is the view itself" {
+    let v: View = TestLabel("a")
+    expect(v.body() === v)
+    expect(v is Primitive)
+    let c: View = TestCard("a")
+    expect(!(c is Primitive))
+}
+
+test "a composed view's body builds new views" {
+    let v: View = TestCard("a")
+    expect(v.body() is TestBox)
+}
+
+test "builder blocks fill a group with if and for" {
+    let show = false
+    let g = Group {
+        TestLabel("a")
+        if show {
+            TestLabel("hidden")
+        }
+        for i in 0..3 {
+            TestLabel("{i}")
+        }
+        EmptyView()
+    }
+    expect(g.children.len == 5)
+}
+
+test "id wraps a view with its key" {
+    let v = TestLabel("a").id(7)
+    guard let i = v as? Identified else {
+        expect(false, "not an Identified")
+        return
+    }
+    expect(i.content is TestLabel)
+    expect(i.key == AnyHashable(7))
+    expect(i.key != AnyHashable("7"))
+}
+
+test "a ForEach body keys each row by its item" {
+    let rows = ForEach(["a", "b"], id: fn(s) => s.upper()) { s in TestLabel(s) }
+    let v: View = rows
+    expect(v is ForEach)
+    guard let g = rows.body() as? Group else {
+        expect(false, "not a Group")
+        return
+    }
+    expect(g.children.len == 2)
+    if let first = g.children[0] as? Identified {
+        expect(first.key == AnyHashable("A"))
+        expect((first.content as? TestLabel)?.text == "a")
+    }
+}
