@@ -61,7 +61,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [x] **U-202** Element tree: mounting, updating and unmounting views, identity by position and by key (L)
 - [x] **U-203** `State<T>` and `Binding<T>`: a write schedules a rebuild of the views that read it; derived bindings (was V-202) (L)
 - [ ] **U-204** Frame scheduler: dirty views flushed once per frame, parents before children, writes in one event coalesced (M)
-- [ ] **U-205** C runtime: patch buffer, decoder, event sink and frame request (the diff runs in Vex, see render-pipeline.md) (was V-203) (XL)
+- [x] **U-205** C runtime: patch buffer, decoder, event sink and frame request (the diff runs in Vex, see render-pipeline.md) (was V-203) (XL)
 - [x] **U-206** Keyed child diffing: insert, remove and move with stable identity, for lists that reorder (L)
 - [ ] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
 - [ ] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
