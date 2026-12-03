@@ -95,3 +95,13 @@ test "a frame request runs the frame handler once" {
     vxui_commit(b)
     expect(vxui_buffer_count(b) == 0)
 }
+
+test "registering a frame handler replaces the previous one" {
+    var first = 0
+    var second = 0
+    vxui_set_frame_handler(fn(t: float) { first += 1 })
+    vxui_set_frame_handler(fn(t: float) { second += 1 })
+    vxui_frame(0.5)
+    expect(first == 0)
+    expect(second == 1)
+}

@@ -146,6 +146,7 @@ static void test_attach_frames_events_detach(void) {
     vxui_set_environment_handler(on_environment, &seen);
     vxui_set_detach_handler(on_detach, &seen);
     vxui_set_shutdown_handler(on_shutdown, &seen);
+    CHECK(contexts_released == 0); // nothing was registered before
 
     vxui_backend b = test_backend();
     vxui_environment env = {.width = 390, .height = 844, .scale = 3};
@@ -205,9 +206,45 @@ static void test_attach_frames_events_detach(void) {
     vxui_buffer_free(frame_buffer);
 }
 
+static int first_frames, second_frames;
+
+static void first_frame(void *ctx, double time) {
+    (void)ctx;
+    (void)time;
+    first_frames++;
+}
+
+static void second_frame(void *ctx, double time) {
+    (void)ctx;
+    (void)time;
+    second_frames++;
+}
+
+// Checks that registering a handler releases the context it replaces, once.
+static void test_replacing_releases_previous(void) {
+    int a, b;
+    int before = contexts_released;
+    vxui_set_frame_handler(first_frame, &a);
+    CHECK(contexts_released == before + 1 && last_released == &seen);
+    vxui_set_frame_handler(second_frame, &b);
+    CHECK(contexts_released == before + 2 && last_released == &a);
+    vxui_set_frame_handler(second_frame, &b); // the same context is kept, not released
+    CHECK(contexts_released == before + 2);
+    vxui_frame(3);
+    CHECK(first_frames == 0 && second_frames == 1);
+
+    vxui_set_event_sink(sink, &a);
+    vxui_set_attach_handler(on_attach, &a);
+    vxui_set_environment_handler(on_environment, &a);
+    vxui_set_detach_handler(on_detach, &a);
+    vxui_set_shutdown_handler(on_shutdown, &a);
+    CHECK(contexts_released == before + 7 && last_released == &seen);
+}
+
 int main(void) {
     RUN(test_noop_before_attach);
     RUN(test_abi_compatible);
     RUN(test_attach_frames_events_detach);
+    RUN(test_replacing_releases_previous);
     return finish();
 }

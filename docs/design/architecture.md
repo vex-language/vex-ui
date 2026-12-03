@@ -17,7 +17,7 @@ How Vex UI is put together: its layers, where each part runs and in which langua
 | Layer | Written in | Holds |
 |---|---|---|
 | App | Vex | Views, state, actions; `fn main() { app(Root()) }` |
-| `package:ui` (the core) | Vex | Views and modifiers, elements, `State` and `Binding`, the scheduler, the diff, layout, the event router, the id allocator, `Environment`; `package:ui/state` and `package:ui/testing` (the view tester and the headless backend) |
+| `package:ui` (the core) | Vex | Views and modifiers, elements, `State` and `Binding`, the scheduler, the diff, layout, the event router, when native ids are allocated and freed, `Environment`; `package:ui/state` and `package:ui/testing` (the view tester and the headless backend) |
 | C runtime (`runtime/`) | C | `vxui.h` and `ops.def`, the patch buffer and its encoder, the shared decoder, forwarding of events, frames and measurements to Vex closures, the frame request flag |
 | Platform layers (`platform/ios/`, `platform/android/`) | Objective-C; Kotlin with a C half for JNI | The host (process, window, main run loop), the backend (native views, the id table, measuring, environment, events) |
 | Toolchain and extension | Vex (the `ui` extension), vex-lang (`vex`) | `vex new`, `vex run`, `vex build`, `vex test`, `vex devices`, `vex logs`, `vex doctor` checks; generated Xcode and Gradle host projects |
@@ -90,7 +90,7 @@ The backend is chosen at run time by whichever host calls `vxui_attach`, not by 
 | What | Owned by | Rule |
 |---|---|---|
 | Elements, views, state, closures | The Vex collector, main isolate | Elements are long-lived (old generation); each frame's garbage is the rebuilt views and their strings |
-| Native view ids | The element tree | 24 bits of index, 8 of generation; allocated, reused and freed by the core alone, reused only after the destroying frame is committed |
+| Native view ids | The element tree | 24 bits of index, 8 of generation; allocated by the C runtime (`runtime/ids.c`) when the Vex core asks, reused only after the destroying frame is committed |
 | Native views | The backend's id table | A plain array indexed by the id's index (`UIView` on iOS, `View?` on Android, a Vex list headless). `destroy` drops the view and its descendants; nothing else keeps them alive. Vex never holds a native pointer |
 | The patch buffer | The C runtime | One per frame, in C memory, reset rather than freed. Strings are copied in once by `vxui_set_*`; decoded strings are copied out with `copyString()` |
 | The event sink and other callbacks | Vex, kept by C | Registered once at start-up and held for the app's lifetime; no closure per view or per handler crosses to C, so no `vex_release` per view |
@@ -110,8 +110,8 @@ Elements and native views can't drift: a view never outlives its element by more
 
 | Language | What lives there |
 |---|---|
-| Vex | Everything that needs Vex values or makes a decision: views, modifiers, elements, state, scheduler, diff, layout and its caches, event routing, text field rules, the id allocator, the headless backend's tree and printout, the view tester, the `ui` extension's executable |
-| C | What crosses to the platform: `vxui.h`, the patch buffer and encoder, the decoder shared by headless and iOS, forwarding to Vex closures, the headless backend's `vxui_backend` shim, Android's JNI half (frame and event entries, the `timerfd` pump on the `Looper`) |
+| Vex | Everything that needs Vex values or makes a decision: views, modifiers, elements, state, scheduler, diff, layout and its caches, event routing, text field rules, when native ids are allocated and freed, the headless backend's tree and printout, the view tester, the `ui` extension's executable |
+| C | What crosses to the platform: `vxui.h`, the patch buffer and encoder, the decoder shared by headless and iOS, the native id allocator and its generation checks (`ids.c`), forwarding to Vex closures, the headless backend's `vxui_backend` shim, Android's JNI half (frame and event entries, the `timerfd` pump on the `Looper`) |
 | Objective-C | The iOS host (scene, root view controller, run loop observer, pump timer) and backend (UIKit views, sizing instances, `sizeThatFits:`, text measured as `UILabel` draws it, target-action and delegate adaptors, environment from traits and safe areas) |
 | Kotlin | The Android host (`Activity`, `Choreographer` callback, configuration changes) and backend (views, decoding the `ByteBuffer`, a container `ViewGroup` placing children at the frames received, listeners, `InputConnection`, insets and configuration) |
 | Generated | `ops.def` gives the C header, the Vex `extern enum`s and the Kotlin constants, so no number is written by hand twice |

@@ -8,7 +8,7 @@ What every backend (headless, iOS, Android, and any added later) provides, and w
 
 | Part | Written in | Owns |
 |---|---|---|
-| Core (`package:ui`) | Vex | Views, elements, state, the diff, layout, the id allocator, every decision |
+| Core (`package:ui`) | Vex | Views, elements, state, the diff, layout, when ids are allocated and freed, every decision |
 | Runtime (`runtime/`) | C | The patch buffer and its encoder, the shared decoder, `vxui.h`, forwarding between backend and core |
 | Backend | Vex on the shared C decoder (headless), Objective-C (iOS), Kotlin and a C half for JNI (Android) | The native views, the id table, measuring with the platform's own text layout, reporting the environment and events |
 | Host | Objective-C (iOS), Kotlin (Android), the view tester (headless) | The process, the main thread and its run loop, starting the core, frame callbacks |
@@ -115,7 +115,7 @@ The runtime forwards each call to a Vex closure the core registered once at star
 
 ### The native id table
 
-- Ids are allocated, reused and freed by the core alone: 24 bits of index and 8 of generation (U-105). The backend stores views by index and keeps the full id beside each one, for the debug checks and to fill `vxui_event.id`.
+- Ids are 24 bits of index and 8 of generation (U-105). The C runtime allocates them (`runtime/ids.c`), since the generation checks live on the C side, and the Vex core decides when, through externs: it allocates on mount, frees on unmount and commits the table after each `vxui_commit`, so a freed index is reused only after the frame that destroyed its view is committed. Backends never allocate ids. The backend stores views by index and keeps the full id beside each one, for the debug checks and to fill `vxui_event.id`.
 - The table is dense: an array sized to the highest index seen, grown by doubling. The core reuses the lowest free indexes first, so it stays as large as the screen's peak view count.
 - `destroy` removes the view from its parent and clears its table entry and every descendant's; the backend frees nothing else, and holds no other reference that would keep a view alive.
 - Native views never leave the backend. Vex knows only ids, and C code outside the backend (a `PlatformView` factory) receives only the views it created.
