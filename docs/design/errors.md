@@ -40,7 +40,7 @@ Status: proposed (2026-12-03), U-209. The names need approval.
 ```swift
 pub enum ErrorSource {
     action(view: string)        // an event handler, such as a button's action, or the task it started
-    task(view: string)          // a task of .task or .taskFor
+    task(view: string)          // a task of .task
     appear(view: string)        // .onAppear
     disappear(view: string)     // .onDisappear
     change(view: string)        // .onChange

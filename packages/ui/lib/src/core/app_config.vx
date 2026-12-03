@@ -19,7 +19,7 @@ pub struct AppConfig {
 pub enum ErrorSource {
     /// An event handler, such as a button's action, or a task it started.
     action(view: string)
-    /// A task started by `task` or `taskFor`.
+    /// A task started by `task`.
     task(view: string)
     /// An `onAppear` action.
     appear(view: string)

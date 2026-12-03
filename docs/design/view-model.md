@@ -168,7 +168,7 @@ struct Profile: View {
     fn body() -> View => UserCard(user.value)
         .onAppear { analytics.log("profile shown") }
         .onDisappear { analytics.log("profile left") }
-        .taskFor(userId) {
+        .task(id: userId) {
             user.value = .loading
             if let u = try? await api.user(userId) {
                 user.value = .loaded(u)
@@ -182,8 +182,7 @@ struct Profile: View {
 |---|---|
 | `.onAppear(action: fn())` | once, after the commit of the frame that mounted the element |
 | `.onDisappear(action: fn())` | once, after the commit of the frame that unmounted it, if it had appeared |
-| `.task(action: async fn())` | started where `onAppear` runs, as a task tied to the element; cancelled when the element is unmounted |
-| `.taskFor<T: Equatable>(value: T, action: async fn())` | as `.task`, and after each frame in which `value` changed, the running task is cancelled and a new one started |
+| `.task(id: AnyHashable? = nil, action: async fn())` | started where `onAppear` runs, as a task tied to the element; cancelled when the element is unmounted; after each frame in which `id` changed, compared by hash equality, the running task is cancelled and a new one started. Without an id it never restarts; any `Hashable` value converts to `AnyHashable` at the call: `.task(id: user.id) { ... }` |
 | `.onChange<T: Equatable>(of: T, initial: bool = false, action: fn(T, T))` | with the old and the new value, after each frame in which `of` changed, compared with `==`; never on appear unless `initial`, which calls it once with the first value as both |
 
 - **When.** The reconciler queues effects as it mounts, updates and unmounts elements; the renderer runs the queue right after it commits the frame's patch buffer, so an effect sees its view on screen. Nothing runs during `body` or during the diff: an effect that wrote state or started a task while siblings are being matched would run inside a reconcile that is still using its scratch lists.
@@ -196,7 +195,7 @@ struct Profile: View {
 
 Tasks follow the language's cancellation rules, and the framework adds nothing to them:
 
-- Cancelling is done in the unmount path, children first, before the renderer frees the element's native ids. The task stops at its next `await` on a future or timer, which happens on the loop's next turn: so its `defer` blocks run after the frame's `onDisappear` actions, and after a restarted `.taskFor` task has started. They still read the view's state, which the element no longer updates.
+- Cancelling is done in the unmount path, children first, before the renderer frees the element's native ids. The task stops at its next `await` on a future or timer, which happens on the loop's next turn: so its `defer` blocks run after the frame's `onDisappear` actions, and after a restarted task has started. They still read the view's state, which the element no longer updates.
 - Work between two awaits runs to its end; an `await` inside a `defer` returns at once, so cleanup there can't wait.
 - Tasks the task started are cancelled with it.
 - Cancelling a task that already finished does nothing, so removing a view whose task is done is always safe.
@@ -206,8 +205,8 @@ Alternatives:
 
 | Option | Why not chosen |
 |---|---|
-| `.task(id: value)` as a second form of `.task` | Vex has no overloading; the conventions give each form its own name. |
-| `.task { }.id(value)` instead of `.taskFor` | Works today, but resets the state of the whole view, not only the task. |
+| A separate generic method, `.taskFor<T: Equatable>(value)` | Two names for one idea; an optional `AnyHashable` id gives one method that covers both. |
+| `.task { }.id(value)` instead of an id | Works today, but resets the state of the whole view, not only the task. |
 | Effects on lifecycle events from the backend | Appear and disappear are tree changes the core already knows; the events doc gives lifecycle no event kinds. |
 | Appear children first | Parents first matches the order elements are mounted, and lets a parent's appear set up what its children read. |
 

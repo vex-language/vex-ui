@@ -46,22 +46,12 @@ struct DisappearEffect: Effect {
     }
 }
 
-/// A view that starts [action] as a task when it appears; the task is
-/// cancelled when the view disappears.
+/// A view that starts [action] as a task when it appears, cancelled when it
+/// disappears, and started again, after cancelling the running one, whenever
+/// [id] changes.
 struct TaskEffect: Effect {
     content: View
-    action: async fn() throws
-
-    fn appear(element: Element) {
-        element.start(action, source: .task(view: ownerName(element)))
-    }
-}
-
-/// A view that starts [action] as a task when it appears and starts it again,
-/// after cancelling the running one, whenever [value] changes.
-struct ValueTaskEffect<T: Equatable>: Effect {
-    content: View
-    value: T
+    id: AnyHashable?
     action: async fn() throws
 
     fn appear(element: Element) {
@@ -69,10 +59,10 @@ struct ValueTaskEffect<T: Equatable>: Effect {
     }
 
     fn changed(old: View) -> bool {
-        guard let o = old as? ValueTaskEffect<T> else {
+        guard let o = old as? TaskEffect else {
             return false
         }
-        return o.value != value
+        return o.id != id
     }
 
     fn change(old: View, element: Element) {
@@ -119,17 +109,13 @@ pub extension View {
     fn onDisappear(action: fn() throws) -> View => DisappearEffect(content: self, action: action)
 
     /// Returns this view starting [action] as a task when it appears and
-    /// cancelling the task when it disappears.
+    /// cancelling the task when it disappears; after each frame in which [id]
+    /// changed, compared by hash equality, the running task is cancelled and
+    /// a new one started.
     ///
     /// Cancelling stops the task at its next `await` and runs its `defer`
     /// blocks; work that never waits runs to its end.
-    fn task(action: async fn() throws) -> View => TaskEffect(content: self, action: action)
-
-    /// Returns this view starting [action] as a task when it appears, and
-    /// again, after cancelling the running task, after each frame in which
-    /// [value] changed.
-    fn taskFor<T: Equatable>(value: T, action: async fn() throws) -> View =>
-        ValueTaskEffect(content: self, value: value, action: action)
+    fn task(id: AnyHashable? = nil, action: async fn() throws) -> View => TaskEffect(content: self, id: id, action: action)
 
     /// Returns this view calling [action] with the old and the new value
     /// after each frame in which [of] changed, compared with `==`.
