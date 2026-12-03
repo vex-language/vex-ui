@@ -86,6 +86,8 @@ extern fn vxui_headless_attach(
     env: NativeEnvironment,
     locale: string
 )
+/// Detaches the backend, which is then released; the core keeps its tree.
+extern fn vxui_detach()
 /// Lets the core unmount everything, then releases the backend.
 extern fn vxui_shutdown()
 /// Returns whether a frame was requested and hasn't run yet.

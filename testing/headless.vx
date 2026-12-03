@@ -109,6 +109,11 @@ pub struct HeadlessBackend {
         return true
     }
 
+    /// Detaches this backend, as when the window goes, and releases it.
+    pub fn detach() {
+        vxui_detach()
+    }
+
     /// Unmounts the app's views and releases this backend.
     pub fn shutdown() {
         vxui_shutdown()
