@@ -274,6 +274,26 @@ int64_t vxui_reader_length(const vxui_reader *r);
 // Returns why the last read failed, or "" when it didn't.
 const char *vxui_reader_error(const vxui_reader *r);
 
+// The native id allocator: 24 bits of index, 8 of generation.
+typedef struct vxui_ids vxui_ids;
+
+// Returns a new allocator with no live ids.
+vxui_ids *vxui_ids_new(void);
+// Frees [t].
+void vxui_ids_delete(vxui_ids *t);
+// Returns a new id, reusing the lowest free index with its generation bumped;
+// never 0. Stops the program when every index is live.
+uint32_t vxui_id_alloc(vxui_ids *t);
+// Frees [id], whose index is reused only after the next vxui_ids_commit;
+// false when [id] isn't live.
+bool vxui_id_free(vxui_ids *t, uint32_t id);
+// Returns whether [id] is live with its generation.
+bool vxui_id_live(const vxui_ids *t, uint32_t id);
+// Makes the indexes freed since the last commit reusable.
+void vxui_ids_commit(vxui_ids *t);
+// Returns the number of live ids.
+int64_t vxui_ids_live_count(const vxui_ids *t);
+
 #ifdef __cplusplus
 }
 #endif
