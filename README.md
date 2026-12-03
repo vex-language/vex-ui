@@ -25,6 +25,8 @@ The framework builds with the Vex compiler from the commit in `VEX_COMMIT`. `too
 tools/vex.sh test
 ```
 
+`tools/check.sh` runs every check a change must pass: formatting, the tests of each module folder, and the C runtime's tests with sanitizers. Add `--sanitize` to run the Vex tests with sanitizers too.
+
 ## License
 
 Vex UI is licensed under either of

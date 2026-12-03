@@ -1,0 +1,26 @@
+# Disabled during the beta: checks run locally with tools/check.sh, and this
+# workflow is started by hand for one full run after the last PR of a batch.
+# To turn it on, add push and pull_request triggers.
+name: CI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Install clang
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y clang
+      - name: Check
+        run: tools/check.sh --sanitize
