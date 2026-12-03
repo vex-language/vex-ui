@@ -1,0 +1,231 @@
+extension LayoutNode {
+    /// Returns this node with grow factor [grow], set directly for tests that leave modifiers out.
+    fn growing(grow: float = 1) -> LayoutNode {
+        ownGrow = grow
+        return self
+    }
+
+    /// Returns this node with shrinking priority [priority], set directly.
+    fn shrinkingLast(priority: int) -> LayoutNode {
+        ownPriority = priority
+        return self
+    }
+}
+
+/// Returns the widths of [nodes]' window frames.
+fn widths(nodes: [LayoutNode]) -> [float] => nodes.map { it.windowFrame.size.width }
+
+/// Returns a window that places [content] at its top-leading corner.
+fn topLeading(content: LayoutNode) -> LayoutNode =>
+    LayoutNode(layout: Stack(alignment: .topLeading), children: [content])
+
+test "a column stacks its children with spacing and aligns them" {
+    for (alignment, xs) in [(HorizontalAlignment.leading, [0.0, 0.0]), (.center, [10.0, 0.0]), (.trailing, [20.0, 0.0])] {
+        let a = box(40, height: 20)
+        let b = box(60, height: 10)
+        let column = LayoutNode(layout: Column(spacing: 8, alignment: alignment)) {
+            a
+            b
+        }
+        laidOut(topLeading(column))
+        expect(column.windowFrame.size == Size(width: 60, height: 38))
+        expect(a.windowFrame.origin == Point(x: xs[0], y: 0))
+        expect(b.windowFrame.origin == Point(x: xs[1], y: 28))
+    }
+}
+
+test "a row places its children leading to trailing and aligns them" {
+    for (alignment, ys) in [(VerticalAlignment.top, [0.0, 0.0]), (.center, [0.0, 5.0]), (.bottom, [0.0, 10.0])] {
+        let a = box(40, height: 20)
+        let b = box(60, height: 10)
+        let row = LayoutNode(layout: Row(spacing: 4, alignment: alignment)) {
+            a
+            b
+        }
+        laidOut(topLeading(row))
+        expect(row.windowFrame.size == Size(width: 104, height: 20))
+        expect(a.windowFrame.origin == Point(x: 0, y: ys[0]))
+        expect(b.windowFrame.origin == Point(x: 44, y: ys[1]))
+    }
+}
+
+test "spacing goes only between children" {
+    let empty = LayoutNode(layout: Column(spacing: 8))
+    expect(empty.measure(Proposal()).size == Size(width: 0, height: 0))
+    let one = LayoutNode(layout: Column(spacing: 8)) { box(10, height: 10) }
+    expect(one.measure(Proposal()).size.height == 10.0)
+}
+
+test "a row mirrors right to left" {
+    let a = box(40, height: 20)
+    let b = box(60, height: 20)
+    let row = LayoutNode(layout: Row(spacing: 10)) {
+        a
+        b
+    }
+    laidOut(topLeading(row), width: 200, height: 100, direction: .rightToLeft)
+    expect(row.windowFrame.origin.x == 90.0, "the row sits at the top trailing corner")
+    expect(a.windowFrame.origin.x == 160.0)
+    expect(b.windowFrame.origin.x == 90.0)
+}
+
+test "flex children share free space by grow, starting from their minimum" {
+    let fixed = box(40, height: 10)
+    let one = LayoutNode(layout: GreedyLayout(ideal: 30)).growing()
+    let two = LayoutNode(layout: GreedyLayout(ideal: 5)).growing(2)
+    let row = LayoutNode(layout: Row(spacing: 10)) {
+        fixed
+        one
+        two
+    }
+    laidOut(topLeading(row), width: 210, height: 100)
+    expect(row.windowFrame.size.width == 210.0, "a row with flex children takes its proposal")
+    expect(widths([fixed, one, two]) == [40.0, 50.0, 100.0])
+}
+
+test "a capped flex child gives the rest to the others" {
+    let capped = shrinkable(min: 0, ideal: 30).growing()
+    let open = LayoutNode(layout: GreedyLayout()).growing()
+    let row = LayoutNode(layout: Row()) {
+        capped
+        open
+    }
+    laidOut(topLeading(row), width: 200, height: 100)
+    expect(widths([capped, open]) == [30.0, 170.0])
+}
+
+test "children shrink lowest priority first, in proportion to their slack" {
+    let low = shrinkable(min: 20, ideal: 120)
+    let alsoLow = shrinkable(min: 40, ideal: 90)
+    let high = shrinkable(min: 10, ideal: 100).shrinkingLast(1)
+    let row = LayoutNode(layout: Row()) {
+        low
+        alsoLow
+        high
+    }
+    laidOut(topLeading(row), width: 250, height: 100)
+    expect(widths([low, alsoLow, high]) == [80.0, 70.0, 100.0])
+    laidOut(topLeading(LayoutNode(layout: Row(), children: [low, alsoLow, high])), width: 120, height: 100)
+    expect(widths([low, alsoLow, high]) == [20.0, 40.0, 60.0], "the higher priority shrinks once the others are at their minimum")
+}
+
+test "children overflow at the trailing end when their minimums don't fit" {
+    let a = shrinkable(min: 60, ideal: 80)
+    let b = shrinkable(min: 60, ideal: 80)
+    let row = LayoutNode(layout: Row()) {
+        a
+        b
+    }
+    laidOut(topLeading(row), width: 100, height: 100)
+    expect(row.windowFrame.size.width == 120.0)
+    expect(b.windowFrame.origin.x == 60.0)
+}
+
+test "a minimum proposal gives the sum of the minimums" {
+    let row = LayoutNode(layout: Row(spacing: 5)) {
+        shrinkable(min: 20, ideal: 120)
+        LayoutNode(layout: GreedyLayout(ideal: 50)).growing()
+    }
+    expect(row.measure(Proposal(width: 0)).size.width == 25.0)
+    expect(row.measure(Proposal()).size.width == 175.0)
+}
+
+test "a spacer pushes siblings apart in a row and a column" {
+    let a = box(40, height: 20)
+    let b = box(60, height: 20)
+    let row = LayoutNode(layout: Row()) {
+        a
+        LayoutNode(layout: Spacer())
+        b
+    }
+    laidOut(topLeading(row), width: 300, height: 100)
+    expect(row.windowFrame.size == Size(width: 300, height: 20), "a spacer has no height in a row")
+    expect(b.windowFrame.origin.x == 240.0)
+    let c = box(40, height: 20)
+    let column = LayoutNode(layout: Column()) {
+        LayoutNode(layout: Spacer(minLength: 10))
+        c
+    }
+    laidOut(topLeading(column), width: 300, height: 100)
+    expect(column.windowFrame.size == Size(width: 40, height: 100))
+    expect(c.windowFrame.origin.y == 80.0)
+}
+
+test "a spacer keeps its minimum length and takes no space outside a row or column" {
+    let row = LayoutNode(layout: Row()) {
+        box(10, height: 10)
+        LayoutNode(layout: Spacer(minLength: 25))
+    }
+    expect(row.measure(Proposal()).size.width == 35.0)
+    let alone = LayoutNode(layout: Stack()) { LayoutNode(layout: Spacer(minLength: 25)) }
+    expect(alone.measure(Proposal(width: 100, height: 100)).size == Size(width: 0, height: 0))
+}
+
+test "a column's cross length re-proposes to children that fill it" {
+    let filler = LayoutNode(layout: GreedyLayout(ideal: 1))
+    let column = LayoutNode(layout: Column()) {
+        box(80, height: 10)
+        filler
+    }
+    let root = LayoutNode(layout: Stack(alignment: .topLeading)) {
+        LayoutNode(layout: Row(alignment: .top)) { column }
+    }
+    laidOut(root)
+    expect(filler.windowFrame.size.width == 80.0)
+}
+
+test "a row aligns first and last baselines" {
+    let small = LayoutNode(layout: ProbeLayout(minWidth: 10, width: 10, height: 20, baseline: 16))
+    let large = LayoutNode(layout: ProbeLayout(minWidth: 10, width: 10, height: 40, baseline: 32))
+    let plain = box(10, height: 12)
+    let row = LayoutNode(layout: Row(alignment: .firstBaseline)) {
+        small
+        large
+        plain
+    }
+    laidOut(topLeading(row))
+    expect(small.windowFrame.origin.y == 16.0)
+    expect(large.windowFrame.origin.y == 0.0)
+    expect(plain.windowFrame.origin.y == 20.0, "a child without text aligns its bottom to the baseline")
+    expect(row.windowFrame.size.height == 40.0)
+    let m = row.measure(Proposal())
+    expect(m.firstBaseline == 32.0)
+}
+
+test "a column's baselines come from its first and last children with text" {
+    let column = LayoutNode(layout: Column(spacing: 4)) {
+        box(10, height: 10)
+        LayoutNode(layout: ProbeLayout(minWidth: 10, width: 10, height: 20, baseline: 16))
+        LayoutNode(layout: ProbeLayout(minWidth: 10, width: 10, height: 20, baseline: 15))
+        box(10, height: 10)
+    }
+    let m = column.measure(Proposal())
+    expect(m.firstBaseline == 30.0)
+    expect(m.lastBaseline == 53.0)
+}
+
+test "a stack layers its children and aligns them" {
+    for (alignment, origin) in [(Alignment.topLeading, Point(x: 0, y: 0)), (.center, Point(x: 20, y: 10)), (.bottomTrailing, Point(x: 40, y: 20))] {
+        let back = box(80, height: 40)
+        let front = box(40, height: 20)
+        let stack = LayoutNode(layout: Stack(alignment: alignment)) {
+            back
+            front
+        }
+        laidOut(topLeading(stack))
+        expect(stack.windowFrame.size == Size(width: 80, height: 40))
+        expect(front.windowFrame.origin == origin)
+    }
+}
+
+test "a stack mirrors its alignment right to left" {
+    let back = box(80, height: 40)
+    let front = box(40, height: 20)
+    let stack = LayoutNode(layout: Stack(alignment: .leading)) {
+        back
+        front
+    }
+    laidOut(topLeading(stack), width: 200, height: 100, direction: .rightToLeft)
+    expect(back.windowFrame.origin.x == 120.0)
+    expect(front.windowFrame.origin.x == 160.0)
+}

@@ -68,7 +68,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [ ] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
 
 ### Layout
-- [ ] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
+- [x] **U-210** Layout engine in Vex: measure and place, `Column`, `Row`, `Stack`, `Spacer` (was V-206) (XL)
 - [ ] **U-211** Size modifiers: fixed, min/max, fill, flex grow, aspect ratio (M)
 - [ ] **U-212** Padding, alignment, offsets and right-to-left mirroring (M)
 - [ ] **U-213** Text measurement interface, with fixed metrics on the headless backend (M)

@@ -1,0 +1,279 @@
+import "vex:math"
+
+/// A layout that places its children from top to bottom.
+pub struct Column: Layout {
+    /// The space between each pair of children.
+    pub spacing: float = 0
+    /// Where children narrower than the column sit.
+    pub alignment: HorizontalAlignment = .center
+
+    /// Returns the column's size for [proposal]: the children's heights and spacing, and the widest child.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let a = arrange(.vertical, spacing: spacing, proposal: proposal, children: children)
+        var first: float? = nil
+        var last: float? = nil
+        var y = 0.0
+        for m in a.answers {
+            if first == nil, let b = m.firstBaseline { first = y + b }
+            if let b = m.lastBaseline { last = y + b }
+            y += m.size.height + spacing
+        }
+        return Measured(size: Size(width: a.cross, height: a.main), firstBaseline: first, lastBaseline: last)
+    }
+
+    /// Places the children one below the other within [size].
+    pub fn place(size: Size, children: [LayoutChild]) {
+        let a = arrange(.vertical, spacing: spacing, proposal: Proposal.exactly(size), children: children)
+        var y = 0.0
+        for i, c in children {
+            let s = a.answers[i].size
+            let x = horizontalOffset(alignment, free: size.width - s.width)
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+            y += s.height + spacing
+        }
+    }
+}
+
+/// A layout that places its children from leading to trailing.
+pub struct Row: Layout {
+    /// The space between each pair of children.
+    pub spacing: float = 0
+    /// Where children shorter than the row sit; baseline alignments line up the children's text.
+    pub alignment: VerticalAlignment = .center
+
+    /// Returns the row's size for [proposal]: the children's widths and spacing, and the tallest child or the height of the aligned baselines.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let a = arrange(.horizontal, spacing: spacing, proposal: proposal, children: children)
+        let ys = rowOffsets(a.answers, alignment: alignment, height: nil)
+        var first: float? = nil
+        var last: float? = nil
+        for i, m in a.answers {
+            if first == nil, let b = m.firstBaseline { first = ys.offsets[i] + b }
+            if let b = m.lastBaseline { last = ys.offsets[i] + b }
+        }
+        return Measured(size: Size(width: a.main, height: ys.height), firstBaseline: first, lastBaseline: last)
+    }
+
+    /// Places the children side by side within [size].
+    pub fn place(size: Size, children: [LayoutChild]) {
+        let a = arrange(.horizontal, spacing: spacing, proposal: Proposal.exactly(size), children: children)
+        let ys = rowOffsets(a.answers, alignment: alignment, height: size.height)
+        var x = 0.0
+        for i, c in children {
+            let s = a.answers[i].size
+            c.place(Rect(origin: Point(x: x, y: ys.offsets[i]), size: s))
+            x += s.width + spacing
+        }
+    }
+}
+
+/// A layout that layers its children back to front, the first at the back.
+pub struct Stack: Layout {
+    /// Where children smaller than the stack sit.
+    pub alignment: Alignment = .center
+
+    /// Returns the size of the largest child on each axis.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        var answers: [Measured] = []
+        var width = 0.0
+        var height = 0.0
+        for c in children {
+            let m = c.measure(proposal)
+            answers.push(m)
+            width = math.max(width, m.size.width)
+            height = math.max(height, m.size.height)
+        }
+        var first: float? = nil
+        var last: float? = nil
+        for m in answers {
+            let y = verticalOffset(alignment.vertical, free: height - m.size.height)
+            if first == nil, let b = m.firstBaseline { first = y + b }
+            if last == nil, let b = m.lastBaseline { last = y + b }
+        }
+        return Measured(size: Size(width: width, height: height), firstBaseline: first, lastBaseline: last)
+    }
+
+    /// Proposes [size] to every child and places each by [alignment].
+    pub fn place(size: Size, children: [LayoutChild]) {
+        let proposal = Proposal.exactly(size)
+        for c in children {
+            let s = c.measure(proposal).size
+            let x = horizontalOffset(alignment.horizontal, free: size.width - s.width)
+            let y = verticalOffset(alignment.vertical, free: size.height - s.height)
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+        }
+    }
+}
+
+/// An empty child that grows along the main axis of the row or column around it.
+///
+/// It has a minimum of [minLength] on the main axis and zero on the cross axis, and takes no space outside a row or column.
+pub struct Spacer: Layout {
+    /// The shortest the spacer gets along the main axis.
+    pub minLength: float = 0
+    /// The main axis of the enclosing row or column, set by the engine.
+    axis: Axis? = nil
+
+    /// Returns [minLength], or more when offered more, along the main axis, and zero across it.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        guard let axis else {
+            return Measured(size: Size(width: 0, height: 0))
+        }
+        let main = math.max(minLength, proposal.length(axis) ?? minLength)
+        return Measured(size: Size.make(axis, main: main, cross: 0))
+    }
+
+    /// Places nothing.
+    pub fn place(size: Size, children: [LayoutChild]) {}
+}
+
+/// The answers of a row's or column's children and the container's lengths.
+struct Arrangement {
+    answers: [Measured]
+    main: float
+    cross: float
+}
+
+/// Sizes [children] along [axis] to fit [proposal], following the flex rules, and returns their answers.
+///
+/// Children without flex get their ideal length and flex children their minimum. Free space goes to the flex children in proportion to their grow factors; a shortfall is taken from the lowest priority first, in proportion to how far each child can shrink.
+fn arrange(axis: Axis, spacing: float, proposal: Proposal, children: [LayoutChild]) -> Arrangement {
+    let cross = proposal.length(axis.cross)
+    let gaps = spacing * float(math.max(children.len - 1, 0))
+    var hasFlex = false
+    for c in children {
+        if c.grow > 0.0 { hasFlex = true }
+    }
+    var answers: [Measured] = []
+    guard let offered = proposal.length(axis) else {
+        for c in children { answers.push(c.measure(Proposal.make(axis, main: nil, cross: cross))) }
+        return finish(axis, answers: answers, gaps: gaps, offered: nil, hasFlex: hasFlex)
+    }
+    let available = offered - gaps
+    var base: [Measured] = []
+    var offers: [float?] = []
+    var lengths: [float] = []
+    var used = 0.0
+    for c in children {
+        let offer: float? = if c.grow > 0.0 { 0.0 } else { nil }
+        let m = c.measure(Proposal.make(axis, main: offer, cross: cross))
+        base.push(m)
+        offers.push(offer)
+        lengths.push(m.size.length(axis))
+        used += m.size.length(axis)
+    }
+    let baseOffers = offers.copy()
+    if used <= available {
+        var free = available - used
+        var open: [int] = []
+        for i, c in children {
+            if c.grow > 0.0 { open.push(i) }
+        }
+        while free > 0.0 && open.len > 0 {
+            var total = 0.0
+            for i in open { total += children[i].grow }
+            var next: [int] = []
+            var given = 0.0
+            for i in open {
+                let want = lengths[i] + free * children[i].grow / total
+                let got = children[i].measure(Proposal.make(axis, main: want, cross: cross)).size.length(axis)
+                offers[i] = want
+                if got < want {
+                    let taken = math.max(got, lengths[i])
+                    given += taken - lengths[i]
+                    lengths[i] = taken
+                } else {
+                    given += want - lengths[i]
+                    lengths[i] = want
+                    next.push(i)
+                }
+            }
+            free -= given
+            if next.len == open.len || given <= 0.0 { break }
+            open = next
+        }
+    } else {
+        var excess = used - available
+        var mins: [float] = []
+        var levels: [int] = []
+        for i, c in children {
+            if c.grow > 0.0 {
+                mins.push(lengths[i])
+            } else {
+                mins.push(c.measure(Proposal.make(axis, main: 0, cross: cross)).size.length(axis))
+            }
+            if !levels.contains(c.priority) { levels.push(c.priority) }
+        }
+        levels.sort()
+        for level in levels {
+            var room = 0.0
+            for i, c in children {
+                if c.priority == level { room += math.max(lengths[i] - mins[i], 0.0) }
+            }
+            if room <= 0.0 { continue }
+            let cut = math.min(excess, room)
+            for i, c in children {
+                let slack = math.max(lengths[i] - mins[i], 0.0)
+                if c.priority == level && slack > 0.0 {
+                    lengths[i] -= cut * slack / room
+                    offers[i] = lengths[i]
+                }
+            }
+            excess -= cut
+            if excess <= 0.0 { break }
+        }
+    }
+    for i, c in children {
+        if offers[i] == baseOffers[i] {
+            answers.push(base[i])
+        } else {
+            answers.push(c.measure(Proposal.make(axis, main: offers[i], cross: cross)))
+        }
+    }
+    return finish(axis, answers: answers, gaps: gaps, offered: offered, hasFlex: hasFlex)
+}
+
+/// Returns the arrangement of [answers]: their lengths and spacing on the main axis, the proposal when flex children fill it, and the largest child across.
+fn finish(axis: Axis, answers: [Measured], gaps: float, offered: float?, hasFlex: bool) -> Arrangement {
+    var main = gaps
+    var cross = 0.0
+    for m in answers {
+        main += m.size.length(axis)
+        cross = math.max(cross, m.size.length(axis.cross))
+    }
+    if hasFlex, let offered { main = math.max(main, offered) }
+    return Arrangement(answers: answers, main: main, cross: cross)
+}
+
+/// The vertical offsets of a row's children and the row's height.
+struct RowOffsets {
+    offsets: [float]
+    height: float
+}
+
+/// Returns where each of [answers] sits vertically in a row aligned by [alignment], within [height] or, when `nil`, the height the row needs.
+///
+/// A child without a baseline aligns its bottom edge to the baseline.
+fn rowOffsets(answers: [Measured], alignment: VerticalAlignment, height: float?) -> RowOffsets {
+    var offsets: [float] = []
+    let isFirst = alignment == .firstBaseline
+    if isFirst || alignment == .lastBaseline {
+        var above = 0.0
+        var below = 0.0
+        var baselines: [float] = []
+        for m in answers {
+            let line = if isFirst { m.firstBaseline } else { m.lastBaseline }
+            let b = line ?? m.size.height
+            baselines.push(b)
+            above = math.max(above, b)
+            below = math.max(below, m.size.height - b)
+        }
+        for b in baselines { offsets.push(above - b) }
+        return RowOffsets(offsets: offsets, height: height ?? above + below)
+    }
+    var tallest = 0.0
+    for m in answers { tallest = math.max(tallest, m.size.height) }
+    let h = height ?? tallest
+    for m in answers { offsets.push(verticalOffset(alignment, free: h - m.size.height)) }
+    return RowOffsets(offsets: offsets, height: h)
+}
