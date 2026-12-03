@@ -1,3 +1,5 @@
+import "vex:os"
+
 /// A value a view's element keeps across rebuilds of the view.
 ///
 /// Every [View] lists its fields of this type, in declaration order, so the
@@ -61,7 +63,7 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
         }
         // A new view's state has no storage yet; one that has is another
         // element's state, passed in where a binding belongs.
-        if let mine = storage, mine !== old.box, let owner = mine.owner, let user = old.box.owner, owner !== user {
+        if os.isDebug, let mine = storage, mine !== old.box, let owner = mine.owner, let user = old.box.owner, owner !== user {
             panic(misplaced(owner, user))
         }
         storage = old.box
@@ -112,6 +114,8 @@ interface OwnedState {
 
 /// Makes the element being mounted the owner of its view's states, and stops
 /// the program when one of them belongs to another element.
+///
+/// Debug builds only.
 ///
 /// A [State] field is the view's own state: a parent that hands its state to
 /// a child must pass it as a [Binding], or the child's element would take it
@@ -199,7 +203,7 @@ var currentReader: Element? = nil
 fn tracking(element: Element, build: fn()) {
     let previous = currentReader
     if !(element.view is Primitive) {
-        if element.rebuilds == 0 {
+        if os.isDebug && element.rebuilds == 0 {
             claimStates(element)
         }
         currentReader = element
