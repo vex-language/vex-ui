@@ -75,7 +75,7 @@ fn body() -> View => Card().environment(themeKey, value: Theme(accent: .success,
 
 - `EnvironmentKey<T: Equatable>` holds the value used where no view above sets one, as its first field, `defaultValue`.
 - A key is identified by the instance, not its type or value, so each key is declared once, as a top-level `let`. A key made inside `body` is a new key on every run, and reading it always gives its default.
-- `T` is `Equatable` so a modifier that sets the value it already had rebuilds nothing; a closure is kept in a struct that compares as the app wants.
+- `T` is `Equatable` so a value reported or set again unchanged marks no readers; a closure is kept in a struct that compares as the app wants.
 
 ## How it works
 
