@@ -1,0 +1,138 @@
+// The native tree read back from the UIKit views, printed as the headless
+// backend prints its own, for the contract and view tests.
+#import "vxui_ios.h"
+
+#include <math.h>
+#include <stdlib.h>
+
+// Returns [v] with no decimal point when it is whole, else in the fewest
+// digits that read back as [v].
+static NSString *number(double v) {
+    if (v == floor(v) && fabs(v) < 1e15) return [NSString stringWithFormat:@"%lld", (long long)v];
+    char buf[32];
+    for (int digits = 1; digits <= 17; digits++) {
+        snprintf(buf, sizeof buf, "%.*g", digits, v);
+        if (strtod(buf, NULL) == v) break;
+    }
+    return @(buf);
+}
+
+static NSString *quoted(NSString *s) {
+    s = [s ?: @"" stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    s = [s stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+    s = [s stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    return [NSString stringWithFormat:@"\"%@\"", s];
+}
+
+static NSString *color(UIColor *c) {
+    for (uint32_t semantic = VXUI_COLOR_label; semantic <= VXUI_COLOR_warning; semantic++) {
+        vxui_color probe = {0, 0, 0, 0, semantic};
+        if ([c isEqual:vxui_ios_color(probe)]) return [NSString stringWithFormat:@"semantic(%u)", semantic];
+    }
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return [NSString stringWithFormat:@"rgba(%@,%@,%@,%@)", number((float)r), number((float)g), number((float)b),
+                                      number((float)a)];
+}
+
+static NSString *text_of(UIView *v, uint16_t kind) {
+    if (kind == VXUI_KIND_label) return ((UILabel *)v).text;
+    if (kind == VXUI_KIND_button) return ((UIButton *)v).configuration.title;
+    return ((UITextField *)v).text;
+}
+
+// Returns the value of the property [prop] that [v] of [kind] shows, in its
+// printed form.
+static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
+    switch (prop) {
+    case VXUI_PROP_text:
+        return quoted(text_of(v, kind));
+    case VXUI_PROP_background:
+        return color(v.backgroundColor ?: [UIColor clearColor]);
+    case VXUI_PROP_hidden:
+        return v.hidden ? @"true" : @"false";
+    case VXUI_PROP_color:
+        if (kind == VXUI_KIND_label) return color(((UILabel *)v).textColor);
+        if (kind == VXUI_KIND_button) return color(((UIButton *)v).configuration.baseForegroundColor);
+        return color(((UITextField *)v).textColor);
+    case VXUI_PROP_enabled:
+        return ((UIControl *)v).enabled ? @"true" : @"false";
+    case VXUI_PROP_accessibilityLabel:
+        return quoted(v.accessibilityLabel);
+    case VXUI_PROP_placeholder:
+        return quoted(((UITextField *)v).placeholder);
+    case VXUI_PROP_asset:
+        return quoted(((VXUIImageView *)v).asset);
+    case VXUI_PROP_url:
+        return quoted(((VXUIImageView *)v).url);
+    case VXUI_PROP_textSerial:
+        return [NSString stringWithFormat:@"%lld", (long long)((VXUITextField *)v).textSerial];
+    case VXUI_PROP_selection: {
+        UITextField *f = (UITextField *)v;
+        UITextRange *r = f.selectedTextRange;
+        NSString *t = f.text ?: @"";
+        NSInteger start = r != nil ? [f offsetFromPosition:f.beginningOfDocument toPosition:r.start] : 0;
+        NSInteger end = r != nil ? [f offsetFromPosition:f.beginningOfDocument toPosition:r.end] : 0;
+        return [NSString stringWithFormat:@"%lld..%lld", (long long)vxui_ios_utf8_offset(t, (NSUInteger)start),
+                                          (long long)vxui_ios_utf8_offset(t, (NSUInteger)end)];
+    }
+    case VXUI_PROP_fontSize:
+        if (kind == VXUI_KIND_label) return number(((UILabel *)v).font.pointSize);
+        if (kind == VXUI_KIND_button) return number(((VXUIButton *)v).fontSize);
+        return number(((UITextField *)v).font.pointSize);
+    default:
+        return @"?";
+    }
+}
+
+static void describe(UIView *v, int depth, NSMutableArray<NSString *> *lines) {
+    uint32_t id = (uint32_t)v.tag;
+    uint16_t kind = vxui_ios_kind(id);
+    NSMutableString *line = [NSMutableString string];
+    for (int i = 0; i < depth; i++) [line appendString:@"  "];
+    [line appendString:@(vxui_kind_name(kind))];
+    uint64_t props = vxui_ios_props_set(id);
+    if (props & (1ull << VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
+    NSMutableArray<NSString *> *rest = [NSMutableArray array];
+    for (uint16_t p = 0; p < 64; p++) {
+        const vxui_prop_info *info = vxui_prop_lookup(p);
+        if (p == VXUI_PROP_text || !(props & (1ull << p)) || info == NULL) continue;
+        [rest addObject:[NSString stringWithFormat:@"%s=%@", info->name, value(v, kind, p)]];
+    }
+    [rest sortUsingSelector:@selector(compare:)];
+    for (NSString *s in rest) [line appendFormat:@" %@", s];
+    NSMutableArray<NSString *> *events = [NSMutableArray array];
+    uint32_t on = vxui_ios_events_on(id);
+    for (uint16_t e = 1; e < 32; e++) {
+        if ((on & (1u << e)) && vxui_event_name(e) != NULL) [events addObject:@(vxui_event_name(e))];
+    }
+    [events sortUsingSelector:@selector(compare:)];
+    if (events.count > 0) [line appendFormat:@" on=%@", [events componentsJoinedByString:@","]];
+    CGSize s = v.bounds.size;
+    CGPoint a = v.layer.anchorPoint;
+    [line appendFormat:@" %@,%@ %@x%@", number(v.center.x - s.width * a.x), number(v.center.y - s.height * a.y),
+                       number(s.width), number(s.height)];
+    [lines addObject:line];
+    for (UIView *child in v.subviews) {
+        uint32_t cid = (uint32_t)child.tag;
+        if (cid != 0 && vxui_ios_view(cid) == child) describe(child, depth + 1, lines);
+    }
+}
+
+NSString *vxui_ios_dump(void) {
+    UIView *root = vxui_ios_view(0);
+    if (root == nil) return @"";
+    UIEdgeInsets safe = root.safeAreaInsets;
+    bool rtl = root.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGSize size = root.bounds.size;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    [lines addObject:[NSString stringWithFormat:@"window %@x%@ scale %@ %@ safe %@,%@,%@,%@", number(size.width),
+                                                number(size.height), number(root.traitCollection.displayScale),
+                                                rtl ? @"rtl" : @"ltr", number(safe.top), number(safe.left),
+                                                number(safe.bottom), number(safe.right)]];
+    for (UIView *child in root.subviews) {
+        uint32_t id = (uint32_t)child.tag;
+        if (id != 0 && vxui_ios_view(id) == child) describe(child, 1, lines);
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}

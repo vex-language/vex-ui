@@ -121,7 +121,7 @@ Time is too noisy for `vex test`, but allocation counts are exact, so tests guar
 ## Running the tests
 
 - `tools/check.sh --sanitize` runs formatting, the unit and view tests in a debug build, a sanitized debug build and a release build (`vex test --release`, where the tests of release-only paths run), and the C tests, before every pull request (CI is off during the beta; see CONTRIBUTING.md).
-- Platform runs (simulator, emulator) are added to the check script when Phases 3 and 4 add the backends, and to the manual CI run on macOS.
+- Platform runs (simulator, emulator) are added to the check script when Phases 3 and 4 add the backends, and to the manual CI run on macOS. Until then the iOS backend's simulator tests run with `tools/ios-check.sh` ([iOS layer](ios.md), Testing on the simulator).
 - Device runs happen before each preview release, on a list of devices kept in `tests/devices.md` with that phase.
 
 ## Language features used
