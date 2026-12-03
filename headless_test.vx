@@ -298,3 +298,17 @@ test "shutdown unmounts the tree and releases the backend" {
     count.value = 1
     expect(!h.pump())
 }
+
+test "attaching again mounts a fresh tree" {
+    let count = State(0)
+    let h = attached(Tally(count: count))
+    h.detach()
+    let again = testing.HeadlessBackend()
+    again.attach()
+    expect(again.printout() == h.printout())
+    count.value = 1
+    expect(again.requests == 1)
+    expect(again.pump())
+    expect(again.lastFrame.len == 1)
+    expect(shown(again.window) == ["Tally", "Count: 1"])
+}
