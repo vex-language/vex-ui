@@ -2,13 +2,15 @@ import "../core"
 import "vex:math"
 
 /// A layout that places its children from top to bottom.
-pub struct Column: core.Primitive, Layout, NodeLayout {
+pub struct Column: core.Primitive, core.Located, Layout, NodeLayout {
     /// The space between each pair of children.
     pub spacing: float = 0
     /// Where children narrower than the column sit.
     pub alignment: HorizontalAlignment = .center
     /// The child views, top first, filled by a builder block.
     pub children: [core.View]
+    /// Where the column was created.
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns the column's size for [proposal]: the children's heights and spacing, and the widest child.
     pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
@@ -38,13 +40,15 @@ pub struct Column: core.Primitive, Layout, NodeLayout {
 }
 
 /// A layout that places its children from leading to trailing.
-pub struct Row: core.Primitive, Layout, NodeLayout {
+pub struct Row: core.Primitive, core.Located, Layout, NodeLayout {
     /// The space between each pair of children.
     pub spacing: float = 0
     /// Where children shorter than the row sit; baseline alignments line up the children's text.
     pub alignment: VerticalAlignment = .center
     /// The child views, leading first, filled by a builder block.
     pub children: [core.View]
+    /// Where the row was created.
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns the row's size for [proposal]: the children's widths and spacing, and the tallest child or the height of the aligned baselines.
     pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
@@ -73,11 +77,13 @@ pub struct Row: core.Primitive, Layout, NodeLayout {
 }
 
 /// A layout that layers its children back to front, the first at the back.
-pub struct Stack: core.Primitive, Layout, NodeLayout {
+pub struct Stack: core.Primitive, core.Located, Layout, NodeLayout {
     /// Where children smaller than the stack sit.
     pub alignment: Alignment = .center
     /// The child views, back first, filled by a builder block.
     pub children: [core.View]
+    /// Where the stack was created.
+    internal origin: SourceLocation? = #callerLocation
 
     /// Returns the size of the largest child on each axis.
     pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
@@ -118,11 +124,13 @@ pub struct Stack: core.Primitive, Layout, NodeLayout {
 /// An empty child that grows along the main axis of the row or column around it.
 ///
 /// It has a minimum of [minLength] on the main axis and zero on the cross axis, and takes no space outside a row or column.
-pub struct Spacer: core.Primitive, Layout, NodeLayout {
+pub struct Spacer: core.Primitive, core.Located, Layout, NodeLayout {
     /// The shortest the spacer gets along the main axis.
     pub minLength: float = 0
     /// The main axis of the enclosing row or column, set by the engine.
     axis: Axis? = nil
+    /// Where the spacer was created.
+    internal origin: SourceLocation? = #callerLocation
 
     /// No children: a spacer is empty.
     pub get children -> [core.View] => []
