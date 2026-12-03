@@ -11,10 +11,10 @@ vex-ui version [--json]
 vex-ui devices [--json] [--watch]
 vex-ui devices boot <id> [--json]
 vex-ui emulators launch <avd> [--json]
-vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--json] [program]
+vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
 ```
 
-- `program` is the app's project folder, the current folder by default. For `headless` it may also be a `.vx` file (Headless, below).
+- `program` is the app's project folder, the current folder by default. A path inside a project, such as `lib/main.vx`, means the project that holds it: the nearest folder at or above it with a `package.toml`. For `headless` a `.vx` file outside any project is run on its own (Headless, below).
 - Without `--json` every command prints for people: a table, progress lines, the app's log as plain text and errors in the compiler's own format. With `--json` it prints JSON lines on stdout and nothing else there; anything for people goes to stderr.
 - The exit status is 0 on success, 1 when the command failed (an `error` event was printed) and 2 for a usage error. `run` exits with 0 once the app has exited, whatever its code, since the `exited` event carries that; it exits 1 only when the run itself failed.
 
@@ -112,17 +112,17 @@ vex-ui run --device 9526FF02-5C4C-475F-8DAF-6CFD3252F865 --mode debug --json exa
 {"event":"launching","appId":"com.example.hello"}
 {"event":"launched","appId":"com.example.hello","pid":84849}
 {"event":"log","stream":"stdout","text":"hello","timestamp":"2026-12-03T15:12:42.118Z"}
-{"event":"exited","signal":"SIGTERM","stopped":true}
+{"event":"exited","signal":"SIGKILL","stopped":true}
 ```
 
 | Event | Fields |
 |---|---|
-| `building` | `device`, `configuration`; `project` for iOS; `progress` text lines may follow as further `building` events with `text`, one per line of the build's output, only with `--verbose` |
+| `building` | `device`, `configuration`; `project` for iOS. With `--verbose`, further `building` events carry `text`, one per line of the build's output |
 | `booting`, `booted` | `device`: as for `devices boot`, when the device was off |
 | `installing` | `path`: the built app |
 | `launching` | `appId` |
 | `launched` | `appId`, `pid` |
-| `log` | `stream` (`stdout`, `stderr`, `oslog`), `text` (one line, without its newline), `timestamp` (UTC, ISO 8601 with milliseconds, when the CLI read the line) |
+| `log` | `stream` (`stdout`, `stderr`, `oslog`), `text` (one line, without its newline), `timestamp` (UTC, ISO 8601 with fractions of a second, when the CLI read the line) |
 | `exited` | `code` (the app's exit status) or `signal` (`SIGTERM`, `SIGKILL`, the signal's name), and `stopped`: `true` when the run was stopped by SIGINT or SIGTERM to the CLI, `false` when the app ended itself |
 | `error` | `message`; `file`, `line`, `column` for a compile error; `details`, the last lines of the failing tool's output |
 
@@ -146,7 +146,7 @@ Built the same way with `-destination id=<udid>` and without `CODE_SIGNING_ALLOW
 
 ### Headless
 
-`--device headless` needs no device and no native project. For an app project it runs the app's view tests on the headless backend, `"$VEX" test` in the project folder (`--release` added for `profile` and `release`), since a headless app has no window to show; the tests' output is the run's log. For a `.vx` file it runs `"$VEX" run <file>` (`--release` is not a `vex run` flag, so `profile` and `release` build it with the default optimisation). `building` is printed before the command starts, `launching` and `launched` (with the child's pid and the project's package name as `appId`) once it has; compile errors become `error` events as above; `exited` has the command's own exit code. Stdout and stderr stay separate, since no pseudo-terminal is involved.
+`--device headless` needs no device and no native project. For an app project it runs the app's view tests on the headless backend, `"$VEX" test` in the project folder (`--release` added for `profile` and `release`), since a headless app has no window to show; the tests' output is the run's log. For a `.vx` file outside any project it runs `"$VEX" run <file>` (`--release` is not a `vex run` flag, so `profile` and `release` build it with the default optimisation). `building` is printed before the command starts, `launching` and `launched` (with the child's pid and the project's package name as `appId`) once it has; compile errors become `error` events as above; `exited` has the command's own exit code. A program's output is buffered on a pipe, so on macOS the command runs under `script -q /dev/null`, which gives it a pseudo-terminal: lines arrive as they are printed, and stdout and stderr both arrive as `stdout`, as on simulators. Elsewhere it runs on pipes, with the streams apart but buffered (see Language features missing).
 
 ### Android
 
@@ -156,10 +156,12 @@ Built the same way with `-destination id=<udid>` and without `CODE_SIGNING_ALLOW
 
 SIGINT or SIGTERM to the `run` process stops the app and ends with an `exited` event with `stopped` true, then status 0:
 
-- after `launched`: `xcrun simctl terminate <udid> <appId>`, or `xcrun devicectl device process terminate --device <udid> --pid <pid>` on a phone, or SIGTERM to the headless child; `exited` follows when the console closes, with the signal the app got;
+- after `launched`: `xcrun simctl terminate <udid> <appId>`, or `xcrun devicectl device process terminate --device <udid> --pid <pid>` on a phone, or SIGTERM to the headless child; `exited` follows when the console closes, with the signal the app got (`simctl terminate` ends an app with SIGKILL). Only the app this run launched is stopped: `simctl launch --terminate-running-process` and `simctl terminate` name its app id, and nothing else on the device is touched;
 - before `launched`: the running step's process (xcodebuild, the install) gets SIGTERM, nothing is installed or launched, and `exited` has `signal` `SIGINT` or `SIGTERM`, the one the CLI received.
 
 A second SIGINT while stopping ends the CLI at once, without waiting for the app.
+
+A script that starts the CLI in the background must turn on job control (`set -m`) to be able to stop it with SIGINT: a non-interactive shell starts background jobs with SIGINT ignored, and a signal ignored on entry can't be trapped. Editors start it with the default signal handling and need nothing.
 
 **How it works.** A Vex program can't yet catch a signal (see Language features missing), so `packages/ui/tools/vex-ui` is a short POSIX sh script that does only that part:
 
@@ -185,8 +187,8 @@ Until the channel exists the CLI doesn't read stdin, so a reader may leave it op
 
 An editor extension and scripts find it in this order:
 
-1. **The setting `vex.ui.cli`**, when the user set it: a path to the CLI, used as given.
-2. **The app's `ui` dependency.** The extension reads the app's `package.toml`; for `ui = { path = "<dir>" }` the CLI is `<dir>/tools/vex-ui`, `<dir>` taken relative to the folder holding `package.toml`. Path dependencies are how apps use the framework until V-515 ([iOS layer](ios.md), Building an app); for any other kind of dependency the extension asks the user to set `vex.ui.cli`.
+1. **The setting `vexui.cli`** (the extension's own namespace), when the user set it: a path to the CLI, used as given.
+2. **The app's `ui` dependency.** The extension reads the app's `package.toml`; for `ui = { path = "<dir>" }` the CLI is `<dir>/tools/vex-ui`, `<dir>` taken relative to the folder holding `package.toml`. Path dependencies are how apps use the framework until V-515 ([iOS layer](ios.md), Building an app); for any other kind of dependency the extension asks the user to set `vexui.cli`.
 3. **After V-515**, `vex` itself: the extension runs `vex devices`, `vex run`, and so on, and the setting's default becomes `vex`.
 
 The CLI finds the Vex toolchain from `$VEX`, which V-515 sets for extensions and the setting `vex.path` can give, then `vex` on `PATH`. In this repository the check scripts set `VEX=tools/vex.sh`.
@@ -211,7 +213,7 @@ When this is approved, [app commands](tool.md) follows it:
 ## Tests
 
 - **Unit tests** in `packages/ui/tools/cli/test/`, run by `tools/check.sh` with every project's tests: the JSON encoding of every event, and the parsing of `simctl list devices -j`, `devicectl list devices` JSON, `adb devices -l`, `emulator -list-avds`, `launchctl list`, the termination log line, and compiler and clang errors, from fixtures captured from the real commands and trimmed.
-- **`tools/cli-check.sh`**, on a Mac with Xcode and a simulator runtime: lists devices, creates an app in a temporary folder (from the app template once it is merged, else the minimal Runner fixture in `packages/ui/tools/cli/test/fixtures/app/`), runs it on a simulator with `--json`, checks for `building`, `installing`, `launching`, `launched` and at least one `log` line, sends SIGINT, and checks for `exited` and that the app is no longer in `launchctl list`. It also checks that a compile error gives an `error` event with its file, line and column. Like `tools/ios-check.sh` it stays out of `tools/check.sh`, which runs on any machine.
+- **`tools/cli-check.sh`**, on a Mac with Xcode and a simulator runtime: lists devices, creates an app in a temporary folder (from the app template once it is merged, else the minimal Runner fixture in `packages/ui/tools/cli/test/fixtures/app/`), runs it on a simulator with `--json`, checks for `building`, `installing`, `launching`, `launched` and at least one `log` line, sends SIGINT, and checks for `exited` and that the app is no longer in `launchctl list`. It also checks that a compile error gives an `error` event with its file, line and column, and runs a file on the headless device. It runs only on the simulator named `vex-temp` (an iPhone 16 on the newest iOS runtime), created when it doesn't exist and left booted, or the one `VEXUI_SIMULATOR` names; the app gets a bundle id of its own, `com.example.vexui.cli.<random>`, and is uninstalled at the end. No other device or app is touched. Like `tools/ios-check.sh` it stays out of `tools/check.sh`, which runs on any machine.
 
 ## Language features used
 
@@ -233,3 +235,15 @@ When this is approved, [app commands](tool.md) follows it:
   ```
 
 - **Extension commands (V-515).** Until they exist the CLI is `packages/ui/tools/vex-ui`, and editors find it as above.
+
+- **Line-buffered output on pipes, or pseudo-terminals in `vex:process` (new).** A Vex program's stdout is block-buffered when it goes to a pipe (a write to stderr flushes it), so a child started with `stdout: .pipe` delivers its lines only when the buffer fills, it writes to stderr, or it ends; a run on the headless device would show nothing until the program exits. `vex:process` offers no pseudo-terminal, so on macOS the CLI starts the child under `script -q /dev/null`, which merges its stdout and stderr; elsewhere the output stays buffered. Needed: stdout flushed at each newline (as stderr is), at least while `os.isDebug`; or `stdout: .pty` in `process.start`. Minimal repro: build this and run `./child | cat`; both lines appear together after 3 seconds.
+
+  ```swift
+  import "vex:time"
+
+  async fn main() {
+      println("start")
+      await time.sleep(3000)
+      println("end")
+  }
+  ```
