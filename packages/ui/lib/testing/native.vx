@@ -60,6 +60,18 @@ extern struct NativeTextRequest {
     width: float64
 }
 
+/// A size, or a proposal in which a negative length means none on that axis.
+extern struct NativeSize {
+    width: float64
+    height: float64
+}
+
+/// A start and an end, such as a selection's UTF-8 offsets.
+extern struct PatchRange {
+    start: int64
+    end: int64
+}
+
 /// The size and baselines of a measured text.
 extern struct NativeTextMetrics {
     width: float64
@@ -97,11 +109,12 @@ extern enum DecodeStatus: int32 {
 }
 
 /// Attaches the headless backend, whose buffers, measurements and frame
-/// requests go to [apply], [measure] and [request].
+/// requests go to [apply], [measure], [request] and [control].
 extern fn vxui_headless_attach(
     apply: fn(Pointer<uint8>, int),
     measure: fn(NativeTextRequest, string) -> NativeTextMetrics,
     request: fn(),
+    control: fn(int, Pointer<uint8>, int, NativeSize) -> NativeSize,
     env: NativeEnvironment,
     locale: string
 )
@@ -136,6 +149,8 @@ extern fn vxui_reader_anchor(r: PatchReader) -> uint32
 extern fn vxui_reader_color(r: PatchReader) -> PatchColor
 /// Returns the frame of the frame record read last.
 extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
+/// Returns the range payload of the record read last.
+extern fn vxui_reader_range(r: PatchReader) -> PatchRange
 /// Returns the string payload of the record read last.
 extern fn vxui_reader_string(r: PatchReader) -> string
 /// Returns the byte count of the string or bytes payload read last.

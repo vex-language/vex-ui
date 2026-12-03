@@ -19,6 +19,10 @@ pub struct HeadlessNode {
     pub private(set) parent: HeadlessNode? = nil
     /// The children, in order.
     pub private(set) children: [HeadlessNode] = []
+    /// The serial of a text field's latest edit by the user.
+    serial = 0
+    /// The edit serial the core last saw, from its textSerial property.
+    textSerial = 0
 
     /// Makes [child] a child of this view, before the child at [at], or last
     /// when [at] is nil.
@@ -66,6 +70,9 @@ pub struct HeadlessBackend {
     pub safeRight = 0.0
     /// The window's layout direction.
     pub direction: ui.LayoutDirection = .leftToRight
+    /// The size of each image asset, by name; an image of an asset not listed
+    /// measures zero.
+    pub assets: [string: ui.Size] = [:]
     /// The window, the native view with id 0 that holds the others.
     pub private(set) window: HeadlessNode = HeadlessNode(id: 0, kind: "window")
     /// The number of patch buffers applied; a frame that changes nothing
@@ -82,6 +89,7 @@ pub struct HeadlessBackend {
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.
     pub fn attach() {
+        metrics.assets = assets
         let env = NativeEnvironment(
             width: width,
             height: height,
@@ -97,6 +105,7 @@ pub struct HeadlessBackend {
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
             fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
             fn() { requests += 1 },
+            fn(kind: int, data: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize { return measureControl(kind, data, len, proposal) },
             env,
             "en"
         )
@@ -132,6 +141,25 @@ pub struct HeadlessBackend {
         }
         let size = n.frame?.size ?? ui.Size(width: 0, height: 0)
         send(NativeEvent(id: id, kind: render.EventKind.tap.rawValue, x: size.width / 2.0, y: size.height / 2.0), text: nil)
+    }
+
+    /// Replaces the text of the text field [id] with [text], with the cursor
+    /// at its end, as a user's edit does, and reports it through the same
+    /// event path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it isn't a text field taking
+    /// edits.
+    pub fn enterText(text: string, into: int) {
+        let n = existing(into, op: "enterText")
+        if n.kind != "textField" || !n.events.contains("textChange") {
+            panic("{title(n)} takes no text")
+        }
+        let end = text.toBytes().len
+        n.serial += 1
+        n.props["text"] = quoted(text)
+        n.props["selection"] = "{end}..{end}"
+        let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
+        send(event, text: text)
     }
 
     /// Delivers [event] to the core, with [text] when it carries one.
@@ -265,7 +293,14 @@ pub struct HeadlessBackend {
             let n = existing(h.id, op: op)
             let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
             let v = value(r, h)
-            n.props[name] = v
+            if name == "textSerial" {
+                n.textSerial = vxui_reader_int(r)
+            }
+            // A field edited since the core's last look keeps the user's text.
+            let stale = name == "text" && n.kind == "textField" && n.serial > n.textSerial
+            if !stale {
+                n.props[name] = v
+            }
             return "set {h.id} {name} {v}"
         }
         if op == "frame" {
@@ -344,8 +379,37 @@ pub struct HeadlessBackend {
             "color" => color(vxui_reader_color(r))
             "bytes" => "bytes({vxui_reader_length(r)})"
             "enum" => "{vxui_reader_enum(r)}"
+            "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
             _ => "?"
         }
+    }
+
+    /// Returns the answer of [metrics] for a control of [kind] described by
+    /// the patch buffer of [len] bytes at [data].
+    fn measureControl(kind: int, data: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        let r = vxui_reader_new(data, len)
+        defer { r.close() }
+        while vxui_reader_next(r) == .record {
+            let h = vxui_reader_record(r)
+            guard let prop = render.Prop(rawValue: h.arg) else {
+                continue
+            }
+            match vxui_value_name(h.value) ?? "" {
+                "int" => props[prop] = .intValue(vxui_reader_int(r))
+                "float" => props[prop] = .floatValue(vxui_reader_float(r))
+                "bool" => props[prop] = .boolValue(vxui_reader_bool(r))
+                "string" => props[prop] = .stringValue(vxui_reader_string(r))
+                _ => {}
+            }
+        }
+        guard let native = render.NativeKind(rawValue: kind) else {
+            return NativeSize(width: 0, height: 0)
+        }
+        let w: float? = if proposal.width >= 0.0 { proposal.width } else { nil }
+        let ht: float? = if proposal.height >= 0.0 { proposal.height } else { nil }
+        let m = metrics.control(native, props, ui.Proposal(width: w, height: ht))
+        return NativeSize(width: m.size.width, height: m.size.height)
     }
 
     /// Returns the answer of [metrics] to [r] about [text].
@@ -373,8 +437,9 @@ fn title(n: HeadlessNode) -> string {
     return name
 }
 
-/// Returns [s] in double quotes, with its quotes and backslashes escaped.
-fn quoted(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+/// Returns [s] in double quotes, with its quotes, backslashes and line
+/// breaks escaped.
+fn quoted(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
 
 /// Returns [c] in its printed form: `rgba(1,0,0,1)`, or `semantic(2)` for a
 /// colour the platform resolves.
