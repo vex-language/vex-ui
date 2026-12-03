@@ -1,0 +1,128 @@
+import "../core"
+import "../layout"
+
+/// A primitive that sets the inherited styling of the views below it, unless
+/// a nearer one sets the same value.
+internal interface Styling {
+    /// The font set, or nil to keep the inherited one.
+    get font -> layout.Font?
+    /// The foreground colour set, or nil to keep the inherited one.
+    get color -> Color?
+}
+
+/// The inherited styling a leaf shows: its font and foreground colour.
+internal struct Style: Equatable {
+    /// The font of the leaf's text.
+    internal font: layout.Font = layout.Font()
+    /// The colour of the leaf's text, or nil for the default.
+    internal color: Color? = nil
+}
+
+/// A modifier that sets properties or handlers on the native view of the
+/// view it wraps, or on a container of its own when it can't.
+///
+/// It folds into the native view below it through composed views and other
+/// folded modifiers only; a layout in between, a nearer modifier of the same
+/// type, or a native view that can't take its properties gives it a
+/// container. That is decided when it mounts.
+internal interface Paint: core.Parent {
+    /// Returns whether this modifier can set its properties on a native view
+    /// of [kind] that shows [view].
+    fn folds(kind: NativeKind, view: core.View) -> bool
+
+    /// Appends to [out] a record for each property of the native view [id]
+    /// that differs in [old], or, when [old] is nil, for each one.
+    fn paint(id: int, old: core.View?, out: PatchBuffer)
+}
+
+/// Returns whether a native view of [kind] sends events of [event].
+internal fn takes(kind: NativeKind, event: EventKind) -> bool =>
+    (vxui_event_kinds(event.rawValue) & (1 << kind.rawValue)) != 0
+
+/// Returns the style [e] inherits from the styling modifiers above it, the
+/// nearest of them winning for each value.
+fn resolveStyle(e: core.Element) -> Style {
+    var font: layout.Font? = nil
+    var color: Color? = nil
+    var at = e.parent
+    while let a = at {
+        if let s = a.view as? Styling {
+            font = font ?? s.font
+            color = color ?? s.color
+        }
+        at = a.parent
+    }
+    return Style(font: font ?? layout.Font(), color: color)
+}
+
+/// Appends to [Leaf.out] the font size and colour of [leaf] that differ from
+/// the style sent before; returns whether the font changed.
+internal fn patchStyle(leaf: Leaf) -> bool {
+    let before = leaf.sentStyle ?? Style()
+    let style = leaf.style
+    if before.color != style.color {
+        vxui_set_color(leaf.out, leaf.id, .color, patchColor(style.color ?? Color.primary))
+    }
+    if before.font.size == style.font.size {
+        return false
+    }
+    vxui_set_float(leaf.out, leaf.id, .fontSize, style.font.size)
+    return true
+}
+
+/// Adds the font size of [leaf]'s style to [props], the size-affecting
+/// properties of a control, unless it is the default.
+internal fn addFont(props: [Prop: PlatformValue], leaf: Leaf) {
+    if leaf.style.font.size != layout.Font().size {
+        props[.fontSize] = .floatValue(leaf.style.font.size)
+    }
+}
+
+/// Returns the element whose native view the paint modifier of [w] sets its
+/// properties on, or nil when it needs a container of its own.
+fn foldTarget(w: core.Element) -> core.Element? {
+    guard let p = w.view as? Paint else {
+        return nil
+    }
+    var c = w
+    while c.children.len == 1 {
+        let next = c.children[0]
+        if let n = next.view as? NativePrimitive {
+            return if p.folds(n.nativeKind, next.view) { next } else { nil }
+        }
+        if next.view is Paint {
+            if next.typeId == w.typeId {
+                return nil
+            }
+            if foldTarget(next) == nil {
+                return if p.folds(.container, next.view) { next } else { nil }
+            }
+        } else if next.view is core.Primitive && !(next.view is Styling) {
+            return nil
+        }
+        c = next
+    }
+    return nil
+}
+
+/// Returns the paint modifiers folded into the native view of [host],
+/// innermost first.
+fn foldedInto(host: core.Element) -> [core.Element] {
+    var out: [core.Element] = []
+    var at = host.parent
+    while let a = at {
+        if a.host != 0 {
+            break
+        }
+        if a.view is Paint {
+            guard let t = foldTarget(a), t === host else {
+                break
+            }
+            out.push(a)
+        } else if a.view is core.Primitive && !(a.view is Styling) {
+            break
+        }
+        at = a.parent
+    }
+    return out
+}
