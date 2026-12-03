@@ -73,15 +73,15 @@ There is no separate maximum question. A view that grows is marked by its parent
 
 Layout runs on the element tree (U-202). Every view that takes part in layout has a layout node: leaf views, containers, and modifiers that change size or position (padding, frames, flex, offsets). Modifiers that only change appearance have no node of their own.
 
-**Proposal:** layout-only nodes are flattened. A `Column`, a padding or a frame creates no native view unless something visual needs one (a background, a border, clipping, a gesture, an accessibility container); then it gets a plain container view. Each native view's frame is relative to its nearest native ancestor. The alternative, one native container for every layout node, makes the diff simpler but doubles the native view count of a typical screen, and native view count is what costs memory and frame time on both platforms. U-105 defines the patch operations for both cases.
+**Proposal:** layout-only nodes are flattened. A `Column`, `Row`, `Stack`, `Spacer`, a padding or a frame creates no native view of its own. A plain container view is created only when something needs one: a visual property (a background, a border, a corner radius, clipping, a shadow, opacity on a group), a tap or gesture handler on the container, an accessibility group, or a scroll view. Each element owns zero or one top-level native view, and each native view's frame is relative to its nearest native ancestor. The alternative, one native container for every layout node, makes the diff simpler but doubles the native view count of a typical screen, and native view count is what costs memory and frame time on both platforms. The render pipeline (U-105) follows the same rule.
 
 ### When layout runs
 
-Once per frame, after the rebuild and the diff, and after the patch operations have been applied (so native controls exist to be measured, see section 3):
+Once per frame, after the rebuild and the diff, and before the frame's patches are applied:
 
-1. Rebuild dirty views, diff, apply patch operations.
-2. Lay out dirty subtrees.
-3. Send the frames that changed in one batch (U-304).
+1. Rebuild dirty views and diff them, queueing `create` and property patches.
+2. Lay out dirty subtrees, measuring text and native controls by description through the backend (section 3), never on live views.
+3. Queue a `frame` patch for each frame that changed, then commit everything in one batch (U-105, U-304).
 
 A node is marked dirty when its inputs change in the diff, when the text or font of a leaf changes, when a property that affects a native control's size changes (U-105 lists which), or when an environment value it read changes (size class, text scale, layout direction, safe area, display scale). The mark climbs to the root, and stops early at a **layout boundary**, a node whose size can't depend on its subtree: a `.frame` fixed on both axes, a scroll view's content, a list row, the window.
 
@@ -137,8 +137,6 @@ Padding proposes its proposal less the insets, and answers the child's size plus
 Layout never guesses a size it can't compute in Vex. It asks the platform layer through one interface, which each backend implements (U-213 headless, U-303 iOS, U-403 Android):
 
 ```swift
-pub extension type NodeId(value: int)
-
 pub struct TextRequest {
     pub text: string
     pub font: Font
@@ -156,12 +154,13 @@ pub struct TextMetrics {
 /// Measures what layout can't compute itself, with the platform's own text layout and controls.
 pub interface Measurer {
     fn text(request: TextRequest) -> TextMetrics
-    fn control(node: NodeId, proposal: Proposal) -> Measured
+    /// [props] holds only the size-affecting properties of [kind].
+    fn control(kind: NativeKind, props: [Prop: PlatformValue], proposal: Proposal) -> Measured
 }
 ```
 
 - **Text** is measured from a description, not a view: the string, the resolved font (after text scale, U-501), the line limit and the width to wrap at, or `nil` for one line per paragraph. The platform breaks lines with its own line breaker and returns the width of the widest line, so wrapped text hugs its lines. Mixed styles (U-502) add runs to `TextRequest` later. iOS and Android must return what `UILabel` and `TextView` draw at that width; U-303 and U-403 test this against the native views.
-- **Native controls** (`Toggle`, `Slider`, a `Button`'s chrome, a `TextField`) are measured on the native view itself, which already exists because patches are applied before layout. A control's answer is cached on its node until a size-affecting property changes.
+- **Native controls** (`Toggle`, `Slider`, a `Button`'s chrome, a `TextField`) are measured from a description too: the native kind and its size-affecting properties (those `ops.def` marks as affecting layout), which the backend applies to an off-screen sizing instance (U-108). A control created in the same frame is measured before it exists, and the frame still needs only one commit. Answers are cached by kind and properties until a size-affecting property changes.
 - **The headless backend** uses fixed metrics so that frames in tests are whole numbers and identical on every machine: each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces. With the headless body font of 16, "Buy milk" is 64 × 20. Controls have fixed sizes from a table (a `Toggle` is 51 × 31).
 
 Text measurements are cached in Vex, keyed by request, so a repeated string never crosses into the platform twice. One width-independent shortcut keeps the cache small while resizing: once a text's ideal width is known, any request at that width or more returns the ideal answer. The cache holds 4,096 entries per window, least recently used out first, and is cleared when the text scale, the locale or the registered fonts change. Answers are rounded up to the pixel grid, so a measured text never truncates after rounding.
@@ -303,9 +302,11 @@ prints as follows, and the same test run right-to-left gives `310,63` and `278,9
 
 ```
 window 390x844 scale 1 ltr safe 47,0,34,0
-  Text "Buy milk" 16,63 64x20
-  Text "Due tomorrow" 16,91 96x20
+  label (Text) "Buy milk" 16,63 64x20
+  label (Text) "Due tomorrow" 16,91 96x20
 ```
+
+Each line gives the native kind, the view type that produced it and the frame. The column, padding and fill have no native view, so both labels sit directly in the window.
 
 Snapshot tests (U-218) compare this text with a stored file; the view tester (U-217) also gives `frame(of:)` in window coordinates for targeted checks. The same suites run on iOS and Android with real metrics, where they check relations (aligned, no overlap, within the safe area) rather than exact numbers.
 
@@ -370,7 +371,7 @@ Stack(alignment: .bottomTrailing) {
 - Interfaces with getters met by stored fields, interfaces extending interfaces (`Layout: View`), interface values in lists.
 - `extension View` for modifiers; `Set<Edge>` with a list-literal default.
 - Builder blocks for children, trailing blocks for `SizeReader`, closures, `if` as a value.
-- Extension types (`NodeId`), maps with `Hashable` struct keys for the text cache, `vex:math`.
+- Maps with `Hashable` struct keys for the text cache, `vex:math`.
 
 ## Language features missing
 
