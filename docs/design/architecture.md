@@ -124,9 +124,15 @@ The diff stays in Vex: views are already Vex values, the comparison is no faster
 vex-ui/
   packages/ui/              package "ui"
     package.toml
-    *.vx                    package:ui, the core module
-    state/                  package:ui/state (Phase 7)
-    testing/                package:ui/testing: view tester, headless backend
+    lib/
+      ui.vx                 package:ui: re-exports the modules under src/
+      src/                  modules importable only inside the package
+        core/               views, elements, the diff, the app
+        state/              State, Binding, dependencies and the flush
+        layout/             geometry, the layout engine, stacks, modifiers, text measuring
+        render/             patch records, ops.vx (generated) and the C declarations
+      state/                package:ui/state (Phase 7)
+      testing/              package:ui/testing: view tester, headless backend
     runtime/                C: vxui.h, ops.def, buffer, encoder, decoder, shims; tests/
     platform/ios/           Objective-C host and backend, built through [c] sources
     platform/android/       Kotlin host and backend, and the JNI C half
@@ -136,7 +142,7 @@ vex-ui/
   docs/design/              these docs
 ```
 
-The repository holds the framework's packages the way an SDK does, with nothing but documents and scripts at its root. The C runtime and the platform layers sit inside `packages/ui` because a package's `[c]` sources must be inside its folder, so a package fetched from git builds them from source. Once vex-lang supports it (V-623), the core module's sources move to `packages/ui/lib/`, with package-private modules under `lib/src/`, and tests to `test/` (V-624).
+The repository holds the framework's packages the way an SDK does, with nothing but documents and scripts at its root. The C runtime and the platform layers sit inside `packages/ui` because a package's `[c]` sources must be inside its folder, so a package fetched from git builds them from source. The sources live in `packages/ui/lib/` (V-623): `lib/ui.vx` is `package:ui`, and its `export` lines give the `pub` names of each module under `lib/src/`, which other packages can't import. Each module's tests sit beside its sources until they move to `test/` (V-624).
 
 **Proposal:** the extension's sources live in `packages/ui_tools/` and the headless backend in `package:ui/testing`, beside the view tester that reads its tree. The SDK ships `package:ui` inside the extension (`<vex-sdk>/extensions/ui/package`), and an app depends on it with `ui = { sdk = "ui", version = "0.3" }` ([app commands](tool.md)). An app project holds only Vex and `package.toml`: the Xcode and Gradle host projects are generated into `build/` on every build and never committed.
 
