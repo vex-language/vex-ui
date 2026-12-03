@@ -1,0 +1,63 @@
+import ".." as ui
+
+/// A composed view with a greeting and a button, for a snapshot.
+struct Hello: ui.View {
+    fn body() -> ui.View => ui.Column(spacing: 8) {
+        ui.Text("Hello")
+        ui.Button("Wave") {}.testId("wave")
+    }
+}
+
+test "snapshots are read back in the order they were stored" {
+    let file = SnapshotFile.parse("=== first\nwindow 1\n  label\n\n=== second: after\nwindow 2\n\n")
+    expect(file.keys == ["first", "second: after"])
+    expect(file.get("first") == "window 1\n  label")
+    expect(file.get("second: after") == "window 2")
+    expect(file.get("third") == nil)
+}
+
+test "a stored snapshot file reads back the same" {
+    let file = SnapshotFile()
+    file.put("a test", "window 1\n  label (Text) \"=== not a marker\"")
+    file.put("b test: named", "window 2")
+    file.put("a test", "window 3")
+    let text = file.text()
+    expect(text == "=== a test\nwindow 3\n\n=== b test: named\nwindow 2\n\n")
+    let back = SnapshotFile.parse(text)
+    expect(back.keys == file.keys)
+    expect(back.get("a test") == "window 3")
+}
+
+test "a snapshot file sits beside its test file" {
+    expect(snapshotPath("/p/test/counter_test.vx") == "/p/test/counter_test.snap")
+    expect(snapshotKey("adds one", name: nil) == "adds one")
+    expect(snapshotKey("adds one", name: "after") == "adds one: after")
+}
+
+test "a differing tree is reported at its first different line" {
+    expect(snapshotDiff("k", path: "p.snap", expected: "a\nb", actual: "a\nb") == nil)
+    let m = snapshotDiff("k", path: "p.snap", expected: "a\nb\nc", actual: "a\nx") ?? ""
+    expect(m.startsWith("expectSnapshot: the tree differs from snapshot \"k\" in p.snap at line 2:\n  expected: b\n  actual:   x\n"))
+    let short = snapshotDiff("k", path: "p.snap", expected: "a", actual: "a\nmore") ?? ""
+    expect(short.contains("  expected: (end)\n  actual:   more\n"))
+}
+
+test "the tree matches its stored snapshot" {
+    let tester = ViewTester(Hello())
+    tester.expectSnapshot()
+    tester.tap(tester.find(testId: "wave"))
+    tester.expectSnapshot("after a tap")
+}
+
+test "a name with a line break is refused, so it can't forge a section" {
+    expect(snapshotKey("adds\n=== other", name: nil) == nil)
+    expect(snapshotKey("adds one", name: "after\n=== other") == nil)
+    expect(snapshotKey("adds one", name: "after\r") == nil)
+}
+
+test "line endings of a checked-out snapshot file don't matter" {
+    let file = SnapshotFile.parse("=== first\r\nwindow 1\r\n  label\r\n\r\n")
+    expect(file.keys == ["first"])
+    expect(file.get("first") == "window 1\n  label")
+    expect(snapshotDiff("k", path: "p.snap", expected: "a\r\nb", actual: "a\nb") == nil)
+}

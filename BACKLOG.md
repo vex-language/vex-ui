@@ -65,7 +65,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 - [x] **U-205** C runtime: patch buffer, decoder, event sink and frame request (the diff runs in Vex, see render-pipeline.md) (was V-203) (XL)
 - [x] **U-206** Keyed child diffing: insert, remove and move with stable identity, for lists that reorder (L)
 - [x] **U-207** Lifecycle effects: appear, disappear, async tasks cancelled on removal, reacting to a value change (M)
-- [ ] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
+- [x] **U-208** `Environment`: values passed down the tree (colour scheme, locale, layout direction, text scale, safe area), read and overridden per subtree (M)
 - [x] **U-209** App entry point and app configuration: `app(root)`, app phases (active, inactive, background) (S)
 
 ### Layout
@@ -82,7 +82,7 @@ Goal: views, state, diffing and layout work and are unit-tested on a Mac, render
 ### Headless backend and testing
 - [x] **U-216** Headless backend: applies patch operations to an in-memory tree and prints it as text (was V-207) (M)
 - [x] **U-217** View tester: find by text, label or id; tap, type, scroll; pump a frame; settle async work (L)
-- [ ] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
+- [x] **U-218** Snapshot tests: the rendered text compared with a stored file, updated by a flag (S)
 - [x] **U-219** Debug checks: errors in `body`, state written during `body`, duplicate keys; clear messages pointing to `.vx` lines (M)
 - [x] **U-220** Benchmarks: rebuild, diff and layout cost for 100, 1,000 and 10,000 views, tracked in CI (M)
 - [x] **U-221** Example: counter and todo list as headless tests (S)
@@ -209,6 +209,7 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [ ] **U-704** Observable models with slices that rebuild only when their part changes (M)
 - [ ] **U-705** Rebuild scopes smaller than a view, and leaf updates that skip the diff (L)
 - [ ] **U-706** Skipping views whose inputs are unchanged (M)
+  - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
 - [ ] **U-707** Keyed stores, freed when nothing reads them (M)
 - [ ] **U-708** Async stores with loading, loaded and failed states and refresh (L)
 - [ ] **U-709** Event stores: changes only through events and a reducer, with an event stream (L)

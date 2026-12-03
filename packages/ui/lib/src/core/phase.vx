@@ -1,3 +1,5 @@
+import "../reactive"
+
 /// Whether the app is in front of the user and taking input.
 pub enum AppPhase {
     /// In the foreground and taking input.
@@ -55,6 +57,7 @@ internal fn phaseChanged(phase: AppPhase) {
         return
     }
     currentPhase = phase
+    reactive.platformValues.phase.set(phase)
     for e in phaseWatchers.copy() {
         if e.mounted, let p = e.view as? PhaseEffect {
             try p.action(phase) catch err { report(err, .phaseChange(view: ownerName(e))) }
@@ -66,4 +69,5 @@ internal fn phaseChanged(phase: AppPhase) {
 /// attached window.
 internal fn resetPhase(phase: AppPhase) {
     currentPhase = phase
+    reactive.platformValues.phase.set(phase)
 }

@@ -138,7 +138,7 @@ internal struct Renderer {
     /// What the native primitives' diff arms and layouts use.
     leaf: Leaf
     /// The root element, once mounted.
-    root: core.Element? = nil
+    internal root: core.Element? = nil
     /// The mounted elements that own a native view, by its id.
     internal hosts: [int: core.Element] = [:]
     /// The elements whose layout nodes must list their children again.
@@ -153,26 +153,36 @@ internal struct Renderer {
     /// handled them.
     internal private(set) droppedEvents = 0
 
-    /// Returns a renderer for a window described by [env].
-    internal static fn make(env: NativeEnvironment) -> Renderer {
-        let rtl = env.direction == 1
-        let insets = layout.EdgeInsets(
-            top: env.safeTop,
-            leading: if rtl { env.safeRight } else { env.safeLeft },
-            bottom: env.safeBottom,
-            trailing: if rtl { env.safeLeft } else { env.safeRight }
-        )
-        let window = layout.LayoutNode(layout: WindowLayout(insets: insets))
+    /// Returns a renderer for a window described by [env] and [locale], whose
+    /// values the environment takes.
+    internal static fn make(env: NativeEnvironment, locale: string) -> Renderer {
+        let values = reactive.platformValues
+        values.report(env, tag: locale)
+        let window = layout.LayoutNode(layout: WindowLayout(insets: values.safeArea.value))
         let engine = layout.LayoutEngine(
             root: window,
             size: layout.Size(width: env.width, height: env.height),
             scale: env.scale,
-            direction: if rtl { .rightToLeft } else { .leftToRight }
+            direction: values.layoutDirection.value
         )
         let buffer = vxui_buffer_new()
         let measurer = BackendMeasurer()
         let leaf = Leaf(out: buffer, text: layout.TextCache(measurer: measurer), measurer: measurer)
         return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf)
+    }
+
+    /// Lays the window out again for [env], whose values the environment has
+    /// taken already, in the next frame.
+    internal fn resize(env: NativeEnvironment) {
+        let values = reactive.platformValues
+        let insets = values.safeArea.value
+        if let w = window.layout as? WindowLayout, w.insets != insets {
+            window.update(WindowLayout(insets: insets))
+        }
+        engine.size = layout.Size(width: env.width, height: env.height)
+        engine.scale = env.scale
+        engine.direction = values.layoutDirection.value
+        reactive.requestFrame()
     }
 
     /// Mounts [view] as the root and commits the first frame.
@@ -299,7 +309,7 @@ internal struct Renderer {
     /// one its native view shows.
     fn point(e: core.Element, sent: Style?) {
         leaf.element = e
-        leaf.style = resolveStyle(e)
+        leaf.style = readStyle(e)
         leaf.sentStyle = sent
     }
 
@@ -387,7 +397,7 @@ internal struct Renderer {
                     promote(a)
                     return
                 }
-            } else if a.view is core.Primitive && !(a.view is Styling) {
+            } else if opaque(a.view) {
                 return
             }
             at = a.parent

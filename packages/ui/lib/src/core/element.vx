@@ -27,6 +27,11 @@ internal struct Element {
     internal dirty = false
     /// The number of times [view]'s body has run.
     internal rebuilds = 0
+    /// The number of times the element has read its values, which tells the
+    /// values it read last from older reads.
+    internal runs = 0
+    /// The environment values this element and its subtree read.
+    internal scope: reactive.EnvironmentScope? = nil
     /// The id of the element's native view, or 0 when it has none.
     internal host = 0
     /// The element's node in the layout tree, or nil when its children take
@@ -108,9 +113,9 @@ internal interface NativeState {}
 /// A primitive that reads reactive values itself, such as a control's
 /// binding, rather than through fields its parent computed.
 internal interface Reading {
-    /// Reads the values this primitive shows. It runs while the nearest
-    /// composed view around the primitive is the current reader, so a change
-    /// to them rebuilds that view.
+    /// Reads the values this primitive shows. It runs with the primitive's
+    /// element as the current reader, so a change to them updates the
+    /// primitive alone.
     fn read()
 }
 
@@ -217,12 +222,11 @@ extension Reconciler {
         let view = child.view
         let depth = if let parent { parent.depth + 1 } else { 0 }
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
+        reactive.enterScope(element)
         ops.push(.create(element))
         queueAppear(element)
         reactive.tracking(element) {
-            if let r = view as? Reading {
-                r.read()
-            }
+            readOwn(element)
             let children = flatten(childViews(element))
             if os.isDebug {
                 checkKeys(element, children)
@@ -247,11 +251,28 @@ extension Reconciler {
             element.carryState(old)
         }
         queueChange(element, old)
+        if let s = view as? reactive.Setting, let scope = element.scope {
+            s.refresh(scope)
+        }
         reactive.tracking(element) {
-            if let r = view as? Reading {
-                r.read()
-            }
+            readOwn(element)
             reconcileChildren(element, childViews(element))
+        }
+    }
+
+    /// Updates [element], a primitive, after a value it read changed: its
+    /// native view is compared with its view again, and its children are
+    /// left alone.
+    internal fn reread(element: Element) {
+        ops.push(.update(element, old: element.view))
+        reactive.tracking(element) { readOwn(element) }
+    }
+
+    /// Lets [element]'s view, when it is a [Reading] primitive, read its
+    /// values with the element as their reader.
+    fn readOwn(element: Element) {
+        if let r = element.view as? Reading {
+            reactive.reading(element) { r.read() }
         }
     }
 
