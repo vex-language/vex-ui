@@ -80,7 +80,9 @@ static void run(void) {
     window.traitOverrides.userInterfaceStyle = UIUserInterfaceStyleDark;
     window.traitOverrides.preferredContentSizeCategory = UIContentSizeCategoryAccessibilityExtraLarge;
     window.traitOverrides.accessibilityContrast = UIAccessibilityContrastHigh;
-    // Trait overrides reach the view controller at the window's next layout.
+    // Overrides apply at the window's next trait update, which nothing else
+    // on screen may cause, so the test asks for one rather than wait.
+    [window updateTraitsIfNeeded];
     when(^{ return [text(0) isEqualToString:@"scheme: dark"]; }, 250, ^{
         printf("%s\n", vxui_ios_dump().UTF8String);
         vxui_environment e = vxui_ios_environment();
