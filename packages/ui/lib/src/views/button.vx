@@ -10,12 +10,13 @@ pub struct Button: core.Primitive, core.Parent, render.NativePrimitive, render.H
     /// The views shown on the button, for [Button.content].
     label: [core.View] = []
     /// Runs when the button is tapped. An action that waits becomes a task
-    /// of the button's view, cancelled when the view goes.
-    pub action: async fn()
+    /// of the button's view, cancelled when the view goes; an error it throws
+    /// goes to the app's [core.AppConfig.onError].
+    pub action: async fn() throws
 
     /// Returns a button that shows [label], any views, and runs [action] when
     /// tapped.
-    pub static fn content(action: async fn(), label: [core.View]) -> Button => Button(title: "", label: label, action: action)
+    pub static fn content(action: async fn() throws, label: [core.View]) -> Button => Button(title: "", label: label, action: action)
 
     fn childViews() -> [core.View] => label
 

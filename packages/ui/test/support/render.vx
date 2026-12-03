@@ -34,7 +34,7 @@ internal struct TestText: core.Primitive, render.NativePrimitive {
 /// A text leaf for tests that runs [action] when tapped, while it has one.
 internal struct TestTap: core.Primitive, render.NativePrimitive, render.Handler {
     internal text: string
-    internal action: (async fn())? = nil
+    internal action: (async fn() throws)? = nil
 
     get nativeKind -> render.NativeKind => .label
 
