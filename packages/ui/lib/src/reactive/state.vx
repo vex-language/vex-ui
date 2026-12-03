@@ -1,3 +1,5 @@
+import "../core"
+import "../render"
 import "vex:os"
 
 /// A value a view's element keeps across rebuilds of the view.
@@ -11,11 +13,11 @@ pub interface AnyState {
     fn adopt(from: AnyState)
 }
 
-/// A value owned by a view that changes over time: reading [value] in the
-/// view's body makes the view a reader, and assigning [value] rebuilds every
+/// A value owned by a view that changes over time: reading [State.value] in the
+/// view's body makes the view a reader, and assigning [State.value] rebuilds every
 /// reader.
 ///
-/// Structs and lists are shared, so changing something inside [value], such
+/// Structs and lists are shared, so changing something inside [State.value], such
 /// as pushing to a list, doesn't assign it and rebuilds nothing. Assign a new
 /// value, or make the change in [update].
 ///
@@ -69,7 +71,7 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
         storage = old.box
     }
 
-    fn claim(element: Element) -> string? {
+    fn claim(element: core.Element) -> string? {
         let b = box
         guard let owner = b.owner else {
             b.owner = element
@@ -83,7 +85,7 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
 
     /// Returns the message for [user] holding this state, which belongs to
     /// [owner], in one of its own state fields.
-    fn misplaced(owner: Element, user: Element) -> string {
+    fn misplaced(owner: core.Element, user: core.Element) -> string {
         let name = self.runtimeType.name
         let suffix = name[5..]
         let binding = "Binding{suffix}"
@@ -109,7 +111,7 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState {
 interface OwnedState {
     /// Makes [element] the owner of this state's storage, or returns the
     /// message for storage another element owns already.
-    fn claim(element: Element) -> string?
+    fn claim(element: core.Element) -> string?
 }
 
 /// Makes the element being mounted the owner of its view's states, and stops
@@ -120,7 +122,7 @@ interface OwnedState {
 /// A [State] field is the view's own state: a parent that hands its state to
 /// a child must pass it as a [Binding], or the child's element would take it
 /// over on its next update.
-fn claimStates(element: Element) {
+fn claimStates(element: core.Element) {
     for s in element.view.fields() {
         if let owned = s as? OwnedState, let problem = owned.claim(element) {
             panic(problem)
@@ -137,7 +139,7 @@ struct StateBox<T> {
     readers: Readers = Readers()
     /// The element whose view first held this storage in a state field when
     /// it was mounted.
-    owner: Element? = nil
+    owner: core.Element? = nil
 
     /// Records a change and marks the readers dirty.
     fn changed() {
@@ -148,7 +150,7 @@ struct StateBox<T> {
 
 /// An element that read a value, with the body run it read it in.
 struct Reader {
-    element: Element
+    element: core.Element
     run: int
 }
 
@@ -195,14 +197,14 @@ struct Readers {
 
 /// The element of the composed view whose body is running, which records
 /// the states read as its dependencies.
-var currentReader: Element? = nil
+var currentReader: core.Element? = nil
 
 /// Runs [build] with [element] as the current reader when it shows a
 /// composed view; a primitive leaves the reader of its nearest composed
 /// ancestor in place.
-fn tracking(element: Element, build: fn()) {
+internal fn tracking(element: core.Element, build: fn()) {
     let previous = currentReader
-    if !(element.view is Primitive) {
+    if !(element.view is core.Primitive) {
         if os.isDebug && element.rebuilds == 0 {
             claimStates(element)
         }
@@ -214,14 +216,14 @@ fn tracking(element: Element, build: fn()) {
 
 /// The elements waiting to be rebuilt in the next frame, in the order they
 /// were marked.
-var dirtyElements: [Element] = []
+internal var dirtyElements: [core.Element] = []
 
 /// Whether a frame has been requested since the last flush.
-var frameRequested = false
+internal var frameRequested = false
 
 /// Queues [element] to be rebuilt in the next frame, unless it is already
 /// queued or has left the tree.
-fn markDirty(element: Element) {
+fn markDirty(element: core.Element) {
     if element.dirty || !element.mounted {
         return
     }
@@ -237,16 +239,16 @@ fn requestFrame() {
         return
     }
     frameRequested = true
-    vxui_request_frame()
+    render.vxui_request_frame()
 }
 
-extension Reconciler {
+extension core.Reconciler {
     /// Rebuilds the elements marked dirty, parents before children, and
     /// records the changes.
     ///
     /// An element rebuilt by an ancestor first, or unmounted by one, is
     /// skipped. Elements marked while this runs wait for the next call.
-    fn rebuildDirty() {
+    internal fn rebuildDirty() {
         let queue = dirtyElements
         dirtyElements = []
         frameRequested = false
@@ -254,7 +256,7 @@ extension Reconciler {
         for e in queue {
             if e.dirty && e.mounted {
                 e.dirty = false
-                tracking(e) { reconcileChildren(e, childViews(e)) }
+                tracking(e) { reconcileChildren(e, core.childViews(e)) }
             }
         }
     }

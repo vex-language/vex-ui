@@ -1,13 +1,17 @@
+import "../core"
+import "../layout" as lay
+import "../reactive"
+
 /// A text leaf for tests, shown by a label.
-struct TestText: Primitive, NativePrimitive {
+struct TestText: core.Primitive, NativePrimitive {
     text: string
     hidden = false
 
     get nativeKind -> NativeKind => .label
 
-    fn makeLayout(cache: TextCache) -> Layout => TextLayout(text: text, cache: cache)
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
 
-    fn patch(id: int, old: View?, out: PatchBuffer) -> bool {
+    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool {
         var o: TestText? = nil
         if let old {
             o = old as? TestText
@@ -25,34 +29,34 @@ struct TestText: Primitive, NativePrimitive {
 }
 
 /// A container for tests, shown by a native view, that layers its children.
-struct TestPanel: Primitive, Parent, NativePrimitive {
-    children: [View] = []
+struct TestPanel: core.Primitive, core.Parent, NativePrimitive {
+    children: [core.View] = []
 
     get nativeKind -> NativeKind => .container
 
-    fn childViews() -> [View] => children
+    fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: TextCache) -> Layout => Stack(alignment: .topLeading)
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Stack(alignment: .topLeading)
 
-    fn patch(id: int, old: View?, out: PatchBuffer) -> bool => false
+    fn patch(id: int, old: core.View?, out: PatchBuffer) -> bool => false
 }
 
 /// A primitive for tests with no native view, whose [layout] places its
 /// children.
-struct TestLayout: Primitive, Parent, LayoutPrimitive {
-    layout: Layout
-    children: [View] = []
+struct TestLayout: core.Primitive, core.Parent, LayoutPrimitive {
+    layout: lay.Layout
+    children: [core.View] = []
 
-    fn childViews() -> [View] => children
+    fn childViews() -> [core.View] => children
 
-    fn makeLayout(cache: TextCache) -> Layout => layout
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => layout
 }
 
 /// The view of layout.md's headless example.
-struct Reminder: View {
-    fn body() -> View => TestLayout(FillLayout(alignment: .topLeading)) {
-        TestLayout(PaddingLayout(insets: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
-            TestLayout(Column(spacing: 8, alignment: .leading)) {
+struct Reminder: core.View {
+    fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
+        TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
+            TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
                 TestText("Buy milk")
                 TestText("Due tomorrow")
             }
@@ -61,10 +65,10 @@ struct Reminder: View {
 }
 
 /// A composed view with a title and a count read through a binding.
-struct Tally: View {
-    count: Binding<int>
+struct Tally: core.View {
+    count: reactive.Binding<int>
 
-    fn body() -> View => TestLayout(Column(spacing: 8, alignment: .leading)) {
+    fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
         TestText("Tally")
         TestText("Count: {count.value}")
     }
@@ -72,14 +76,14 @@ struct Tally: View {
 
 /// A composed view that lists keyed rows inside a panel, between a header
 /// and a footer, with the rows inside a column of their own.
-struct PanelRows: View {
-    items: Binding<[string]>
+struct PanelRows: core.View {
+    items: reactive.Binding<[string]>
 
-    fn body() -> View => TestPanel {
-        TestLayout(Column(alignment: .leading)) {
+    fn body() -> core.View => TestPanel {
+        TestLayout(lay.Column(alignment: .leading)) {
             TestText("header")
-            TestLayout(Column(alignment: .leading)) {
-                ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+            TestLayout(lay.Column(alignment: .leading)) {
+                core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
             }
             TestText("footer")
         }
@@ -87,23 +91,23 @@ struct PanelRows: View {
 }
 
 /// A composed view that lists keyed rows straight in the window.
-struct FlatRows: View {
-    items: Binding<[string]>
+struct FlatRows: core.View {
+    items: reactive.Binding<[string]>
 
-    fn body() -> View => TestLayout(Column(alignment: .leading)) {
-        ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+    fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
+        core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
     }
 }
 
 /// A composed view that shows a row of two labels, and a panel, while
 /// [shown].
-struct Extras: View {
-    shown: Binding<bool>
+struct Extras: core.View {
+    shown: reactive.Binding<bool>
 
-    fn body() -> View => TestLayout(Column()) {
+    fn body() -> core.View => TestLayout(lay.Column()) {
         TestText("top")
         if shown.value {
-            TestLayout(Row()) {
+            TestLayout(lay.Row()) {
                 TestText("a")
                 TestText("b")
             }
@@ -114,11 +118,11 @@ struct Extras: View {
 }
 
 /// A composed view whose body copies [source] into [copy] while it runs.
-struct Echo: View {
-    source: Binding<int>
-    copy: Binding<int>
+struct Echo: core.View {
+    source: reactive.Binding<int>
+    copy: reactive.Binding<int>
 
-    fn body() -> View {
+    fn body() -> core.View {
         let v = source.value
         if copy.value != v {
             copy.value = v
@@ -128,17 +132,17 @@ struct Echo: View {
 }
 
 /// A composed view that shows [value].
-struct Show: View {
-    value: Binding<int>
+struct Show: core.View {
+    value: reactive.Binding<int>
 
-    fn body() -> View => TestText("copy {value.value}")
+    fn body() -> core.View => TestText("copy {value.value}")
 }
 
 /// Returns a renderer for a 390 by 844 window with fixed text metrics, with
 /// [view] mounted and its records not yet taken.
-fn rendering(view: View) -> Renderer {
+fn rendering(view: core.View) -> Renderer {
     let r = Renderer.make(NativeEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34))
-    r.text = TextCache(measurer: FixedMetrics())
+    r.text = lay.TextCache(measurer: lay.FixedMetrics())
     r.root = r.reconciler.mountRoot(view)
     return r
 }
@@ -226,7 +230,7 @@ test "mounting records views, inserts and frames, with no native view for layout
 
 test "a new native subtree is filled before it is inserted" {
     let r = rendering(TestPanel {
-        TestLayout(Column()) {
+        TestLayout(lay.Column()) {
             TestText("a")
             TestText("b")
         }
@@ -244,11 +248,11 @@ test "a new native subtree is filled before it is inserted" {
         "frame 2 0 0 8 20",
         "frame 3 0 20 8 20",
     ])
-    expect(viewTypeName(1) == nil, "no app is attached")
+    expect(core.viewTypeName(1) == nil, "no app is attached")
 }
 
 test "a state write records only what changed" {
-    let count = State(9)
+    let count = reactive.State(9)
     let r = rendering(Tally(count: count))
     records(r)
     count.value = 9
@@ -264,7 +268,7 @@ test "a state write records only what changed" {
 }
 
 test "several writes before a frame ask the runtime for one frame" {
-    let count = State(0)
+    let count = reactive.State(0)
     let r = rendering(Tally(count: count))
     records(r)
     var runs = 0
@@ -283,28 +287,28 @@ test "several writes before a frame ask the runtime for one frame" {
     expect(runs == 1)
     expect(lines == ["set 2 text \"Count: 3\""])
     expect(!vxui_frame_requested())
-    expect(!frameRequested)
+    expect(!reactive.frameRequested)
 }
 
 test "writes during the flush go to the next frame" {
-    let source = State(1)
-    let copy = State(0)
-    let r = rendering(TestLayout(Column()) {
+    let source = reactive.State(1)
+    let copy = reactive.State(0)
+    let r = rendering(TestLayout(lay.Column()) {
         Show(value: copy)
         Echo(source: source, copy: copy)
     })
     records(r)
-    expect(frameRequested, "the write in the mount asks for a frame")
+    expect(reactive.frameRequested, "the write in the mount asks for a frame")
     expect(nextFrame(r) == ["set 1 text \"copy 1\""])
     source.value = 2
     expect(nextFrame(r) == ["set 2 text \"2\""])
-    expect(frameRequested)
+    expect(reactive.frameRequested)
     expect(nextFrame(r) == ["set 1 text \"copy 2\""])
-    expect(!frameRequested)
+    expect(!reactive.frameRequested)
 }
 
 test "a keyed reorder records the fewest moves, each before a placed view" {
-    let items = State(["a", "b", "c", "d"])
+    let items = reactive.State(["a", "b", "c", "d"])
     let r = rendering(FlatRows(items: items))
     records(r)
     items.value = ["d", "c", "b", "a"]
@@ -318,7 +322,7 @@ test "a keyed reorder records the fewest moves, each before a placed view" {
 }
 
 test "rows under layout-only nodes go before the next native view" {
-    let items = State(["a", "b"])
+    let items = reactive.State(["a", "b"])
     let r = rendering(PanelRows(items: items))
     expect(ofOp(records(r), op: "insert") == [
         "insert 2 1 0",
@@ -343,7 +347,7 @@ test "rows under layout-only nodes go before the next native view" {
 }
 
 test "removal destroys only the top-most native views" {
-    let flag = State(true)
+    let flag = reactive.State(true)
     let r = rendering(Extras(shown: flag))
     records(r)
     flag.value = false

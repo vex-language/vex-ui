@@ -39,9 +39,9 @@ pub interface Measurer {
 /// The headless backend's measurer, with fixed metrics so that frames are whole numbers on every machine.
 ///
 /// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
-pub struct FixedMetrics: Measurer {
+internal struct FixedMetrics: Measurer {
     /// Returns the fixed metrics of [request].
-    pub fn text(request: TextRequest) -> TextMetrics {
+    internal fn text(request: TextRequest) -> TextMetrics {
         let advance = request.font.size / 2.0
         let lineHeight = request.font.size * 1.25
         var lines: [int] = []
@@ -83,20 +83,20 @@ pub struct FixedMetrics: Measurer {
 /// A cache of text measurements keyed by request, least recently used out first, so a repeated string never reaches the [Measurer] twice.
 ///
 /// Once a text's ideal width is known, any request at that width or more returns the ideal answer. Answers are rounded up to the pixel grid.
-pub struct TextCache {
+internal struct TextCache {
     /// The measurer asked on a miss.
-    pub measurer: Measurer
+    internal measurer: Measurer
     /// The number of device pixels per point.
-    pub scale: float = 1
+    internal scale: float = 1
     /// The most entries kept.
-    pub capacity = 4096
+    internal capacity = 4096
     /// The cached answers, least recently used first.
     entries: [TextRequest: TextMetrics] = [:]
     /// How many requests reached the measurer.
-    pub private(set) misses = 0
+    internal private(set) misses = 0
 
     /// Returns the metrics of [request], from the cache when possible.
-    pub fn measure(request: TextRequest) -> TextMetrics {
+    internal fn measure(request: TextRequest) -> TextMetrics {
         if let hit = entries[request] {
             touch(request, metrics: hit)
             return hit
@@ -127,7 +127,7 @@ pub struct TextCache {
     }
 
     /// Empties the cache, for a change of text scale, locale or fonts.
-    pub fn clear() {
+    internal fn clear() {
         entries = [:]
     }
 
@@ -142,22 +142,22 @@ pub struct TextCache {
 }
 
 /// A leaf layout that measures text through a [TextCache], wrapping at the width offered.
-pub struct TextLayout: Layout {
+internal struct TextLayout: Layout {
     /// The text, with paragraphs separated by `\n`.
-    pub text: string
+    internal text: string
     /// The resolved font.
-    pub font: Font = Font()
+    internal font: Font = Font()
     /// The most lines shown, or `nil` for no limit.
-    pub lineLimit: int? = nil
+    internal lineLimit: int? = nil
     /// The cache the text is measured through.
-    pub cache: TextCache
+    internal cache: TextCache
 
     /// Returns the text's size wrapped at the proposed width, and its baselines.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+    internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
         let m = cache.measure(TextRequest(text: text, font: font, lineLimit: lineLimit, width: proposal.width))
         return Measured(size: m.size, firstBaseline: m.firstBaseline, lastBaseline: m.lastBaseline)
     }
 
     /// Places nothing: text has no children.
-    pub fn place(size: Size, children: [LayoutChild]) {}
+    internal fn place(size: Size, children: [LayoutChild]) {}
 }

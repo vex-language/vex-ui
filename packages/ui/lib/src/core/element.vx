@@ -1,33 +1,37 @@
+import "../layout"
+import "../render"
+import "../reactive"
+
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
-struct Element {
+internal struct Element {
     /// The latest view at this place.
-    view: View
+    internal view: View
     /// The dynamic type of [view], which every later view here must share.
-    let typeId: Type
+    internal let typeId: Type
     /// The key given by [View.id] or [ForEach], if any.
     let key: AnyHashable? = nil
     /// The element this one is a child of; nil for the root.
-    parent: Element? = nil
+    internal private(set) parent: Element? = nil
     /// The number of ancestors.
-    depth = 0
+    internal private(set) depth = 0
     /// The child elements, in order.
-    children: [Element] = []
+    internal children: [Element] = []
     /// Whether the element is still in the tree.
-    mounted = true
+    internal mounted = true
     /// Whether the element waits to be rebuilt because a state it read
     /// changed.
-    dirty = false
+    internal dirty = false
     /// The number of times [view]'s body has run.
-    rebuilds = 0
+    internal rebuilds = 0
     /// The id of the element's native view, or 0 when it has none.
-    host = 0
+    internal host = 0
     /// The element's node in the layout tree, or nil when its children take
     /// part in its parent's layout directly.
-    node: LayoutNode? = nil
+    internal node: layout.LayoutNode? = nil
     /// Where the element's native views stand while a frame's changes are
     /// recorded.
-    placement: Placement = .placed
+    internal placement: render.Placement = .placed
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
@@ -110,7 +114,7 @@ fn flattenKeyed(view: View, key: AnyHashable, out: [Child]) {
 /// Returns the child views of [element]'s view: the result of its body for a
 /// composed view, the children a [Parent] lists, and none for other
 /// primitives.
-fn childViews(element: Element) -> [View] {
+internal fn childViews(element: Element) -> [View] {
     let view = element.view
     guard let p = view as? Primitive else {
         element.rebuilds += 1
@@ -127,7 +131,7 @@ fn childViews(element: Element) -> [View] {
 
 extension Reconciler {
     /// Mounts [view] as the root of a new tree and inserts it into the host.
-    fn mountRoot(view: View) -> Element {
+    internal fn mountRoot(view: View) -> Element {
         let root = mount(Child(view: view), nil)
         ops.push(.insert(root, parent: nil, before: nil))
         return root
@@ -135,7 +139,7 @@ extension Reconciler {
 
     /// Updates [root] to show [view], or replaces it with a new root when the
     /// types differ; returns the root now in place.
-    fn updateRoot(root: Element, view: View) -> Element {
+    internal fn updateRoot(root: Element, view: View) -> Element {
         if root.typeId == view.runtimeType {
             update(root, view)
             return root
@@ -156,7 +160,7 @@ extension Reconciler {
             Element(view: view, typeId: view.runtimeType, parent: parent, depth: depth)
         }
         ops.push(.create(element))
-        tracking(element) {
+        reactive.tracking(element) {
             for next in flatten(childViews(element)) {
                 let c = mount(next, element)
                 element.children.push(c)
@@ -176,12 +180,12 @@ extension Reconciler {
         if !(view is Primitive) {
             element.carryState(old)
         }
-        tracking(element) { reconcileChildren(element, childViews(element)) }
+        reactive.tracking(element) { reconcileChildren(element, childViews(element)) }
     }
 
     /// Marks [element] and its subtree as gone, children first. The caller
     /// records the one [TreeOp.remove] for the subtree.
-    fn unmount(element: Element) {
+    internal fn unmount(element: Element) {
         for c in element.children {
             unmount(c)
         }

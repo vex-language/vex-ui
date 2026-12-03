@@ -1,7 +1,7 @@
 // The headless backend's vxui_backend: a shim that forwards each call to the
 // Vex closures of package:ui/testing, so the headless backend goes through
 // the same attach, apply and measuring calls as the platform ones.
-#include "../runtime/vxui.h"
+#include "../../runtime/vxui.h"
 
 #include <stdio.h>
 #include <stdlib.h>

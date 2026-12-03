@@ -1,0 +1,143 @@
+import "../src/core"
+import "../src/layout" as lay
+import "../src/render"
+import "../src/reactive"
+
+/// A text leaf for tests, shown by a label.
+struct TestText: core.Primitive, render.NativePrimitive {
+    text: string
+    hidden = false
+
+    get nativeKind -> render.NativeKind => .label
+
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.TextLayout(text: text, cache: cache)
+
+    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool {
+        var o: TestText? = nil
+        if let old {
+            o = old as? TestText
+        }
+        var layout = false
+        if o?.text != text {
+            render.vxui_set_string(out, id, .text, text)
+            layout = true
+        }
+        if (o?.hidden ?? false) != hidden {
+            render.vxui_set_bool(out, id, .hidden, hidden)
+        }
+        return layout
+    }
+}
+
+/// A container for tests, shown by a native view, that layers its children.
+struct TestPanel: core.Primitive, core.Parent, render.NativePrimitive {
+    children: [core.View] = []
+
+    get nativeKind -> render.NativeKind => .container
+
+    fn childViews() -> [core.View] => children
+
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => lay.Stack(alignment: .topLeading)
+
+    fn patch(id: int, old: core.View?, out: render.PatchBuffer) -> bool => false
+}
+
+/// A primitive for tests with no native view, whose [layout] places its
+/// children.
+struct TestLayout: core.Primitive, core.Parent, render.LayoutPrimitive {
+    layout: lay.Layout
+    children: [core.View] = []
+
+    fn childViews() -> [core.View] => children
+
+    fn makeLayout(cache: lay.TextCache) -> lay.Layout => layout
+}
+
+/// The view of layout.md's headless example.
+struct Reminder: core.View {
+    fn body() -> core.View => TestLayout(lay.FillLayout(alignment: .topLeading)) {
+        TestLayout(lay.PaddingLayout(insets: lay.EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))) {
+            TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
+                TestText("Buy milk")
+                TestText("Due tomorrow")
+            }
+        }
+    }
+}
+
+/// A composed view with a title and a count read through a binding.
+struct Tally: core.View {
+    count: reactive.Binding<int>
+
+    fn body() -> core.View => TestLayout(lay.Column(spacing: 8, alignment: .leading)) {
+        TestText("Tally")
+        TestText("Count: {count.value}")
+    }
+}
+
+/// A composed view that lists keyed rows inside a panel, between a header
+/// and a footer, with the rows inside a column of their own.
+struct PanelRows: core.View {
+    items: reactive.Binding<[string]>
+
+    fn body() -> core.View => TestPanel {
+        TestLayout(lay.Column(alignment: .leading)) {
+            TestText("header")
+            TestLayout(lay.Column(alignment: .leading)) {
+                core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+            }
+            TestText("footer")
+        }
+    }
+}
+
+/// A composed view that lists keyed rows straight in the window.
+struct FlatRows: core.View {
+    items: reactive.Binding<[string]>
+
+    fn body() -> core.View => TestLayout(lay.Column(alignment: .leading)) {
+        core.ForEach(items.value, id: fn(s) => s) { s in TestText(s) }
+    }
+}
+
+/// A composed view that shows a row of two labels, and a panel, while
+/// [shown].
+struct Extras: core.View {
+    shown: reactive.Binding<bool>
+
+    fn body() -> core.View => TestLayout(lay.Column()) {
+        TestText("top")
+        if shown.value {
+            TestLayout(lay.Row()) {
+                TestText("a")
+                TestText("b")
+            }
+            TestPanel { TestText("inside") }
+        }
+        TestText("bottom")
+    }
+}
+
+/// A composed view whose body copies [source] into [copy] while it runs.
+struct Echo: core.View {
+    source: reactive.Binding<int>
+    copy: reactive.Binding<int>
+
+    fn body() -> core.View {
+        let v = source.value
+        if copy.value != v {
+            copy.value = v
+        }
+        return TestText("{v}")
+    }
+}
+
+/// A composed view that shows [value].
+struct Show: core.View {
+    value: reactive.Binding<int>
+
+    fn body() -> core.View => TestText("copy {value.value}")
+}
+
+/// Returns the records of [lines] whose op is [op].
+fn ofOp(lines: [string], op: string) -> [string] => lines.filter { it.startsWith("{op} ") }

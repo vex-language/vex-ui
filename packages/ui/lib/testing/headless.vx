@@ -1,5 +1,6 @@
 import "vex:math"
 import ".." as ui
+import "../src/layout"
 
 /// A native view of the headless backend.
 pub struct HeadlessNode {
@@ -45,7 +46,7 @@ pub struct HeadlessNode {
 /// as text, for tests.
 ///
 /// It decodes each patch buffer with the shared C decoder, checks every
-/// record against the tree, and measures text with [ui.FixedMetrics], so
+/// record against the tree, and measures text with [layout.FixedMetrics], so
 /// frames are the same on every machine.
 pub struct HeadlessBackend {
     /// The window's width.
@@ -75,7 +76,7 @@ pub struct HeadlessBackend {
     pub private(set) lastFrame: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [HeadlessNode?] = []
-    metrics: ui.FixedMetrics = ui.FixedMetrics()
+    metrics: layout.FixedMetrics = layout.FixedMetrics()
 
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.

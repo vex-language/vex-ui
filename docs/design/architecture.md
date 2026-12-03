@@ -124,9 +124,16 @@ The diff stays in Vex: views are already Vex values, the comparison is no faster
 vex-ui/
   packages/ui/              package "ui"
     package.toml
-    *.vx                    package:ui, the core module
-    state/                  package:ui/state (Phase 7)
-    testing/                package:ui/testing: view tester, headless backend
+    lib/
+      ui.vx                 package:ui: re-exports the modules under src/
+      src/                  modules importable only inside the package
+        core/               views, elements, the diff, the app
+        reactive/           State, Binding, dependencies and the flush
+        layout/             geometry, the layout engine, stacks, modifiers, text measuring
+        render/             patch records, ops.vx (generated) and the C declarations
+      state/                package:ui/state (Phase 7)
+      testing/              package:ui/testing: view tester, headless backend
+    test/                   tests mirroring lib/: src/core/, src/reactive/, ..., testing/
     runtime/                C: vxui.h, ops.def, buffer, encoder, decoder, shims; tests/
     platform/ios/           Objective-C host and backend, built through [c] sources
     platform/android/       Kotlin host and backend, and the JNI C half
@@ -136,7 +143,7 @@ vex-ui/
   docs/design/              these docs
 ```
 
-The repository holds the framework's packages the way an SDK does, with nothing but documents and scripts at its root. The C runtime and the platform layers sit inside `packages/ui` because a package's `[c]` sources must be inside its folder, so a package fetched from git builds them from source. Once vex-lang supports it (V-623), the core module's sources move to `packages/ui/lib/`, with package-private modules under `lib/src/`, and tests to `test/` (V-624).
+The repository holds the framework's packages the way an SDK does, with nothing but documents and scripts at its root. The C runtime and the platform layers sit inside `packages/ui` because a package's `[c]` sources must be inside its folder, so a package fetched from git builds them from source. The sources live in `packages/ui/lib/` (V-623): `lib/ui.vx` is `package:ui`, and its `export` lines give the `pub` names of each module under `lib/src/`, which other packages can't import. Tests live in `packages/ui/test/`, mirroring `lib/` (V-624): `test/src/reactive/state_test.vx` belongs to `lib/src/reactive` and sees its private names, and `vex test` runs every module's tests. The internal module for `State` is `reactive`, so it isn't confused with the public `package:ui/state` (Phase 7). Names shared between modules are `internal`. The modifier layouts (`PaddingLayout` and the others) stay `pub` until the `View` modifiers that wrap them are added; that change makes them `internal`.
 
 **Proposal:** the extension's sources live in `packages/ui_tools/` and the headless backend in `package:ui/testing`, beside the view tester that reads its tree. The SDK ships `package:ui` inside the extension (`<vex-sdk>/extensions/ui/package`), and an app depends on it with `ui = { sdk = "ui", version = "0.3" }` ([app commands](tool.md)). An app project holds only Vex and `package.toml`: the Xcode and Gradle host projects are generated into `build/` on every build and never committed.
 
@@ -221,7 +228,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-517 | Fatal error hook, `os.onFatalError` | Debug error screen, crash records, naming the failing view | Filed |
 | V-518 | Release symbols, `vex build --symbols`, `vex symbolize` | Release crash traces (U-1011) | Filed |
 | V-515 | Extension commands, plus the changes U-109 lists (claimed project table, `VEX_EXTENSION`, `exec`, template flags and parameters, versions, packages from an extension, reserved names) | Every app command | Filed |
-| V-613 | `vex test` on module folders inside a package | Tests of `package:ui/state` and `package:ui/testing` | Filed |
+| V-613 | `vex test` on module folders inside a package | Tests of `package:ui/state` and `package:ui/testing` | Merged |
 | V-614 | Building a dependency's `[c]` section, `.m` included | The C runtime and the iOS layer in apps | Filed |
 | V-615 | `vex:process` | The extension driving `xcodebuild`, Gradle, `simctl`, `adb` | Filed |
 | V-616 | Library outputs, `--archive` and `--shared`, with `vex_start` for hosts that own the main thread | `libapp.so`, the iOS XCFramework, both hosts' start-up | Filed |

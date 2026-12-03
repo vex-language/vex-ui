@@ -20,7 +20,7 @@ pub struct Proposal: Equatable {
     }
 
     /// Returns a proposal of exactly [size].
-    static fn exactly(size: Size) -> Proposal => Proposal(width: size.width, height: size.height)
+    internal static fn exactly(size: Size) -> Proposal => Proposal(width: size.width, height: size.height)
 }
 
 /// A child's answer: its size and, when it shows text, its baselines from its top edge.
@@ -63,38 +63,38 @@ pub interface Layout {
 }
 
 /// A layout with no content, which answers zero on both axes.
-pub struct EmptyLayout: Layout {
+internal struct EmptyLayout: Layout {
     /// Returns a zero size.
-    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+    internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
         Measured(size: Size(width: 0, height: 0))
 
     /// Places nothing.
-    pub fn place(size: Size, children: [LayoutChild]) {}
+    internal fn place(size: Size, children: [LayoutChild]) {}
 }
 
 /// The number of answers each node keeps.
 const cacheSize = 4
 
 /// A node of the layout tree: one view's layout, its children, its cached answers and its placed frame.
-pub struct LayoutNode: LayoutChild {
+internal struct LayoutNode: LayoutChild {
     /// The layout that answers for this node and places its children.
-    pub layout: Layout = EmptyLayout()
+    internal layout: Layout = EmptyLayout()
     /// Whether this node has a native view, so that its descendants' frames are relative to it.
-    pub hasNativeView = false
+    internal hasNativeView: bool = false
     /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
-    nativeId = 0
+    internal nativeId: int = 0
     /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's.
-    pub direction: LayoutDirection? = nil
+    internal direction: LayoutDirection? = nil
     /// The grow factor set on this node by [flex].
     ownGrow: float? = nil
     /// The priority set on this node by [layoutPriority].
     ownPriority: int? = nil
     /// Whether this node is a single-child modifier, which passes on its child's grow and priority.
-    isModifier = false
+    isModifier: bool = false
     /// Whether this node has a fixed size on both axes, so that its size can't depend on its subtree.
-    isFixed = false
+    isFixed: bool = false
     /// The parent node, or `nil` for the root.
-    pub private(set) parent: LayoutNode? = nil
+    internal private(set) parent: LayoutNode? = nil
     /// The engine, set on the root.
     engine: LayoutEngine? = nil
     /// The children as the handles passed to [layout].
@@ -104,40 +104,40 @@ pub struct LayoutNode: LayoutChild {
     /// The cached answers, in step with [cachedProposals].
     cachedAnswers: [Measured] = []
     /// The cache slot replaced next once the cache is full.
-    nextSlot = 0
+    nextSlot: int = 0
     /// Whether the cached answers are out of date.
-    stale = false
+    stale: bool = false
     /// Whether this node must place its children again.
-    needsPlace = true
+    needsPlace: bool = true
     /// Whether this node has been placed at least once.
-    placed = false
+    placed: bool = false
     /// The direction resolved when this node was last placed.
     resolvedDirection: LayoutDirection = .leftToRight
     /// The display scale in force when this node was last placed.
-    scale = 1.0
+    scale: float = 1.0
     /// The nearest ancestor with a native view, set when placed.
     host: LayoutNode? = nil
     /// The unrounded top-left corner in window coordinates.
-    windowOrigin = Point(x: 0, y: 0)
+    windowOrigin: Point = Point(x: 0, y: 0)
     /// The unrounded size given by the last placement.
-    size = Size(width: 0, height: 0)
+    size: Size = Size(width: 0, height: 0)
     /// The frame in window coordinates, on the pixel grid.
-    pub private(set) windowFrame = Rect.make(x: 0, y: 0, width: 0, height: 0)
+    internal private(set) windowFrame: Rect = Rect.make(x: 0, y: 0, width: 0, height: 0)
     /// The frame relative to the nearest ancestor with a native view, on the pixel grid.
-    pub private(set) hostFrame = Rect.make(x: 0, y: 0, width: 0, height: 0)
+    internal private(set) hostFrame: Rect = Rect.make(x: 0, y: 0, width: 0, height: 0)
     /// How many times [layout] has measured this node, cache misses only.
-    pub private(set) measureCount = 0
+    internal private(set) measureCount: int = 0
     /// How many times [layout] has placed this node's children.
-    pub private(set) placeCount = 0
+    internal private(set) placeCount: int = 0
     /// The child nodes, in order.
-    pub private(set) children: [LayoutNode] = []
+    internal private(set) children: [LayoutNode] = []
 
     init {
         attach()
     }
 
     /// The grow factor read by an enclosing row or column.
-    pub get grow -> float {
+    internal get grow -> float {
         if let g = ownGrow { return g }
         if layout is Spacer { return 1.0 }
         if isModifier && children.len == 1 { return children[0].grow }
@@ -145,7 +145,7 @@ pub struct LayoutNode: LayoutChild {
     }
 
     /// The shrinking priority read by an enclosing row or column.
-    pub get priority -> int {
+    internal get priority -> int {
         if let p = ownPriority { return p }
         if isModifier && children.len == 1 { return children[0].priority }
         return 0
@@ -157,7 +157,7 @@ pub struct LayoutNode: LayoutChild {
     }
 
     /// Replaces the children with [nodes] and marks this node dirty.
-    pub fn replaceChildren(nodes: [LayoutNode]) {
+    internal fn replaceChildren(nodes: [LayoutNode]) {
         for c in children { c.parent = nil }
         children = nodes
         attach()
@@ -165,14 +165,14 @@ pub struct LayoutNode: LayoutChild {
     }
 
     /// Replaces this node's layout with [newLayout] and marks this node dirty.
-    pub fn update(newLayout: Layout) {
+    internal fn update(newLayout: Layout) {
         layout = newLayout
         attach()
         markDirty()
     }
 
     /// Marks this node's answers out of date, and its ancestors' up to the nearest layout boundary, which is laid out again on the next pass.
-    pub fn markDirty() {
+    internal fn markDirty() {
         stale = true
         needsPlace = true
         var top = self
@@ -188,7 +188,7 @@ pub struct LayoutNode: LayoutChild {
     }
 
     /// Returns this node's answer to [proposal], from the cache when it was asked before.
-    pub fn measure(proposal: Proposal) -> Measured {
+    internal fn measure(proposal: Proposal) -> Measured {
         if let w = proposal.width { assert(w.isFinite, "a proposal must be finite") }
         if let h = proposal.height { assert(h.isFinite, "a proposal must be finite") }
         if stale {
@@ -215,7 +215,7 @@ pub struct LayoutNode: LayoutChild {
     }
 
     /// Places this node at [frame], given in its parent's leading-based coordinates, and places its children if anything changed.
-    pub fn place(frame: Rect) {
+    internal fn place(frame: Rect) {
         guard let p = parent else {
             panic("only a child node can be placed by a layout")
         }
@@ -295,15 +295,15 @@ pub struct LayoutNode: LayoutChild {
 }
 
 /// Runs layout passes over a tree of [LayoutNode]s for one window.
-pub struct LayoutEngine {
+internal struct LayoutEngine {
     /// The window's node, placed at the origin with the window's size.
-    pub root: LayoutNode
+    internal root: LayoutNode
     /// The window's size.
-    pub size: Size
+    internal size: Size
     /// The number of device pixels per point.
-    pub scale: float = 1
+    internal scale: float = 1
     /// The window's layout direction.
-    pub direction: LayoutDirection = .leftToRight
+    internal direction: LayoutDirection = .leftToRight
     /// The dirty layout boundaries waiting for the next pass.
     boundaries: [LayoutNode] = []
     /// The nodes with native views whose frames changed in the current pass.
@@ -315,7 +315,7 @@ pub struct LayoutEngine {
     }
 
     /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed.
-    pub fn layout() -> [LayoutNode] {
+    internal fn layout() -> [LayoutNode] {
         changed = []
         root.placeRoot(size, direction: direction, scale: scale, engine: self)
         if boundaries.len > 1 {

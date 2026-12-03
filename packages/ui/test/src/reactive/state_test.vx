@@ -1,34 +1,35 @@
+import "../core"
 import "vex:os"
 import "vex:time"
 
 /// A composed view with local state for tests.
-struct Counter: View {
+struct Counter: core.View {
     title: string
     count = State(0)
 
-    fn body() -> View => TestLabel("{title}: {count.value}")
+    fn body() -> core.View => TestLabel("{title}: {count.value}")
 }
 
 /// A composed view whose own state sets its child's input.
-struct Holder: View {
+struct Holder: core.View {
     title = State("a")
 
-    fn body() -> View => TestBox { Counter(title.value) }
+    fn body() -> core.View => TestBox { Counter(title.value) }
 }
 
 /// A composed view with two counters side by side.
-struct Counters: View {
-    fn body() -> View => TestBox {
+struct Counters: core.View {
+    fn body() -> core.View => TestBox {
         Counter("left")
         Counter("right")
     }
 }
 
 /// A composed view that shows a counter while [shown] is true.
-struct Toggled: View {
+struct Toggled: core.View {
     shown = State(true)
 
-    fn body() -> View => TestBox {
+    fn body() -> core.View => TestBox {
         if shown.value {
             Counter("c")
         }
@@ -36,34 +37,34 @@ struct Toggled: View {
 }
 
 /// A composed view that shows a flag it reads through a binding.
-struct Switch: View {
+struct Switch: core.View {
     isOn: Binding<bool>
 
-    fn body() -> View => TestLabel(if isOn.value { "on" } else { "off" })
+    fn body() -> core.View => TestLabel(if isOn.value { "on" } else { "off" })
 }
 
 /// A composed view that owns a flag and passes it to a [Switch] without
 /// reading it.
-struct Settings: View {
+struct Settings: core.View {
     wifi = State(true)
 
-    fn body() -> View => TestBox { Switch(isOn: wifi) }
+    fn body() -> core.View => TestBox { Switch(isOn: wifi) }
 }
 
 /// A composed view that reads its flag only while [reads] is true.
-struct Probe: View {
+struct Probe: core.View {
     isOn: Binding<bool>
     reads: bool
 
-    fn body() -> View => TestLabel(if reads { "{isOn.value}" } else { "-" })
+    fn body() -> core.View => TestLabel(if reads { "{isOn.value}" } else { "-" })
 }
 
 /// A composed view whose state decides whether its [Probe] reads a flag.
-struct Probes: View {
+struct Probes: core.View {
     wifi = State(true)
     reads = State(true)
 
-    fn body() -> View => TestBox { Probe(isOn: wifi, reads: reads.value) }
+    fn body() -> core.View => TestBox { Probe(isOn: wifi, reads: reads.value) }
 }
 
 /// A plain value held in state for tests.
@@ -73,20 +74,20 @@ struct Task {
 }
 
 /// A composed view that passes one field of its task to a [Switch].
-struct TaskRow: View {
+struct TaskRow: core.View {
     task = State(Task(title: "milk"))
 
-    fn body() -> View => TestBox {
+    fn body() -> core.View => TestBox {
         TestLabel(task.value.title)
         Switch(isOn: task.field(get: fn(t) => t.done, set: fn(t, v) => t.copy(done: v)))
     }
 }
 
 /// A composed view that shows a list held in state.
-struct Items: View {
+struct Items: core.View {
     items = State<[string]>([])
 
-    fn body() -> View => TestBox {
+    fn body() -> core.View => TestBox {
         for item in items.value {
             TestLabel(item)
         }
@@ -94,7 +95,7 @@ struct Items: View {
 }
 
 /// Returns the texts of the [TestLabel] elements under [e], in tree order.
-fn labels(e: Element) -> [string] {
+fn labels(e: core.Element) -> [string] {
     var out: [string] = []
     if let l = e.view as? TestLabel {
         out.push(l.text)
@@ -107,8 +108,8 @@ fn labels(e: Element) -> [string] {
 
 /// Returns the elements under [e], [e] included, whose view type is named
 /// [name], in tree order.
-fn find(e: Element, name: string) -> [Element] {
-    var out: [Element] = []
+fn find(e: core.Element, name: string) -> [core.Element] {
+    var out: [core.Element] = []
     if e.typeId.name == name {
         out.push(e)
     }
@@ -119,7 +120,7 @@ fn find(e: Element, name: string) -> [Element] {
 }
 
 /// Returns the count of the [Counter] that [e] shows.
-fn count(e: Element) -> State<int> {
+fn count(e: core.Element) -> State<int> {
     if let c = e.view as? Counter {
         return c.count
     }
@@ -127,7 +128,7 @@ fn count(e: Element) -> State<int> {
 }
 
 test "a counter keeps its count when its parent rebuilds" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Holder())
     let counter = find(root, "Counter")[0]
     count(counter).value = 5
@@ -143,7 +144,7 @@ test "a counter keeps its count when its parent rebuilds" {
 }
 
 test "a new view from the parent keeps the state and takes the new inputs" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(TestBox { Counter("a") })
     let counter = root.children[0]
     let first = count(counter)
@@ -160,7 +161,7 @@ test "a new view from the parent keeps the state and takes the new inputs" {
 }
 
 test "a key change resets the state" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(TestBox { Counter("a").id(1) })
     count(root.children[0]).value = 7
     r.rebuildDirty()
@@ -171,7 +172,7 @@ test "a key change resets the state" {
 }
 
 test "a write rebuilds only the views that read the state" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Counters())
     let left = root.children[0].children[0]
     let right = root.children[0].children[1]
@@ -192,7 +193,7 @@ test "a write rebuilds only the views that read the state" {
 }
 
 test "writes before a frame rebuild each reader once" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Holder())
     let counter = find(root, "Counter")[0]
     count(counter).value = 1
@@ -209,7 +210,7 @@ test "writes before a frame rebuild each reader once" {
 }
 
 test "an equal write rebuilds the readers with no structural change" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Counters())
     let left = root.children[0].children[0]
     take(r)
@@ -221,7 +222,7 @@ test "an equal write rebuilds the readers with no structural change" {
 }
 
 test "a change inside the value rebuilds only through update" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Items())
     guard let list = root.view as? Items else {
         expect(false, "root is Items")
@@ -237,7 +238,7 @@ test "a change inside the value rebuilds only through update" {
 }
 
 test "a binding to state reads and writes the state" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Settings())
     let sw = find(root, "Switch")[0]
     expect(labels(root) == ["on"])
@@ -257,7 +258,7 @@ test "a binding to state reads and writes the state" {
 }
 
 test "a field binding replaces the value with the field changed" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(TaskRow())
     guard let row = root.view as? TaskRow else {
         expect(false, "root is a TaskRow")
@@ -283,7 +284,7 @@ test "a constant binding ignores writes" {
     let b = constant(3)
     b.value = 4
     expect(b.value == 3)
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Switch(isOn: constant(true)))
     if let s = root.view as? Switch {
         s.isOn.value = false
@@ -294,7 +295,7 @@ test "a constant binding ignores writes" {
 }
 
 test "reads in a child don't make the parent a reader" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Settings())
     if let settings = root.view as? Settings {
         settings.wifi.value = false
@@ -304,7 +305,7 @@ test "reads in a child don't make the parent a reader" {
 }
 
 test "a view that stops reading a state is no longer rebuilt by it" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Probes())
     let probe = find(root, "Probe")[0]
     guard let probes = root.view as? Probes else {
@@ -320,7 +321,7 @@ test "a view that stops reading a state is no longer rebuilt by it" {
 }
 
 test "a removed view is no longer rebuilt" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Toggled())
     let counter = find(root, "Counter")[0]
     let c = count(counter)
@@ -339,7 +340,7 @@ test "a removed view is no longer rebuilt" {
 }
 
 test "a view removed in the same frame as its write is dropped" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Toggled())
     let counter = find(root, "Counter")[0]
     count(counter).value = 1
@@ -353,7 +354,7 @@ test "a view removed in the same frame as its write is dropped" {
 }
 
 test "the root view keeps its state across updates" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Counter("a"))
     count(root).value = 2
     r.rebuildDirty()
@@ -362,35 +363,35 @@ test "the root view keeps its state across updates" {
 }
 
 test "every view lists its state fields" {
-    let views: [View] = [Counter("a"), Holder(), Counters(), TestLabel("x")]
+    let views: [core.View] = [Counter("a"), Holder(), Counters(), TestLabel("x")]
     expect(views.map { it.fields().len } == [1, 1, 0, 0])
 }
 
 /// A composed view that shows a number and a shared value it reads through
 /// a binding.
-struct SharedRow: View {
+struct SharedRow: core.View {
     n: int
     shared: Binding<int>
 
-    fn body() -> View => TestLabel("{n}: {shared.value}")
+    fn body() -> core.View => TestLabel("{n}: {shared.value}")
 }
 
 /// A composed view with [rows] rows that all read one state.
-struct Rows: View {
+struct Rows: core.View {
     rows: int
     shared = State(0)
 
-    fn body() -> View => TestBox {
-        ForEach([for i in 0..rows i], id: fn(i) => i) { i in SharedRow(n: i, shared: shared) }
+    fn body() -> core.View => TestBox {
+        core.ForEach([for i in 0..rows i], id: fn(i) => i) { i in SharedRow(n: i, shared: shared) }
     }
 }
 
 /// A composed view that reads its state [reads] times in one body run.
-struct Rereader: View {
+struct Rereader: core.View {
     reads: int
     value = State(1)
 
-    fn body() -> View {
+    fn body() -> core.View {
         var total = 0
         for _ in 0..reads {
             total += value.value
@@ -400,7 +401,7 @@ struct Rereader: View {
 }
 
 test "a state read by 1,000 views records each once per frame" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let start = time.nanos()
     let root = r.mountRoot(Rows(rows: 1000))
     guard let rows = root.view as? Rows else {
@@ -418,7 +419,7 @@ test "a state read by 1,000 views records each once per frame" {
 }
 
 test "repeated reads in one body record one reader" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Rereader(reads: 1000))
     guard let view = root.view as? Rereader else {
         expect(false, "root is a Rereader")
@@ -434,11 +435,11 @@ test "repeated reads in one body record one reader" {
 
 /// A composed view that shows a [SharedRow] of its shared state while
 /// [shown] is true.
-struct Shower: View {
+struct Shower: core.View {
     shared = State(0)
     shown = State(true)
 
-    fn body() -> View => TestBox {
+    fn body() -> core.View => TestBox {
         if shown.value {
             SharedRow(n: 0, shared: shared)
         }
@@ -446,7 +447,7 @@ struct Shower: View {
 }
 
 test "removed readers are dropped as new readers are recorded" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Shower())
     let first = find(root, "SharedRow")[0]
     guard let view = root.view as? Shower else {
@@ -472,22 +473,22 @@ test "removed readers are dropped as new readers are recorded" {
 
 /// A composed view that keeps a count in a [State] field, which a parent
 /// must not fill with its own state.
-struct Taker: View {
+struct Taker: core.View {
     count: State<int>
 
-    fn body() -> View => TestLabel("{count.value}")
+    fn body() -> core.View => TestLabel("{count.value}")
 }
 
 /// A composed view whose second state field is the one a [Taker] is given.
-struct Giver: View {
+struct Giver: core.View {
     title = State("a")
     count = State(0)
 
-    fn body() -> View => TestLabel(title.value)
+    fn body() -> core.View => TestLabel(title.value)
 }
 
 /// Returns whether [element] owns [state]'s storage.
-fn owns<T>(element: Element, state: State<T>) -> bool {
+fn owns<T>(element: core.Element, state: State<T>) -> bool {
     if let owner = state.box.owner {
         return owner === element
     }
@@ -499,7 +500,7 @@ test "a state belongs to the element that mounted it" {
     guard os.isDebug else {
         return
     }
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Holder())
     let counter = find(root, "Counter")[0]
     expect(owns(counter, count(counter)))
@@ -516,7 +517,7 @@ test "a state passed as a binding stays with its owner" {
     guard os.isDebug else {
         return
     }
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Settings())
     if let settings = root.view as? Settings {
         expect(owns(root, settings.wifi))
@@ -524,14 +525,14 @@ test "a state passed as a binding stays with its owner" {
 }
 
 test "another view's state in a State field is reported by both views" {
-    let r = Reconciler()
+    let r = core.Reconciler()
     let root = r.mountRoot(Giver())
     guard let giver = root.view as? Giver else {
         expect(false, "root is a Giver")
         return
     }
     let taker = Taker(count: giver.count)
-    let user = Element(view: taker, typeId: taker.runtimeType)
+    let user = core.Element(view: taker, typeId: taker.runtimeType)
     expect(giver.count.claim(user) == "Taker holds state field 2 of Giver in a State<int> field (its state field 1); pass it to Taker as a Binding<int>, not a State<int>")
     expect(giver.count.claim(root) == nil)
     expect(owns(root, giver.count) == os.isDebug)

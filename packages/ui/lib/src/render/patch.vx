@@ -2,7 +2,7 @@
 // declared for the core. The numbers they take come from ops.vx.
 
 /// A patch buffer in C memory: one frame's records, reset after each commit.
-extern type PatchBuffer as "vxui_buffer" release "vxui_buffer_free"
+internal extern type PatchBuffer as "vxui_buffer" release "vxui_buffer_free"
 
 /// A reader over one patch buffer, which checks every record it returns.
 extern type PatchReader as "vxui_reader" release "vxui_reader_free"
@@ -38,7 +38,7 @@ extern struct PatchRecord {
 }
 
 /// The window and the settings views read, as a backend reports them.
-extern struct NativeEnvironment {
+internal extern struct NativeEnvironment {
     width: float64
     height: float64
     /// Device pixels per point.
@@ -121,9 +121,9 @@ extern fn vxui_set_int(b: PatchBuffer, id: uint32, prop: Prop, v: int)
 /// Appends a set of the float property [prop] of [id].
 extern fn vxui_set_float(b: PatchBuffer, id: uint32, prop: Prop, v: float)
 /// Appends a set of the boolean property [prop] of [id].
-extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
+internal extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool)
 /// Appends a set of the string property [prop] of [id].
-extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
+internal extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
 /// Appends a set of the colour property [prop] of [id].
 extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
@@ -180,9 +180,9 @@ extern fn vxui_ids_commit(t: IdTable)
 extern fn vxui_ids_live_count(t: IdTable) -> int
 
 /// Registers the closure that runs each frame, releasing the one it replaces.
-extern fn vxui_set_frame_handler(handler: fn(float))
+internal extern fn vxui_set_frame_handler(handler: fn(float))
 /// Asks the backend for one frame; repeated requests before it runs are dropped.
-extern fn vxui_request_frame()
+internal extern fn vxui_request_frame()
 /// Returns whether a frame was requested and hasn't run yet.
 extern fn vxui_frame_requested() -> bool
 /// Runs the requested frame; called by hosts, and by tests in place of one.
@@ -190,8 +190,8 @@ extern fn vxui_frame(time: float)
 /// Hands the records of [b] to the backend in one call and resets [b].
 extern fn vxui_commit(b: PatchBuffer)
 /// Registers the closure that mounts the root when a backend attaches.
-extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
+internal extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
 /// Registers the closure that unmounts everything before the backend is released.
-extern fn vxui_set_shutdown_handler(handler: fn())
+internal extern fn vxui_set_shutdown_handler(handler: fn())
 /// Measures [len] bytes of UTF-8 [text] through the backend.
 extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int) -> NativeTextMetrics
