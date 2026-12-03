@@ -30,6 +30,10 @@
 @property(nonatomic) BOOL composing;
 @end
 
+// Starts the Vex program and then the app, whose window gets the backend;
+// returns only when the app ends. The host project's main calls it.
+int vxui_ios_main(int argc, char *argv[]);
+
 // Returns the backend, with [root] as the view of id 0.
 const vxui_backend *vxui_ios_backend(UIView *root);
 // Returns the live view of [id], or nil when there is none; id 0 is the root.
