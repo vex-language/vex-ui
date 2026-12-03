@@ -72,7 +72,7 @@ Wrong use that the compiler can't catch is checked at run time:
 | A patch operation the backend can't apply (a framework bug) | Stops, with the operation and the element | Stops: the native tree no longer matches the element tree |
 
 - "Stops" in debug builds means a runtime error with a message that names the view by its type and the `.vx` line where it was created, followed by the stack trace the language prints, so it goes through the same path as runtime errors (below).
-- Views and states record where they were created in an internal `origin: SourceLocation = #callerLocation` field, which the app can't pass; each site is one object made when compiling, so recording it allocates nothing. The framework's primitive views, `ForEach` and `State` record it. A row of a `ForEach` is named by the `ForEach`'s line. Composed views, and views made by `Button.content`, `Image.url` and `.id(...)`, have no site of their own, so messages name them by type, key and path.
+- Views and states record where they were created in an internal `origin: SourceLocation = #callerLocation` field, which the app can't pass; each site is one object made when compiling, so recording it allocates nothing. The framework's primitive views, `ForEach` and `State` record it. `.id(...)` records its caller's line in an internal parameter, `internal at: SourceLocation = #callerLocation`, which the app can't pass either. A row of a `ForEach` is named by the `ForEach`'s line, a view keyed by `.id(...)` by that call's line, and any other view by its own. Composed views that aren't keyed, and views made by `Button.content` and `Image.url`, have no site of their own, so messages name them by type and path.
 - Messages say what to change, in the style of the compiler's. The release report of a duplicate key carries the same message:
 
   ```
@@ -117,7 +117,7 @@ What the framework does around it:
 - Enums with values for loading states; `match` in `body`.
 - Runtime errors with stack traces in debug builds, `assert` and `panic`.
 - The fatal error hook, `os.onFatalError` (V-517), which adds a hook beside the others.
-- Caller locations: `SourceLocation` and `#callerLocation` (V-821, V-824), and internal fields that aren't initializer parameters outside the package (V-825).
+- Caller locations: `SourceLocation` and `#callerLocation` (V-821, V-824), internal fields that aren't initializer parameters outside the package (V-825), and internal parameters with defaults.
 
 ## Language features missing
 

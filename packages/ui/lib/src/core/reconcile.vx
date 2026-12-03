@@ -249,11 +249,15 @@ fn duplicateKey(parent: Element, children: [Child]) -> string? {
 }
 
 /// Returns how a message names [child]: its type, with the site of the
-/// [ForEach] that gave it, or else its own, when known.
+/// [ForEach] that gave it, or else of the [View.id] call that keyed it, or
+/// else its own, when known.
 fn describeChild(child: Child) -> string {
     let name = child.view.runtimeType.name
     if let list = child.list {
         return "{name} in ForEach at {list}"
+    }
+    if let at = child.keyedAt {
+        return "{name} at {at}"
     }
     if let l = child.view as? Located, let o = l.origin {
         return "{name} at {o}"

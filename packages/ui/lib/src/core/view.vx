@@ -57,12 +57,16 @@ pub struct Identified: Primitive {
     pub content: View
     /// The key that identifies [content] among its siblings.
     pub key: AnyHashable
+    /// Where [View.id] was called.
+    internal origin: SourceLocation? = nil
 }
 
 pub extension View {
-    /// Returns this view with [value] as its key among its siblings, so a new
+    /// Returns this view with [key] as its key among its siblings, so a new
     /// value replaces its element and resets its state.
-    fn id<K: Hashable>(value: K) -> View => Identified(content: self, key: value)
+    ///
+    /// [at] is filled in with the caller's location; callers don't pass it.
+    fn id(key: AnyHashable, internal at: SourceLocation = #callerLocation) -> View => Identified(content: self, key: key, origin: at)
 }
 
 /// A view that turns a list of items into keyed children, one [row] per item,
