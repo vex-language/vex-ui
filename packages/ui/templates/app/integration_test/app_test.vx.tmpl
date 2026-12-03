@@ -1,0 +1,10 @@
+/// Whole-app tests, run on a simulator, emulator or phone by
+/// `vex test --device` once the device runner exists (U-309). `vex test`
+/// without `--device` runs only `test/`.
+import "package:{{name}}"
+import "package:ui/testing"
+
+test "the app starts with a count of zero" {
+    let tester = testing.ViewTester({{name}}.App())
+    expect(tester.find(text: "Count: 0").exists)
+}

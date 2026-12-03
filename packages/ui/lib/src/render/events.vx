@@ -21,8 +21,13 @@ extension Renderer {
     /// native view, with [text] when it carries one.
     ///
     /// An event for a native view that is gone, or of a kind its view no
-    /// longer handles, is dropped and counted in [droppedEvents].
+    /// longer handles, is dropped and counted in [droppedEvents]. A
+    /// keyboard event is taken without a handler: the environment report
+    /// that follows it carries the overlap.
     internal fn dispatch(event: NativeEvent, text: string?) {
+        if event.id == 0 && event.kind == EventKind.keyboard.rawValue {
+            return
+        }
         guard let kind = EventKind(rawValue: event.kind), let e = hosts[event.id], e.mounted else {
             droppedEvents += 1
             return
