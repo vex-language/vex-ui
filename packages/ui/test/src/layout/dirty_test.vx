@@ -1,0 +1,251 @@
+import "vex:math"
+import "vex:random"
+
+/// A description of a layout tree, built again from scratch to check what a pass over dirty nodes gives.
+struct Spec {
+    /// What the node is: 0 a leaf, 1 a column, 2 a row, 3 a stack, 4 padding, 5 a frame of fixed width, 6 a flex child, 7 a frame fixed on both axes.
+    kind: int
+    children: [Spec] = []
+    width: float = 0
+    minWidth: float = 0
+    height: float = 0
+    baseline: float? = nil
+    alignment: int = 0
+}
+
+/// Returns a random tree [depth] levels deep at most.
+fn randomSpec(rng: random.Random, depth: int) -> Spec {
+    if depth == 0 || rng.nextInt(0..4) == 0 {
+        return randomLeaf(rng)
+    }
+    let kind = rng.nextInt(1..8)
+    if kind <= 3 {
+        let n = rng.nextInt(1..6)
+        return Spec(kind: kind, children: [for _ in 0..n randomSpec(rng, depth: depth - 1)], alignment: rng.nextInt(0..3))
+    }
+    return Spec(kind: kind, children: [randomSpec(rng, depth: depth - 1)], width: float(rng.nextInt(20..120)), height: float(rng.nextInt(10..60)))
+}
+
+/// Returns a random leaf, sometimes with fractional lengths and a baseline.
+fn randomLeaf(rng: random.Random) -> Spec {
+    let width = float(rng.nextInt(4..80)) + if rng.nextBool() { 0.0 } else { 0.4 }
+    let height = float(rng.nextInt(4..40)) + if rng.nextBool() { 0.0 } else { 0.3 }
+    let baseline: float? = if rng.nextBool() { height * 0.75 } else { nil }
+    return Spec(kind: 0, width: width, minWidth: math.min(width, float(rng.nextInt(0..40))), height: height, baseline: baseline)
+}
+
+/// Returns the layout of a leaf [spec].
+fn leafLayout(spec: Spec) -> ProbeLayout =>
+    ProbeLayout(minWidth: spec.minWidth, width: spec.width, height: spec.height, baseline: spec.baseline)
+
+/// Returns the node for [spec], adding every node to [all] and every leaf to [leaves], parents first.
+fn build(spec: Spec, all: [LayoutNode], leaves: [LayoutNode]) -> LayoutNode {
+    if spec.kind == 0 {
+        let leaf = LayoutNode(layout: leafLayout(spec), hasNativeView: true)
+        all.push(leaf)
+        leaves.push(leaf)
+        return leaf
+    }
+    let horizontal = [HorizontalAlignment.leading, .center, .trailing][spec.alignment]
+    let vertical = [VerticalAlignment.top, .center, .firstBaseline][spec.alignment]
+    let layout: NodeLayout = match spec.kind {
+        1 => Column(spacing: 2, alignment: horizontal, children: [])
+        2 => Row(spacing: 3, alignment: vertical, children: [])
+        3 => Stack(alignment: .bottomTrailing, children: [])
+        4 => PaddingLayout(insets: EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4))
+        5 => FrameLayout(width: spec.width)
+        6 => FlexLayout(grow: 1)
+        _ => FrameLayout(width: spec.width, height: spec.height)
+    }
+    let node = LayoutNode(layout: layout, hasNativeView: spec.kind == 3)
+    all.push(node)
+    node.replaceChildren([for c in spec.children build(c, all: all, leaves: leaves)])
+    return node
+}
+
+/// Returns [spec] with leaf [index], counted parents first, replaced by [leaf].
+fn replaceLeaf(spec: Spec, index: int, leaf: Spec, seen: [int]) -> Spec {
+    if spec.kind == 0 {
+        let i = seen[0]
+        seen[0] = i + 1
+        return if i == index { leaf } else { spec }
+    }
+    return spec.copy(children: [for c in spec.children replaceLeaf(c, index: index, leaf: leaf, seen: seen)])
+}
+
+/// A laid-out tree and the lists of its nodes and leaves.
+struct Built {
+    engine: LayoutEngine
+    all: [LayoutNode]
+    leaves: [LayoutNode]
+}
+
+/// Returns [spec] built under a window and laid out once.
+fn laidOutSpec(spec: Spec, width: float, scale: float, direction: LayoutDirection) -> Built {
+    var all: [LayoutNode] = []
+    var leaves: [LayoutNode] = []
+    let content = build(spec, all: all, leaves: leaves)
+    let root = LayoutNode(layout: Column(alignment: .leading, children: []), children: [content])
+    let engine = LayoutEngine(root: root, size: Size(width: width, height: 2000), scale: scale, direction: direction)
+    engine.layout()
+    return Built(engine: engine, all: all, leaves: leaves)
+}
+
+/// Returns a change of [leaf]: wider or narrower only, taller or shorter only, or both.
+fn changedLeaf(rng: random.Random, leaf: Spec) -> Spec {
+    let fresh = randomLeaf(rng)
+    return match rng.nextInt(0..3) {
+        0 => leaf.copy(width: fresh.width, minWidth: math.min(fresh.width, leaf.minWidth))
+        1 => leaf.copy(height: fresh.height, baseline: if leaf.baseline == nil { nil } else { fresh.height * 0.75 })
+        _ => fresh
+    }
+}
+
+test "passes over dirty nodes lay out as a fresh tree does" {
+    let rng = random.Random(seed: 7)
+    for round in 0..200 {
+        var spec = randomSpec(rng, depth: 4)
+        let width = float(rng.nextInt(60..400))
+        let scale = [1.0, 2.0, 3.0][round % 3]
+        let direction = if round % 2 == 0 { LayoutDirection.leftToRight } else { .rightToLeft }
+        let live = laidOutSpec(spec, width: width, scale: scale, direction: direction)
+        for step in 0..8 {
+            // One to three leaves change before each pass.
+            for _ in 0..rng.nextInt(1..4) {
+                let index = rng.nextInt(0..live.leaves.len)
+                var leafSpec = Spec(kind: 0)
+                let found = live.leaves[index].layout as? ProbeLayout
+                if let p = found {
+                    leafSpec = Spec(kind: 0, width: p.width, minWidth: p.minWidth, height: p.height, baseline: p.baseline)
+                }
+                let next = changedLeaf(rng, leaf: leafSpec)
+                spec = replaceLeaf(spec, index: index, leaf: next, seen: [0])
+                live.leaves[index].update(leafLayout(next))
+            }
+            live.engine.layout()
+            let fresh = laidOutSpec(spec, width: width, scale: scale, direction: direction)
+            for k, node in live.all {
+                expect(node.windowFrame == fresh.all[k].windowFrame, "round {round}, step {step}, node {k}: {node.windowFrame} != {fresh.all[k].windowFrame}")
+                expect(node.hostFrame == fresh.all[k].hostFrame, "round {round}, step {step}, node {k} host frame")
+            }
+        }
+    }
+}
+
+/// Returns a column of [n] leaves 20 high and 40 to 89 wide, the last one 100 wide.
+fn rowsColumn(n: int, alignment: HorizontalAlignment = .leading) -> LayoutNode {
+    var rows: [LayoutNode] = []
+    for i in 0..n { rows.push(box(float(40 + i % 50), height: 20)) }
+    rows[n - 1].update(ProbeLayout(minWidth: 100, width: 100, height: 20))
+    let column = LayoutNode(layout: Column(alignment: alignment, children: []))
+    column.replaceChildren(rows)
+    return column
+}
+
+/// Returns how many times each of [nodes] has been measured.
+fn measureCounts(nodes: [LayoutNode]) -> [int] => [for n in nodes n.measureCount]
+
+/// Returns how many times each of [nodes] has placed its children.
+fn placeCounts(nodes: [LayoutNode]) -> [int] => [for n in nodes n.placeCount]
+
+test "a label that keeps its size is measured and placed alone" {
+    let column = rowsColumn(100)
+    let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]))
+    let leaf = column.children[40]
+    let columnMeasures = column.measureCount
+    let measures = measureCounts(column.children)
+    let places = placeCounts(column.children)
+    leaf.update(ProbeLayout(minWidth: 80, width: 80, height: 20))
+    expect(engine.layout().len == 0, "no frame changed")
+    expect(column.measureCount == columnMeasures)
+    expect(leaf.measureCount > measures[40])
+    for i, c in column.children {
+        if i != 40 { expect(c.measureCount == measures[i] && c.placeCount == places[i], "row {i} untouched") }
+    }
+}
+
+test "a label that changes width is measured and placed alone" {
+    let column = rowsColumn(100)
+    let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]))
+    let leaf = column.children[40]
+    let columnMeasures = column.measureCount
+    let measures = measureCounts(column.children)
+    let places = placeCounts(column.children)
+    leaf.update(ProbeLayout(minWidth: 70, width: 70, height: 20))
+    let changed = engine.layout()
+    expect(changed.len == 1 && changed[0] === leaf)
+    expect(leaf.measureCount > measures[40])
+    expect(column.measureCount == columnMeasures, "the column's answers come from the label alone")
+    for i, c in column.children {
+        if i != 40 { expect(c.measureCount == measures[i] && c.placeCount == places[i], "row {i} untouched") }
+    }
+    expect(leaf.windowFrame == Rect.make(x: 0, y: 800, width: 70, height: 20))
+}
+
+test "a label wider than its column widens it and the rows answer from their caches" {
+    let column = rowsColumn(100, alignment: .center)
+    let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]))
+    let leaf = column.children[40]
+    let measures = measureCounts(column.children)
+    leaf.update(ProbeLayout(minWidth: 120, width: 120, height: 20))
+    let changed = engine.layout()
+    expect(column.windowFrame.size.width == 120.0)
+    expect(changed.len == 100, "centred rows move with the wider column")
+    expect(column.children[0].windowFrame.origin.x == 40.0)
+    for i, c in column.children {
+        if i != 40 { expect(c.measureCount <= measures[i] + 1, "row {i} measured once at the new width at most") }
+    }
+}
+
+test "a taller label moves the rows below it" {
+    let column = rowsColumn(100)
+    let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]))
+    let leaf = column.children[40]
+    let measures = measureCounts(column.children)
+    leaf.update(ProbeLayout(minWidth: 70, width: 70, height: 30))
+    let changed = engine.layout()
+    expect(changed.len == 60, "the label and the 59 rows below it")
+    expect(column.children[39].windowFrame.origin.y == 780.0)
+    expect(column.children[41].windowFrame.origin.y == 830.0)
+    expect(column.children[99].windowFrame.origin.y == 1990.0)
+    expect(column.windowFrame.size.height == 2010.0)
+    for i, c in column.children {
+        if i != 40 { expect(c.measureCount == measures[i], "row {i} answers from its cache") }
+    }
+}
+
+test "a label in a row inside a column re-measures the row and not its siblings" {
+    let label = box(30, height: 20)
+    let sibling = box(50, height: 20)
+    let row = LayoutNode(layout: Row(spacing: 4, children: []), children: [label, sibling])
+    let column = LayoutNode(layout: Column(alignment: .leading, children: []), children: [row, box(200, height: 20)])
+    let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]))
+    let rowMeasures = row.measureCount
+    let siblingMeasures = sibling.measureCount
+    let columnMeasures = column.measureCount
+    label.update(ProbeLayout(minWidth: 40, width: 40, height: 20))
+    let changed = engine.layout()
+    expect(row.measureCount > rowMeasures)
+    expect(sibling.measureCount == siblingMeasures)
+    expect(column.measureCount == columnMeasures, "the row only got wider")
+    expect(sibling.windowFrame.origin.x == 44.0)
+    expect(changed.len == 2)
+}
+
+test "a width change keeps right-to-left frames and the pixel grid" {
+    for scale in [2.0, 3.0] {
+        let column = rowsColumn(20, alignment: .trailing)
+        let engine = laidOut(LayoutNode(layout: Column(alignment: .leading, children: []), children: [column]), scale: scale, direction: .rightToLeft)
+        let leaf = column.children[5]
+        leaf.update(ProbeLayout(minWidth: 33.4, width: 33.4, height: 20))
+        engine.layout()
+        let f = leaf.windowFrame
+        // Trailing is the left edge right to left; the column hugs the right edge of the window.
+        expect(f.origin.x == 290.0)
+        expect(f.size.width == math.floor((290.0 + 33.4) * scale + 0.5) / scale - 290.0)
+        for edge in [f.origin.x, f.origin.x + f.size.width] {
+            let pixels = edge * scale
+            expect(math.absf(pixels - math.round(pixels)) < 0.000001, "{edge} at {scale}x")
+        }
+    }
+}
