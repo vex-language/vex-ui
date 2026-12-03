@@ -1,0 +1,55 @@
+# Contributing to Vex UI
+
+## Before writing code
+
+Every public API is designed before it is built. A design is a document in `docs/design/`, opened as its own pull request and approved before any code that implements it. Each design doc ends with two sections:
+
+- **Language features used**: the Vex features the design relies on.
+- **Language features missing**: anything Vex can't express yet. Each one becomes a task in the [vex-lang backlog](https://github.com/vex-language/vex-lang/blob/main/BACKLOG.md); the framework never works around a missing feature.
+
+Small experiments that prove a design compiles and runs go on a `spike/<name>` branch, which is never merged.
+
+## Branches
+
+- `main` always works. Nothing is committed to it directly.
+- One branch per task in [BACKLOG.md](BACKLOG.md): `feature/<name>`, `fix/<name>`, `docs/<name>` or `chore/<name>`.
+- Work in a worktree per branch, so `main` stays checked out:
+
+  ```sh
+  git worktree add ../VEX-UI-worktrees/<name> -b feature/<name> main
+  ```
+
+- A branch that builds on another unmerged branch starts from it, and its pull request targets that branch.
+- The pull request lists the backlog task IDs and the checks that ran. Tasks are ticked (`[x]`) in the branch that completes them.
+- Pull requests are merged with merge commits, never squashed or rebased. After the merge, remove the worktree and delete the branch.
+
+## Commit messages
+
+- Imperative mood, capitalized, no trailing period, at most 50 characters: `Add the View interface`.
+- A body only when the reason isn't obvious: a blank line after the subject, wrapped at 72 characters, saying why rather than what.
+- One logical change per commit. No prefixes, emoji, trailers or footers.
+
+## Checks
+
+Run them before every pull request:
+
+```sh
+tools/check.sh --sanitize
+```
+
+It formats-checks every `.vx` file, runs the tests of each module folder, and builds and runs the C runtime's tests under the address and undefined behaviour sanitizers. The compiler comes from the vex-lang commit in `VEX_COMMIT`; `tools/vex.sh` builds it the first time.
+
+CI is off during the beta. The [CI workflow](.github/workflows/ci.yml) is started by hand for one full run after the last pull request of a batch, so the local checks are what keep `main` working.
+
+## Code style
+
+- Vex code is formatted with `vex fmt`.
+- Doc comments are full sentences above declarations: `///` in Vex, `//` in C, Objective-C and Kotlin.
+- Functions start with a third-person verb (`/// Returns the laid-out size of [view].`); types and fields with a noun phrase (`/// A node in the view tree.`).
+- Identifiers are referenced in square brackets: `[View]`, `[State.value]`.
+- The first sentence is a short summary; more lines only when they say something the code doesn't. No placeholder or TODO comments.
+- APIs are explained on their own terms, without naming other frameworks.
+
+## Changing the compiler version
+
+`VEX_COMMIT` moves when the framework needs a newer vex-lang commit, in its own pull request, with `tools/check.sh --sanitize` passing on the new compiler.
