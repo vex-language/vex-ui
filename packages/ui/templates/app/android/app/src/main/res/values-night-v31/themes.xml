@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The launch splash shows the mark alone on the window's background. -->
-    <style name="Theme.App" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/app_background</item>
-        <item name="android:windowSplashScreenBackground">@color/app_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
-    </style>
-</resources>

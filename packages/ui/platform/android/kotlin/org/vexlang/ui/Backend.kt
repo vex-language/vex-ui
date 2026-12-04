@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.ColorSpace
-import android.util.TypedValue
+import android.os.Build
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
@@ -19,10 +19,11 @@ internal object Backend {
     private var views = arrayOfNulls<View>(64)
     private var ids = IntArray(64)
     private var kinds = IntArray(64)
-    // The semantic colour of each view's text and background, or 0 when it
-    // is fixed, applied again when light and dark switch.
+    // The semantic colour of each view's text, background and tint, or 0
+    // when it is fixed, applied again when light and dark switch.
     private var textColors = IntArray(64)
     private var backgroundColors = IntArray(64)
+    private var tintColors = IntArray(64)
     // The event kinds switched on for each view, one bit each.
     private var events = IntArray(64)
     private val interned = HashMap<Int, String>()
@@ -47,7 +48,7 @@ internal object Backend {
     }
 
     private fun themed(base: Context): Context =
-        android.view.ContextThemeWrapper(base, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar)
+        android.view.ContextThemeWrapper(base, android.R.style.Theme_DeviceDefault_DayNight)
 
     fun requestFrame() {
         if (framePosted || root == null) return
@@ -114,6 +115,7 @@ internal object Backend {
         kinds = kinds.copyOf(n)
         textColors = textColors.copyOf(n)
         backgroundColors = backgroundColors.copyOf(n)
+        tintColors = tintColors.copyOf(n)
         events = events.copyOf(n)
     }
 
@@ -157,10 +159,7 @@ internal object Backend {
                 labelDefaults(it)
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
-            Kind.BUTTON -> VexButton(c).also {
-                buttonDefaults(it)
-                setTextColor(it, semantic(SemanticColor.LABEL))
-            }
+            Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
             Kind.IMAGE -> VexImage(c).also {
                 it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 it.isClickable = false
@@ -193,8 +192,9 @@ internal object Backend {
         views[i] = v
         ids[i] = id
         kinds[i] = k
-        textColors[i] = if (k == Kind.LABEL || k == Kind.BUTTON) SemanticColor.LABEL else 0
+        textColors[i] = if (k == Kind.LABEL) SemanticColor.LABEL else 0
         backgroundColors[i] = 0
+        tintColors[i] = 0
         events[i] = 0
     }
 
@@ -258,6 +258,7 @@ internal object Backend {
         when (prop) {
             Prop.BACKGROUND -> backgroundColors[i] = b.getInt(at + 32)
             Prop.COLOR -> textColors[i] = b.getInt(at + 32)
+            Prop.TINT -> tintColors[i] = b.getInt(at + 32)
         }
         if (!setProperty(v, prop, b, at) && debug) fail(b, at, "property $prop isn't on Android yet")
     }
@@ -266,18 +267,41 @@ internal object Backend {
     // false when this backend doesn't apply the property yet.
     fun setProperty(v: View, prop: Int, b: ByteBuffer, at: Int): Boolean {
         when (prop) {
-            Prop.TEXT -> (v as? TextView)?.text = string(b, at)
+            Prop.TEXT -> if (v is TextView) {
+                v.text = string(b, at)
+                if (v is VexButton) buttonLabel(v)
+            }
             Prop.BACKGROUND -> setBackground(v, color(b, at))
             Prop.HIDDEN -> v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
             Prop.COLOR -> setTextColor(v, color(b, at))
-            Prop.ENABLED -> v.isEnabled = b.getLong(at + 16) != 0L
-            Prop.ACCESSIBILITY_LABEL -> v.contentDescription = string(b, at).ifEmpty { null }
+            Prop.ENABLED -> {
+                v.isEnabled = b.getLong(at + 16) != 0L
+                if (v is VexButton) buttonBackground(v)
+            }
+            Prop.ACCESSIBILITY_LABEL -> if (v is VexButton) {
+                v.label = string(b, at).ifEmpty { null }
+                buttonLabel(v)
+            } else {
+                v.contentDescription = string(b, at).ifEmpty { null }
+            }
             Prop.ASSET -> if (v is VexImage) {
                 val res = drawableId(v.context, string(b, at))
                 if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
             }
             Prop.URL -> if (v is VexImage) v.url = string(b, at)
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
+            Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
+            Prop.ALPHA -> v.alpha = b.getDouble(at + 16).toFloat()
+            Prop.TINT, Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
+                if (v !is VexButton) return false
+                when (prop) {
+                    Prop.TINT -> v.tint = color(b, at)
+                    Prop.BUTTON_STYLE -> v.look = b.getInt(at + 16)
+                    Prop.ROLE -> v.role = b.getInt(at + 16)
+                    else -> v.radius = b.getDouble(at + 16)
+                }
+                buttonBackground(v)
+            }
             Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN -> if (v is VexFont && v is TextView) {
                 when (prop) {
                     Prop.FONT_SIZE -> v.fontSize = b.getDouble(at + 16)
@@ -316,25 +340,59 @@ internal object Backend {
     }
 
     // Returns the colour the semantic colour [s] stands for in the views'
-    // theme.
+    // theme. Surfaces and fills are the label colour laid over the
+    // background at a low opacity, and the separator the label colour at a
+    // fixed one, since the platform's themes have no such colours.
     fun semantic(s: Int): Int {
         val c = context!!
         val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val attr = when (s) {
-            SemanticColor.LABEL -> com.google.android.material.R.attr.colorOnSurface
-            SemanticColor.SECONDARY_LABEL -> com.google.android.material.R.attr.colorOnSurfaceVariant
-            SemanticColor.TERTIARY_LABEL -> com.google.android.material.R.attr.colorOutline
-            SemanticColor.BACKGROUND -> com.google.android.material.R.attr.colorSurface
-            SemanticColor.SURFACE -> com.google.android.material.R.attr.colorSurfaceContainer
-            SemanticColor.SEPARATOR -> com.google.android.material.R.attr.colorOutlineVariant
-            SemanticColor.ACCENT -> androidx.appcompat.R.attr.colorPrimary
-            SemanticColor.ERROR -> androidx.appcompat.R.attr.colorError
-            SemanticColor.SUCCESS -> return if (night) 0xFF81C784.toInt() else 0xFF2E7D32.toInt()
-            SemanticColor.WARNING -> return if (night) 0xFFFFB74D.toInt() else 0xFFE65100.toInt()
-            else -> return Color.TRANSPARENT
+        return when (s) {
+            SemanticColor.LABEL -> attr(c, android.R.attr.textColorPrimary)
+            SemanticColor.SECONDARY_LABEL -> attr(c, android.R.attr.textColorSecondary)
+            SemanticColor.TERTIARY_LABEL -> attr(c, android.R.attr.textColorTertiary)
+            SemanticColor.BACKGROUND -> attr(c, android.R.attr.colorBackground)
+            SemanticColor.GROUPED_BACKGROUND -> tone(c, 4)
+            SemanticColor.SURFACE, SemanticColor.GROUPED_SURFACE -> tone(c, if (night) 10 else 6)
+            SemanticColor.FILL -> tone(c, if (night) 18 else 12)
+            SemanticColor.SEPARATOR -> (attr(c, android.R.attr.textColorPrimary) and 0xffffff) or (0x1F shl 24)
+            SemanticColor.ACCENT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                c.getColor(if (night) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+            } else {
+                attr(c, android.R.attr.colorAccent)
+            }
+            SemanticColor.ON_ACCENT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && night) {
+                c.getColor(android.R.color.system_accent1_800)
+            } else {
+                Color.WHITE
+            }
+            SemanticColor.ERROR -> attr(c, android.R.attr.colorError)
+            SemanticColor.SUCCESS -> if (night) 0xFF81C784.toInt() else 0xFF2E7D32.toInt()
+            SemanticColor.WARNING -> if (night) 0xFFFFB74D.toInt() else 0xFFE65100.toInt()
+            else -> Color.TRANSPARENT
         }
-        val tv = TypedValue()
-        return if (c.theme.resolveAttribute(attr, tv, true)) tv.data else Color.MAGENTA
+    }
+
+    // Returns the colour of the theme attribute [a] of [c], the default
+    // colour of a state list, or magenta when the theme has none.
+    private fun attr(c: Context, a: Int): Int {
+        val t = c.obtainStyledAttributes(intArrayOf(a))
+        try {
+            return t.getColor(0, Color.MAGENTA)
+        } finally {
+            t.recycle()
+        }
+    }
+
+    // Returns the label colour laid over the background at [percent].
+    private fun tone(c: Context, percent: Int): Int {
+        val bg = attr(c, android.R.attr.colorBackground)
+        val fg = attr(c, android.R.attr.textColorPrimary)
+        fun mix(shift: Int): Int {
+            val f = (fg shr shift) and 0xff
+            val g = (bg shr shift) and 0xff
+            return (g + (f - g) * percent / 100) shl shift
+        }
+        return (0xff shl 24) or mix(16) or mix(8) or mix(0)
     }
 
     // Applies the semantic colours again for the configuration of [base],
@@ -343,7 +401,10 @@ internal object Backend {
         context = themed(base)
         for (i in ids.indices) {
             val v = views[i] ?: continue
-            if (v is VexButton) buttonBackground(v)
+            if (v is VexButton) {
+                if (tintColors[i] != 0) v.tint = semantic(tintColors[i])
+                buttonBackground(v)
+            }
             if (textColors[i] != 0) setTextColor(v, semantic(textColors[i]))
             if (backgroundColors[i] != 0) setBackground(v, semantic(backgroundColors[i]))
         }
@@ -362,6 +423,7 @@ internal object Backend {
         kinds = IntArray(64)
         textColors = IntArray(64)
         backgroundColors = IntArray(64)
+        tintColors = IntArray(64)
         events = IntArray(64)
         interned.clear()
         root = null

@@ -57,7 +57,6 @@ private val targets = linkedMapOf(
 private val hostDependencies = listOf(
     "androidx.activity:activity:1.12.4",
     "androidx.core:core:1.17.0",
-    "com.google.android.material:material:1.13.0",
 )
 
 // Builds an app's Vex code into libapp.so for each ABI, adds package:ui's
