@@ -1,17 +1,20 @@
 # Performance
 
-Status: proposed (2026-12-04). U-1074 to U-1083, and the performance rules of U-521, U-901 and U-1305.
+Status: approved (2026-12-04). U-1074 to U-1083, and the performance rules of U-521, U-901 and U-1305.
 
 The owner's priority for Vex UI is performance: every complex case must be smoother than an equivalent app in a comparable framework that draws with its own rendering engine, measured on a real phone, not claimed. This doc turns that into an engineering contract: the structural rules that make it possible, the budgets each frame and scenario must meet, the benchmark suite that measures them on device with pass gates in absolute numbers, the comparison process, and what each upcoming slice must include. The pipeline it builds on is in the [render pipeline](render-pipeline.md), [layout model](layout.md), [state model](state-core.md) and [scrolling and lists](scrolling-and-lists.md); this doc doesn't repeat them.
 
 ## 1. The contract
 
 1. **Every scenario of the suite (section 9) has absolute gates**, in frames over budget, milliseconds of main-thread time, bytes and allocations, measured on the reference phones. A slice that touches a scenario runs it before its pull request is merged, and its numbers are in the pull request.
-2. **Release gates.** P1 (tap stress), P2 (10,000 and 100,000-row fling) and P5 (50 concurrent animations) have **0 frames over budget** on the reference phones. No preview or 1.0 release ships while one fails (U-1305).
+2. **Release gates.** P1 (tap stress), P2 (10,000 and 100,000-row fling, and the thermal run P2c) and P5 (50 concurrent animations) have **0 frames over budget** on the reference phones. No preview or 1.0 release ships while one fails (U-1305).
 3. **Smoother than the comparison app, scenario by scenario.** Each scenario is also run against an equivalent app in a comparable framework, kept outside the repo (section 10). A scenario in which Vex has more frames over budget, a worse 99th-percentile frame time or a worse hitch ratio than that app is a bug: a backlog task is filed for it before the slice that ran it is ticked.
-4. **Measured, not argued.** Numbers come from the scripts in `tools/` on a phone, with the device, build, OS and conditions recorded. The simulator, the emulator and the headless backend give rough guides and deterministic counts (records, `body` runs, allocations), never frame gates.
+4. **At every refresh rate.** Gates run at 120 Hz and at 60 Hz (or the device's actual rate when it offers others), and every budget scales with the refresh interval. A phone in power-saving mode at 60 Hz must still have 0 frames over budget.
+5. **Frame time, not only the count.** Every frame gate includes the 99th-percentile frame time as well as the frames over budget, so a regression shows before it drops a frame: the app's p99 frame time (FrameTimeline's app duration on Android, the commit and render time on iOS) at most 75% of the interval, unless a scenario sets a lower bound.
+6. **Before and after.** Every pull request that claims or may change performance carries before and after numbers from the reference phone for the scenarios it touches.
+7. **Measured, not argued.** Numbers come from the scripts in `tools/` on a phone, with the device, build, OS and conditions recorded. The simulator, the emulator and the headless backend give rough guides and deterministic counts (records, `body` runs, allocations), never frame gates.
 
-**Reference phones.** Android: Samsung Galaxy S25 Ultra (SM-S938B), 120 Hz adaptive, the owner's phone. iOS: a physical iPhone, still to be chosen (Open questions); until it exists, iOS frame gates are not checked and the simulator numbers are marked as a rough guide. A mid-range Android phone (a 60 or 90 Hz phone of the Pixel 6a class) is added as a second reference when one is available, because a flagship hides costs a mid-range phone shows.
+**Reference phones.** Android: Samsung Galaxy S25 Ultra (SM-S938B), 120 Hz adaptive, the owner's phone, measured at 120 Hz and at 60 Hz. iOS: a physical iPhone from the owner, arriving with U-308 (device builds); until then iOS frame gates are not checked and the simulator is a rough guide only. A mid-range Android phone (a 60 or 90 Hz phone of the Pixel 6a class) is added as a second reference before 1.0, with the same gates, because a flagship hides costs a mid-range phone shows.
 
 **Over budget.** A frame is over budget when it is presented later than the vsync it was meant for, and the lateness is attributed to the app:
 
@@ -61,7 +64,7 @@ The main thread's budget includes the platform's own work on it (Android's measu
 | Of which Vex (flush: `body`, diff, layout, encode) | ≤ 3 ms | ≤ 4 ms | ≤ 6 ms |
 | Exception frames (a screen pushed, a sheet presented, a first frame) | one interval, once, before the platform's transition starts | | |
 
-### Per scenario (main thread per frame, at 120 Hz; 60 Hz allows double)
+### Per scenario (main thread per frame, at 120 Hz; budgets scale with the interval, so 60 Hz allows double)
 
 | Case | Vex per frame | Main thread per frame | Allocations |
 |---|---|---|---|
@@ -91,7 +94,7 @@ From the input event's timestamp to the present of the first frame that shows it
 | Android cold start, template app (`am start -W` TotalTime, first frame with content) | median ≤ 100 ms, p90 ≤ 120 ms | 85 / 100 ms |
 | Android cold start, sample app with tabs and a list (U-1304) | median ≤ 150 ms | not built |
 | Android hot start | median ≤ 25 ms | 17.5 ms |
-| Android warm start (new activity, live process) | median ≤ 60 ms | crashed; fixed in #150, to be measured |
+| Android warm start (new activity, live process) | the median measured in the phone run after #151, plus 10% | crashed; fixed in #150, to be measured |
 | iOS cold start, process start to first frame on the reference iPhone | set from the first device run plus 10% | simulator only |
 
 ### Memory
@@ -208,7 +211,7 @@ A new descriptor for a property that is animating starts from its current presen
 
 - **The frame clock (U-904)** runs (`CADisplayLink`, `Choreographer` callbacks) only while some scope reads a per-frame value: an animation's current value in `body`, a clock, a scroll offset. With no reader there is no display link and no callback.
 - **Coalesced.** Each per-frame source updates at most once per vsync; all of a frame's updates are one flush. Gesture events (drag translation, pinch scale) are coalesced by the backend to the latest value per frame, with the velocity from the platform's tracker; iOS's coalesced touches and Android's batched `MotionEvent`s already deliver once per frame on these phones.
-- **Gesture-driven animations** (a sheet following a finger, a card dragged and flung) hand the release velocity to a spring descriptor, so the part after the finger lifts is platform-run. Following the finger needs Vex per frame only when the app reads the translation in `body`; a gesture bound directly to a native property (an offset that follows the drag, with bounds and rubber-banding) is a candidate for U-901 so that common drags cost no Vex at all.
+- **Gesture-driven animations** (a sheet following a finger, a card dragged and flung) hand the release velocity to a spring descriptor, so the part after the finger lifts is platform-run. Following the finger needs Vex per frame only when the app reads the translation in `body`; a gesture bound directly to a native property (an offset that follows the drag, with bounds and rubber-banding) is designed in U-901, so that common drags cost no Vex at all.
 
 ### APIs that never call back into Vex per frame
 
@@ -260,7 +263,7 @@ Until shared values land, the off-thread path copies keys and is used only when 
 
 - Hot paths (diff, layout, encode, bind) use concrete `for` loops over lists and ranges, not generic iterator chains (`map`, `filter`, `zip`, `enumerated`), until the language's iterator specialisation lands (plan 2); allocation tests guard them.
 - No framework code blocks the main thread: file reads, decodes and hashing of large inputs go to an isolate or the platform's background threads.
-- The host's pump runs ready task continuations between frames; a burst of continuations that would run past the next frame's deadline is a language gap (Language features missing, `vex_poll` with a deadline).
+- The host's pump runs ready task continuations between frames; the hosts pump with `vex_poll_until` and the next frame's deadline once it lands, so a burst of continuations waits for the next pump instead of delaying the frame (Language features missing).
 
 ## 9. The benchmark suite
 
@@ -273,7 +276,7 @@ Until shared values land, the off-thread path copies keys and is used only when 
 
 ### Driving and measuring
 
-- **Android:** `adb shell input tap`, `input swipe x1 y1 x2 y2 ms` (a 50 ms swipe over 1,600 pixels is the fastest repeatable fling), `input text` and `input keyevent`, scripted with fixed waits; no random input. Metrics: Perfetto (`gfx`, `view`, `input`, `sched`, `freq` categories, FrameTimeline, and the Vex markers) for frames over budget, main-thread time per frame and input to present; `dumpsys gfxinfo <pkg> framestats` after `gfxinfo reset` for a quick view; `dumpsys meminfo` for PSS; `am start -W` for start-up. Each run records the device, build, OS build, battery level, charging state and thermal status (`dumpsys thermalservice`); a run with a thermal status above 0 is discarded and repeated.
+- **Android:** `adb shell input tap`, `input swipe x1 y1 x2 y2 ms` (a 50 ms swipe over 1,600 pixels is the fastest repeatable fling), `input text` and `input keyevent`, scripted with fixed waits; no random input. Metrics: Perfetto (`gfx`, `view`, `input`, `sched`, `freq` categories, FrameTimeline, and the Vex markers) for frames over budget, main-thread time per frame and input to present; `dumpsys gfxinfo <pkg> framestats` after `gfxinfo reset` for a quick view; `dumpsys meminfo` for PSS; `am start -W` for start-up. Each run records the device, build, OS build, battery level, charging state and thermal status (`dumpsys thermalservice`); a run with a thermal status above 0 is discarded and repeated, except in P2c, which measures under sustained load on purpose. Each scenario runs at 120 Hz and again at 60 Hz (the display's refresh rate forced through the developer setting or power-saving mode, restored afterwards).
 - **iOS devices:** a UI test target in the perf app's `ios/` project drives taps, swipes (`swipeUp(velocity:)`) and typing through XCTest, run with `xcodebuild test-without-building`; `xcrun xctrace record --template "Animation Hitches"` and the Vex signposts give hitches and main-thread time; XCTest's scroll metrics give the hitch ratio; launch from the host's `VEXUI_LAUNCH_REPORT` line, as `tools/ios-measure.sh` does today. Device runs need U-308.
 - **iOS simulator:** the same UI test and launch report, as a rough guide only: no gate is checked on the simulator.
 - **Runs:** 10 per scenario unless the table says otherwise, alternating with the comparison app when one is measured; gates apply to the total over all runs.
@@ -285,10 +288,11 @@ Gates are at 120 Hz on the Android reference phone unless noted; "over budget" i
 | ID | Scenario | Driven by | Metrics | Gates | Release gate |
 |---|---|---|---|---|---|
 | **P1** | Tap stress: the template counter, 100 taps on `+` at about 50 per second | `input tap` loop; XCTest tap loop | frames over budget, main-thread time per frame, Vex time per flush, taps counted, input to present | 0 frames over budget in 10 runs (about 1,700 frames); p99 main thread ≤ 4 ms; all 100 taps counted; input to present p95 ≤ 4 intervals | yes |
-| **P2** | Fling 10,000 rows (P2a) and 100,000 rows (P2b): `Pure` rows of two texts and an icon, keyed, from `Rows` | 20 flings down and 20 up (`input swipe 540 1900 540 300 50`, 400 ms apart); `swipeUp(velocity: .fast)` | frames over budget, binds per frame, bind time, Vex frames during flings, PSS before and after | 0 frames over budget; bind p99 ≤ 1 ms; ≤ 3 ms of binds in any frame; 0 Vex calls in frames that bind nothing; P2b memory per section 4 | yes |
+| **P2** | Fling 10,000 rows (P2a) and 100,000 rows (P2b): `Pure` rows of two texts and an icon, keyed, from `Rows` | 20 flings down and 20 up (`input swipe 540 1900 540 300 50`, 400 ms apart); `swipeUp(velocity: .fast)` | frames over budget, binds per frame, bind time, Vex frames during flings, PSS before and after | 0 frames over budget; p99 frame time ≤ 75% of the interval; bind p99 ≤ 1 ms; ≤ 3 ms of binds in any frame; 0 Vex calls in frames that bind nothing; P2b memory per section 4 | yes |
+| **P2c** | Thermal: P2a run after 5 minutes of sustained load (P2 and P4's flings in a loop), with the thermal status recorded rather than discarded | as P2 | as P2, with the thermal status and CPU frequencies (`freq` track) | P2's gates, under the throttling the load causes | yes |
 | **P3** | Image grid: a list with adaptive 100-point columns of 2,000 photos, bundled (1 to 12 megapixel JPEG and HEIC) and from a local server | 10 flings each way | frames over budget after the first second, decodes on the main thread, decoded bytes against drawn bytes, PSS | 0 frames over budget after the first second; 0 decodes on the main thread; no image over 2x its drawn bytes; PSS ≤ 64 MB plus the decoded cache's bound | no |
 | **P4** | Complex rows: 1,000 feed cards, each a clipped avatar image, three texts with spans, a badge, four icon buttons, a rounded shadowed card (about 25 views) | 10 flings each way | frames over budget, bind time, native views per row, offscreen passes (iOS), overdraw (Android) | 0 frames over budget; bind p99 ≤ 2 ms; ≤ 12 native views per row; 0 offscreen passes per steady frame | no |
-| **P5** | 50 concurrent animations: a grid of 50 cards animating scale, opacity and position with springs, repeating; a retarget variant every 100 ms; a busy variant blocking the main thread 50 ms every 200 ms | the scenario runs itself for 10 s | frames over budget, Vex calls per animation frame | 0 frames over budget and 0 Vex calls per frame (plain and retarget); iOS busy variant 0 dropped animation frames; Android busy variant reported, not gated | yes (plain and retarget) |
+| **P5** | 50 concurrent animations: a grid of 50 cards animating scale, opacity and position with springs, repeating; a retarget variant every 100 ms; a busy variant blocking the main thread 50 ms every 200 ms | the scenario runs itself for 10 s | frames over budget, Vex calls per animation frame | 0 frames over budget and 0 Vex calls per frame (plain and retarget); iOS busy variant 0 dropped animation frames; Android busy variant no more frames over budget than the comparison app's | yes (plain and retarget) |
 | **P6** | Navigation: push and pop a 300-view screen 30 times; push to a depth of 20, write a store every covered screen reads, pop to the root | scripted taps on the push and back buttons; `input keyevent BACK` | Vex time in the push frame, frames over budget during transitions, `body` runs of covered screens, PSS after pop to root | push frame Vex ≤ 6 ms; 0 frames over budget during transitions; 0 covered-screen `body` runs; PSS within 1 MB of the start after a major collection | no |
 | **P7** | Text-heavy screen: an article of 5,000 words in 60 paragraphs with spans and three fonts, at the default and the largest text size | open, then 10 flings each way | first-frame Vex time, measure calls, frames over budget | first frame Vex ≤ 12 ms at the default size; 0 measure calls during scroll; 0 frames over budget | no |
 | **P8** | Keyboard and a scrolling form: 30 fields in a scroll view; focus a field, type 20 characters, return to the next, drag with the keyboard up, dismiss | `input tap`, `input text`, `input keyevent ENTER`, `input swipe`; XCTest typing | frames over budget during the keyboard's animation, input to present per keystroke, the focused field's frame against the keyboard | 0 frames over budget; keystroke input to present p95 ≤ 4 intervals; the focused field is visible in the keyboard's first frame | no |
@@ -366,7 +370,7 @@ Each slice below adds its scenarios to `examples/perf` (or extends one), runs th
 
 - Trace markers first (U-1074), since every gate above reads them; then `examples/perf` (U-1075) and the Android runner (U-1076), which can run P1 and P9 today; the iOS runner (U-1077) once U-308 makes device builds possible.
 
-## 13. Decisions proposed
+## 13. Decisions
 
 1. **The contract.** Absolute gates per scenario, release gates of 0 frames over budget for P1, P2 and P5 on the reference phones, and a per-scenario comparison with an equivalent app in a comparable framework, kept outside the repo.
 2. **Over budget is measured by the system compositor's own timeline** (FrameTimeline on Android, Animation Hitches on iOS), because it sees both apps the same way.
@@ -376,18 +380,21 @@ Each slice below adds its scenarios to `examples/perf` (or extends one), runs th
 6. **A profile-build trace of Vex's stages on the platform's own tracer**, with DevTools' names.
 7. **The benchmark app and runners live in the repo**; the comparison apps don't.
 8. **A detached or backgrounded app runs no frame and no layout;** writes queue and are flushed once on attach or return (P13).
+9. **Gates hold at 120 Hz and 60 Hz, under sustained load (P2c), and on p99 frame time as well as frames over budget;** every performance pull request carries before and after numbers from the reference phone.
 
 ## 14. Public API
 
-None. The perf app, the scripts and the trace markers are internal. The animation and gesture rules of section 6 constrain U-901's API, which is approved with U-901; a gesture bound directly to a native property, if U-901 proposes it, is new public API to approve there.
+None in this doc. The perf app, the scripts and the trace markers are internal. The animation and gesture rules of section 6 constrain U-901's API, which is approved with U-901, including the gestures bound directly to native properties it designs.
 
-## 15. Open questions
+## 15. Answers to the open questions
 
-1. **The iOS reference phone.** Which iPhone, and when: frame and start-up gates on iOS can't be checked until there is one, and U-308 (device builds) is needed first.
-2. **A mid-range Android reference.** Release gates on a flagship alone can hide costs. Proposal: add a 60 or 90 Hz mid-range phone as a second reference before 1.0, with the same gates.
-3. **Android busy-thread animations.** The comparison framework's animations also tick on its own UI thread, so a long Vex frame and a long frame there both drop animation frames; should P5's busy variant be gated on Android against the comparison app instead of absolutely?
-4. **Gesture-bound native properties** (section 6): worth designing in U-901 so common drags cost no Vex per frame?
-5. **Warm-start gate.** 60 ms median is a guess until the relaunch fix is measured.
+Decided by the approver (2026-12-04):
+
+1. **The iOS reference phone** comes from the owner, with U-308; the simulator is a rough guide until then.
+2. **A mid-range Android reference** is added before 1.0, with the same gates.
+3. **P5's busy-thread variant on Android** is gated against the comparison app; plain P5 and its retarget variant stay absolute.
+4. **Gestures bound directly to native properties** are designed in U-901.
+5. **The warm-start gate** is the median measured in the phone run after #151, plus a margin of 10%.
 
 ## Language features used
 
@@ -408,8 +415,8 @@ The language owner's plans (2026-12-04), with their status:
 | 2. Zero-allocation iteration | `for`-in over lists, ranges and maps allocates nothing; generic `Iterable` through an interface may not. An audit with allocation tests is under way (`map`, `filter`, `zip`, `enumerated`); the fix specialises iterators where the type is known | 0 pipeline allocations with idiomatic loops; until it lands, framework hot paths use concrete `for`-in | In progress (audit) |
 | 3. Profiling | Frame pointers in profile builds, `--profile` mode and `os.isProfile`, a PC-to-`.vx`-line map (V-518), current-stack capture | The DevTools CPU profiler (U-1041, U-1042) and attributing frames over budget to `.vx` lines | Planned, after 1 and 2 |
 
-Gaps this doc adds, for `../VEX/BACKLOG.md`:
+Gaps this doc added, with the language owner's answers:
 
-- **Small `AnyHashable` values inline.** An `AnyHashable` of an `int` or a short string should not allocate, so a list's key snapshot is an array of values, not of boxes. Until then the list keeps typed arrays for `int` and `string` keys.
-- **`vex_poll` with a deadline.** The host pumps between frames; a pump that runs every ready continuation can run past the next frame's deadline. Needed: a form of `vex_poll` that stops starting continuations after a given time and reports that work remains, so the host pumps again after the frame.
+- **Inline `AnyHashable`** (accepted, queued after the zero-allocation audit): `int`s and strings up to 15 bytes held in the interface value, so a list's key snapshot is an array of values, not of boxes. Until then the list keeps typed arrays for `int` and `string` keys.
+- **`vex_poll_until(deadline_ns)`** (accepted, in progress): runs ready tasks until the deadline and reports that work remains, so the host pumps again after the frame. It doesn't preempt a single task's slice, so a long synchronous step in one task still belongs on an isolate.
 - **Already filed, needed here:** cooperative cancelling of `isolate.run` (V-862), so an off-thread diff or decode stops when its screen goes; value structs implementing interfaces, or escape analysis, for zero allocations per `Live` update (B3).
