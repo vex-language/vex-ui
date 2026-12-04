@@ -91,6 +91,7 @@ struct RoundButton: View {
     action: fn()
 
     fn body() -> View => Button(symbol) { action() }
+        .style(.plain)
         .font(Font(size: glyph, weight: .light))
         .foregroundColor(ink)
         .frame(width: size, height: size)

@@ -33,6 +33,20 @@ internal interface NativePrimitive {
     fn patch(leaf: Leaf, old: core.View?) -> bool
 }
 
+/// A native primitive that assistive technologies read as the texts of the
+/// views it holds, joined in order, such as a button with content.
+internal interface ReadsContent {
+    /// Whether the primitive is read as its content now.
+    get readsContent -> bool
+}
+
+/// A view that assistive technologies read as a text of its own, in place
+/// of the views it holds.
+internal interface Spoken {
+    /// What the view is read as, or "" when it is hidden from them.
+    get spokenText -> string
+}
+
 /// What a native primitive's diff arm and layout use besides its own
 /// fields; the renderer keeps one and points it at each element in turn.
 internal struct Leaf {
@@ -101,7 +115,11 @@ struct BackendMeasurer: layout.Measurer {
     fn control(kind: NativeKind, props: [Prop: PlatformValue], proposal: layout.Proposal) -> layout.Measured {
         for prop, value in props {
             match value {
-                intValue(v) => vxui_set_int(scratch, 0, prop, v)
+                intValue(v) => if vxui_prop_value_kind(prop) == .enumValue {
+                    vxui_set_enum(scratch, 0, prop, v)
+                } else {
+                    vxui_set_int(scratch, 0, prop, v)
+                }
                 floatValue(v) => vxui_set_float(scratch, 0, prop, v)
                 boolValue(v) => vxui_set_bool(scratch, 0, prop, v)
                 stringValue(v) => vxui_set_string(scratch, 0, prop, v)
@@ -162,6 +180,11 @@ internal struct Renderer {
     switchedOn: [int: [EventKind]] = [:]
     /// The style sent to each native primitive's view, by its id.
     styles: [int: Style] = [:]
+    /// The label sent to each view read as its content, by its id.
+    spoken: [int: string] = [:]
+    /// The ids of the views read as their content whose content changed in
+    /// the frame being recorded.
+    respoken: [int] = []
     /// The text style sizes the native views were last patched with.
     textSizes: layout.TextStyleSizes? = nil
     /// The number of events dropped because their view was gone or no longer
@@ -235,6 +258,7 @@ internal struct Renderer {
         hosts = [:]
         switchedOn = [:]
         styles = [:]
+        spoken = [:]
     }
 
     /// Runs a frame whose element changes [build] makes: records them, lays
@@ -334,6 +358,15 @@ internal struct Renderer {
                 move(e, p, before) => place(e, parent: p, before: before, moving: true)
                 remove(e, p) => remove(e, parent: p)
             }
+            if !spoken.isEmpty {
+                match op {
+                    create(e) => contentChanged(e)
+                    update(e, _) => contentChanged(e)
+                    insert(_, p, _) => contentChanged(p)
+                    move(_, p, _) => contentChanged(p)
+                    remove(_, p) => contentChanged(p)
+                }
+            }
             if op case update(_, _) {
                 continue
             }
@@ -343,6 +376,12 @@ internal struct Renderer {
             e.node?.replaceChildren(layoutNodes(e.children))
         }
         restructured = []
+        if !respoken.isEmpty {
+            for id in respoken {
+                respeak(id)
+            }
+            respoken = []
+        }
         if windowRestructured {
             window.replaceChildren(if let r = root { layoutNodes([r]) } else { [] })
             windowRestructured = false
@@ -360,6 +399,7 @@ internal struct Renderer {
             point(e, sent: nil)
             n.patch(leaf, nil)
             styles[id] = leaf.style
+            readsContent(e)
             paintFolded(e)
             syncEvents(e)
             let node = layout.LayoutNode(layout: n.makeLayout(leaf), hasNativeView: true)
@@ -375,6 +415,46 @@ internal struct Renderer {
             e.node = node
         } else if let l = layoutOf(e.view) {
             e.node = layout.LayoutNode(layout: l)
+        }
+    }
+
+    /// Starts keeping the label of [e]'s native view when it is read as its
+    /// content; returns whether it is.
+    fn readsContent(e: core.Element) -> bool {
+        guard let r = e.view as? ReadsContent, r.readsContent else {
+            return false
+        }
+        spoken[e.host] = ""
+        return true
+    }
+
+    /// Marks the nearest view at or above [from] read as its content, whose
+    /// content changed.
+    fn contentChanged(from: core.Element?) {
+        var at = from
+        while let a = at {
+            if a.host != 0 && spoken[a.host] != nil {
+                if !respoken.contains(a.host) {
+                    respoken.push(a.host)
+                }
+                return
+            }
+            at = a.parent
+        }
+    }
+
+    /// Sends the label of the view [id], read as its content, when its
+    /// content now reads differently.
+    fn respeak(id: int) {
+        guard let e = hosts[id], let was = spoken[id] else {
+            return
+        }
+        var parts: [string] = []
+        spokenParts(e, parts)
+        let label = parts.join(", ")
+        if label != was {
+            spoken[id] = label
+            vxui_set_string(buffer, id, .accessibilityLabel, label)
         }
     }
 
@@ -460,6 +540,20 @@ internal struct Renderer {
         e.placement = .placed
     }
 
+    /// Adds to [parts] what the views under [e] are read as, in order.
+    fn spokenParts(e: core.Element, parts: [string]) {
+        for c in e.children {
+            if let s = c.view as? Spoken {
+                let t = s.spokenText
+                if t != "" {
+                    parts.push(t)
+                }
+            } else {
+                spokenParts(c, parts)
+            }
+        }
+    }
+
     /// Destroys the top-most native views of [e] and frees every id in its
     /// subtree.
     fn remove(e: core.Element, parent: core.Element?) {
@@ -537,6 +631,9 @@ internal struct Renderer {
             point(x, sent: nil)
             n.patch(leaf, nil)
             styles[id] = leaf.style
+            if readsContent(x) {
+                respoken.push(id)
+            }
             paintFolded(x)
             syncEvents(x)
             inner = id
@@ -566,6 +663,7 @@ internal struct Renderer {
             hosts.remove(e.host)
             switchedOn.remove(e.host)
             styles.remove(e.host)
+            spoken.remove(e.host)
             e.host = 0
         }
         for c in e.children {

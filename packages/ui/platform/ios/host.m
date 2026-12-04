@@ -647,6 +647,11 @@ static bool test_tap_link(uint32_t id, int64_t index) {
     return v != nil && id != 0 && vxui_ios_tap_link(v, (NSInteger)index);
 }
 
+static bool test_change_value(uint32_t id, double value, uint8_t phase) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_change_value(v, value, phase);
+}
+
 static const char *test_opened_urls(void) {
     free(opened_text);
     opened_text = strdup([opened_urls ?: @[] componentsJoinedByString:@"\n"].UTF8String);
@@ -659,8 +664,8 @@ static const char *test_read_back(void) {
     return read_back;
 }
 
-static const vxui_test_host test_host = {test_attach,    test_tap,         test_enter_text,
-                                         test_tap_link, test_read_back, test_opened_urls};
+static const vxui_test_host test_host = {test_attach,    test_tap,          test_enter_text,   test_tap_link,
+                                         test_change_value, test_read_back, test_opened_urls};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

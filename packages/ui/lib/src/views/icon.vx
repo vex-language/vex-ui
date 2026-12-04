@@ -1,0 +1,288 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// The name of an icon on each platform: a system symbol on iOS, a drawable
+/// on Android.
+///
+/// The shared set below covers the common roles; an app adds its own with
+/// the names of a symbol and of a drawable.
+pub struct IconName: Hashable {
+    /// The name of the system symbol on iOS.
+    pub let ios: string
+    /// The name of the drawable on Android.
+    pub let android: string
+
+    /// Adds something.
+    pub static let add = IconName(ios: "plus", android: "add")
+    /// Takes something away.
+    pub static let remove = IconName(ios: "minus", android: "remove")
+    /// Closes or dismisses.
+    pub static let close = IconName(ios: "xmark", android: "close")
+    /// Confirms, or marks something done.
+    pub static let check = IconName(ios: "checkmark", android: "check")
+    /// Edits something.
+    pub static let edit = IconName(ios: "pencil", android: "edit")
+    /// Deletes something.
+    pub static let trash = IconName(ios: "trash", android: "delete")
+    /// [trash], filled.
+    pub static let trashFill = IconName(ios: "trash.fill", android: "delete_fill")
+    /// Shares something.
+    pub static let share = IconName(ios: "square.and.arrow.up", android: "share")
+    /// Copies something.
+    pub static let copy = IconName(ios: "doc.on.doc", android: "content_copy")
+    /// Searches.
+    pub static let search = IconName(ios: "magnifyingglass", android: "search")
+    /// Filters a list.
+    pub static let filter = IconName(ios: "line.3.horizontal.decrease", android: "filter_list")
+    /// Sorts a list.
+    pub static let sort = IconName(ios: "arrow.up.arrow.down", android: "sort")
+    /// Loads something again.
+    pub static let refresh = IconName(ios: "arrow.clockwise", android: "refresh")
+    /// Downloads something.
+    pub static let download = IconName(ios: "arrow.down.to.line", android: "download")
+    /// Uploads something.
+    pub static let upload = IconName(ios: "arrow.up.to.line", android: "upload")
+    /// Sends a message.
+    pub static let send = IconName(ios: "paperplane", android: "send")
+    /// [send], filled.
+    pub static let sendFill = IconName(ios: "paperplane.fill", android: "send_fill")
+    /// Pins something in place.
+    pub static let pin = IconName(ios: "pin", android: "push_pin")
+    /// [pin], filled.
+    pub static let pinFill = IconName(ios: "pin.fill", android: "push_pin_fill")
+    /// Opens more actions.
+    pub static let more = IconName(ios: "ellipsis", android: "more_horiz")
+    /// Opens more actions, its dots stacked where the platform stacks them;
+    /// iOS has no such symbol and draws [more].
+    pub static let moreVertical = IconName(ios: "ellipsis", android: "more_vert")
+    /// Goes back.
+    pub static let back = IconName(ios: "arrow.backward", android: "arrow_back")
+    /// Goes forward.
+    pub static let forward = IconName(ios: "arrow.forward", android: "arrow_forward")
+    /// Points up, as on a section that folds.
+    pub static let chevronUp = IconName(ios: "chevron.up", android: "expand_less")
+    /// Points down, as on a section that unfolds.
+    pub static let chevronDown = IconName(ios: "chevron.down", android: "expand_more")
+    /// Points to the leading edge.
+    pub static let chevronLeading = IconName(ios: "chevron.backward", android: "chevron_left")
+    /// Points to the trailing edge, as on a row that opens a screen.
+    pub static let chevronTrailing = IconName(ios: "chevron.forward", android: "chevron_right")
+    /// The home screen.
+    pub static let home = IconName(ios: "house", android: "home")
+    /// [home], filled.
+    pub static let homeFill = IconName(ios: "house.fill", android: "home_fill")
+    /// Opens a menu or a drawer.
+    pub static let menu = IconName(ios: "line.3.horizontal", android: "menu")
+    /// Opens something outside the app.
+    pub static let external = IconName(ios: "arrow.up.right.square", android: "open_in_new")
+    /// Notifications.
+    pub static let bell = IconName(ios: "bell", android: "notifications")
+    /// [bell], filled.
+    pub static let bellFill = IconName(ios: "bell.fill", android: "notifications_fill")
+    /// A date or a calendar.
+    pub static let calendar = IconName(ios: "calendar", android: "calendar_today")
+    /// A time.
+    pub static let clock = IconName(ios: "clock", android: "schedule")
+    /// [clock], filled.
+    pub static let clockFill = IconName(ios: "clock.fill", android: "schedule_fill")
+    /// Takes a photo.
+    pub static let camera = IconName(ios: "camera", android: "photo_camera")
+    /// [camera], filled.
+    pub static let cameraFill = IconName(ios: "camera.fill", android: "photo_camera_fill")
+    /// A photo or an image.
+    pub static let photo = IconName(ios: "photo", android: "image")
+    /// [photo], filled.
+    pub static let photoFill = IconName(ios: "photo.fill", android: "image_fill")
+    /// A document.
+    pub static let document = IconName(ios: "doc", android: "description")
+    /// [document], filled.
+    pub static let documentFill = IconName(ios: "doc.fill", android: "description_fill")
+    /// A folder.
+    pub static let folder = IconName(ios: "folder", android: "folder")
+    /// [folder], filled.
+    pub static let folderFill = IconName(ios: "folder.fill", android: "folder_fill")
+    /// Email.
+    pub static let mail = IconName(ios: "envelope", android: "mail")
+    /// [mail], filled.
+    pub static let mailFill = IconName(ios: "envelope.fill", android: "mail_fill")
+    /// A message or a chat.
+    pub static let message = IconName(ios: "message", android: "chat_bubble")
+    /// [message], filled.
+    pub static let messageFill = IconName(ios: "message.fill", android: "chat_bubble_fill")
+    /// A phone call.
+    pub static let phone = IconName(ios: "phone", android: "call")
+    /// [phone], filled.
+    pub static let phoneFill = IconName(ios: "phone.fill", android: "call_fill")
+    /// A place.
+    pub static let location = IconName(ios: "location", android: "location_on")
+    /// [location], filled.
+    pub static let locationFill = IconName(ios: "location.fill", android: "location_on_fill")
+    /// A link.
+    pub static let link = IconName(ios: "link", android: "link")
+    /// Something locked.
+    pub static let lock = IconName(ios: "lock", android: "lock")
+    /// [lock], filled.
+    pub static let lockFill = IconName(ios: "lock.fill", android: "lock_fill")
+    /// A key or a password.
+    pub static let key = IconName(ios: "key", android: "key")
+    /// [key], filled.
+    pub static let keyFill = IconName(ios: "key.fill", android: "key_fill")
+    /// A shopping cart.
+    pub static let cart = IconName(ios: "cart", android: "shopping_cart")
+    /// [cart], filled.
+    pub static let cartFill = IconName(ios: "cart.fill", android: "shopping_cart_fill")
+    /// A tag or a price.
+    pub static let tag = IconName(ios: "tag", android: "sell")
+    /// [tag], filled.
+    pub static let tagFill = IconName(ios: "tag.fill", android: "sell_fill")
+    /// A bookmark.
+    pub static let bookmark = IconName(ios: "bookmark", android: "bookmark")
+    /// [bookmark], filled.
+    pub static let bookmarkFill = IconName(ios: "bookmark.fill", android: "bookmark_fill")
+    /// A flag, for something marked.
+    pub static let flag = IconName(ios: "flag", android: "flag")
+    /// [flag], filled.
+    pub static let flagFill = IconName(ios: "flag.fill", android: "flag_fill")
+    /// A person or an account.
+    pub static let person = IconName(ios: "person", android: "person")
+    /// [person], filled.
+    pub static let personFill = IconName(ios: "person.fill", android: "person_fill")
+    /// A group of people.
+    pub static let people = IconName(ios: "person.2", android: "group")
+    /// [people], filled.
+    pub static let peopleFill = IconName(ios: "person.2.fill", android: "group_fill")
+    /// Something liked.
+    pub static let heart = IconName(ios: "heart", android: "favorite")
+    /// [heart], filled.
+    pub static let heartFill = IconName(ios: "heart.fill", android: "favorite_fill")
+    /// Something rated or starred.
+    pub static let star = IconName(ios: "star", android: "star")
+    /// [star], filled.
+    pub static let starFill = IconName(ios: "star.fill", android: "star_fill")
+    /// More information.
+    pub static let info = IconName(ios: "info.circle", android: "info")
+    /// [info], filled.
+    pub static let infoFill = IconName(ios: "info.circle.fill", android: "info_fill")
+    /// A warning.
+    pub static let warning = IconName(ios: "exclamationmark.triangle", android: "warning")
+    /// [warning], filled.
+    pub static let warningFill = IconName(ios: "exclamationmark.triangle.fill", android: "warning_fill")
+    /// An error.
+    pub static let error = IconName(ios: "exclamationmark.circle", android: "error")
+    /// [error], filled.
+    pub static let errorFill = IconName(ios: "exclamationmark.circle.fill", android: "error_fill")
+    /// Help.
+    pub static let help = IconName(ios: "questionmark.circle", android: "help")
+    /// [help], filled.
+    pub static let helpFill = IconName(ios: "questionmark.circle.fill", android: "help_fill")
+    /// Something done or confirmed.
+    pub static let checkCircle = IconName(ios: "checkmark.circle", android: "check_circle")
+    /// [checkCircle], filled.
+    pub static let checkCircleFill = IconName(ios: "checkmark.circle.fill", android: "check_circle_fill")
+    /// Settings.
+    pub static let settings = IconName(ios: "gearshape", android: "settings")
+    /// [settings], filled.
+    pub static let settingsFill = IconName(ios: "gearshape.fill", android: "settings_fill")
+    /// Something shown.
+    pub static let eye = IconName(ios: "eye", android: "visibility")
+    /// [eye], filled.
+    pub static let eyeFill = IconName(ios: "eye.fill", android: "visibility_fill")
+    /// Something hidden.
+    pub static let eyeOff = IconName(ios: "eye.slash", android: "visibility_off")
+    /// [eyeOff], filled.
+    pub static let eyeOffFill = IconName(ios: "eye.slash.fill", android: "visibility_off_fill")
+
+    /// The name of this icon on the platform of the attached backend; the
+    /// headless backend takes the iOS one.
+    internal get platformName -> string => if render.vxui_backend_name() == "android" { android } else { ios }
+}
+
+/// A symbol from the shared icon set, drawn at the size of the current font.
+///
+/// It is drawn in the foreground colour, and its size and weight follow the
+/// font, as in text.
+pub struct Icon: core.Primitive, core.Located, render.NativePrimitive, render.Spoken {
+    /// The icon drawn.
+    pub name: IconName
+    /// What the icon means, read by assistive technologies; nil for one
+    /// that is decoration.
+    pub label: string? = nil
+    /// Where the icon was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    get nativeKind -> render.NativeKind => .image
+
+    get spokenText -> string => label ?? ""
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        props[.symbol] = .stringValue(name.platformName)
+        render.addFont(props, leaf)
+        return IconLayout(control: layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer))
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? Icon } else { nil }
+        var resized = render.patchStyle(leaf)
+        let symbol = name.platformName
+        let before = o?.name?.platformName ?? ""
+        if before != symbol {
+            render.vxui_set_string(leaf.out, leaf.id, .symbol, symbol)
+            resized = true
+        }
+        if (o?.label ?? "") != (label ?? "") {
+            render.vxui_set_string(leaf.out, leaf.id, .accessibilityLabel, label ?? "")
+        }
+        return resized
+    }
+}
+
+/// Where an icon's baseline sits, as a fraction of its height down from its
+/// top: about where text of the icon's font has its baseline in a line as
+/// tall, so an icon lines up with the text beside it.
+const iconBaseline = 0.8
+
+/// The layout of an icon: the platform's measure, with its baseline
+/// [iconBaseline] of the way down.
+struct IconLayout: layout.NodeLayout {
+    control: layout.ControlLayout
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        let m = control.measure(proposal, children)
+        let baseline = m.size.height * iconBaseline
+        return layout.Measured(size: m.size, firstBaseline: baseline, lastBaseline: baseline)
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+}
+
+/// A title with an icon before it, read by assistive technologies as one
+/// element, its title.
+pub struct Label: core.Primitive, core.Parent, render.NativePrimitive, render.Spoken {
+    /// The text shown.
+    pub title: string
+    /// The icon shown before [title].
+    pub icon: IconName
+
+    fn childViews() -> [core.View] => [
+        layout.Row(spacing: 6, alignment: .firstBaseline) {
+            Icon(icon)
+            Text(title)
+        }
+    ]
+
+    get nativeKind -> render.NativeKind => .container
+
+    get spokenText -> string => title
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.Stack(children: [])
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let before = if let old { (old as? Label)?.title ?? "" } else { "" }
+        if before != title {
+            render.vxui_set_string(leaf.out, leaf.id, .accessibilityLabel, title)
+        }
+        return false
+    }
+}

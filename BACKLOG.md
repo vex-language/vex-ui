@@ -163,11 +163,19 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 ### Controls
 - [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-508** Toggle and checkbox ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-509** Slider and stepper ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
 - [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
 - [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
 
 ### Input
@@ -192,6 +200,8 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-526** Images from assets and bytes, with scales per screen density, content modes and template rendering ([design](docs/design/images.md)) (M)
 - [ ] **U-527** Images from URLs: async loading, bounded memory and disk caches, placeholders, downsampling; https on Android once `vex:net` has TLS there ([design](docs/design/images.md)) (L)
 - [ ] **U-528** Icons: one shared icon name set mapped to the system symbols on iOS and to drawables generated for the names used on Android, and `Label` ([design](docs/design/images.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android: the drawables the Gradle plugin generates for the icon names an app uses (waits on U-402)
 - [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
 ### Privacy

@@ -1,10 +1,10 @@
 === the tree matches its stored snapshot
 window 390x844 scale 1 ltr safe 47,0,34,0
   label (Text) "Hello" 175,397 40x20
-  button (Button) #wave "Wave" on=tap 167,425 56x36
+  button (Button) #wave "Wave" traits=button on=tap 167,425 56x36
 
 === the tree matches its stored snapshot: after a tap
 window 390x844 scale 1 ltr safe 47,0,34,0
   label (Text) "Hello" 175,397 40x20
-  button (Button) #wave "Wave" on=tap 167,425 56x36
+  button (Button) #wave "Wave" traits=button on=tap 167,425 56x36
 

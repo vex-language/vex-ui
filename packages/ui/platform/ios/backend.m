@@ -65,7 +65,117 @@
 
 static void clip(UIView *v);
 
+static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIFont *font);
+
 @implementation VXUIButton
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _fontSize = 16;
+        _title = @"";
+        _icon = @"";
+        _titleFont = [UIFont systemFontOfSize:16];
+        _radius = NAN;
+        [self restyle];
+    }
+    return self;
+}
+
+- (void)restyle {
+    UIColor *accent = self.actionRole == VXUI_CASE_role_destructive ? [UIColor systemRedColor] : nil;
+    UIButtonConfiguration *c;
+    switch (self.look) {
+    case VXUI_CASE_buttonStyle_tinted:
+        c = [UIButtonConfiguration tintedButtonConfiguration];
+        c.baseForegroundColor = self.titleColor ?: accent;
+        c.baseBackgroundColor = accent;
+        break;
+    case VXUI_CASE_buttonStyle_filled:
+        c = [UIButtonConfiguration filledButtonConfiguration];
+        c.baseForegroundColor = self.titleColor;
+        c.baseBackgroundColor = accent;
+        break;
+    case VXUI_CASE_buttonStyle_outlined: {
+        c = [UIButtonConfiguration plainButtonConfiguration];
+        c.baseForegroundColor = self.titleColor ?: accent;
+        c.cornerStyle = UIButtonConfigurationCornerStyleMedium;
+        UIBackgroundConfiguration *bg = c.background;
+        bg.strokeColor = accent ?: self.tintColor;
+        bg.strokeWidth = 1;
+        c.background = bg;
+        break;
+    }
+    case VXUI_CASE_buttonStyle_plain:
+        c = [UIButtonConfiguration plainButtonConfiguration];
+        c.baseForegroundColor = self.titleColor ?: [UIColor labelColor];
+        break;
+    default:
+        c = [UIButtonConfiguration plainButtonConfiguration];
+        c.baseForegroundColor = self.titleColor ?: accent;
+        break;
+    }
+    // A clip outline on the button is its shape; else the radius set, if
+    // any, rounds the shape of the looks that draw one.
+    bool shaped = self.look == VXUI_CASE_buttonStyle_tinted || self.look == VXUI_CASE_buttonStyle_filled ||
+                  self.look == VXUI_CASE_buttonStyle_outlined;
+    bool clipped = vxui_ios_paint(self).clipOutline != VXUI_CASE_clipOutline_none;
+    if (shaped && (clipped || !isnan(self.radius))) {
+        c.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        UIBackgroundConfiguration *bg = c.background;
+        bg.cornerRadius = clipped ? 0 : self.radius;
+        c.background = bg;
+    }
+    self.role = self.actionRole == VXUI_CASE_role_destructive ? UIButtonRoleDestructive
+                : self.actionRole == VXUI_CASE_role_cancel    ? UIButtonRoleCancel
+                                                              : UIButtonRoleNormal;
+    c.title = self.iconOnly ? nil : self.title;
+    if (self.icon.length > 0) {
+        c.image = [UIImage systemImageNamed:self.icon];
+        c.imagePadding = 6;
+        c.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithFont:self.titleFont];
+    }
+    self.configuration = button_configuration(c, self.titleFont);
+}
+
+- (void)tintColorDidChange {
+    [super tintColorDidChange];
+    if (self.look == VXUI_CASE_buttonStyle_outlined) [self restyle];
+}
+
+// Set here, not left to the system, which fills them in only while
+// assistive technologies run.
+- (BOOL)isAccessibilityElement {
+    return YES;
+}
+
+- (UIAccessibilityTraits)accessibilityTraits {
+    UIAccessibilityTraits t = UIAccessibilityTraitButton;
+    return self.enabled ? t : t | UIAccessibilityTraitNotEnabled;
+}
+
+- (NSString *)accessibilityLabel {
+    return [super accessibilityLabel] ?: (self.iconOnly ? self.title : nil);
+}
+
+// Takes the touches of the views it holds, and those within the smallest
+// touch area around a smaller frame.
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
+    if (self.hidden || !self.userInteractionEnabled || self.alpha < 0.01) return nil;
+    return vxui_ios_in_target(self, p) ? self : nil;
+}
+
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    return vxui_ios_in_target(self, p);
+}
+
+- (CGSize)sizeThatFits:(CGSize)size {
+    CGSize s = [super sizeThatFits:size];
+    // A button showing only its icon keeps the platform's smallest tap
+    // target.
+    if (self.iconOnly) s = CGSizeMake(MAX(s.width, 44), MAX(s.height, 44));
+    return s;
+}
+
 // The button's configuration sets the layer's corners when it lays out, so
 // the clip set on it is applied again after.
 - (void)layoutSubviews {
@@ -134,7 +244,23 @@ static void clip(UIView *v);
 }
 @end
 
+// Returns the symbol weight nearest the font weight [w], 100 to 900.
+static UIImageSymbolWeight symbol_weight(int64_t w) {
+    int64_t n = (w + 50) / 100;
+    return (UIImageSymbolWeight)(n < 1 ? 1 : n > 9 ? 9 : n);
+}
+
 @implementation VXUIImageView
+- (void)refreshSymbol {
+    if (self.symbol.length == 0) return;
+    double size;
+    int64_t weight, design;
+    vxui_ios_text_style(self, &size, &weight, &design);
+    UIImageSymbolConfiguration *c = [UIImageSymbolConfiguration configurationWithPointSize:size
+                                                                                     weight:symbol_weight(weight)];
+    self.image = [UIImage systemImageNamed:self.symbol withConfiguration:c];
+    self.tintColor = self.symbolColor ?: [UIColor labelColor];
+}
 @end
 
 @implementation VXUITextField
@@ -202,6 +328,11 @@ uint64_t vxui_ios_props_set(uint32_t id) {
     return s != NULL ? s->props : 0;
 }
 
+void vxui_ios_mark_set(uint32_t id, uint16_t prop) {
+    slot *s = slot_of(id);
+    if (s != NULL && prop < 64) s->props |= 1ull << prop;
+}
+
 uint32_t vxui_ios_events_on(uint32_t id) {
     slot *s = slot_of(id);
     return s != NULL ? s->events : 0;
@@ -225,7 +356,19 @@ static UIView *live(const vxui_decoded *r, uint32_t id) {
 
 static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
-    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll;
+    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_button;
+}
+
+bool vxui_ios_in_target(UIView *v, CGPoint p) {
+    CGRect b = v.bounds;
+    CGFloat dx = MAX(0, (VXUI_IOS_MIN_TARGET - b.size.width) / 2);
+    CGFloat dy = MAX(0, (VXUI_IOS_MIN_TARGET - b.size.height) / 2);
+    return CGRectContainsPoint(CGRectInset(b, -dx, -dy), p);
+}
+
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p) {
+    if (v.hidden || !v.userInteractionEnabled || v.alpha < 0.01 || control.hidden) return nil;
+    return vxui_ios_in_target(control, [v convertPoint:p toView:control]) ? control : nil;
 }
 
 // The font a label, button or text field shows, as its properties set it.
@@ -384,14 +527,8 @@ UIView *vxui_ios_make(uint16_t kind) {
         [l refresh];
         return l;
     }
-    case VXUI_KIND_button: {
-        UIButtonConfiguration *c = [UIButtonConfiguration plainButtonConfiguration];
-        c.title = @"";
-        c.baseForegroundColor = [UIColor labelColor];
-        VXUIButton *b = [VXUIButton buttonWithConfiguration:button_configuration(c, [UIFont systemFontOfSize:16]) primaryAction:nil];
-        b.fontSize = 16;
-        return b;
-    }
+    case VXUI_KIND_button:
+        return [VXUIButton buttonWithConfiguration:[UIButtonConfiguration plainButtonConfiguration] primaryAction:nil];
     case VXUI_KIND_image: {
         VXUIImageView *v = [VXUIImageView new];
         v.contentMode = UIViewContentModeScaleAspectFit;
@@ -415,6 +552,16 @@ UIView *vxui_ios_make(uint16_t kind) {
         return [VXUIDebugBadge new];
     case VXUI_KIND_shape:
         return [VXUIShapeView new];
+    case VXUI_KIND_toggle:
+        return [VXUIToggle new];
+    case VXUI_KIND_slider:
+        // Made with no frame, since a slider made with init takes a size of
+        // its own; its frames come from the core.
+        return [[VXUISlider alloc] initWithFrame:CGRectZero];
+    case VXUI_KIND_stepper:
+        return [VXUIStepper new];
+    case VXUI_KIND_progress:
+        return [VXUIProgress new];
     default:
         return nil;
     }
@@ -544,9 +691,15 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             l.plain = s;
             [l refresh];
         } else if (kind == VXUI_KIND_button) {
-            UIButtonConfiguration *c = ((UIButton *)v).configuration;
-            c.title = s;
-            ((UIButton *)v).configuration = c;
+            VXUIButton *b = (VXUIButton *)v;
+            b.title = s;
+            [b restyle];
+        } else if (kind == VXUI_KIND_toggle) {
+            ((VXUIToggle *)v).title = s;
+        } else if (kind == VXUI_KIND_stepper) {
+            ((VXUIStepper *)v).title = s;
+        } else if (kind == VXUI_KIND_progress) {
+            ((VXUIProgress *)v).title = s;
         } else {
             VXUITextField *f = (VXUITextField *)v;
             // A field edited since the core's last look keeps the user's text.
@@ -569,9 +722,17 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             l.plainColor = c;
             [l refresh];
         } else if (kind == VXUI_KIND_button) {
-            UIButtonConfiguration *conf = ((UIButton *)v).configuration;
-            conf.baseForegroundColor = c;
-            ((UIButton *)v).configuration = conf;
+            VXUIButton *b = (VXUIButton *)v;
+            b.titleColor = c;
+            [b restyle];
+        } else if (kind == VXUI_KIND_toggle) {
+            ((VXUIToggle *)v).titleColor = c;
+        } else if (kind == VXUI_KIND_stepper) {
+            ((VXUIStepper *)v).titleColor = c;
+        } else if (kind == VXUI_KIND_image) {
+            VXUIImageView *i = (VXUIImageView *)v;
+            i.symbolColor = c;
+            [i refreshSymbol];
         } else {
             ((UITextField *)v).textColor = c;
         }
@@ -583,6 +744,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
         v.accessibilityLabel = s.length > 0 ? s : nil;
+        // A container with a label is read as one element, its label.
+        if ([v isKindOfClass:[VXUIContainerView class]]) {
+            v.isAccessibilityElement = s.length > 0;
+            v.accessibilityTraits = s.length > 0 ? UIAccessibilityTraitStaticText : UIAccessibilityTraitNone;
+        }
         break;
     }
     case VXUI_PROP_placeholder:
@@ -621,7 +787,16 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         } else if (kind == VXUI_KIND_button) {
             VXUIButton *b = (VXUIButton *)v;
             b.fontSize = t.size;
-            b.configuration = button_configuration(b.configuration, font);
+            b.titleFont = font;
+            [b restyle];
+        } else if (kind == VXUI_KIND_toggle) {
+            ((VXUIToggle *)v).label.font = font;
+            [v setNeedsLayout];
+        } else if (kind == VXUI_KIND_stepper) {
+            ((VXUIStepper *)v).label.font = font;
+            [v setNeedsLayout];
+        } else if (kind == VXUI_KIND_image) {
+            [(VXUIImageView *)v refreshSymbol];
         } else {
             ((UITextField *)v).font = font;
         }
@@ -634,6 +809,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_clipOutline:
         paint_of(v).clipOutline = r->as.e;
         clip(v);
+        if ([v isKindOfClass:[VXUIButton class]]) [(VXUIButton *)v restyle];
+        break;
+    case VXUI_PROP_buttonRadius:
+        ((VXUIButton *)v).radius = r->as.f;
+        [(VXUIButton *)v restyle];
         break;
     case VXUI_PROP_borderColor:
         paint_of(v).borderColor = color_of(r);
@@ -676,6 +856,58 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         [shape redraw];
         break;
     }
+    case VXUI_PROP_buttonStyle:
+    case VXUI_PROP_role:
+    case VXUI_PROP_icon:
+    case VXUI_PROP_iconOnly: {
+        VXUIButton *b = (VXUIButton *)v;
+        if (r->arg == VXUI_PROP_buttonStyle) b.look = r->as.e;
+        else if (r->arg == VXUI_PROP_role) b.actionRole = r->as.e;
+        else if (r->arg == VXUI_PROP_icon) b.icon = string_of(r);
+        else b.iconOnly = r->as.b;
+        [b restyle];
+        break;
+    }
+    case VXUI_PROP_symbol: {
+        VXUIImageView *i = (VXUIImageView *)v;
+        i.symbol = string_of(r);
+        if (i.symbol.length > 0) {
+            [i refreshSymbol];
+        } else {
+            i.image = nil;
+        }
+        break;
+    }
+    case VXUI_PROP_isOn:
+        ((VXUIToggle *)v).on = r->as.b;
+        break;
+    case VXUI_PROP_toggleStyle:
+        ((VXUIToggle *)v).look = r->as.e;
+        break;
+    case VXUI_PROP_value:
+    case VXUI_PROP_minValue:
+    case VXUI_PROP_maxValue:
+    case VXUI_PROP_step:
+        if (kind == VXUI_KIND_slider) {
+            VXUISlider *sl = (VXUISlider *)v;
+            if (r->arg == VXUI_PROP_value) [sl show:r->as.f];
+            else if (r->arg == VXUI_PROP_minValue) sl.low = r->as.f;
+            else if (r->arg == VXUI_PROP_maxValue) sl.high = r->as.f;
+            else sl.stride = r->as.f;
+        } else {
+            VXUIStepper *st = (VXUIStepper *)v;
+            if (r->arg == VXUI_PROP_value) st.value = r->as.f;
+            else if (r->arg == VXUI_PROP_minValue) st.low = r->as.f;
+            else if (r->arg == VXUI_PROP_maxValue) st.high = r->as.f;
+            else st.stride = r->as.f;
+        }
+        break;
+    case VXUI_PROP_progress:
+        ((VXUIProgress *)v).progress = r->as.f;
+        break;
+    case VXUI_PROP_progressStyle:
+        ((VXUIProgress *)v).look = r->as.e;
+        break;
     case VXUI_PROP_lineLimit:
         ((UILabel *)v).numberOfLines = r->as.i > 0 ? (NSInteger)r->as.i : 0;
         break;

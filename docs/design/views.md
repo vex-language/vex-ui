@@ -166,7 +166,7 @@ Phase 5 gives every view the label, role, value and text scaling that "Done for 
 | `Section` header | header | its title | none |
 
 - **Text size.** Every font scales with the user's text size: text styles by the platform's curve, fixed sizes in proportion to body text unless made with `relativeTo: nil` ([text and styling](text-and-styling.md)). Controls are measured with their scaled fonts, so layout follows.
-- **Tap targets.** Controls keep their platform's minimum size: 44 points on iOS and 48 dp on Android for buttons and toggles, through measurement, so layout reserves it.
+- **Tap targets.** Buttons and controls smaller than the platform's minimum, 44 points on iOS and 48 dp on Android, take touches in an area grown to it around their frame; the frame stays as measured, so layout reserves no extra space ([controls](controls.md)).
 - **Disabled.** `.disabled()` reaches the native `enabled` flag, which both platforms announce.
 - **Right-to-left.** Leading and trailing everywhere; native controls take the view's direction, so a slider fills from the right and a checkbox sits on the right in right-to-left layouts.
 

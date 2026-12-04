@@ -66,15 +66,90 @@
 @property(nonatomic) uint32_t clipOutline;
 @end
 
-// A push button whose title font size is kept for reading back.
+// A push button that keeps what its properties set and builds its
+// configuration from them.
 @interface VXUIButton : UIButton
 @property(nonatomic) CGFloat fontSize;
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, strong) UIFont *titleFont;
+// The colour of the title, or nil for the look's own.
+@property(nonatomic, strong) UIColor *titleColor;
+// The look, as the buttonStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// What the button does, as the role property numbers it.
+@property(nonatomic) uint32_t actionRole;
+// The name of the symbol shown before the title, or "" for none.
+@property(nonatomic, copy) NSString *icon;
+@property(nonatomic) BOOL iconOnly;
+// The corner radius of the button's shape, or NAN for the platform's own.
+@property(nonatomic) double radius;
+// Builds the configuration again from the properties above.
+- (void)restyle;
 @end
 
-// An image view that keeps the asset name and address it shows.
+// An image view that keeps the asset name, address or symbol it shows.
 @interface VXUIImageView : UIImageView
 @property(nonatomic, copy) NSString *asset;
 @property(nonatomic, copy) NSString *url;
+@property(nonatomic, copy) NSString *symbol;
+// The colour of a symbol, or nil for the primary colour.
+@property(nonatomic, strong) UIColor *symbolColor;
+// Draws the symbol again in the font its properties set.
+- (void)refreshSymbol;
+@end
+
+// A switch or a checkbox with its title, one control for assistive
+// technologies.
+@interface VXUIToggle : UIControl
+@property(nonatomic, readonly) UILabel *label;
+@property(nonatomic, copy) NSString *title;
+// The colour of the title, or nil for the primary colour.
+@property(nonatomic, strong) UIColor *titleColor;
+// The look, as the toggleStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// Whether it is on; setting it sends nothing.
+@property(nonatomic, getter=isOn) BOOL on;
+// Turns it on or off as the user does, sending the change.
+- (void)flip:(BOOL)on;
+@end
+
+// A slider that keeps the exact values its properties set, which the
+// platform's slider holds in single precision.
+@interface VXUISlider : UISlider
+@property(nonatomic) double current;
+@property(nonatomic) double low;
+@property(nonatomic) double high;
+// The distance between allowed values; 0 for any value.
+@property(nonatomic) double stride;
+// Shows [v] as the value, sending nothing.
+- (void)show:(double)v;
+@end
+
+// A title and the platform's stepper, one adjustable control for assistive
+// technologies.
+@interface VXUIStepper : UIControl
+@property(nonatomic, readonly) UILabel *label;
+@property(nonatomic, readonly) UIStepper *stepper;
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, strong) UIColor *titleColor;
+@property(nonatomic) double value;
+@property(nonatomic) double low;
+@property(nonatomic) double high;
+@property(nonatomic) double stride;
+// Moves to [v] as the user does, sending the change.
+- (void)step:(double)v;
+@end
+
+// A progress indicator that builds the platform's spinner, ring or bar for
+// its look and progress.
+@interface VXUIProgress : UIView
+// How much is done, from 0 to 1, or NaN when that isn't known.
+@property(nonatomic) double progress;
+// The look, as the progressStyle property numbers it.
+@property(nonatomic) uint32_t look;
+@property(nonatomic, copy) NSString *title;
+// Builds the indicator again when its kind changed, and shows the progress.
+- (void)refresh;
 @end
 
 // A text field with the serial of the user's latest edit, the serial the
@@ -129,6 +204,24 @@ bool vxui_ios_tap_link(UIView *v, NSInteger index);
 // Sends the URLs the app asks to open to [handler] in place of the system,
 // or to the system again when [handler] is NULL.
 void vxui_ios_set_url_handler(void (*handler)(NSString *url));
+// The smallest side of the area a control takes touches in, though its
+// frame may be smaller.
+#define VXUI_IOS_MIN_TARGET 44.0
+// Returns whether [p], in [v]'s space, falls within [v]'s bounds grown
+// evenly to at least [VXUI_IOS_MIN_TARGET] on each side.
+bool vxui_ios_in_target(UIView *v, CGPoint p);
+// Returns [control], a subview of [v], when [p], in [v]'s space, falls
+// within the touch area of [control] and [v] takes touches, or nil.
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p);
+// Sends the change of the value of the control [v] to [value] in [phase],
+// or 0 for a discrete change, and marks its value as set for reading back.
+void vxui_ios_send_value(UIView *v, double value, uint8_t phase);
+// Marks the property [prop] of the live view [id] as set, as when the user
+// changed it.
+void vxui_ios_mark_set(uint32_t id, uint16_t prop);
+// Changes the value of the control [v] to [value] in [phase] as the user
+// does, as a test does; returns false when it takes no changes.
+bool vxui_ios_change_value(UIView *v, double value, uint8_t phase);
 // Replaces the text of the field [v] with [text], cursor at the end, and
 // sends its editing-changed action, as a test does; returns false when it
 // isn't a text field taking edits.

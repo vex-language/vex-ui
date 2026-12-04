@@ -71,17 +71,25 @@ internal extern enum NativeKind: uint16 {
     debugBadge = 8
     /// A view that draws an outline, filled and stroked, over its whole frame; it takes no children.
     shape = 9
+    /// A control that turns a value on and off: a switch or a checkbox, with its title.
+    toggle = 10
+    /// A control that picks a value in a range by dragging.
+    slider = 11
+    /// A control that moves a value through a range with two buttons, with its title.
+    stepper = 12
+    /// A view that shows work going on, as a spinner or a bar.
+    progress = 13
 }
 
 /// A property of a native view.
 internal extern enum Prop: uint16 {
-    /// The text a label, button or text field shows.
+    /// The text a label, button, text field, toggle or stepper shows, or the title of a progress indicator.
     text = 1
     /// The background colour.
     background = 2
     /// Whether the view is hidden; a hidden view keeps its frame.
     hidden = 3
-    /// The foreground colour of text.
+    /// The foreground colour of text, or of an icon.
     color = 4
     /// Whether a control accepts input.
     enabled = 5
@@ -97,7 +105,7 @@ internal extern enum Prop: uint16 {
     textSerial = 10
     /// The selection of a field, as UTF-8 offsets; equal ends place the cursor.
     selection = 11
-    /// The size of the font of text, in points or dp, text scale applied.
+    /// The size of the font of text or of an icon, in points or dp, text scale applied.
     fontSize = 12
     /// The radius of the corners of a view clipped to a rounded rectangle by clipOutline.
     cornerRadius = 13
@@ -145,6 +153,34 @@ internal extern enum Prop: uint16 {
     strokeColor = 34
     /// The width of a shape's stroke, in points or dp.
     strokeWidth = 35
+    /// The look of a button, of the buttonStyle cases.
+    buttonStyle = 36
+    /// What a button does, for its colour and its place in dialogs and menus.
+    role = 37
+    /// The platform's name of the symbol a button shows before its title; empty for none.
+    icon = 38
+    /// Whether a button shows only its icon, its title read by assistive technologies.
+    iconOnly = 39
+    /// The platform's name of the symbol an image shows, sized and weighted by its font; empty for none.
+    symbol = 40
+    /// Whether a toggle is on.
+    isOn = 41
+    /// The look of a toggle, of the toggleStyle cases.
+    toggleStyle = 42
+    /// The value a slider or stepper shows.
+    value = 43
+    /// The least value of a slider or stepper.
+    minValue = 44
+    /// The greatest value of a slider or stepper.
+    maxValue = 45
+    /// The distance between the values of a slider or stepper; 0 for any value.
+    step = 46
+    /// How much of the work a progress indicator shows is done, from 0 to 1; NaN when that isn't known.
+    progress = 47
+    /// The look of a progress indicator, of the progressStyle cases.
+    progressStyle = 48
+    /// clip outline on the button takes its place.
+    buttonRadius = 49
 }
 
 /// A kind of event a backend sends.
@@ -171,6 +207,8 @@ internal extern enum EventKind: uint16 {
     keyboard = 10
     /// A link span of a label was tapped; serial is the span's index.
     link = 11
+    /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper; a slider's drag has phases.
+    valueChange = 12
 }
 
 /// The phase of a continuous event.
@@ -267,6 +305,52 @@ internal extern enum OutlineCase: uint32 {
     circle = 2
     /// A rounded rectangle whose radius is half its shorter side.
     capsule = 3
+}
+
+/// The cases of the [Prop.buttonStyle] property.
+internal extern enum ButtonStyleCase: uint32 {
+    /// The platform's own look: tinted text on iOS, a filled button on Android.
+    automatic = 0
+    /// The title in the tint colour, with no shape.
+    text = 1
+    /// A shape lightly tinted, the title in the tint colour.
+    tinted = 2
+    /// A shape in the tint colour, the title in the colour on it.
+    filled = 3
+    /// An outline in the tint colour.
+    outlined = 4
+    /// The title or content in the foreground colour, with no tint and no shape.
+    plain = 5
+}
+
+/// The cases of the [Prop.role] property.
+internal extern enum RoleCase: uint32 {
+    /// An ordinary action.
+    normal = 0
+    /// An action that deletes or can't be undone, drawn in the error colour.
+    destructive = 1
+    /// An action that dismisses without changing anything.
+    cancel = 2
+}
+
+/// The cases of the [Prop.toggleStyle] property.
+internal extern enum ToggleStyleCase: uint32 {
+    /// The platform's own look, a switch.
+    automatic = 0
+    /// A sliding switch after the title, filling the width offered.
+    switch = 1
+    /// A box with a check mark before the title.
+    checkbox = 2
+}
+
+/// The cases of the [Prop.progressStyle] property.
+internal extern enum ProgressStyleCase: uint32 {
+    /// A spinner without a progress, a bar with one.
+    automatic = 0
+    /// A spinner, or a ring filling up with a progress.
+    spinner = 1
+    /// A bar filling the width offered, moving to and fro without a progress.
+    bar = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

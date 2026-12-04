@@ -43,6 +43,10 @@ internal object Kind {
     const val PLATFORM = 7
     const val DEBUG_BADGE = 8
     const val SHAPE = 9
+    const val TOGGLE = 10
+    const val SLIDER = 11
+    const val STEPPER = 12
+    const val PROGRESS = 13
 }
 
 // A property of a native view.
@@ -82,6 +86,20 @@ internal object Prop {
     const val FILL = 33
     const val STROKE_COLOR = 34
     const val STROKE_WIDTH = 35
+    const val BUTTON_STYLE = 36
+    const val ROLE = 37
+    const val ICON = 38
+    const val ICON_ONLY = 39
+    const val SYMBOL = 40
+    const val IS_ON = 41
+    const val TOGGLE_STYLE = 42
+    const val VALUE = 43
+    const val MIN_VALUE = 44
+    const val MAX_VALUE = 45
+    const val STEP = 46
+    const val PROGRESS = 47
+    const val PROGRESS_STYLE = 48
+    const val BUTTON_RADIUS = 49
 }
 
 // A kind of event a backend sends.
@@ -97,6 +115,7 @@ internal object Event {
     const val COMPOSITION = 9
     const val KEYBOARD = 10
     const val LINK = 11
+    const val VALUE_CHANGE = 12
 }
 
 // The phase of a continuous event.
@@ -161,6 +180,37 @@ internal object OutlineCase {
     const val CAPSULE = 3
 }
 
+// The cases of an enum property.
+internal object ButtonStyleCase {
+    const val AUTOMATIC = 0
+    const val TEXT = 1
+    const val TINTED = 2
+    const val FILLED = 3
+    const val OUTLINED = 4
+    const val PLAIN = 5
+}
+
+// The cases of an enum property.
+internal object RoleCase {
+    const val NORMAL = 0
+    const val DESTRUCTIVE = 1
+    const val CANCEL = 2
+}
+
+// The cases of an enum property.
+internal object ToggleStyleCase {
+    const val AUTOMATIC = 0
+    const val SWITCH = 1
+    const val CHECKBOX = 2
+}
+
+// The cases of an enum property.
+internal object ProgressStyleCase {
+    const val AUTOMATIC = 0
+    const val SPINNER = 1
+    const val BAR = 2
+}
+
 // The bit numbers of the attributes of an encoded span.
 internal object SpanBit {
     const val SIZE = 0
@@ -176,10 +226,10 @@ internal object SpanBit {
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 44, 766, 766, 44, 40, 766, 32, 16, 16, 32, 32, 44, 766, 44, 44, 44, 44, 4, 4, 4, 4, 4, 766, 766, 766, 766, 766, 766, 766, 60, 512, 512, 512, 512, 512)
+internal val propKinds = intArrayOf(0, 13356, 16126, 16126, 5180, 7208, 16126, 32, 16, 16, 32, 32, 5180, 16126, 5180, 5180, 5180, 5180, 4, 4, 4, 4, 4, 16126, 16126, 16126, 16126, 16126, 16126, 16126, 15420, 512, 512, 512, 512, 512, 8, 8, 8, 8, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
-internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0, 4)
+internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0, 4, 7168)

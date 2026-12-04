@@ -98,7 +98,7 @@ test "the nearest font wins" {
 
 test "a font sizes a button's title" {
     let h = attached(Button("Go") {}.font(Font(size: 32)))
-    expect(views(h) == ["  button (Button) \"Go\" fontSize=32 on=tap 167,401 56x56"])
+    expect(views(h) == ["  button (Button) \"Go\" fontSize=32 traits=button on=tap 167,401 56x56"])
 }
 
 test "a foreground colour sets the colour of text" {
@@ -170,7 +170,7 @@ test "a background follows its content when the host is replaced" {
     expect(views(h) == ["  label (Text) \"Go\" background=rgba(1,0,0,1) 187,419 16x20"])
     button.value = true
     h.pump()
-    expect(views(h) == ["  button (Button) \"Go\" background=rgba(1,0,0,1) on=tap 175,411 40x36"])
+    expect(views(h) == ["  button (Button) \"Go\" background=rgba(1,0,0,1) traits=button on=tap 175,411 40x36"])
 }
 
 test "a tap handler folds into a label" {
@@ -187,7 +187,7 @@ test "a tap handler on a button gets a container" {
     let h = attached(Button("Go") { taps += 1 }.onTap { outer += 1 })
     expect(views(h) == [
         "  container (Tappable) on=tap 175,411 40x36",
-        "    button (Button) \"Go\" on=tap 0,0 40x36",
+        "    button (Button) \"Go\" traits=button on=tap 0,0 40x36",
     ])
     h.tap(h.window.children[0].children[0].id)
     expect(taps == 1 && outer == 0)
@@ -270,7 +270,7 @@ test "a font's weight and design reach text and buttons" {
     })
     expect(h.printout().contains("label (Text) \"a\" fontWeight=600 "))
     expect(h.printout().contains("label (Text) \"b\" fontDesign=3 "))
-    expect(h.printout().contains("button (Button) \"Go\" fontDesign=2 fontWeight=900 on=tap"))
+    expect(h.printout().contains("button (Button) \"Go\" fontDesign=2 fontWeight=900 traits=button on=tap"))
     expect(h.printout().contains("label (Text) \"c\" 1"))
 }
 

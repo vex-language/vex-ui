@@ -277,11 +277,12 @@ pub struct Typography: Equatable {
 }
 
 /// Corner radii for small shapes (controls), medium ones (fields, cards)
-/// and large ones (sheets, grouped sections).
+/// and large ones (sheets, grouped sections); each nil one leaves those
+/// shapes the platform's own corners.
 pub struct Radii: Equatable {
-    pub small: float = 6
-    pub medium: float = 10
-    pub large: float = 16
+    pub let small: float? = nil
+    pub let medium: float? = nil
+    pub let large: float? = nil
 }
 
 /// Steps of space between and around views.
@@ -317,14 +318,14 @@ struct Card: View {
     content: View
     fn body() -> View {
         let theme = Environment.current().theme
-        return content.padding(theme.spacing.medium).background(.surface).clipShape(.roundedRectangle(theme.radius.medium))
+        return content.padding(theme.spacing.medium).background(.surface).clipShape(.roundedRectangle(theme.radius.medium ?? 12))
     }
 }
 ```
 
 - **Semantic colours go through the palette.** `Color.accent` means the theme's accent everywhere: a primitive that sends a semantic colour looks it up in the palette and sends the palette's colour when it differs from the default. So `.foregroundColor(.accent)`, a button's tint and a link all follow `Palette.accent`. A palette entry may be fixed, dynamic or another semantic colour.
 - **Fonts go through the typography.** A font with a text style takes the typography's font for that style, then its own fields on top (U-501).
-- **Radii and spacing** are read by the built-in views that have chrome or insets (filled, tinted and outlined buttons, and form sections) and by app views through `Environment.current().theme`. `.padding()` keeps its fixed default of 16; spacing from the theme is passed explicitly.
+- **Radii and spacing** are read by the built-in views that have chrome or insets (filled, tinted and outlined buttons, and form sections) and by app views through `Environment.current().theme`. A radius is optional: nil, the default, leaves the platform's own corner, and a value set, whatever it is, replaces it, so a theme can't set a radius by accident. `Radii` stays an all-`let` value struct of three optional floats, 48 bytes. `.padding()` keeps its fixed default of 16; spacing from the theme is passed explicitly.
 - **Per subtree.** `.theme(...)` nests; the nearest wins, as for any environment value. Changing one field means passing a changed copy: `.theme(theme.copy(colors: theme.colors.copy(accent: .success)))`, or `.tint(...)` for controls only (U-505).
 - **Not in the theme:** button, toggle and list styles (each view's own method), and app-specific colours, which an app keeps in its own `EnvironmentKey` as the [environment](environment.md) shows.
 
@@ -415,7 +416,7 @@ Each control is sent its tint explicitly rather than relying on UIKit's inherite
 label (Text) "3" background=... 0,0 18x16
 container (Shape) clipOutline=capsule fill=semantic(8) ...
 container (Column) alpha=0.5 background=semantic(6) clipOutline=roundedRectangle cornerRadius=12 shadowColor=rgba(0,0,0,0.2) shadowOffset=0x4 shadowRadius=12 ...
-button (Button) "Delete account" enabled=false tint=semantic(8) on=tap ...
+button (Button) "Delete account" enabled=false tint=semantic(8) traits=button on=tap ...
 ```
 
 A disabled `onTap` view prints without `on=tap`.

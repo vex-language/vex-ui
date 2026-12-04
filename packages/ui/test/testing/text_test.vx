@@ -100,7 +100,7 @@ test "a change of text size updates every text and lays them out again" {
     let lines = textLines(t)
     expect(lines[0].startsWith("  label (Text) \"a\" fontSize=44 "))
     expect(lines[1].startsWith("  label (Text) \"b\" fontSize=10 "))
-    expect(lines[2].startsWith("  button (Button) \"Go\" fontSize=32 on=tap "))
+    expect(lines[2].startsWith("  button (Button) \"Go\" fontSize=32 traits=button on=tap "))
     // The fixed text keeps its font, so nothing is sent for it.
     let sets = t.backend.lastFrame.filter { it.startsWith("set ") }
     expect(sets.len == 2, "{sets}")

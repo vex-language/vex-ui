@@ -80,7 +80,8 @@ static void test_kinds(void) {
     CHECK(l.backgroundColor == nil || CGColorGetAlpha(l.backgroundColor.CGColor) == 0);
     UIButton *b = (UIButton *)vxui_ios_view(3);
     CHECK([b isKindOfClass:[UIButton class]]);
-    CHECK([b.configuration.baseForegroundColor isEqual:[UIColor labelColor]]);
+    // With no look set, a button is tinted text.
+    CHECK(b.configuration.baseForegroundColor == nil);
     CHECK([vxui_ios_view(4) isKindOfClass:[UIImageView class]]);
     UITextField *f = (UITextField *)vxui_ios_view(5);
     CHECK([f isKindOfClass:[UITextField class]]);
@@ -88,7 +89,7 @@ static void test_kinds(void) {
     CHECK([vxui_ios_view(6) isKindOfClass:[UIScrollView class]]);
     CHECK(root.subviews.count == 6);
     for (uint32_t i = 0; i < root.subviews.count; i++) CHECK(root.subviews[i] == vxui_ios_view(i + 1));
-    CHECK([tree() isEqualToString:@"  container 0,0 0x0\n  label 0,0 0x0\n  button 0,0 0x0\n  image 0,0 0x0\n"
+    CHECK([tree() isEqualToString:@"  container 0,0 0x0\n  label 0,0 0x0\n  button traits=button 0,0 0x0\n  image 0,0 0x0\n"
                                   @"  textField 0,0 0x0\n  scroll 0,0 0x0"]);
     detach();
     CHECK(root.subviews.count == 0);
@@ -134,7 +135,7 @@ static void test_properties(void) {
     CHECK(i.image == nil && [i.asset isEqualToString:@"missing"]);
     CHECK([tree() isEqualToString:@"  label \"Buy milk\" accessibilityLabel=\"Item\" background=semantic(6) "
                                   @"color=rgba(1,0,0,1) fontSize=20 hidden=true 0,0 0x0\n"
-                                  @"  button \"Save\" color=semantic(4) enabled=false fontSize=18 0,0 0x0\n"
+                                  @"  button \"Save\" color=semantic(4) enabled=false fontSize=18 traits=button 0,0 0x0\n"
                                   @"  textField \"Ada\" placeholder=\"Name\" 0,0 0x0\n"
                                   @"  image asset=\"missing\" url=\"https://example.com/a.png\" 0,0 0x0"]);
 
@@ -175,7 +176,7 @@ static void test_font_and_corners(void) {
     // The radius is limited to half the shorter side, a circle here.
     CHECK(b.layer.cornerRadius == 28 && b.clipsToBounds);
     CHECK([tree() isEqualToString:@"  label \"0.8ms\" fontDesign=3 fontWeight=600 0,0 0x0\n"
-                                  @"  button \"+\" clipOutline=roundedRectangle cornerRadius=40 fontSize=28 fontWeight=500 0,0 56x56"]);
+                                  @"  button \"+\" clipOutline=roundedRectangle cornerRadius=40 fontSize=28 fontWeight=500 traits=button 0,0 56x56"]);
 
     // Text measured in a weight and design matches the label drawing it.
     vxui_text_request req = {16, 0, 600, 0, 0, 0, 3, 0, NULL, 0};
@@ -372,7 +373,7 @@ static void test_events_recorded(void) {
     vxui_set_event(buf, 1, VXUI_EVENT_longPress, false);
     vxui_intern(buf, 7, "zoom");
     vxui_commit(buf);
-    CHECK([tree() isEqualToString:@"  button on=tap 0,0 0x0"]);
+    CHECK([tree() isEqualToString:@"  button traits=button on=tap 0,0 0x0"]);
     CHECK([vxui_ios_interned(7) isEqualToString:@"zoom"]);
     detach();
 }
@@ -800,6 +801,335 @@ static void test_shape(void) {
     detach();
 }
 
+static void test_button_looks(void) {
+    attach();
+    uint32_t looks[] = {VXUI_CASE_buttonStyle_text, VXUI_CASE_buttonStyle_tinted, VXUI_CASE_buttonStyle_filled,
+                        VXUI_CASE_buttonStyle_outlined, VXUI_CASE_buttonStyle_plain};
+    for (uint32_t i = 0; i < 5; i++) {
+        vxui_create(buf, i + 1, VXUI_KIND_button);
+        vxui_set_enum(buf, i + 1, VXUI_PROP_buttonStyle, looks[i]);
+        vxui_set_string(buf, i + 1, VXUI_PROP_text, "Go");
+        vxui_insert(buf, i + 1, 0, 0);
+    }
+    vxui_create(buf, 6, VXUI_KIND_button);
+    vxui_set_string(buf, 6, VXUI_PROP_text, "Delete");
+    vxui_set_string(buf, 6, VXUI_PROP_icon, "trash");
+    vxui_set_enum(buf, 6, VXUI_PROP_role, VXUI_CASE_role_destructive);
+    vxui_create(buf, 7, VXUI_KIND_button);
+    vxui_set_string(buf, 7, VXUI_PROP_text, "Share");
+    vxui_set_string(buf, 7, VXUI_PROP_icon, "square.and.arrow.up");
+    vxui_set_bool(buf, 7, VXUI_PROP_iconOnly, true);
+    vxui_insert(buf, 6, 0, 0);
+    vxui_insert(buf, 7, 0, 0);
+    vxui_commit(buf);
+
+    UIButton *tinted = (UIButton *)vxui_ios_view(2), *filled = (UIButton *)vxui_ios_view(3);
+    UIButton *outlined = (UIButton *)vxui_ios_view(4), *plain = (UIButton *)vxui_ios_view(5);
+    // A tinted and a filled button draw a shape; an outlined one a stroke.
+    CHECK(tinted.configuration.background.backgroundColor != nil || tinted.configuration.baseBackgroundColor == nil);
+    CHECK(outlined.configuration.background.strokeWidth == 1 && outlined.configuration.background.strokeColor != nil);
+    CHECK([plain.configuration.baseForegroundColor isEqual:[UIColor labelColor]]);
+    CHECK(filled.configuration.baseForegroundColor == nil);
+    UIButton *destructive = (UIButton *)vxui_ios_view(6);
+    CHECK([destructive.configuration.baseForegroundColor isEqual:[UIColor systemRedColor]]);
+    CHECK(destructive.configuration.image != nil && destructive.role == UIButtonRoleDestructive);
+    UIButton *share = (UIButton *)vxui_ios_view(7);
+    // An icon-only button draws no title and is read by it.
+    CHECK(share.configuration.title == nil && [share.accessibilityLabel isEqualToString:@"Share"]);
+    CGSize s = [share sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(s.width >= 44 && s.height >= 44);
+    CHECK([tree() isEqualToString:@"  button \"Go\" buttonStyle=text traits=button 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=tinted traits=button 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=filled traits=button 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=outlined traits=button 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=plain traits=button 0,0 0x0\n"
+                                  @"  button \"Delete\" icon=\"trash\" role=destructive traits=button 0,0 0x0\n"
+                                  @"  button \"Share\" icon=\"square.and.arrow.up\" iconOnly=true traits=button 0,0 0x0"]);
+    detach();
+}
+
+static void test_controls(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_toggle);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Wi-Fi");
+    vxui_set_bool(buf, 1, VXUI_PROP_isOn, true);
+    vxui_set_color(buf, 1, VXUI_PROP_tint, (vxui_color){0, 0, 0, 1, VXUI_COLOR_success});
+    vxui_set_event(buf, 1, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 2, VXUI_KIND_toggle);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Remember me");
+    vxui_set_enum(buf, 2, VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_checkbox);
+    vxui_create(buf, 3, VXUI_KIND_slider);
+    vxui_set_float(buf, 3, VXUI_PROP_minValue, 12);
+    vxui_set_float(buf, 3, VXUI_PROP_maxValue, 32);
+    vxui_set_float(buf, 3, VXUI_PROP_step, 2);
+    vxui_set_float(buf, 3, VXUI_PROP_value, 12.1);
+    vxui_set_event(buf, 3, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 4, VXUI_KIND_stepper);
+    vxui_set_string(buf, 4, VXUI_PROP_text, "Guests: 150");
+    vxui_set_float(buf, 4, VXUI_PROP_minValue, 150);
+    vxui_set_float(buf, 4, VXUI_PROP_maxValue, 200);
+    vxui_set_float(buf, 4, VXUI_PROP_step, 5);
+    vxui_set_float(buf, 4, VXUI_PROP_value, 150);
+    vxui_set_bool(buf, 4, VXUI_PROP_enabled, false);
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 31);
+    vxui_commit(buf);
+
+    VXUIToggle *t = (VXUIToggle *)vxui_ios_view(1);
+    [t layoutIfNeeded];
+    CHECK([t isKindOfClass:[VXUIToggle class]] && t.on && [t.label.text isEqualToString:@"Wi-Fi"]);
+    CHECK(t.isAccessibilityElement && [t.accessibilityLabel isEqualToString:@"Wi-Fi"]);
+    VXUIToggle *box = (VXUIToggle *)vxui_ios_view(2);
+    CGSize checkbox = [box sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)];
+    // A checkbox hugs its title; a switch fills the width offered.
+    CHECK(checkbox.width < 300 && checkbox.height >= 24);
+    CHECK(same([t sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 300));
+    VXUISlider *sl = (VXUISlider *)vxui_ios_view(3);
+    // The exact value is kept, though the slider holds a float.
+    CHECK(sl.current == 12.1 && sl.minimumValue == 12 && sl.maximumValue == 32);
+    VXUIStepper *st = (VXUIStepper *)vxui_ios_view(4);
+    // A range above the stepper's default bounds is taken whole.
+    CHECK(st.stepper.minimumValue == 150 && st.stepper.maximumValue == 200 && st.stepper.value == 150);
+    CHECK(st.stepper.stepValue == 5 && !st.stepper.enabled);
+    CHECK([tree() isEqualToString:@"  toggle \"Wi-Fi\" isOn=true tint=semantic(9) traits=switch on=valueChange 0,0 300x31\n"
+                                  @"  toggle \"Remember me\" toggleStyle=checkbox traits=button,toggleButton 0,0 0x0\n"
+                                  @"  slider maxValue=32 minValue=12 step=2 traits=adjustable value=12.1 on=valueChange 0,0 0x0\n"
+                                  @"  stepper \"Guests: 150\" enabled=false maxValue=200 minValue=150 step=5 traits=adjustable value=150 0,0 0x0"]);
+
+    // A user's change is sent, and read back once made.
+    CHECK(vxui_ios_change_value(t, 0, 0));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_valueChange && received[0].value == 0 && !t.on);
+    CHECK(!vxui_ios_change_value(box, 1, 0));
+    CHECK(vxui_ios_change_value(sl, 0, VXUI_PHASE_began));
+    CHECK(vxui_ios_change_value(sl, 17.25, VXUI_PHASE_changed));
+    CHECK(vxui_ios_change_value(sl, 17.25, VXUI_PHASE_ended));
+    CHECK(received_count == 4 && received[1].phase == VXUI_PHASE_began && received[1].value == 12.1);
+    CHECK(received[2].phase == VXUI_PHASE_changed && received[2].value == 17.25 && received[3].phase == VXUI_PHASE_ended);
+    CHECK([tree() hasPrefix:@"  toggle \"Wi-Fi\" isOn=false "]);
+    CHECK([tree() containsString:@" value=17.25 "]);
+    // Values the core sets are sent nowhere.
+    vxui_set_bool(buf, 1, VXUI_PROP_isOn, true);
+    vxui_set_float(buf, 3, VXUI_PROP_value, 18);
+    vxui_commit(buf);
+    CHECK(received_count == 4 && t.on && sl.current == 18);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_progress_and_icons(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_progress);
+    vxui_create(buf, 2, VXUI_KIND_progress);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Uploading");
+    vxui_set_float(buf, 2, VXUI_PROP_progress, 0.4);
+    vxui_create(buf, 3, VXUI_KIND_progress);
+    vxui_set_enum(buf, 3, VXUI_PROP_progressStyle, VXUI_CASE_progressStyle_spinner);
+    vxui_set_float(buf, 3, VXUI_PROP_progress, 0.3);
+    vxui_create(buf, 4, VXUI_KIND_image);
+    vxui_set_string(buf, 4, VXUI_PROP_symbol, "bell");
+    vxui_set_float(buf, 4, VXUI_PROP_fontSize, 32);
+    vxui_set_int(buf, 4, VXUI_PROP_fontWeight, 700);
+    vxui_set_color(buf, 4, VXUI_PROP_color, (vxui_color){0, 0, 0, 1, VXUI_COLOR_error});
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    VXUIProgress *spinner = (VXUIProgress *)vxui_ios_view(1);
+    CHECK([spinner.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]]);
+    CHECK(((UIActivityIndicatorView *)spinner.subviews.firstObject).isAnimating);
+    CHECK(same([spinner sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 20));
+    VXUIProgress *bar = (VXUIProgress *)vxui_ios_view(2);
+    UIProgressView *pv = (UIProgressView *)bar.subviews.firstObject;
+    CHECK([pv isKindOfClass:[UIProgressView class]] && same(pv.progress, 0.4));
+    CHECK(same([bar sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 300));
+    CHECK([bar.accessibilityLabel isEqualToString:@"Uploading"]);
+    VXUIProgress *ring = (VXUIProgress *)vxui_ios_view(3);
+    CHECK(![ring.subviews.firstObject isKindOfClass:[UIProgressView class]] &&
+          ![ring.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]]);
+    // Losing its progress turns a bar without a look into a spinner.
+    vxui_set_float(buf, 2, VXUI_PROP_progress, NAN);
+    vxui_commit(buf);
+    CHECK([bar.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]] && bar.subviews.count == 1);
+
+    VXUIImageView *icon = (VXUIImageView *)vxui_ios_view(4);
+    CHECK(icon.image != nil && icon.image.symbolConfiguration != nil);
+    CHECK([icon.tintColor isEqual:[UIColor systemRedColor]]);
+    CHECK([tree() isEqualToString:@"  progress traits=updatesFrequently 0,0 0x0\n"
+                                  @"  progress \"Uploading\" progress=nan traits=updatesFrequently 0,0 0x0\n"
+                                  @"  progress progress=0.3 progressStyle=spinner traits=updatesFrequently 0,0 0x0\n"
+                                  @"  image color=semantic(8) fontSize=32 fontWeight=700 symbol=\"bell\" 0,0 0x0"]);
+    detach();
+}
+
+static void test_content_button(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_enum(buf, 1, VXUI_PROP_buttonStyle, VXUI_CASE_buttonStyle_tinted);
+    vxui_set_string(buf, 1, VXUI_PROP_accessibilityLabel, "Inbox, 3 new");
+    vxui_create(buf, 2, VXUI_KIND_container);
+    vxui_create(buf, 3, VXUI_KIND_image);
+    vxui_set_string(buf, 3, VXUI_PROP_symbol, "envelope");
+    vxui_create(buf, 4, VXUI_KIND_label);
+    vxui_set_string(buf, 4, VXUI_PROP_text, "Inbox");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_insert(buf, 3, 2, 0);
+    vxui_insert(buf, 4, 2, 0);
+    vxui_set_frame(buf, 1, 10, 10, 120, 40);
+    vxui_set_frame(buf, 2, 0, 0, 120, 40);
+    vxui_set_frame(buf, 3, 0, 10, 20, 20);
+    vxui_set_frame(buf, 4, 28, 10, 60, 20);
+    vxui_commit(buf);
+
+    UIButton *b = (UIButton *)vxui_ios_view(1);
+    // The button holds its content's views and takes their touches.
+    CHECK(vxui_ios_view(2).superview == b && vxui_ios_view(4).superview == vxui_ios_view(2));
+    UIView *root = vxui_ios_view(0);
+    CHECK([root hitTest:CGPointMake(20, 30) withEvent:nil] == b);
+    CHECK([root hitTest:CGPointMake(60, 30) withEvent:nil] == b);
+    CHECK([root hitTest:CGPointMake(125, 45) withEvent:nil] == b);
+    CHECK([root hitTest:CGPointMake(200, 30) withEvent:nil] != b);
+    CHECK(b.isAccessibilityElement && [b.accessibilityLabel isEqualToString:@"Inbox, 3 new"]);
+    CHECK([tree() isEqualToString:@"  button accessibilityLabel=\"Inbox, 3 new\" buttonStyle=tinted traits=button 10,10 120x40\n"
+                                  @"    container 0,0 120x40\n"
+                                  @"      image symbol=\"envelope\" 0,10 20x20\n"
+                                  @"      label \"Inbox\" 28,10 60x20"]);
+    detach();
+}
+
+static void test_touch_targets(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "x");
+    vxui_create(buf, 2, VXUI_KIND_toggle);
+    vxui_set_enum(buf, 2, VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_checkbox);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Remember me");
+    vxui_create(buf, 3, VXUI_KIND_slider);
+    vxui_create(buf, 4, VXUI_KIND_stepper);
+    vxui_create(buf, 5, VXUI_KIND_toggle);
+    for (uint32_t i = 1; i <= 5; i++) vxui_insert(buf, i, 0, 0);
+    vxui_set_frame(buf, 1, 100, 100, 20, 20);
+    vxui_set_frame(buf, 2, 100, 200, 140, 24);
+    vxui_set_frame(buf, 3, 100, 300, 200, 31);
+    vxui_set_frame(buf, 4, 100, 400, 200, 32);
+    vxui_set_frame(buf, 5, 100, 500, 200, 31);
+    vxui_commit(buf);
+    UIView *root = vxui_ios_view(0);
+    for (uint32_t i = 2; i <= 5; i++) [vxui_ios_view(i) layoutIfNeeded];
+
+    // A small button takes touches in a 44-point square around its centre,
+    // though its frame stays as laid out.
+    UIView *b = vxui_ios_view(1);
+    CHECK(same(b.frame.size.width, 20) && same(b.frame.size.height, 20));
+    CHECK([root hitTest:CGPointMake(89, 89) withEvent:nil] == b);
+    CHECK([root hitTest:CGPointMake(131, 131) withEvent:nil] == b);
+    CHECK([root hitTest:CGPointMake(87, 110) withEvent:nil] != b);
+    // A checkbox's box takes touches 10 points above it.
+    VXUIToggle *box = (VXUIToggle *)vxui_ios_view(2);
+    UIView *hit = [root hitTest:CGPointMake(112, 191) withEvent:nil];
+    CHECK([hit isKindOfClass:[UIButton class]] && hit.superview == box);
+    // A slider takes touches above and below its 31 points.
+    CHECK([root hitTest:CGPointMake(200, 297) withEvent:nil] == vxui_ios_view(3));
+    // A stepper's buttons take touches above them.
+    VXUIStepper *st = (VXUIStepper *)vxui_ios_view(4);
+    CHECK([root hitTest:CGPointMake(290, 395) withEvent:nil] == st.stepper);
+    // A switch takes touches above it.
+    hit = [root hitTest:CGPointMake(280, 497) withEvent:nil];
+    CHECK([hit isKindOfClass:[UISwitch class]]);
+    // Hidden or untouchable controls take none.
+    vxui_set_bool(buf, 1, VXUI_PROP_hidden, true);
+    vxui_commit(buf);
+    CHECK([root hitTest:CGPointMake(110, 110) withEvent:nil] != b);
+    detach();
+}
+
+static void test_accessibility(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_toggle);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Wi-Fi");
+    vxui_set_event(buf, 1, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 2, VXUI_KIND_toggle);
+    vxui_set_enum(buf, 2, VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_checkbox);
+    vxui_set_bool(buf, 2, VXUI_PROP_isOn, true);
+    vxui_create(buf, 3, VXUI_KIND_slider);
+    vxui_set_string(buf, 3, VXUI_PROP_accessibilityLabel, "Volume");
+    vxui_set_float(buf, 3, VXUI_PROP_value, 0.5);
+    vxui_set_event(buf, 3, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 4, VXUI_KIND_stepper);
+    vxui_set_string(buf, 4, VXUI_PROP_text, "Guests");
+    vxui_set_float(buf, 4, VXUI_PROP_value, 2);
+    vxui_set_event(buf, 4, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 5, VXUI_KIND_container);
+    vxui_set_string(buf, 5, VXUI_PROP_accessibilityLabel, "Due tomorrow");
+    for (uint32_t i = 1; i <= 5; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    VXUIToggle *t = (VXUIToggle *)vxui_ios_view(1);
+    CHECK(t.isAccessibilityElement && [t.accessibilityLabel isEqualToString:@"Wi-Fi"]);
+    CHECK([t.accessibilityValue isEqualToString:@"0"]);
+    CHECK([t accessibilityActivate] && t.on && received_count == 1 && received[0].value == 1);
+    CHECK([t.accessibilityValue isEqualToString:@"1"]);
+    VXUIToggle *box = (VXUIToggle *)vxui_ios_view(2);
+    CHECK((box.accessibilityTraits & UIAccessibilityTraitToggleButton) && [box.accessibilityValue isEqualToString:@"1"]);
+
+    VXUISlider *sl = (VXUISlider *)vxui_ios_view(3);
+    CHECK((sl.accessibilityTraits & UIAccessibilityTraitAdjustable) && sl.accessibilityValue.length > 0);
+    // Without a step, a slider moves by a tenth of its range.
+    [sl accessibilityIncrement];
+    CHECK(received_count == 2 && same(received[1].value, 0.6) && same(sl.current, 0.6));
+    [sl accessibilityDecrement];
+    CHECK(received_count == 3 && same(received[2].value, 0.5));
+
+    VXUIStepper *st = (VXUIStepper *)vxui_ios_view(4);
+    CHECK(st.isAccessibilityElement && (st.accessibilityTraits & UIAccessibilityTraitAdjustable));
+    CHECK([st.accessibilityLabel isEqualToString:@"Guests"] && [st.accessibilityValue isEqualToString:@"2"]);
+    [st accessibilityIncrement];
+    CHECK(received_count == 4 && received[3].value == 3 && [st.accessibilityValue isEqualToString:@"3"]);
+    [st accessibilityDecrement];
+    CHECK(received_count == 5 && received[4].value == 2);
+
+    // A container with a label is one element, hiding the views it holds.
+    UIView *group = vxui_ios_view(5);
+    CHECK(group.isAccessibilityElement && group.accessibilityTraits == UIAccessibilityTraitStaticText);
+    vxui_set_string(buf, 5, VXUI_PROP_accessibilityLabel, "");
+    vxui_commit(buf);
+    CHECK(!group.isAccessibilityElement);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_button_radius(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_enum(buf, 1, VXUI_PROP_buttonStyle, VXUI_CASE_buttonStyle_filled);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_commit(buf);
+    VXUIButton *b = (VXUIButton *)vxui_ios_view(1);
+    // With no radius set, the platform's own corner.
+    CHECK(b.configuration.cornerStyle != UIButtonConfigurationCornerStyleFixed);
+    vxui_set_float(buf, 1, VXUI_PROP_buttonRadius, 6);
+    vxui_commit(buf);
+    CHECK(b.configuration.cornerStyle == UIButtonConfigurationCornerStyleFixed);
+    CHECK(b.configuration.background.cornerRadius == 6);
+    vxui_set_float(buf, 1, VXUI_PROP_buttonRadius, 12);
+    vxui_commit(buf);
+    CHECK(b.configuration.cornerStyle == UIButtonConfigurationCornerStyleFixed);
+    CHECK(b.configuration.background.cornerRadius == 12);
+    CHECK([tree() isEqualToString:@"  button buttonRadius=12 buttonStyle=filled traits=button 0,0 0x0"]);
+    // A clip outline is the button's shape in place of the radius.
+    vxui_set_enum(buf, 1, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_capsule);
+    vxui_commit(buf);
+    CHECK(b.configuration.background.cornerRadius == 0);
+    vxui_set_enum(buf, 1, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_none);
+    vxui_set_float(buf, 1, VXUI_PROP_buttonRadius, NAN);
+    vxui_commit(buf);
+    CHECK(b.configuration.cornerStyle != UIButtonConfigurationCornerStyleFixed);
+    detach();
+}
+
 // Returns spans with a bold run over [0, 4) and a link over [link, end).
 static NSData *encoded_spans(uint32_t link, uint32_t end) {
     vxui_spans *w = vxui_spans_new();
@@ -909,6 +1239,13 @@ static void run(void) {
     RUN(test_paint);
     RUN(test_shape);
     RUN(test_shadow_paths);
+    RUN(test_button_looks);
+    RUN(test_controls);
+    RUN(test_progress_and_icons);
+    RUN(test_content_button);
+    RUN(test_touch_targets);
+    RUN(test_accessibility);
+    RUN(test_button_radius);
     exit(finish());
 }
 

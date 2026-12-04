@@ -298,6 +298,9 @@ internal extern fn vxui_set_restore_handler(handler: fn(Bytes))
 internal extern fn vxui_keep_state(data: Bytes)
 /// Keeps [json] as the report of the last adoption of saved states.
 internal extern fn vxui_keep_state_report(json: string)
+/// Returns the value kind of the property [prop], or none when it is
+/// unknown.
+internal extern fn vxui_prop_value_kind(prop: Prop) -> ValueKind
 /// Returns a bit, 1 shifted by the kind's number, for each native kind that sends events of [kind].
 extern fn vxui_event_kinds(kind: uint16) -> uint32
 /// Measures [len] bytes of UTF-8 [text] through the backend, with the

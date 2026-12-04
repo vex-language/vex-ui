@@ -115,6 +115,67 @@ pub struct ViewTester {
         panic("tap: {title(n)} has no link \"{link}\"\n{printout()}")
     }
 
+    /// Flips the toggle [finder] finds, as a user's tap does.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// toggle taking changes.
+    pub fn toggle(finder: Finder) {
+        let n = control(finder, op: "toggle", kind: "toggle")
+        backend.changeValue(n.id, value: if n.props["isOn"] == "true" { 0 } else { 1 }, phase: 0)
+        backend.pump()
+    }
+
+    /// Drags the slider [finder] finds to [to], as a user does: the drag
+    /// begins at its value, moves to [to] and ends there, each step followed
+    /// by its frame.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// slider taking changes.
+    pub fn slide(finder: Finder, to: float) {
+        let n = control(finder, op: "slide", kind: "slider")
+        let from = float.parse(n.props["value"] ?? "0") ?? 0.0
+        let steps = [(from, render.Phase.began), (to, render.Phase.changed), (to, render.Phase.ended)]
+        for (value, phase) in steps {
+            backend.changeValue(n.id, value: value, phase: phase.rawValue)
+            backend.pump()
+        }
+    }
+
+    /// Taps the increment button of the stepper [finder] finds, which does
+    /// nothing at the end of its range.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// stepper taking changes.
+    pub fn increment(finder: Finder) {
+        let n = control(finder, op: "increment", kind: "stepper")
+        let value = float.parse(n.props["value"] ?? "0") ?? 0.0
+        let step = float.parse(n.props["step"] ?? "1") ?? 1.0
+        let next = math.min(value + step, float.parse(n.props["maxValue"] ?? "100") ?? 100.0)
+        if next == value {
+            return
+        }
+        backend.changeValue(n.id, value: next, phase: 0)
+        backend.pump()
+    }
+
+    /// Moves the stepper [finder] finds down by its step, as a tap on its
+    /// decrement button does, and runs the frame it asks for; at the low end
+    /// of its range it does nothing, as the button does.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// stepper taking changes.
+    pub fn decrement(finder: Finder) {
+        let n = control(finder, op: "decrement", kind: "stepper")
+        let value = float.parse(n.props["value"] ?? "0") ?? 0.0
+        let step = float.parse(n.props["step"] ?? "1") ?? 1.0
+        let next = math.max(value - step, float.parse(n.props["minValue"] ?? "0") ?? 0.0)
+        if next == value {
+            return
+        }
+        backend.changeValue(n.id, value: next, phase: 0)
+        backend.pump()
+    }
+
     /// The URLs the views asked the platform to open, oldest first, through
     /// the opener used when no view sets one.
     pub get openedUrls -> [string] => backend.openedUrls
@@ -156,6 +217,17 @@ pub struct ViewTester {
     /// Returns the native tree in the headless printed form.
     pub fn printout() -> string => backend.printout()
 
+    /// Returns the native view of the one control of [kind] that [finder]
+    /// finds, stopping the program with the message of [problem] when there
+    /// is none.
+    fn control(finder: Finder, op: string, kind: string) -> NativeNode {
+        let n = only(finder, op: op, event: "valueChange")
+        if n.kind != kind {
+            panic("{op}: {title(n)} isn't a {kind}\n{printout()}")
+        }
+        return n
+    }
+
     /// Returns the native view of the one view [finder] finds, stopping the
     /// program with the message of [problem] when there is none.
     fn only(finder: Finder, op: string, event: string? = nil) -> NativeNode {
@@ -195,6 +267,7 @@ pub struct ViewTester {
             let lack = match event {
                 "tap" => "has no tap handler"
                 "link" => "has no links"
+                "valueChange" => "takes no value"
                 _ => "takes no text"
             }
             return "{op}: {title(n)} {lack}\n{printout()}"

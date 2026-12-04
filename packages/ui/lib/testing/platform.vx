@@ -14,6 +14,9 @@ extern fn vxui_test_host_enter_text(id: int, text: string, len: int) -> bool
 /// Taps the link span [index] of the label [id] as the platform does; false
 /// when it has no such link.
 extern fn vxui_test_host_tap_link(id: int, index: int) -> bool
+/// Changes the value of the control [id] to [value] in [phase] as the
+/// platform does; false when it takes no changes.
+extern fn vxui_test_host_change_value(id: int, value: float, phase: int) -> bool
 /// Returns the views read back, each line after the view's id and a tab.
 extern fn vxui_test_host_read_back() -> string
 /// Returns the URLs the platform was asked to open, one per line.
@@ -67,6 +70,18 @@ struct PlatformBackend: TestBackend {
         let n = existing(id, op: "tapLink")
         if !n.events.contains("link") || !vxui_test_host_tap_link(id, index) {
             panic("{title(n)} has no link {index}")
+        }
+        views = nil
+    }
+
+    fn changeValue(id: int, value: float, phase: int) {
+        let n = existing(id, op: "changeValue")
+        if !n.events.contains("valueChange") {
+            panic("{title(n)} takes no value")
+        }
+        shadow.node(id)?.change(value)
+        if !vxui_test_host_change_value(id, value, phase) {
+            panic("{title(n)} takes no value")
         }
         views = nil
     }

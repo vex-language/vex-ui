@@ -115,12 +115,16 @@ The id table is an `NSMutableArray` of views indexed by the id's index, holding 
 |---|---|---|
 | `container` | `VXUIContainerView`, a `UIView` whose `layoutSubviews` does nothing | `autoresizesSubviews` off, `clipsToBounds` off |
 | `label` | `UILabel` | 16-point system font, `labelColor`, no line limit, natural alignment, tail truncation |
-| `button` | `UIButton` with a plain `UIButtonConfiguration` | title font 16 points, foreground `labelColor` |
-| `image` | `UIImageView` | `scaleAspectFit`, user interaction on only with a tap or long press |
+| `button` | `VXUIButton`, a `UIButton` that keeps its title, font, colour, look, role and icon and builds its `UIButtonConfiguration` from them | the plain configuration with the tint as its foreground, title font 16 points |
+| `image` | `VXUIImageView`, a `UIImageView` that keeps its asset, address and symbol | `scaleAspectFit`, user interaction on only with a tap or long press |
 | `textField` | `UITextField` | rounded border style, 16-point system font, `labelColor`, the shared delegate |
 | `scroll` | `UIScrollView` | `contentInsetAdjustmentBehavior` never; children placed relative to its content |
 | `platform` | the registered factory's view (U-1102) | until factories exist, a `create` of it stops the program |
 | `shape` | `VXUIShapeView`, a `UIView` whose layer is a `CAShapeLayer` | rectangle outline filled with `labelColor`, user interaction off |
+| `toggle` | `VXUIToggle`, a `UIControl` holding a `UILabel`, a `UISwitch` and a `UIButton` drawing the `checkmark.square.fill` or `square` symbol, one of the two shown by the look; one accessibility element with the switch's traits, or a toggle button's for a checkbox | off, a switch, an empty 16-point title |
+| `slider` | `VXUISlider`, a `UISlider` that keeps the exact value and bounds, which `UISlider` holds as floats | 0 to 1, made with no frame, since a `UISlider` made with `init` takes a size of its own |
+| `stepper` | `VXUIStepper`, a `UIControl` holding a `UILabel` and a `UIStepper`; one adjustable accessibility element | 0 to 100 by 1, an empty 16-point title |
+| `progress` | `VXUIProgress`, a `UIView` holding the indicator for its look and progress: a medium `UIActivityIndicatorView`, animating; `VXUIProgressRing`, a track and an arc on `CAShapeLayer`s; or a `UIProgressView`, which without a progress sweeps a segment across it | a spinner |
 | `debugBadge` | `VXUIDebugBadge`, a `UIView` holding a label rotated 45° as the band ([debug badge](debug-banner.md)) | `clipsToBounds` on, user interaction off, so touches reach the views below |
 
 Every view gets the defaults `ops.def` lists in `create`, and `translatesAutoresizingMaskIntoConstraints` stays on with no constraints, so nothing but `frame` records moves a view. The fixed 16-point default is `ops.def`'s `fontSize`, applied without Dynamic Type scaling, since the core applies the text scale (U-501).
@@ -129,10 +133,10 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 
 | Property | Applied as |
 |---|---|
-| `text` | `label.text`, the configuration's title, `field.text`; for a field, dropped when the field's own edit serial is past its `textSerial` |
+| `text` | `label.text`, the configuration's title, `field.text`, the title of a toggle or stepper, or a progress indicator's accessibility label; for a field, dropped when the field's own edit serial is past its `textSerial` |
 | `background` | `backgroundColor` |
 | `hidden` | `hidden`; the frame stays |
-| `color` | `textColor`, the configuration's `baseForegroundColor` |
+| `color` | `textColor`, the configuration's `baseForegroundColor` in every look, a symbol's `tintColor` |
 | `enabled` | `enabled` |
 | `accessibilityLabel` | `accessibilityLabel`, nil when empty |
 | `placeholder` | `field.placeholder` |
@@ -147,6 +151,21 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 | `alpha` | `alpha` |
 | `tint` | `tintColor` on the view itself, never inherited; a label draws its links in it |
 | `outline`, `outlineRadius`, `fill`, `strokeColor`, `strokeWidth` | a `VXUIShapeView`, whose `CAShapeLayer` path is built for the bounds inset by half the stroke on each frame, with its colours resolved again on each change of appearance; it takes no touches |
+| `buttonRadius` | the configuration's `cornerStyle` fixed and `background.cornerRadius` for `tinted`, `filled` and `outlined`; NaN leaves the look's own corner; a `clipOutline` on the button takes its place, with a background corner of 0 |
+| `accessibilityLabel` on a container | makes it one accessibility element with `UIAccessibilityTraitStaticText`, which hides the views it holds; an empty label undoes it |
+| `buttonStyle` | the configuration: `plainButtonConfiguration` with the tint as its foreground for `text` and with none set, `tintedButtonConfiguration`, `filledButtonConfiguration`, `plainButtonConfiguration` with a background stroke of the tint 1 point wide and medium corners for `outlined`, and `plainButtonConfiguration` in `labelColor` for `plain` |
+| `role` | `UIButton.role`; `destructive` also draws the title, or the shape of a tinted or filled button, in `systemRedColor` |
+| `icon`, `iconOnly` | the configuration's `image`, `[UIImage systemImageNamed:]` in the title's font, with `imagePadding` 6; `iconOnly` drops the title from the configuration, reads the title as the accessibility label and keeps a 44-point square at least |
+| `symbol` | `[UIImage systemImageNamed:withConfiguration:]` with a `UIImageSymbolConfiguration` of the font's point size and weight; a name the system lacks shows nothing and measures empty |
+| `isOn`, `toggleStyle` | the switch's `on` or the checkbox's symbol, and which of the two is shown; the switch's `onTintColor` takes `tint` |
+| `value`, `minValue`, `maxValue`, `step` | a slider's `value`, `minimumValue`, `maximumValue`, its step used for the adjustments of assistive technologies; a stepper's `UIStepper` bounds, set so its least value stays below its greatest, and `stepValue` |
+| `progress`, `progressStyle` | the indicator built again when its kind changes, then the ring's arc or the bar's `progress` |
+
+Buttons, toggles, sliders and steppers set `isAccessibilityElement` and `accessibilityTraits` themselves, since UIKit fills them in for its controls only while assistive technologies run, and the read-back prints them as `traits=`: button; switch, a button with the system's switch trait while it runs; button and toggle button for a checkbox; adjustable, with a slider's value as a percentage and a stepper's as its number, and `accessibilityIncrement` and `accessibilityDecrement` moving them by a step and sending `valueChange`; updates frequently for progress.
+
+A button takes the touches of the views it holds, and a button or control smaller than 44 points on a side takes those in an area grown evenly to 44 around it (`vxui_ios_in_target`): a button and a slider through `pointInside:withEvent:`, a toggle and a stepper by giving their switch, box or `UIStepper` the hit (`vxui_ios_hit_control`). The frame stays as laid out.
+
+A user's change of a toggle, slider or stepper sends `valueChange` with the value, a slider's with the phase from `UIControlEventTouchDown`, `ValueChanged`, `TouchUpInside` or `TouchUpOutside`, and `TouchCancel`; it also marks the value as set, so the view reads back with it as the headless tree does after the same change.
 
 Colours: a semantic colour maps to the dynamic system colour (`label` to `labelColor`, `secondaryLabel`, `tertiaryLabel`, `background` to `systemBackgroundColor`, `surface` to `secondarySystemBackgroundColor`, `separator`, `accent` to `tintColor`, `error` to `systemRedColor`, `success` to `systemGreenColor`, `warning` to `systemOrangeColor`), so light and dark switch with no frame; a fixed one is `colorWithRed:green:blue:alpha:`, which takes extended sRGB.
 
@@ -156,7 +175,7 @@ Colours: a semantic colour maps to the dynamic system colour (`label` to `labelC
 
 A `frame` record sets `bounds` to the size and `center` to the middle of the rectangle, not `frame`, so a transform added later (U-505) doesn't distort it. The root's frame is the host's.
 
-Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds, which define `VEX_DEBUG` for package sources, and is skipped in release builds.
+Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children (all but `container`, `scroll` and `button`, which holds a content button's views), and an `insert` or `move` before an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds, which define `VEX_DEBUG` for package sources, and is skipped in release builds.
 
 ### Measuring (U-303)
 
