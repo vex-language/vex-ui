@@ -1,8 +1,8 @@
 #!/bin/sh
 # Checks that release builds carry no DevTools: builds examples/counter as
 # a release program, checks that it holds no DevTools symbols or protocol
-# strings, and that its stripped size is within 1 KB of the same build from
-# a copy of the package with the DevTools sources taken out.
+# strings, and that its stripped sections are within 1 KB of the same build
+# from a copy of the package with the DevTools sources taken out.
 #
 # Usage: tools/release-size-check.sh
 set -eu
@@ -46,8 +46,18 @@ for s in vxui-devtools '"method"' tree.get VEXUI_DEVTOOLS_TOKEN capabilities; do
 		failed=1
 	fi
 done
-with=$(wc -c <"$out/with" | tr -d ' ')
-without=$(wc -c <"$out/without" | tr -d ' ')
+# Returns the bytes of [1]'s sections, which, unlike its file size, don't
+# jump by a whole page when a segment crosses a page boundary; the file
+# size where size -m isn't there.
+bytes() {
+	if size -m "$1" >/dev/null 2>&1; then
+		size -m "$1" | awk '/^[[:space:]]+Section/ && !/zerofill/ { n += $3 } END { print n }'
+	else
+		wc -c <"$1" | tr -d ' '
+	fi
+}
+with=$(bytes "$out/with")
+without=$(bytes "$out/without")
 diff=$((with - without))
 echo "release size: $with bytes with DevTools sources, $without without ($diff)"
 if [ "$diff" -gt "$limit" ]; then
