@@ -3,7 +3,8 @@
 # checks the app's formatting, runs its tests and integration tests, builds
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
 # .vx edit reaches the app in both, builds its Gradle project's debug APK
-# when the Android SDK, an NDK and a vex that builds for Android are there,
+# when the Android SDK, an NDK and a vex that builds for Android are there
+# (Gradle needs JDK 17 or later: JAVA_HOME, else the java on PATH),
 # checks that git sees no build outputs or machine-specific files, and
 # checks that the examples' ios/ folders match the template. Needs a Mac
 # with Xcode; installs and runs nothing on a simulator or emulator.
@@ -18,6 +19,31 @@ trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
 app="$out/template_check"
 failed=
 step() { printf '\n== %s\n' "$*"; }
+
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+android=
+if "$vex" help build 2>&1 | grep -q android-arm64 && [ -n "$(ls "$sdk/ndk" 2>/dev/null)" ]; then
+	android=1
+fi
+
+# Gradle needs JDK 17 or later; checked before any build, so an older JDK
+# fails in seconds rather than after the iOS builds.
+if [ -n "$android" ]; then
+	java=java
+	[ -n "${JAVA_HOME:-}" ] && java="$JAVA_HOME/bin/java"
+	jdk=$("$java" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -n 1)
+	major=${jdk%%.*}
+	[ "$major" = 1 ] && major=$(echo "$jdk" | cut -d . -f 2)
+	if [ -z "$major" ] || [ "$major" -lt 17 ]; then
+		echo "template-check: the Gradle step needs JDK 17 or later, and found ${jdk:-no JDK} at $java." >&2
+		echo "Point JAVA_HOME at a JDK 17 or later: export JAVA_HOME=\$(/usr/libexec/java_home -v 17+)" >&2
+		found=$(/usr/libexec/java_home -v 17+ 2>/dev/null || true)
+		if [ -n "$found" ]; then
+			echo "This machine has one at $found." >&2
+		fi
+		exit 1
+	fi
+fi
 
 step create
 "$root/tools/create-app.sh" "$app" --id com.example.templatecheck >/dev/null
@@ -124,7 +150,6 @@ fi
 # built against a read-only copy of package:ui, so a build that writes into
 # the package fails.
 step "gradle (Android debug APK)"
-sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 readonly_ui="$out/ui"
 if ! "$vex" help build 2>&1 | grep -q android-arm64; then
 	echo "skipped: this vex doesn't build for Android yet (V-400)"
