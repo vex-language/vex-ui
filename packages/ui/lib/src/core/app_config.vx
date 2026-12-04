@@ -11,8 +11,9 @@ pub struct AppConfig {
     /// handler, errors are printed in debug builds and dropped in release
     /// builds.
     pub onError: (fn(Error, ErrorSource))? = nil
-    /// Whether debug builds show the banner with live frame statistics over
-    /// the app. Release builds never show it, whatever this says.
+    /// Whether debug builds show a badge reading `DEBUG` across the top
+    /// trailing corner of the window. Release builds never show it, whatever
+    /// this says.
     pub debugBanner: bool = true
 }
 
