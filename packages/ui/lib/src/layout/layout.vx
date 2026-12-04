@@ -296,22 +296,32 @@ internal struct LayoutNode: LayoutChild {
         let origin = Point(x: p.windowOrigin.x + x, y: p.windowOrigin.y + frame.origin.y)
         let host = if p.hasNativeView || p.parent == nil { p } else { p.host ?? p }
         frameInParent = frame
-        apply(origin, newSize: frame.size, dir: direction ?? p.resolvedDirection, newScale: p.scale, newHost: host, newEngine: p.engine)
+        apply(origin, givenSize: frame.size, dir: direction ?? p.resolvedDirection, newScale: p.scale, newHost: host, newEngine: p.engine)
     }
 
     /// Places this node as the window: at the origin, [size] large.
     fn placeRoot(size: Size, direction: LayoutDirection, scale: float, engine: LayoutEngine) {
-        apply(Point(x: 0, y: 0), newSize: size, dir: self.direction ?? direction, newScale: scale, newHost: nil, newEngine: engine)
+        apply(Point(x: 0, y: 0), givenSize: size, dir: self.direction ?? direction, newScale: scale, newHost: nil, newEngine: engine)
     }
 
     /// Places this node again where it was, for a dirty node whose answers stayed the same.
     fn placeAgain() {
         if !placed || !needsPlace { return }
-        apply(windowOrigin, newSize: size, dir: resolvedDirection, newScale: scale, newHost: host, newEngine: engine)
+        apply(windowOrigin, givenSize: size, dir: resolvedDirection, newScale: scale, newHost: host, newEngine: engine)
     }
 
     /// Stores a new placement, records a changed frame, and places the children when anything changed or they need it.
-    fn apply(origin: Point, newSize: Size, dir: LayoutDirection, newScale: float, newHost: LayoutNode?, newEngine: LayoutEngine?) {
+    fn apply(given: Point, givenSize: Size, dir: LayoutDirection, newScale: float, newHost: LayoutNode?, newEngine: LayoutEngine?) {
+        var origin = given
+        var newSize = givenSize
+        if let r = layout as? Reaching, let e = newEngine {
+            if let s = r as? ScrollLayout {
+                s.engine = e
+            }
+            let reached = e.reach(r, origin: given, size: givenSize, direction: dir, scale: newScale)
+            origin = reached.origin
+            newSize = reached.size
+        }
         let base = newHost?.windowFrame?.origin ?? Point(x: 0, y: 0)
         if placed && !needsPlace && origin == windowOrigin && newSize == size && dir == resolvedDirection && newScale == scale && base == hostOrigin {
             return
@@ -373,10 +383,12 @@ internal struct LayoutNode: LayoutChild {
         for c in children { c.parent = self }
         handles = children
         if let s = layout as? Spacer { s.axis = enclosingAxis() }
+        if let d = layout as? DividerLayout { d.axis = enclosingAxis() }
         for c in children {
             var node = c
             while node.isModifier && node.children.len == 1 { node = node.children[0] }
             if let s = node.layout as? Spacer { s.axis = node.enclosingAxis() }
+            if let d = node.layout as? DividerLayout { d.axis = node.enclosingAxis() }
         }
     }
 
@@ -439,6 +451,9 @@ internal struct LayoutEngine {
     oldOwner: LayoutNode? = nil
     /// The widths [widenColumn] works out for the column's cached answers.
     newWidths: [float] = []
+    /// The scroll metrics whose content size or inset changed since the
+    /// renderer last took them.
+    internal scrolled: [ScrollMetrics] = []
 
     init {
         root.engine = self

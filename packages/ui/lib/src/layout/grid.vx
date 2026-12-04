@@ -1,0 +1,149 @@
+import "../core"
+import "vex:math"
+import "vex:os"
+
+/// How a [Grid] divides its width into columns.
+pub enum GridColumns: Equatable {
+    /// Exactly [count] columns.
+    fixed(count: int)
+    /// As many columns at least [minWidth] wide as fit.
+    adaptive(minWidth: float)
+}
+
+/// A layout that places its children in rows of columns that share the
+/// width equally, each row as tall as its tallest child.
+///
+/// Every child is laid out, which suits tens of items; long collections go
+/// in a list, whose cells are recycled.
+pub struct Grid: core.Primitive, core.Located, Layout, NodeLayout {
+    /// How the width is divided into columns.
+    pub columns: GridColumns
+    /// The space between columns, and between rows when [rowSpacing] is nil.
+    pub spacing: float = 0
+    /// The space between rows, or nil for [spacing].
+    pub rowSpacing: float? = nil
+    /// Where each child sits in its cell.
+    pub alignment: Alignment = .center
+    /// The child views, in reading order, filled by a builder block.
+    pub children: [core.View]
+    /// Where the grid was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    /// Returns the width offered, or the columns' widths with no limit, and
+    /// the rows' heights.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let cells = arrangeGrid(proposal.width, children: children)
+        return Measured(size: Size(width: cells.width, height: cells.height))
+    }
+
+    /// Places each child in its cell by [alignment].
+    pub fn place(size: Size, children: [LayoutChild]) {
+        var cells = arrangeGrid(size.width, children: children)
+        if columns case fixed(_) {
+            // A grid given its own width with no limit keeps its columns
+            // at their widest cells'.
+            let natural = arrangeGrid(nil, children: children)
+            if natural.width == size.width {
+                cells = natural
+            }
+        }
+        let gap = rowSpacing ?? spacing
+        let count = cells.widths.len
+        var y = 0.0
+        var row = 0
+        while row * count < children.len {
+            let height = cells.heights[row]
+            var x = 0.0
+            for col in 0..count {
+                let i = row * count + col
+                if i >= children.len {
+                    break
+                }
+                let w = cells.widths[col]
+                let s = cells.sizes[i]
+                let dx = horizontalOffset(alignment.horizontal, free: w - s.width)
+                let dy = verticalOffset(alignment.vertical, free: height - s.height)
+                children[i].place(Rect(origin: Point(x: x + dx, y: y + dy), size: s))
+                x += w + spacing
+            }
+            y += height + gap
+            row += 1
+        }
+    }
+
+    /// Returns the cells of [children] in a grid [width] wide, or with no
+    /// width limit for nil.
+    fn arrangeGrid(width: float?, children: [LayoutChild]) -> GridCells {
+        let gap = rowSpacing ?? spacing
+        var count = match columns {
+            fixed(n) => math.max(n, 1)
+            adaptive(min) => if let w = width { math.max(int(math.floor((w + spacing) / (min + spacing))), 1) } else { 1 }
+        }
+        if width == nil, columns case adaptive(_) {
+            gridWarning("an adaptive Grid offered no width limit, such as in a horizontal scroll view, uses one column")
+        }
+        count = math.max(math.min(count, children.len), 1)
+        var widths: [float] = []
+        var sizes: [Size] = []
+        if let w = width {
+            let each = math.max((w - spacing * float(count - 1)) / float(count), 0.0)
+            for _ in 0..count {
+                widths.push(each)
+            }
+            for c in children {
+                sizes.push(c.measure(Proposal(width: each)).size)
+            }
+        } else {
+            for _ in 0..count {
+                widths.push(0.0)
+            }
+            for i, c in children {
+                let s = c.measure(Proposal()).size
+                sizes.push(s)
+                widths[i % count] = math.max(widths[i % count], s.width)
+            }
+        }
+        var heights: [float] = []
+        var height = 0.0
+        var i = 0
+        while i < sizes.len {
+            var tallest = 0.0
+            for j in i..math.min(i + count, sizes.len) {
+                tallest = math.max(tallest, sizes[j].height)
+            }
+            heights.push(tallest)
+            height += tallest
+            i += count
+        }
+        height += gap * float(math.max(heights.len - 1, 0))
+        var total = width ?? 0.0
+        if width == nil {
+            for w in widths {
+                total += w
+            }
+            total += spacing * float(count - 1)
+        }
+        return GridCells(widths: widths, heights: heights, sizes: sizes, width: total, height: height)
+    }
+}
+
+/// The columns, rows and child sizes of a grid.
+struct GridCells {
+    widths: [float]
+    heights: [float]
+    sizes: [Size]
+    width: float
+    height: float
+}
+
+/// The warnings printed so far, each once.
+var gridWarnings: Set<string> = Set<string>()
+
+/// Prints [message] once to standard error, in debug builds.
+fn gridWarning(message: string) {
+    if !os.isDebug || gridWarnings.contains(message) {
+        return
+    }
+    gridWarnings.insert(message)
+    os.stderr.writeln("warning: {message}")
+}

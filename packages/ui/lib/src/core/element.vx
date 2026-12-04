@@ -221,6 +221,9 @@ internal fn childViews(element: Element) -> [View] {
     if let c = p as? Parent {
         return c.childViews()
     }
+    if let c = p as? ElementParent {
+        return c.childViews(element)
+    }
     return []
 }
 
@@ -292,6 +295,16 @@ extension Reconciler {
         reactive.tracking(element) {
             readOwn(element)
             reconcileChildren(element, childViews(element))
+        }
+    }
+
+    /// Builds the children of [element], an [ElementParent], again from what
+    /// its element keeps, and records the changes; the values read on the
+    /// way rebuild it again when they change.
+    internal fn rebuildChildren(element: Element) {
+        reactive.tracking(element) {
+            let views = reactive.readingViews(element) { childViews(element) }
+            reconcileChildren(element, views)
         }
     }
 
