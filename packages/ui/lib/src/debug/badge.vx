@@ -5,7 +5,7 @@ import "../render"
 
 /// The side of the square in the window's top trailing corner that holds the
 /// debug badge and clips its ribbon.
-internal const badgeSide = 72.0
+internal const badgeSide = 65.0
 
 /// The app's root view with the debug badge across the window's top trailing
 /// corner.

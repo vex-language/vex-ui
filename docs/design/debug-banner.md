@@ -12,8 +12,8 @@ The first version was a pill in the top trailing corner of the safe area with li
 
 A diagonal ribbon across the top trailing corner of the window, reading `DEBUG`:
 
-- **Band.** 20 points tall at 45°, its centre line passing 28 points in from the top edge and 28 from the trailing edge, clipped to a 72-point square in the corner, so it shows as a band cut off by both edges.
-- **Text.** `DEBUG` in the system font at 10 points, bold, white, with 1 point of letter spacing, centred on the band.
+- **Band.** 18 points tall at 45°, its centre line passing 25 points in from the top edge and 25 from the trailing edge, clipped to a 65-point square in the corner, so it shows as a band cut off by both edges.
+- **Text.** `DEBUG` in the system font at 9 points, bold, white, with 0.9 points of letter spacing, centred on the band.
 - **Colour.** Vex red, `#EF4444` at 85% opacity, so it stands out from any app. Vex blue, `#2563EB`, is the alternative if the owner prefers it; the colour is one line in the iOS layer.
 - **Place.** The window's corner, not the safe area's: on a phone with a notch or island it lies over the corner of the status bar, where nothing of the app is. In right-to-left layouts it is in the top left corner, mirrored.
 - **Touches.** None: it ignores them, so a control under it still gets its taps.
@@ -46,7 +46,7 @@ pub debugBanner: bool = true
   DebugCorner(insets: Environment.current().safeArea, children: [content, DebugBadge()])
   ```
 
-- **Layout.** The window offers its child exactly the safe area. `DebugCorner` takes that size and places the app's root in it as the window does, centred at its own size, so the root is measured and placed exactly as without the badge. It places the badge, a fixed 72-point square, at the window's top trailing corner: `insets.trailing` past its own trailing edge and `insets.top` above its top. It reads the insets in its body, so a change of safe area, such as a rotation, moves the badge.
+- **Layout.** The window offers its child exactly the safe area. `DebugCorner` takes that size and places the app's root in it as the window does, centred at its own size, so the root is measured and placed exactly as without the badge. It places the badge, a fixed 65-point square, at the window's top trailing corner: `insets.trailing` past its own trailing edge and `insets.top` above its top. It reads the insets in its body, so a change of safe area, such as a rotation, moves the badge.
 - **Native view.** `DebugBadge` is a native primitive of a new kind, `debugBadge` (ABI 1.4), with no properties. Its view comes after the app's, so it is drawn over it. The kind's view draws the ribbon itself: the rotation, text and colour are the platform's, not layout's, which knows no rotation.
 - **iOS.** A view that clips to its bounds, with a label for the band rotated 45° by its transform (−45° in right-to-left layouts), its centre 28 points in from the top and trailing edges, and `userInteractionEnabled` off, so hit testing passes through it to the app's views. Android (U-402) will draw the same band with a rotated `TextView` in a clipping, non-clickable `FrameLayout`.
 - **Headless** prints it like any kind, `debugBadge` with its frame, so tests see it.
@@ -170,7 +170,7 @@ struct TitleBar: View {
 
 On the headless backend, in `test/testing/debug_badge_test.vx` and `test/src/render/`:
 
-- the badge is in the printed tree with `ViewTester(root, config: AppConfig(debugBanner: true))`, as a 72-point square at the window's top trailing corner over the safe area's top inset, and absent with the default and with `debugBanner: false`; the app's own views keep their frames either way;
+- the badge is in the printed tree with `ViewTester(root, config: AppConfig(debugBanner: true))`, as a 65-point square at the window's top trailing corner over the safe area's top inset, and absent with the default and with `debugBanner: false`; the app's own views keep their frames either way;
 - it comes last in the tree, over the app, and the app's button still works;
 - it is in the top left corner in right-to-left layouts;
 - paths start at the app's root with the badge on;

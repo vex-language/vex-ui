@@ -39,9 +39,9 @@
         self.clipsToBounds = YES;
         _ribbon = [UILabel new];
         _ribbon.attributedText = [[NSAttributedString alloc] initWithString:@"DEBUG" attributes:@{
-            NSFontAttributeName : [UIFont systemFontOfSize:10 weight:UIFontWeightBold],
+            NSFontAttributeName : [UIFont systemFontOfSize:9 weight:UIFontWeightBold],
             NSForegroundColorAttributeName : [UIColor whiteColor],
-            NSKernAttributeName : @1,
+            NSKernAttributeName : @0.9,
         }];
         _ribbon.textAlignment = NSTextAlignmentCenter;
         _ribbon.backgroundColor = [UIColor colorWithRed:0xEF / 255.0 green:0x44 / 255.0 blue:0x44 / 255.0 alpha:0.85];
@@ -50,15 +50,15 @@
     return self;
 }
 
-// Lays the band at 45 degrees, its centre 28 points in from the top and
+// Lays the band at 45 degrees, its centre 25 points in from the top and
 // trailing edges.
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize s = self.bounds.size;
     bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     _ribbon.transform = CGAffineTransformIdentity;
-    _ribbon.bounds = CGRectMake(0, 0, (s.width + s.height) * 1.5, 20);
-    _ribbon.center = CGPointMake(rtl ? 28 : s.width - 28, 28);
+    _ribbon.bounds = CGRectMake(0, 0, (s.width + s.height) * 1.5, 18);
+    _ribbon.center = CGPointMake(rtl ? 25 : s.width - 25, 25);
     _ribbon.transform = CGAffineTransformMakeRotation(rtl ? -M_PI_4 : M_PI_4);
 }
 @end

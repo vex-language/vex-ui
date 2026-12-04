@@ -34,9 +34,9 @@ test "the badge shows in debug builds and leaves the app's layout alone" {
     expect(lineOf(tester, "\"Count: 0\"") == label)
     let badge = lineOf(tester, "debugBadge")
     expect(badge != "")
-    // A 72-point square in the window's top trailing corner, over the safe
+    // A 65-point square in the window's top trailing corner, over the safe
     // area's top inset.
-    expect(badge.endsWith(" 318,0 72x72"), badge)
+    expect(badge.endsWith(" 325,0 65x65"), badge)
 }
 
 test "the badge is off by default in tests and when the configuration turns it off" {
@@ -64,7 +64,7 @@ test "the badge follows the trailing corner in right-to-left layouts" {
         return
     }
     let tester = ViewTester(Count(), config: AppConfig(debugBanner: true), backend: HeadlessBackend(direction: .rightToLeft))
-    expect(lineOf(tester, "debugBadge").endsWith(" 0,0 72x72"))
+    expect(lineOf(tester, "debugBadge").endsWith(" 0,0 65x65"))
 }
 
 test "paths start at the app's root, not the badge's wrapper" {
