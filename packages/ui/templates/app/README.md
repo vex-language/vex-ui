@@ -58,7 +58,9 @@ Signing, the team, capabilities, entitlements and schemes are set in Xcode like 
 
 ## Android
 
-`android/` is the app's Gradle project. It doesn't build yet: Vex UI's Android layer, which provides the host activity and the Gradle plugin the project applies, is still being written. The wrapper scripts are added with it; until then, `gradle wrapper` in `android/` writes them from `gradle/wrapper/gradle-wrapper.properties`.
+`android/` is the app's Gradle project. Build it with `./gradlew assembleDebug` in `android/`, or open the folder in Android Studio and press Run; the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`. The `org.vexlang.ui` plugin, which `app/build.gradle.kts` applies, compiles the Vex code into `libapp.so` for each processor and adds Vex UI's host activity, which `MainActivity` subclasses.
+
+The plugin finds the toolchain and Vex UI through `android/vex.properties`, which is written for this machine and never committed, like `local.properties` and the Gradle wrapper scripts; any `vex` app command writes them again. Building for Android needs the Android SDK with its NDK, and a vex that compiles for Android, which is still to come.
 
 ## Changing the app
 

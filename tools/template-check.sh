@@ -2,10 +2,11 @@
 # Checks the app template: creates an app from it with tools/create-app.sh,
 # checks the app's formatting, runs its tests and integration tests, builds
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
-# .vx edit reaches the app in both, checks that git sees no build outputs
-# or machine-specific files, and checks that the examples' ios/ folders
-# match the template. Needs a Mac with Xcode; installs and runs nothing on a
-# simulator.
+# .vx edit reaches the app in both, builds its Gradle project's debug APK
+# when the Android SDK, an NDK and a vex that builds for Android are there,
+# checks that git sees no build outputs or machine-specific files, and
+# checks that the examples' ios/ folders match the template. Needs a Mac
+# with Xcode; installs and runs nothing on a simulator or emulator.
 #
 # Usage: tools/template-check.sh
 set -eu
@@ -13,7 +14,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 vex="$root/tools/vex.sh"
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
 app="$out/template_check"
 failed=
 step() { printf '\n== %s\n' "$*"; }
@@ -97,9 +98,61 @@ else
 fi
 git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"RELEASE TAPS"/"TAPS"/' lib/screens/home.vx
 
+# The wrapper jar and the distribution the template pins are the ones
+# Gradle publishes.
+step "Gradle wrapper checksums"
+gradle=$(sed -n 's|^distributionUrl=.*/gradle-\(.*\)\.zip$|\1|p' android/gradle/wrapper/gradle-wrapper.properties)
+pinned=$(sed -n 's/^distributionSha256Sum=//p' android/gradle/wrapper/gradle-wrapper.properties)
+version=${gradle%-bin}
+if ! jar=$(curl -fsSL "https://services.gradle.org/distributions/gradle-$version-wrapper.jar.sha256") ||
+	! dist=$(curl -fsSL "https://services.gradle.org/distributions/gradle-$gradle.zip.sha256"); then
+	echo "skipped: can't reach services.gradle.org"
+elif [ "$gradle" != "$version-bin" ]; then
+	echo "template-check: the wrapper isn't the bin distribution: $gradle" >&2
+	failed="$failed wrapper"
+elif [ "$(shasum -a 256 android/gradle/wrapper/gradle-wrapper.jar | cut -d ' ' -f 1)" != "$jar" ]; then
+	echo "template-check: gradle-wrapper.jar isn't Gradle $version's" >&2
+	failed="$failed wrapper"
+elif [ "$pinned" != "$dist" ]; then
+	echo "template-check: distributionSha256Sum isn't gradle-$gradle.zip's: $dist" >&2
+	failed="$failed wrapper"
+else
+	echo "gradle-wrapper.jar and gradle-$gradle.zip match Gradle's checksums"
+fi
+
+# The debug APK holds libapp.so for each ABI and the host's classes. It is
+# built against a read-only copy of package:ui, so a build that writes into
+# the package fails.
+step "gradle (Android debug APK)"
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+readonly_ui="$out/ui"
+if ! "$vex" help build 2>&1 | grep -q android-arm64; then
+	echo "skipped: this vex doesn't build for Android yet (V-400)"
+elif [ -z "$(ls "$sdk/ndk" 2>/dev/null)" ]; then
+	echo "skipped: no NDK in $sdk"
+elif cp -R "$root/packages/ui" "$readonly_ui" && chmod -R a-w "$readonly_ui" &&
+	perl -pi -e "s|^vex\.ui=.*|vex.ui=$readonly_ui|" android/vex.properties &&
+	(cd android && ./gradlew -q assembleDebug) >"$out/gradle.log" 2>&1; then
+	apk=build/android/app/outputs/apk/debug/app-debug.apk
+	missing=
+	for abi in arm64-v8a armeabi-v7a x86_64; do
+		unzip -l "$apk" | grep -q "lib/$abi/libapp.so" || missing="$missing lib/$abi/libapp.so"
+	done
+	unzip -p "$apk" 'classes*.dex' | strings | grep -q 'Lorg/vexlang/ui/VexActivity;' || missing="$missing VexActivity"
+	if [ -n "$missing" ]; then
+		echo "template-check: the APK lacks$missing" >&2
+		failed="$failed apk"
+	else
+		echo "built $apk"
+	fi
+else
+	grep -E '^e: |error:|What went wrong' -A 5 "$out/gradle.log" >&2 || tail -n 30 "$out/gradle.log" >&2
+	failed="$failed gradle"
+fi
+
 step "git ignores generated files"
 untracked=$(git status --porcelain --untracked-files=all | sed 's/^?? //')
-leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|lib.*\.a|.*\.h|App\.framework/|Stubs/)|android/vex\.properties)|xcuserdata|DerivedData' || true)
+leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|lib.*\.a|.*\.h|App\.framework/|Stubs/)|android/((vex|local)\.properties|gradlew|gradlew\.bat|gradle/wrapper/gradle-wrapper\.jar|\.gradle/|\.kotlin/))|xcuserdata|DerivedData' || true)
 if [ -n "$leaked" ]; then
 	echo "template-check: git would commit generated files:" >&2
 	echo "$leaked" >&2

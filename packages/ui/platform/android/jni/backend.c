@@ -1,0 +1,185 @@
+// The native half of the Android backend: patch buffers checked and kept in
+// the buffer Kotlin applies, and measurements and frame requests forwarded
+// to Kotlin.
+#include "vxui_android.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+// Whether a record of an op, kind or property this backend doesn't know
+// stops the program, as in debug builds; release builds skip it.
+#ifdef VEX_DEBUG
+#define STOP_ON_UNKNOWN 1
+#else
+#define STOP_ON_UNKNOWN 0
+#endif
+
+// The bytes requests take at the start of the scratch buffer before their
+// text or properties.
+#define TEXT_REQUEST 40
+
+typedef struct {
+    uint8_t *data;
+    size_t capacity;
+    size_t used;
+    jobject buffer; // a global reference to the direct ByteBuffer over data
+} area;
+
+static area patch, scratch;
+// Whether Kotlin is inside a native call that applies the patches after it
+// returns.
+static bool crossing;
+
+bool vxui_android_debug(void) {
+    return STOP_ON_UNKNOWN;
+}
+
+// Makes [a] hold at least [size] bytes, keeping its contents; returns
+// whether it moved.
+static bool reserve(area *a, size_t size) {
+    if (size <= a->capacity && a->buffer != NULL) return false;
+    size_t n = a->capacity == 0 ? 4096 : a->capacity;
+    while (n < size) n *= 2;
+    uint8_t *data = malloc(n);
+    if (data == NULL) vxui_android_stop("out of memory for a %zu byte buffer", n);
+    if (a->used > 0) memcpy(data, a->data, a->used);
+    JNIEnv *env = vxui_android_env;
+    jobject local = (*env)->NewDirectByteBuffer(env, data, (jlong)n);
+    if (local == NULL) vxui_android_stop("no direct buffer of %zu bytes", n);
+    jobject old = a->buffer;
+    a->buffer = (*env)->NewGlobalRef(env, local);
+    (*env)->DeleteLocalRef(env, local);
+    free(a->data);
+    a->data = data;
+    a->capacity = n;
+    if (old != NULL) (*env)->DeleteGlobalRef(env, old);
+    return true;
+}
+
+static void hand_buffers(void) {
+    JNIEnv *env = vxui_android_env;
+    (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.set_buffers, patch.buffer,
+                                 scratch.buffer);
+    vxui_android_check("Native.setBuffers");
+}
+
+void vxui_android_buffers_init(void) {
+    reserve(&patch, 64 * 1024);
+    reserve(&scratch, 4096);
+    hand_buffers();
+}
+
+uint8_t *vxui_android_scratch(size_t size) {
+    if (reserve(&scratch, size)) hand_buffers();
+    return scratch.data;
+}
+
+void vxui_android_begin(void) {
+    patch.used = 0;
+    crossing = true;
+}
+
+int32_t vxui_android_end(void) {
+    crossing = false;
+    return (int32_t)patch.used;
+}
+
+static void stop_at(const vxui_decoded *r, const char *message) {
+    const char *op = vxui_op_name(r->op);
+    vxui_android_stop("%s %u %u: %s", op != NULL ? op : "?", r->id, r->arg, message);
+}
+
+// Checks every record of the [len] bytes at [buf] with the shared decoder,
+// so Kotlin reads only well-formed buffers, and appends them to the patch
+// buffer. Outside a crossing, Kotlin applies them at once.
+static void apply(void *ctx, const uint8_t *buf, size_t len) {
+    (void)ctx;
+    vxui_decoder d;
+    if (!vxui_decoder_init(&d, buf, len)) vxui_android_stop("malformed patch buffer: %s", d.error);
+    vxui_decoded r;
+    vxui_decode_status s;
+    while ((s = vxui_decode_next(&d, &r)) != VXUI_DECODE_END) {
+        if (s == VXUI_DECODE_ERROR) vxui_android_stop("malformed patch buffer: %s", d.error);
+        if (s == VXUI_DECODE_UNKNOWN && STOP_ON_UNKNOWN) stop_at(&r, "unknown record");
+    }
+    if (reserve(&patch, patch.used + len)) hand_buffers();
+    memcpy(patch.data + patch.used, buf, len);
+    patch.used += len;
+    if (!crossing) {
+        JNIEnv *env = vxui_android_env;
+        (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.apply, (jint)patch.used);
+        vxui_android_check("Native.apply");
+        patch.used = 0;
+    }
+}
+
+static void put_f64(uint8_t *p, double v) {
+    memcpy(p, &v, sizeof v);
+}
+
+static void put_i32(uint8_t *p, int32_t v) {
+    memcpy(p, &v, sizeof v);
+}
+
+static double get_f64(const uint8_t *p) {
+    double v;
+    memcpy(&v, p, sizeof v);
+    return v;
+}
+
+// Writes the request and the text into the scratch buffer and lets Kotlin
+// measure them with a sizing text view, which writes the metrics back.
+static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
+    (void)ctx;
+    uint8_t *p = vxui_android_scratch(TEXT_REQUEST + len);
+    put_f64(p, r->size);
+    put_f64(p + 8, r->width);
+    put_i32(p + 16, (int32_t)r->family);
+    put_i32(p + 20, r->weight);
+    put_i32(p + 24, r->italic);
+    put_i32(p + 28, r->wraps);
+    put_i32(p + 32, r->line_limit);
+    put_i32(p + 36, r->design);
+    if (len > 0) memcpy(p + TEXT_REQUEST, text, len);
+    JNIEnv *env = vxui_android_env;
+    (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.measure_text, (jint)len);
+    vxui_android_check("Native.measureText");
+    p = scratch.data;
+    vxui_text_metrics m = {get_f64(p), get_f64(p + 8), get_f64(p + 16), get_f64(p + 24), (int32_t)get_f64(p + 32)};
+    return m;
+}
+
+// Writes the description into the scratch buffer and lets Kotlin measure a
+// sizing view of [kind], which writes the size back.
+static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
+    (void)ctx;
+    uint8_t *p = vxui_android_scratch(len < 16 ? 16 : len);
+    if (len > 0) memcpy(p, props, len);
+    JNIEnv *env = vxui_android_env;
+    (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.measure_control, (jint)kind, (jint)len,
+                                 proposal.width, proposal.height);
+    vxui_android_check("Native.measureControl");
+    vxui_size s = {get_f64(scratch.data), get_f64(scratch.data + 8)};
+    return s;
+}
+
+static void request_frame(void *ctx) {
+    (void)ctx;
+    JNIEnv *env = vxui_android_env;
+    (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.request_frame);
+    vxui_android_check("Native.requestFrame");
+}
+
+static void release(void *ctx) {
+    (void)ctx;
+    JNIEnv *env = vxui_android_env;
+    (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.release);
+    vxui_android_check("Native.release");
+}
+
+static const vxui_backend backend = {VXUI_ABI,        "android",     NULL, apply, measure_text, measure_control,
+                                     request_frame, release};
+
+const vxui_backend *vxui_android_backend(void) {
+    return &backend;
+}
