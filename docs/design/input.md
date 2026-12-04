@@ -1,6 +1,6 @@
 # Input
 
-Status: proposed (2026-12-04). U-514 to U-517. The public names below need approval.
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-514 to U-517.
 
 Text fields with their keyboard and autofill settings, secure fields, multi-line editors, focus and the keyboard, and forms. The controlled-field rules (the field's own value, no echo, composition, the cursor) are the [event model](events.md)'s and apply unchanged to every text input here. The shared rules, the ABI changes and the build slices are in [views and styling](views.md).
 
@@ -62,19 +62,6 @@ pub struct ContentType: Equatable {
 
 /// How a text input capitalises what is typed.
 pub enum Capitalization { none, words, sentences, characters }
-
-pub extension TextField {
-    /// Returns this field drawn as [style].
-    fn style(style: FieldStyle) -> TextField
-}
-
-/// How a text field is drawn.
-pub enum FieldStyle {
-    /// A rounded outline around the text.
-    bordered
-    /// The text alone, for fields whose look comes from around them.
-    plain
-}
 ```
 
 ```swift
@@ -89,11 +76,12 @@ TextField("Email", text: email)
 TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLength(6)
 ```
 
-- **Why environment modifiers.** The settings apply to three views, and a form often wants them for every field at once (`Form { ... }.autocorrection(false)`). As methods they would be written three times. The nearest modifier wins, as for every environment value ([views and styling](views.md), open question 3).
+- **Why environment modifiers.** The settings apply to three views, and a form often wants them for every field at once (`Form { ... }.autocorrection(false)`). As methods they would be written three times. The nearest modifier wins, as for every environment value ([views and styling](views.md), decision 3).
 - **`ContentType` is a struct** with the platform names in it, since the platforms add autofill types every year and apps can add one before the framework does: `ContentType(ios: "birthdate", android: "birthDateFull")`.
 - **`maxLength`** is enforced by the core, not the platform: an edit that makes the text longer is cut to `count` grapheme clusters before the binding is written, and the field shows the cut text with the cursor rule of the event model. While an input method composes text the cut waits for the composition to end, as every binding change does. This counts what the user sees on both platforms, where each platform's own limit counts UTF-16 units.
 - **Submit.** The `submit` event runs the nearest `onSubmit` action. Without one, the return key dismisses the keyboard (`done`) as the platforms do.
-- **Defaults** are the platform's: text keyboard, the return key, sentence capitalisation, correction on, no limit, `bordered`.
+- **Defaults** are the platform's: text keyboard, the return key, sentence capitalisation, correction on, no limit.
+- **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and a Material 3 filled-box field on Android.
 
 ### Platforms
 
@@ -104,7 +92,7 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 | `contentType` | textField, textEditor | string | no | `""` | `textContentType` | `setAutofillHints` |
 | `capitalization` | textField, textEditor | enum | no | sentences | `autocapitalizationType` | `TYPE_TEXT_FLAG_CAP_WORDS`, `CAP_SENTENCES`, `CAP_CHARACTERS` |
 | `autocorrection` | textField, textEditor | bool | no | true | `autocorrectionType`, `spellCheckingType` | `TYPE_TEXT_FLAG_AUTO_CORRECT`, or `NO_SUGGESTIONS` when off |
-| `fieldStyle` | textField | enum | yes | bordered | `borderStyle` `RoundedRect` or `None` | an `EditText` inside a `TextInputLayout` in the outlined box style, or a bare `EditText` with no background |
+| `fieldStyle` | textField | enum | yes | automatic | `borderStyle` `RoundedRect` for automatic and bordered, `None` for borderless | an `EditText` inside a `TextInputLayout`: filled box for automatic, outlined box for bordered; a bare `EditText` with no background for borderless |
 
 The core sends `contentType` as the name for the platform it runs on, so the backend receives one string. `submit` (existing event) is switched on only when an `onSubmit` is above the field.
 
@@ -205,7 +193,7 @@ struct SignIn: View {
 ```
 
 - **One binding for a group of fields.** Setting it to a value moves the focus to the input with that value; setting it to nil dismisses the keyboard. A field that gains or loses focus by a tap writes the binding. Submit-to-next is an `onSubmit` that sets the next value, as above.
-- A single field uses `State<bool?>` with `equals: true` (open question 13 asks whether a bool form is wanted).
+- A single field uses `State<bool?>` with `equals: true` (a bool form is left out of 1.0).
 - **`dismissKeyboard()`** is for actions with no focus binding at hand, such as a tap on a background; it sends the `blur` command to the window. Scroll views can also dismiss it while scrolling (U-518).
 - **Order.** Focus moves in reading order when a hardware keyboard's tab key is pressed, as each platform does for its own views.
 - `keyboardHeight` is the overlap the platform reports, for views that place themselves above the keyboard; layout already proposes content the safe region above it (U-518 for scroll views).
@@ -248,8 +236,8 @@ pub struct Section: View {
 ```swift
 Form {
     Section("Account") {
-        TextField("Name", text: name).style(.plain)
-        TextField("Email", text: email).style(.plain).keyboard(.email)
+        TextField("Name", text: name).style(.borderless)
+        TextField("Email", text: email).style(.borderless).keyboard(.email)
         if let err = emailError() {
             Text(err).font(.footnote).foregroundColor(.error)
         }
@@ -270,7 +258,7 @@ Form {
   - iOS: the grouped background; each section's rows on a `groupedSurface` card with the theme's `radius.large`, inset by the theme's `spacing.medium`, a hairline `Divider` between rows inset to the text; the title above in `footnote` and secondary colour, the footer below in the same.
   - Android: the background colour; rows flush with the edges, 16 dp of padding; the title in `label` style and the accent colour; no cards; dividers between sections only.
   
-  The headless backend reports `ios` unless a test sets `HeadlessBackend.platform`, so snapshots stay stable and both looks can be tested.
+  The headless backend reports `ios` unless the test sets `ViewTester(root, platform: .android)`, so snapshots stay stable and both looks can be tested.
 - **Rows** are any views. Each row is padded to the platform's row height: at least 44 points on iOS and 56 dp on Android.
 - **`Section` is shared with `List`**: in a list it becomes the list's native section (U-522); in a form it is composed as above.
 - **Keyboard.** The form's scroll view keeps the focused field above the keyboard (U-518).
@@ -292,7 +280,7 @@ struct SignUp: View {
 
     fn body() -> View => Form {
         Section("Email") {
-            TextField("you@example.com", text: email).style(.plain).keyboard(.email)
+            TextField("you@example.com", text: email).style(.borderless).keyboard(.email)
             if let err = emailError() {
                 Text(err).font(.footnote).foregroundColor(.error)
             }
@@ -309,11 +297,11 @@ struct SignUp: View {
 
 - Errors show after the first submit, not while typing the first characters.
 - The message is a `Text` under the field, so it is read in order by screen readers; U-810's announcements can speak it when it appears.
-- A native error style (Android's `TextInputLayout.setError`, which iOS lacks) is left for later; open question for the approver whether to add it as a field option.
+- A native error style (Android's `TextInputLayout.setError`, which iOS lacks) is left for after this phase.
 
 ### Headless
 
-A form prints as its primitives: `scroll (ScrollView)`, the sections' containers with `background=semantic(13) cornerRadius=16` on the iOS look, their labels and dividers. `tester.find(text: "Daily summary")` finds rows as usual.
+A form prints as its primitives: `scroll (ScrollView)`, the sections' containers with `background=semantic(13) clipOutline=roundedRectangle cornerRadius=16` on the iOS look, their labels and dividers. `tester.find(text: "Daily summary")` finds rows as usual.
 
 ### Accessibility
 
@@ -328,4 +316,4 @@ Section titles are headers, so screen-reader users can move between sections. Ro
 
 ## Language features missing
 
-- **Enums that can grow** ([views and styling](views.md)): `KeyboardType`, `SubmitLabel`, `Capitalization` and `FieldStyle` must be complete now. `ContentType` is a struct for this reason.
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `KeyboardType`, `SubmitLabel` and `Capitalization` must be complete until it lands. `ContentType` is a struct for this reason.

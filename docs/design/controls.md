@@ -1,15 +1,16 @@
 # Controls
 
-Status: proposed (2026-12-04). U-507 to U-513. The public names below need approval.
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-507 to U-513.
 
 Buttons, toggles and checkboxes, sliders and steppers, pickers, date and time pickers, progress, menus and links. Each is the platform's own control. The shared rules, the ABI changes and the build slices are in [views and styling](views.md); colours, fonts, `disabled` and `tint` are [text and styling](text-and-styling.md)'s; icon names are [images](images.md)' (U-528).
 
 Every control here:
 
+- takes its look from `.style(...)`, the environment modifier that [views and styling](views.md) defines (Styles), and draws the platform's default look when none is set;
 - reads `isEnabled`, `tint`, the font and the theme from the environment, and sends `enabled`, `tint` and its font only when they differ from the defaults;
 - takes a binding for what the user changes, is a reader of it, writes it in the event's batch, and sends the value back when the binding refuses or adjusts it;
 - reports user changes with `valueChange` (new event), whose `value` field holds the new value or index;
-- is measured by description (`measure_control`) from its size-affecting properties, with the fixed headless sizes given below.
+- is measured by description (`measure_control`) from its size-affecting properties, with the fixed headless sizes given below. A style left unset is not sent and not printed; headless sizes are those of the iOS look unless the test sets `ViewTester(root, platform: .android)`.
 
 ## U-507 Buttons
 
@@ -24,29 +25,12 @@ pub struct Button: Primitive {
 
     // Button.content(action:label:) as today.
 
-    /// Returns this button drawn in [style].
-    pub fn style(style: ButtonStyle) -> Button
     /// Returns this button with [role], which colours it and places it in
     /// dialogs and menus.
     pub fn role(role: ButtonRole) -> Button
     /// Returns this button showing only its icon, its title read by
     /// assistive technologies.
     pub fn iconOnly(on: bool = true) -> Button
-}
-
-/// How a button is drawn.
-pub enum ButtonStyle {
-    /// Its title in the tint colour, with no shape behind it.
-    text
-    /// A tinted shape behind its title, lighter than [filled].
-    tinted
-    /// A shape filled with the tint colour, its title in the colour on it.
-    filled
-    /// A tint-coloured outline around its title.
-    outlined
-    /// Its title or content as given, in the foreground colour, with no
-    /// tint and no shape: for buttons whose look comes from modifiers.
-    plain
 }
 
 /// What a button does, for its colour and its place in dialogs and menus.
@@ -64,9 +48,10 @@ Button.content(action: openProfile) {
 .style(.plain)
 ```
 
-- **Default style** is `text`, the platform's default button: a tinted title. Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` to keep its look ([views and styling](views.md), open question 12).
+- **Button looks** are the `Style` cases `text` (the title in the tint colour, no shape), `tinted` (a tinted shape, lighter than filled), `filled` (a shape in the tint colour, the title in the colour on it), `outlined` (a tint-coloured outline) and `plain` (the title or content as given, in the foreground colour, no tint and no shape, for buttons whose look comes from modifiers). `.style(...)` on a button styles it; on a container, every button below.
+- **The default**, with no style set, is the platform's: tinted text on iOS (`text`), and the Material 3 filled button on Android (`filled`). Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` with `.clipShape(.circle)` to keep its look.
 - `destructive` draws the title (or fill) in the palette's error colour; `cancel` changes nothing on its own and is read by dialogs and menus (U-605, U-513).
-- `filled`, `tinted` and `outlined` take their corner radius from the theme's `radius.small`; `cornerRadius` on the button overrides it.
+- `filled`, `tinted` and `outlined` take their corner radius from the theme's `radius.small`; `clipShape` on the button overrides it.
 - `disabled()` and `tint()` come from the environment (U-505).
 
 ### Platforms
@@ -81,7 +66,7 @@ Button.content(action: openProfile) {
 
 - **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android `setIcon` with `ICON_GRAVITY_TEXT_START`. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
 - **Content buttons.** iOS: the `UIButton` holds the content's views as today, with the style's background drawn behind them. Android's `MaterialButton` can't hold views, so a content button is a container instead: a `FrameLayout` whose foreground is `?attr/selectableItemBackground` and whose background is the style's `MaterialShapeDrawable`.
-- **New properties** for `button`: `buttonStyle` (enum, affects layout, default `text`), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
+- **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
 
 ### Headless
 
@@ -100,17 +85,6 @@ Button role; label from the title, from the icon-only title, or for a content bu
 pub struct Toggle: Primitive {
     pub title: string
     pub isOn: Binding<bool>
-
-    /// Returns this toggle drawn as [style].
-    pub fn style(style: ToggleStyle) -> Toggle
-}
-
-/// How a toggle is drawn.
-pub enum ToggleStyle {
-    /// A sliding switch after the title.
-    switch
-    /// A box with a check mark before the title.
-    checkbox
 }
 ```
 
@@ -119,7 +93,7 @@ Toggle("Wi-Fi", isOn: wifi)
 Toggle("Remember me", isOn: remember).style(.checkbox)
 ```
 
-- One view with two styles, since both edit a `bool` with a title. The switch puts its title on the leading side and the switch at the trailing edge, filling the width offered; the checkbox puts the box first and hugs its title.
+- One view with two looks, the `Style` cases `switch` (a sliding switch after the title, the default on both platforms) and `checkbox` (a box with a check mark before the title), since both edit a `bool` with a title. The switch puts its title on the leading side and the switch at the trailing edge, filling the width offered; the checkbox puts the box first and hugs its title.
 - An empty title draws the control alone; give it a label with U-810 then.
 
 ### Platforms
@@ -131,7 +105,7 @@ New native kind `toggle`:
 | switch | `VXUIToggle`: a view holding a `UILabel` and a `UISwitch` (`onTintColor` the tint), the label leading and the switch trailing | `MaterialSwitch` with its text, the switch at the end, `thumbTintList` and `trackTintList` from the tint |
 | checkbox | the same view with a `UIButton` showing the `checkmark.square.fill` or `square` symbol in the tint before the label, since UIKit has no checkbox | `MaterialCheckBox` with its text, `buttonTintList` from the tint |
 
-Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affects layout, `switch`), `tint`, `enabled`. A flip sends `valueChange` with `value` 1 or 0; the core writes the binding and, when the binding kept its old value, sends `isOn` back.
+Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affects layout, `automatic`, a switch), `tint`, `enabled`. A flip sends `valueChange` with `value` 1 or 0; the core writes the binding and, when the binding kept its old value, sends `isOn` back.
 
 ### Headless
 
@@ -207,20 +181,6 @@ pub struct Picker<T: Hashable>: Primitive {
     pub selection: Binding<T>
     pub options: [T]
     pub label: fn(T) -> string
-
-    /// Returns this picker drawn as [style].
-    pub fn style(style: PickerStyle) -> Picker<T>
-}
-
-/// How a picker shows its options.
-pub enum PickerStyle {
-    /// A button showing the selection, opening a menu of the options.
-    menu
-    /// The options side by side, the selected one marked: for two to five
-    /// short options.
-    segmented
-    /// A spinning wheel of the options.
-    wheel
 }
 ```
 
@@ -242,7 +202,7 @@ Picker<string?>("Country", selection: country, options: [nil, ...countries]) { c
 - Generic over any `Hashable` value; `T` is inferred from the binding and options. An optional `T` gives a "none" option.
 - Labels are strings because every platform widget here shows text. Icons in options are for menus (U-513).
 - A selection that isn't among the options shows nothing selected, with a debug-build warning naming the picker.
-- The default style is `menu`.
+- Its looks are the `Style` cases `menu` (a button showing the selection, opening a menu of the options; the default), `segmented` (the options side by side, the selected one marked, for two to five short options) and `wheel` (a spinning wheel).
 
 ### Platforms
 
@@ -254,11 +214,11 @@ New native kind `picker`; the backend builds the widget for the style inside it 
 | `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | `MaterialButtonToggleGroup` of outlined buttons with `singleSelection` and `selectionRequired` |
 | `wheel` | `UIPickerView` with one component | `NumberPicker` with `displayedValues` |
 
-Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `menu`), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
+Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
 
 ### Headless
 
-`picker (Picker) "Sort by" options=["Newest","Oldest","Title"] pickerStyle=menu selectedIndex=0 on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", in: finder)` sends the choice.
+`picker (Picker) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", in: finder)` sends the choice.
 
 ### Accessibility
 
@@ -278,23 +238,11 @@ pub struct DatePicker: Primitive {
     pub min: datetime.DateTime? = nil
     /// The latest moment allowed, or nil for no limit.
     pub max: datetime.DateTime? = nil
-
-    /// Returns this picker drawn as [style].
-    pub fn style(style: DatePickerStyle) -> DatePicker
 }
 
 /// Which parts of a moment a [DatePicker] shows and sets.
 pub enum DateComponents { date, time, dateAndTime }
 
-/// How a [DatePicker] is drawn.
-pub enum DatePickerStyle {
-    /// The title and the selection as a button that opens a calendar or clock.
-    compact
-    /// A calendar or clock shown in place.
-    inline
-    /// Spinning wheels.
-    wheel
-}
 ```
 
 ```swift
@@ -303,7 +251,7 @@ DatePicker("Alarm", selection: alarm, components: .time).style(.wheel)
 ```
 
 - Moments are local times (`datetime.local`); a date-only picker sets local midnight of the chosen day, and a time-only picker keeps the selection's date. A calendar date type is needed to do better (Language features missing).
-- The default style is `compact`, the platform's own default for forms.
+- Its looks are the `Style` cases `compact` (the title and the selection as a button that opens a calendar or clock; the default on both platforms), `inline` (a calendar or clock in place) and `wheel` (spinning wheels). `.style(.wheel)` on a container applies to its pickers and date pickers alike.
 
 ### Platforms
 
@@ -315,11 +263,11 @@ New native kind `datePicker`:
 | `inline` | `UIDatePicker`, inline | `CalendarView` for dates, `TimePicker` in clock mode for times, stacked for both |
 | `wheel` | `UIDatePicker`, wheels | `DatePicker` and `TimePicker` in spinner mode |
 
-`datePickerMode` follows `components` on iOS (`date`, `time`, `dateAndTime`). Properties: `text` (the title), `date`, `minDate`, `maxDate` (float, seconds since 1970 in UTC, which keeps microseconds for any date an app shows; `minDate` and `maxDate` NaN for none), `dateComponents` (enum, affects layout), `datePickerStyle` (enum, affects layout, `compact`), `tint`, `enabled`. A change sends `valueChange` with the seconds in `value`; the core makes the local `DateTime`.
+`datePickerMode` follows `components` on iOS (`date`, `time`, `dateAndTime`). Properties: `text` (the title), `date`, `minDate`, `maxDate` (float, seconds since 1970 in UTC, which keeps microseconds for any date an app shows; `minDate` and `maxDate` NaN for none), `dateComponents` (enum, affects layout), `datePickerStyle` (enum, affects layout, `automatic`, compact), `tint`, `enabled`. A change sends `valueChange` with the seconds in `value`; the core makes the local `DateTime`.
 
 ### Headless
 
-`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 dateComponents=date datePickerStyle=compact on=valueChange 0,0 ...`, the date printed as local ISO text. Sizes: compact, the title's width plus 128 by 36; inline 320 by 330 (date), 320 by 216 (time); wheel 320 by 216. `tester.pickDate(..., in: finder)` sends the change.
+`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 dateComponents=date on=valueChange 0,0 ...`, the date printed as local ISO text. Sizes: compact, the title's width plus 128 by 36; inline 320 by 330 (date), 320 by 216 (time); wheel 320 by 216. `tester.pickDate(..., in: finder)` sends the change.
 
 ### Accessibility
 
@@ -336,13 +284,7 @@ pub struct Progress: Primitive {
     /// What is in progress, read by assistive technologies but not drawn.
     pub title: string = ""
     pub value: float? = nil
-
-    /// Returns this indicator drawn as [style].
-    pub fn style(style: ProgressStyle) -> Progress
 }
-
-/// How progress is drawn.
-pub enum ProgressStyle { automatic, spinner, bar }
 ```
 
 ```swift
@@ -351,7 +293,7 @@ Progress("Uploading", value: upload.fraction)  // a bar
 Progress(value: 0.3).style(.spinner)          // a ring filling up
 ```
 
-- `automatic` is a spinner without a value and a bar with one.
+- Its looks are the `Style` cases `spinner` and `bar`; with none set it is a spinner without a value and a bar with one.
 - Values outside 0 to 1 are clamped.
 
 ### Platforms
@@ -368,7 +310,7 @@ Properties: `progress` (float, no, NaN for none), `progressStyle` (enum, affects
 
 ### Headless
 
-`progress (Progress) "Uploading" progress=0.4 progressStyle=automatic 0,0 390x4`. A spinner is 20 by 20; a bar fills the width offered (200 with none) and is 4 tall.
+`progress (Progress) "Uploading" progress=0.4 0,0 390x4`. A spinner is 20 by 20; a bar fills the width offered (200 with none) and is 4 tall.
 
 ### Accessibility
 
@@ -496,5 +438,5 @@ A menu button is a pop-up button (iOS `UIAccessibilityTraitButton` with the menu
 
 ## Language features missing
 
-- **A calendar date** ([views and styling](views.md)): `DatePicker` with `components: .date` stores local midnight as a moment, which names another day after a time zone change.
-- **Enums that can grow** ([views and styling](views.md)): `ButtonStyle`, `ButtonRole`, `ToggleStyle`, `PickerStyle`, `DateComponents`, `DatePickerStyle` and `ProgressStyle` must be complete now.
+- **A calendar date** (Next; [views and styling](views.md)): `DatePicker` with `components: .date` stores local midnight as a moment, which names another day after a time zone change.
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `ButtonRole` and `DateComponents`, like `Style`, must be complete until it lands.

@@ -1,6 +1,6 @@
 # Scrolling and lists
 
-Status: proposed (2026-12-04). U-518 to U-525. The public names below need approval.
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-518 to U-525.
 
 Scroll views, grids, dividers and the safe area, and lists whose rows live in recycled native cells. The layout rules for `ScrollView`, `Grid`, `SizeReader` and the safe area are the [layout model](layout.md)'s (sections 2 and 5) and aren't repeated; this doc adds their remaining API, their native side and lists. The shared rules, the ABI changes and the build slices are in [views and styling](views.md).
 
@@ -136,24 +136,14 @@ A divider is hidden from assistive technologies.
 pub struct List: Primitive {
     pub children: [View]
 
-    /// Returns this list drawn in [style].
-    pub fn style(style: ListStyle) -> List
     /// Returns this list laying its rows out in [columns], as a grid.
     pub fn columns(columns: GridColumns) -> List
     /// Returns this list with its position kept in [position], for
     /// scrolling to a row by its key.
     pub fn position(position: ScrollPosition) -> List
-}
-
-/// How a list is drawn.
-pub enum ListStyle {
-    /// Rows from edge to edge with separators, headers pinned while their
-    /// section scrolls.
-    plain
-    /// Each section's rows on a rounded card inset from the edges.
-    inset
-    /// Sections on cards from edge to edge, on the grouped background.
-    grouped
+    /// Returns this list keeping the state of the [count] rows shown most
+    /// recently after they scroll away; 0 keeps state only while on screen.
+    pub fn keepRowState(count: int) -> List
 }
 ```
 
@@ -185,13 +175,13 @@ List {
 - **One form.** A list's children are rows, `ForEach`es and `Section`s. A `ForEach` in a list is not expanded: the list asks it for its count, the key of each item and the row of one item when it is shown, through an interface `ForEach` implements inside the package. Other children are rows that are always built (a few fixed rows, a header). `List` isn't generic, so the static rows and sections need no type arguments.
 - **Identity by key.** Each row's identity is its `ForEach` key, never its index; a fixed row's is its position among the fixed rows of its section. Keys are unique within a list, checked in debug builds as for siblings (U-219).
 - **Rows** are any views. Each is laid out by the core at the list's content width (less the style's insets) with no height limit, so rows size themselves; a row's tap target is the whole cell when its root has `onTap` (the platform's highlight shows), and controls inside a row keep their own taps.
-- **Default style** is `plain`. `columns` uses the grid's column rules with the list's width; rows then fill their cell.
+- **Looks** are the `Style` cases `plain` (rows from edge to edge with separators, headers pinned while their section scrolls; the default on both platforms), `inset` (each section's rows on a rounded card inset from the edges) and `grouped` (sections on cards from edge to edge, on the grouped background), set with `.style(...)` ([views and styling](views.md), Styles). `columns` uses the grid's column rules with the list's width; rows then fill their cell.
 
 ### Recycling
 
 The design separates what a row *is* from where it is *drawn*:
 
-- **State by key.** Each key has its own element subtree, with its state, as any keyed child has. When its row scrolls off screen the element is *parked*: its `onDisappear` actions run and its tasks are cancelled, but its state is kept, so a row scrolled back shows what it showed. When it is shown again its `onAppear` actions and tasks start again. Parked rows past the 1,000 most recently shown are unmounted, least recently shown first, and lose their state; a key that leaves the data is unmounted at once ([views and styling](views.md), open question 7).
+- **State by key.** Each key has its own element subtree, with its state, as any keyed child has. When its row scrolls off screen the element is *parked*: its `onDisappear` actions run and its tasks are cancelled, but its state is kept, so a row scrolled back shows what it showed. When it is shown again its `onAppear` actions and tasks start again. Parked rows past the 1,000 most recently shown are unmounted, least recently shown first, and lose their state; `.keepRowState(500)` changes the number for one list, and `.keepRowState(0)` unmounts each row as it leaves the screen. A key that leaves the data is unmounted at once.
 - **Native views by cell.** The platform hands out cells and reuses them. A cell keeps the native views of the last row it showed and the view tree that row was drawn from. When the platform binds a cell to another key, the core updates the cell's native views from the old row's view tree to the new row's (`patch(leaf, old:)` with the old row's views), so a cell showing one `TaskRow` that is reused for another receives only the properties that differ: a text and a colour, not new labels. The native ids move from the old row's elements to the new one's. Where the two trees differ in type, the views below the difference are destroyed and created, as for any update.
 - **Reuse groups.** Cells are reused only among rows of the same root view type, so a header row and a task row never trade cells. The platform asks the core for a row's group before it dequeues a cell for it.
 
@@ -208,10 +198,16 @@ void     vxui_list_unbind(uint32_t list, uint32_t cell);
 
 1. `vxui_list_cell_type` builds the item's row view (not its elements) and returns its reuse group: a number for its root type.
 2. The backend dequeues or creates a cell of that group. A new cell gets an id from the core in `vxui_list_bind`; the backend registers it as the `listCell` with that id.
-3. `vxui_list_bind` mounts or unparks the key's elements, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
+3. `vxui_list_bind` checks the re-entry guard (rule 2 below), then mounts or unparks the key's elements, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
 4. `vxui_list_unbind` (cell reuse, `prepareForReuse`, `onViewRecycled`) parks the key's elements and leaves the cell's native views as they are for the next bind.
 
-This is the one exception to the contract's "no re-entry" rule: these three calls may come from the platform's layout pass, never from inside `apply`, `measure_text`, `measure_control` or `request_frame`, and the core never runs a frame inside them ([views and styling](views.md), open question 8). A row that changes while bound (new item value, its own state) is updated in the next frame like any element, and a change in its height is sent as a `resize` in `listUpdate`.
+This is the one exception to the contract's "no re-entry" rule, allowed only under three rules, which are part of the ABI 2.0 contract ([platform contract](platform-contract.md), Re-entry guard):
+
+1. **Structural changes after `apply` returns.** UIKit and Android call cell callbacks synchronously inside `reloadData`, `performBatchUpdates:`, `notifyItem…` and `layoutIfNeeded`. So a backend never makes those calls while it applies a buffer: it queues each `listUpdate` it decodes and applies the queue at the end of the batch, after the call into the core that produced the buffer has returned (`vxui_frame`, `vxui_attach` or `vxui_list_bind`), outside any core call. On iOS, where the core calls `apply` from inside `vxui_frame`, the host's run loop observer applies the queue right after `vxui_frame` returns and before Core Animation commits; on Android, Kotlin decodes the buffer after `nativeFrame` has returned and applies the queue at the end of its decode loop. Property and frame records inside cells are applied in order as usual; only the calls that make the platform bind cells wait.
+2. **A re-entry guard in the core.** The core sets a flag while it is inside `apply`, `measure_text`, `measure_control` or `request_frame`. A `vxui_list_bind` that arrives while it is set stops the program in debug builds, naming the list, the item and the call it interrupted: `vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard)`. In release builds the bind is deferred and logged to the app's error handler: the call returns the row's last height, or the list's estimate, and the core binds the cell when the interrupted call has returned, sending its height in the next frame's `listUpdate` as a `resize`.
+3. **Binding is synchronous layout only.** `vxui_list_bind` runs the row's `body`s and lays it out, and nothing else: it never awaits, runs no task and flushes no frame. The row's `onAppear` actions and tasks are queued and run after the next frame's commit, like any effect. A row that needs data it doesn't have yet (an image from a URL, a record still loading) shows its placeholder in the bind and is updated in a later frame when the data arrives.
+
+A row that changes while bound (new item value, its own state) is updated in the next frame like any element, and a change in its height is sent as a `resize` in `listUpdate`.
 
 ### Updating the data
 
@@ -228,7 +224,7 @@ New native kinds `list` (holding `listCell`s, which the platform creates) and `l
 | separators, insets, card corners | the list configuration's, inset to the row's leading text | `MaterialDividerItemDecoration` for `plain`; a decoration drawing the rounded card behind each section for `inset` and `grouped` |
 | scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `LinearSmoothScroller` to the index |
 
-Properties of `list`: `listStyle` (enum, default `plain`), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
+Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
 
 ### Headless
 
@@ -243,6 +239,18 @@ list (List) listStyle=inset sections=[2, 40] 0,0 390x844
 
 Cells print their section and item; only bound cells print. `tester.scroll(finder, to:)` binds and unbinds cells as the visible area moves, so tests can check parking: a row's `State` survives scrolling away and back, its `task` restarts. The view tester's `find` reaches unbound rows by key through `tester.scrollTo(key:, in:)`.
 
+### Tests
+
+On the headless backend, beside the view tests above:
+
+- rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
+- a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
+- `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
+- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@fatal(...)` once tests that expect a fatal error exist (V-622), and until then a script runs it and checks the exit status and message;
+- binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
+
+On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `notifyItem…` only after the core call returns, and that no cell callback reaches the core while the guard is set.
+
 ### Accessibility
 
 The list is a collection (Android `CollectionInfo` with row and column counts, iOS the collection view's own). Each cell is one accessibility element combining its row's texts, unless the row holds controls, which stay separate elements. Rows report their position ("3 of 40") on Android; headers are headers.
@@ -256,7 +264,7 @@ The list reads the tint, for selection. Its styles are drawn by each platform's 
 `Section(title:, footer:) { ... }` (defined with forms, [input](input.md), U-517) inside a `List` becomes one native section:
 
 - **Header and footer.** iOS: supplementary views with `UIListContentConfiguration.headerConfiguration` (`groupedHeaderConfiguration` for inset and grouped lists) and `footerConfiguration`; pinned in `plain` lists. Android: header and footer items in the adapter, a `TextView` in the `label` text style; in `plain` lists an item decoration draws the current section's header pinned at the top.
-- An empty title or footer shows none. Custom header views are open question 13.
+- An empty title or footer shows none. Custom header views are left out of 1.0.
 - **Rows outside sections** form one section without a header.
 - **Headless.** `listHeader "Pinned"` and `listFooter "…"` lines before and after a section's cells.
 - **Accessibility.** Headers have the header trait and role, so screen-reader users can move between sections.
@@ -448,4 +456,5 @@ Selected rows are announced as selected (iOS `UIAccessibilityTraitSelected`, And
 
 ## Language features missing
 
-- **Enums that can grow** ([views and styling](views.md)): `ListStyle`, `KeyboardDismissMode` and `HorizontalEdge` must be complete now.
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `KeyboardDismissMode` and `HorizontalEdge` must be complete until it lands.
+- **Tests that expect a fatal error (V-622, filed):** for the debug-build stop of the re-entry guard.

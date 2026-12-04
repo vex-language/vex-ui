@@ -1,6 +1,6 @@
 # Images
 
-Status: proposed (2026-12-04). U-526 to U-529. The public names below need approval.
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-526 to U-529.
 
 Images from the app's assets and from the network, icons from one shared name set, and the pipeline that bundles assets into both apps and reads them at run time. The shared rules, the ABI changes and the build slices are in [views and styling](views.md); the app's `assets/` folder is the [tool design](tool.md)'s.
 
@@ -103,7 +103,9 @@ Image.url(user.avatarUrl, label: user.name)
 
 - **Sizing.** An image from a URL doesn't know its size before it loads, so it takes the size offered, as today; give it a frame, an aspect ratio or `resizable`. Once loaded, a non-resizable image takes its own size, which moves the layout; that is why a frame is the usual choice.
 - **Placeholder** views are shown in the image's frame until the image is drawn, and again if loading fails. Without one, the frame is empty.
-- **Loading in Vex.** The default loader is written in Vex on `vex:http`, with two caches: encoded bytes in memory (32 MB, least recently used out first) and on disk in the platform's caches folder (200 MB, oldest read first out), keyed by the SHA-256 of the URL, honouring `Cache-Control: max-age` and `no-store`. Requests for the same URL share one download. The load is a task of the image's element, so an image that leaves the screen, or a list row that is parked, cancels its download (an in-flight shared download continues while another image waits for it).
+- **Loading in Vex.** The default loader is written in Vex on `vex:http`, with two bounded caches of encoded bytes: in memory (32 MB, least recently used out first) and on disk in the platform's caches folder (200 MB, oldest read first out), keyed by the SHA-256 of the URL, honouring `Cache-Control: max-age` and `no-store`. Requests for the same URL share one download.
+- **Downloads belong to the loader, waits to the image.** Each download runs in a task scope owned by the image loader (a language feature on its way; see Language features missing), not in the task of the image that asked first. An image's element only waits for the result, and that wait is cancelled when the image leaves the screen or its list row is parked. A download is cancelled when no image waits for it any more, so a shared download isn't cancelled when one of its views goes away.
+- **Image ids.** The core gives each decoded-image source an id: one per entry of the encoded cache, and one per `Image.bytes` data. The id, not the URL, is what the backend sees.
 - **Downsampling.** The bytes go to the backend with the size the image is drawn at, and the backend decodes at that pixel size, never at the full size of the file: a 4000-pixel photo in a 100-point cell decodes to 300 pixels on a 3x screen.
 - **Only https**, as both platforms require by default; an `http` URL is a debug-build error.
 - **Tests and apps** set their own loader with `.imageLoader(...)`: tests return bytes from files, apps add authentication headers.
@@ -113,12 +115,12 @@ Image.url(user.avatarUrl, label: user.name)
 | | iOS | Android |
 |---|---|---|
 | decoding | `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` on a background queue | `ImageDecoder.createSource` with `setTargetSize` on a background executor |
-| decoded cache | an `NSCache` of decoded images keyed by data hash and pixel size | an `LruCache` of bitmaps keyed the same way, sized to an eighth of the app's memory class |
+| decoded cache | an `NSCache` of decoded images keyed by image id and pixel size, its `totalCostLimit` in bytes | an `LruCache` of bitmaps keyed the same way, `sizeOf` in bytes, bounded by an eighth of the app's memory class |
 
-- The core sends `imageData` (the bytes) and `decodeSize` (vector, the pixel size) when loaded; the backend decodes off the main thread and sets the image on the main thread, then sends `imageLoad` (new event) with phase `ended` and the pixel size in `dx`, `dy`, or `cancelled` when the data can't be decoded. The core hides the placeholder on `ended`.
-- **The decoded cache is the one cache a backend keeps** ([views and styling](views.md), open question 9): without it, every rebind of a list cell would decode again on scroll. It holds only decoded pixels of bytes the core sent and is cleared on memory warnings (`UIApplicationDidReceiveMemoryWarningNotification`, `onTrimMemory`).
+- The core sends `imageId` (int), `imageData` (the bytes) and `decodeSize` (vector, the pixel size) when loaded, all part of ABI 2.0; a backend whose cache holds that id at that size skips decoding; the backend decodes off the main thread and sets the image on the main thread, then sends `imageLoad` (new event) with phase `ended` and the pixel size in `dx`, `dy`, or `cancelled` when the data can't be decoded. The core hides the placeholder on `ended`.
+- **The decoded cache is the one cache a backend keeps** ([views and styling](views.md), decision 9): without it, every rebind of a list cell would decode again on scroll. It is bounded by bytes, keyed by the core's image id and pixel size, holds only decoded pixels of bytes the core sent, and is cleared on memory warnings (`UIApplicationDidReceiveMemoryWarningNotification`, `onTrimMemory`).
 - The caches folder comes from the platform at start-up (`NSCachesDirectory`, `Context.getCacheDir()`) through the backend.
-- **Android needs TLS in `vex:net`** to load `https` URLs (see Language features missing).
+- **https on Android waits for TLS in `vex:net`** (see Language features missing): until then images from URLs load on iOS and headless only, and on Android show their placeholder, with a debug-build warning.
 
 ### Headless
 
@@ -171,7 +173,7 @@ Button("Add", icon: .add) { add() }
 
 - **Size and weight follow the font**, as icons do in text on both platforms: an icon in `.title` is as large as title text, and bold text gives a bolder symbol where the platform has weights (iOS symbols; Android drawables have one weight).
 - **Colour** is the foreground colour; inside a control, the control's tint.
-- **The shared set** is a struct with static members, not an enum, so apps add icons of their own (`IconName(ios: "leaf.fill", android: "vx_icon_leaf")`) with an Android drawable in `assets/icons/` (U-529).
+- **The shared set** is a struct with static members, not an enum, so apps add icons of their own (`IconName(ios: "leaf.fill", android: "vx_icon_leaf")`) with an SVG in `assets/icons/` that becomes its Android drawable (U-529).
 - `Label` is composed: a `Row` with first-baseline alignment holding an `Icon` and a `Text`, combined for assistive technologies into one element read as its title.
 
 The first shared set, about sixty names, one per role, each with a filled variant where both platforms have one (`heart`, `heartFill`):
@@ -189,8 +191,10 @@ Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `
 
 | | iOS | Android |
 |---|---|---|
-| drawing | `[UIImage systemImageNamed:withConfiguration:]` with a `UIImageSymbolConfiguration` of the font's point size and weight, in a `UIImageView`, `tintColor` the foreground colour | a `VectorDrawable` from the Android library's resources (Material Symbols, Apache 2.0, the shared set only) or the app's, in an `ImageView` with `setImageTintList`, sized to the font's line height |
+| drawing | `[UIImage systemImageNamed:withConfiguration:]` with a `UIImageSymbolConfiguration` of the font's point size and weight, in a `UIImageView`, `tintColor` the foreground colour | a `VectorDrawable` generated at build time, in an `ImageView` with `setImageTintList`, sized to the font's line height |
 | mirroring | symbols with `.forward` and `.backward` names flip by themselves | drawables marked `autoMirrored` |
+
+- **Android drawables are generated for the icons the app uses.** The Gradle plugin collects the icon names the build uses (the shared set's static members the app's code reaches, and app icons from `assets/icons/`) and writes a `VectorDrawable` for each from the Material Symbols sources (Apache 2.0), so the app ships only those, never the whole symbols font. A name used only through a value the build can't see, such as one read from a file, is listed in `[assets] icons` in `package.toml`.
 
 `Icon` is an `image` with a new property `symbol` (string, affects layout, `""`): the platform's name, chosen by the core. It takes the font properties for its size and weight.
 
@@ -212,23 +216,21 @@ assets/
   icons/           SVG drawn as IconName(android:) on Android, as image assets on iOS
   fonts/           TTF and OTF; each family by the name inside its files
   files/           anything else, read at run time with Asset
-  assets.toml      optional per-asset options
   icon.png         the app icon's source (tool design), not bundled as an asset
 ```
 
 ```toml
-# assets/assets.toml: only where the defaults don't do
-["images/badge"]
-template = true          # same as .template() everywhere
-
-["images/map"]
-vector = "rasterize"     # PDF or SVG drawn at build time on Android
+# package.toml: only where the defaults don't do
+[assets]
+icons = ["star", "starFill"]                 # icon names used only through values the build can't see
+"images/badge" = { template = true }         # same as .template() everywhere
+"images/map" = { vector = "rasterize" }      # PDF or SVG drawn at build time on Android
 ```
 
 - **Folders decide the kind**, so most apps need no options file. A name is the path under its folder without the extension or density suffix.
 - **Densities.** `name.png` is 1x, `name@2x.png` and `name@3x.png` the others; a missing density is scaled by the platform from the nearest.
 - **Packages** bundle assets the same way from their own `assets/`; their names start with the package's: `Image("charts/legend")` from `package:charts`.
-- **Options** live in `assets/assets.toml`, not `package.toml`, whose `[app]` table holds only platform levels by the owner's decision ([tool design](tool.md)); open question 11.
+- **Options** live in an `[assets]` table of `package.toml`, beside `[app]`, which keeps holding only platform levels ([tool design](tool.md)). A separate file is used only if the table grows too large to read well as TOML. `vex` stops at the table today (`error: unknown section [assets]`), so it waits for extensions to own tables of `package.toml` (see Language features missing).
 
 ### Reading files at run time
 
@@ -287,4 +289,6 @@ None of its own.
 
 ## Language features missing
 
-- **TLS on Android** ([views and styling](views.md)): `vex:http` can't load `https` images on Android until `vex:net` has TLS for `android-*` targets.
+- **TLS on Android** (Next; [views and styling](views.md)): `vex:http` can't load `https` images on Android until `vex:net` has TLS for `android-*` targets, so U-527 is iOS and headless only until then.
+- **Task scopes** (Now, filed): the loader owns its downloads in one, so shared downloads outlive the image that started them.
+- **Tables of `package.toml` owned by an extension** (new, toolchain, with V-515): `vex` rejects `[assets]` with `error: unknown section [assets]`.

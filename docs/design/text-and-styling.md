@@ -1,8 +1,8 @@
 # Text and styling
 
-Status: proposed (2026-12-04). U-501 to U-506. The public names below need approval.
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-501 to U-506.
 
-Fonts, text options, colours, the theme, visual modifiers and shapes. The shared rules, the ABI changes and the build slices are in [views and styling](views.md). `Font.weight`, `Font.design` (U-531) and `cornerRadius` (U-530) are already built ([debug badge](debug-banner.md)); this doc builds on them.
+Fonts, text options, colours, the theme, visual modifiers and shapes. The shared rules, the ABI changes and the build slices are in [views and styling](views.md). `Font.weight` and `Font.design` (U-531) are already built ([debug badge](debug-banner.md)); this doc builds on them. `cornerRadius` (U-530), also built, is replaced by `clipShape` (U-505).
 
 ## U-501 Fonts
 
@@ -316,7 +316,7 @@ struct Card: View {
     content: View
     fn body() -> View {
         let theme = Environment.current().theme
-        return content.padding(theme.spacing.medium).background(.surface).cornerRadius(theme.radius.medium)
+        return content.padding(theme.spacing.medium).background(.surface).clipShape(.roundedRectangle(theme.radius.medium))
     }
 }
 ```
@@ -381,16 +381,18 @@ Text("3").font(.caption).foregroundColor(.onAccent)
 Image("avatar").resizable(mode: .fill).frame(width: 40, height: 40).clipShape(.circle)
     .overlay(alignment: .bottomTrailing) { Shape(.circle).fill(.success).frame(width: 10, height: 10) }
 
-Column { ... }.padding().background(.surface).cornerRadius(12).shadow(radius: 12, y: 4)
+Column { ... }.padding().background(.surface).clipShape(.roundedRectangle(12)).shadow(radius: 12, y: 4)
 Form { ... }.disabled(isSaving.value)
 Section("Danger zone") { Button("Delete account") { } }.tint(.error)
 ```
 
-- `background(color:)` and `cornerRadius(radius:)` exist. `backgroundContent` and `overlay` are separate methods because a colour and views can't share a parameter; the [layout model](layout.md) called the first `.background { }` until this doc.
+- `background(color:)` exists. `backgroundContent` and `overlay` are separate methods because a colour and views can't share a parameter; the [layout model](layout.md) called the first `.background { }` until this doc.
 - **Paint modifiers** (`border`, `shadow`, `opacity`, `clipShape`, `hidden`) fold into the native view below them and are promoted to a container by the existing rules ([render pipeline](render-pipeline.md), Modifier wrappers). `backgroundContent` and `overlay` are layouts with extra children: a container holding the content's views and the decoration's, the decoration's first (behind) or last (in front).
 - **`disabled` and `tint` are environment values**, so they reach every control below: each control primitive reads `isEnabled` and sends `enabled`; `onTap` handlers below a disabled view don't run, and their tap event is switched off. A disabled control is dimmed by the platform; a plain view isn't dimmed (use `.opacity`).
 - `tint` overrides the theme's accent for controls, links and selection in the subtree only; `.foregroundColor(.accent)` texts keep the theme's accent.
-- **Shadows and clipping on one view.** A shadow drawn outside a view that also clips its content (a corner radius or `clipShape`) would be clipped away, so a shadow modifier wrapping a clipped view is promoted to a container of its own: the outer container casts the shadow along the same outline, with no clipping, and the inner view clips. Decided at mount, as for other promotions.
+- **`clipShape` is the one way to round corners.** `.clipShape(.roundedRectangle(12))` rounds and clips a view, its background and its border; `.circle` and `.capsule` clip to those outlines, and `.rectangle` to the frame. A radius above half the shorter side is taken as half of it. **Breaking change:** `cornerRadius(radius:)` (U-530) is removed in slice 2; `.cornerRadius(r)` becomes `.clipShape(.roundedRectangle(r))`, the template's `+` button becomes `.clipShape(.circle)`, and the [debug badge](debug-banner.md) doc and the view tests follow.
+- **Shadows on Android are elevation only.** Android draws shadows from a view's elevation and its own light sources, with no blur radius, offset or opacity to set: the backend sets `elevation` to the radius asked for, ignores the offset, and takes the colour on API 28 and later. So the same shadow looks softer and is centred lower on Android than on iOS; apps that need an exact shadow draw it themselves with shapes. The headless backend prints the shadow asked for (radius, offset and colour), not the elevation, so tests check the app's request on every platform.
+- **Shadows and clipping on one view.** A shadow drawn outside a view that also clips its content (`clipShape`) would be clipped away, so a shadow modifier wrapping a clipped view is promoted to a container of its own: the outer container casts the shadow along the same outline, with no clipping, and the inner view clips. Decided at mount, as for other promotions.
 
 ### Platforms
 
@@ -399,9 +401,10 @@ Section("Danger zone") { Button("Delete account") { } }.tint(.error)
 | `borderColor`, `borderWidth` | all but `debugBadge` | color, float | no | clear, 0 | `layer.borderColor`, `borderWidth` | the stroke of the view's `MaterialShapeDrawable` background, which also draws its fill and corner radius |
 | `shadowColor`, `shadowRadius`, `shadowOffset` | all but `debugBadge` | color, float, vector | no | clear, 0, 0x0 | `layer.shadowColor`, `shadowRadius` (half the blur), `shadowOffset`, `shadowOpacity` 1, `shadowPath` from the outline | `elevation` equal to the radius, `outlineSpotShadowColor` and `outlineAmbientShadowColor` (API 28); offsets ignored, since Android places its light itself |
 | `alpha` | all | float | no | 1 | `alpha` | `setAlpha` |
-| `clipOutline` | all | enum: none, rectangle, circle, capsule | no | none | `clipsToBounds` plus a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, oval, round rect of half the shorter side) |
+| `clipOutline` | all | enum: none, rectangle, roundedRectangle, circle, capsule | no | none | `clipsToBounds`; `layer.cornerRadius` with continuous corners for rounded rectangles; a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, round rect, oval, round rect of half the shorter side) |
+| `cornerRadius` | all | float | no | 0 | the rounded rectangle's radius, set only with `clipOutline` roundedRectangle; kept from 1.3 with that meaning | the same |
 | `tint` | button, toggle, slider, stepper, picker, datePicker, progress, menuButton, textField, textEditor, label (links), image (template images), list | color | no | accent | `tintColor` on the view itself | each widget's tint list: `setBackgroundTintList`, `thumbTintList`, `setIndicatorColor`, `highlightColor`, … |
-| `hidden`, `enabled`, `background`, `cornerRadius` | | | | | as today; `enabled` is added for every control kind | |
+| `hidden`, `enabled`, `background` | | | | | as today; `enabled` is added for every control kind | |
 
 Each control is sent its tint explicitly rather than relying on UIKit's inherited `tintColor`, since Android has no inheritance and both must look the same from one stream.
 
@@ -410,7 +413,7 @@ Each control is sent its tint explicitly rather than relying on UIKit's inherite
 ```
 label (Text) "3" background=... 0,0 18x16
 container (Shape) clipOutline=capsule fill=semantic(8) ...
-container (Column) alpha=0.5 background=semantic(6) cornerRadius=12 shadowColor=rgba(0,0,0,0.2) shadowOffset=0x4 shadowRadius=12 ...
+container (Column) alpha=0.5 background=semantic(6) clipOutline=roundedRectangle cornerRadius=12 shadowColor=rgba(0,0,0,0.2) shadowOffset=0x4 shadowRadius=12 ...
 button (Button) "Delete account" enabled=false tint=semantic(8) on=tap ...
 ```
 
@@ -453,7 +456,7 @@ pub enum Outline {
 
 ```swift
 Shape(.circle).fill(.accent).frame(width: 8, height: 8)
-Shape(.roundedRectangle(radius: 12)).stroke(.separator, width: 1).frame(height: 120)
+Shape(.roundedRectangle(12)).stroke(.separator, width: 1).frame(height: 120)
 Shape(.capsule).fill(.fill).stroke(.separator)
 ```
 
@@ -488,11 +491,11 @@ Reads the foreground colour, for its default fill, and the theme's palette for s
 
 - Optional enum fields (`FontWeight?`), static `let` presets found by `.name`, `copy(...)` on presets, struct methods returning `self.copy(...)`.
 - Builder blocks of `Span` (a list of a struct type) and of views for `backgroundContent` and `overlay`.
-- Enums with values (`Outline.roundedRectangle(radius:)`) used both as view subjects and as modifier parameters.
+- Enums with values (`Outline.roundedRectangle(radius:)`, written `.roundedRectangle(12)` with its value unlabelled, checked with the compiler) used both as view subjects and as modifier parameters.
 - `Equatable` structs of structs (`Theme`) as environment values, compared to mark readers only when the theme changes.
 
 ## Language features missing
 
-- **Enums that can grow** ([views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete now.
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete until it lands.
 
 `Font` grows past the 64 bytes that keep a struct inline (an optional `string` family and two optional text styles), so fonts are allocated like other structs. That costs an allocation per font made, not per frame, since leaves compare fonts and keep the one sent; it needs nothing from the language.
