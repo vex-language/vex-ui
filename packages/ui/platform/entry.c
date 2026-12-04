@@ -1,7 +1,7 @@
 // The entry table of this build of the program, which a library build
 // offers to the host that loads it.
 #include "entry.h"
-#include "../../runtime/devtools.h"
+#include "../runtime/devtools.h"
 
 void vex_start(void);
 int64_t vex_poll(void);
