@@ -1,22 +1,23 @@
 package org.vexlang.ui
 
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Insets
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 
 // The activity that runs the app's Vex program and shows its views; an
 // app's MainActivity subclasses it and adds nothing.
-open class VexActivity : ComponentActivity() {
+open class VexActivity : Activity() {
     private companion object {
         init {
             System.loadLibrary("app")
@@ -37,10 +38,10 @@ open class VexActivity : ComponentActivity() {
     private var height = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Backend.debug = Native.start(ABI) and 1 != 0
         night = isNight(resources.configuration)
+        drawBehindBars()
         root = Backend.attachRoot(this)
         root.onResize = { w, h ->
             width = w
@@ -48,9 +49,8 @@ open class VexActivity : ComponentActivity() {
             // Inside the traversal, so the new frames are laid out in it.
             if (attached && report()) Backend.apply(Native.frame(System.nanoTime()))
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            readInsets(insets)
             report()
             insets
         }
@@ -95,6 +95,7 @@ open class VexActivity : ComponentActivity() {
         val n = isNight(newConfig)
         if (n != night) {
             night = n
+            barAppearance()
             Backend.configurationChanged(this)
         }
         report()
@@ -106,6 +107,60 @@ open class VexActivity : ComponentActivity() {
             Native.detach()
         }
         super.onDestroy()
+    }
+
+    // Lays the window out behind the status and navigation bars, which are
+    // left transparent, and behind display cutouts.
+    @Suppress("DEPRECATION")
+    private fun drawBehindBars() {
+        val w = window
+        w.statusBarColor = Color.TRANSPARENT
+        w.navigationBarColor = Color.TRANSPARENT
+        w.isStatusBarContrastEnforced = false
+        w.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) w.setDecorFitsSystemWindows(false)
+        w.attributes = w.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        barAppearance()
+    }
+
+    // Draws the bars' icons dark in light mode and light in dark mode.
+    @Suppress("DEPRECATION")
+    private fun barAppearance() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
+        } else {
+            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            if (!night) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            window.decorView.systemUiVisibility = flags
+        }
+    }
+
+    // Reads the safe area (bars and cutouts) and the keyboard's overlap
+    // from [insets]; before API 30 the system window insets hold the
+    // keyboard and the stable ones don't.
+    @Suppress("DEPRECATION")
+    private fun readInsets(insets: WindowInsets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            ime = insets.getInsets(WindowInsets.Type.ime())
+        } else {
+            val cutout = insets.displayCutout
+            val bars = insets.stableInsets
+            safe = if (cutout == null) {
+                bars
+            } else {
+                Insets.max(bars, Insets.of(cutout.safeInsetLeft, cutout.safeInsetTop, cutout.safeInsetRight, cutout.safeInsetBottom))
+            }
+            ime = Insets.of(0, 0, 0, insets.systemWindowInsets.bottom.coerceAtLeast(safe.bottom))
+        }
     }
 
     private fun isNight(c: Configuration) =
