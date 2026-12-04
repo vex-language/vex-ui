@@ -2,7 +2,7 @@
   "name": "vex-ui",
   "displayName": "Vex UI",
   "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, reload them on save, and inspect them with DevTools.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
@@ -124,10 +124,7 @@
         "command": "vexui.openDevTools",
         "title": "Open DevTools",
         "category": "Vex UI",
-        "icon": {
-          "light": "images/devtools-light.svg",
-          "dark": "images/devtools-dark.svg"
-        },
+        "icon": "$(inspect)",
         "enablement": "inDebugMode && debugType == 'vex-ui' && vexui.devtoolsAvailable"
       },
       {
