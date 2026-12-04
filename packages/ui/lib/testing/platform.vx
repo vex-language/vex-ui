@@ -17,6 +17,15 @@ extern fn vxui_test_host_tap_link(id: int, index: int) -> bool
 /// Changes the value of the control [id] to [value] in [phase] as the
 /// platform does; false when it takes no changes.
 extern fn vxui_test_host_change_value(id: int, value: float, phase: int) -> bool
+/// Gives the text input [id] the keyboard focus as a user's tap does;
+/// false when it takes no focus.
+extern fn vxui_test_host_focus(id: int) -> bool
+/// Presses the return key of the text field [id] as the platform does;
+/// false when it has none.
+extern fn vxui_test_host_submit(id: int) -> bool
+/// Reports the keyboard overlapping the window by [height], or hidden for
+/// 0, as the platform does.
+extern fn vxui_test_host_show_keyboard(height: float)
 /// Returns the views read back, each line after the view's id and a tab.
 extern fn vxui_test_host_read_back() -> string
 /// Returns the URLs the platform was asked to open, one per line.
@@ -88,13 +97,47 @@ struct PlatformBackend: TestBackend {
 
     fn enterText(text: string, into: int) {
         let n = existing(into, op: "enterText")
-        if n.kind != "textField" || !n.events.contains("textChange") {
+        if !n.isTextInput || !n.events.contains("textChange") {
             panic("{title(n)} takes no text")
         }
+        shadow.focusShadow(into)
         shadow.node(into)?.edit(text)
         if !vxui_test_host_enter_text(into, text, text.toBytes().len) {
             panic("{title(n)} takes no text")
         }
+        views = nil
+    }
+
+    fn focus(id: int) {
+        let n = existing(id, op: "focus")
+        if !n.isTextInput {
+            panic("{title(n)} takes no focus")
+        }
+        shadow.focusShadow(id)
+        if !vxui_test_host_focus(id) {
+            panic("{title(n)} takes no focus")
+        }
+        views = nil
+    }
+
+    fn submit(id: int) {
+        let n = existing(id, op: "submit")
+        if n.kind != "textField" {
+            panic("{title(n)} has no return key")
+        }
+        // Without a handler the return key hides the keyboard.
+        if !n.events.contains("submit") {
+            shadow.unfocusShadow(id)
+        }
+        if !vxui_test_host_submit(id) {
+            panic("{title(n)} has no return key")
+        }
+        views = nil
+    }
+
+    fn showKeyboard(height: float) {
+        shadow.keyboard = height
+        vxui_test_host_show_keyboard(height)
         views = nil
     }
 

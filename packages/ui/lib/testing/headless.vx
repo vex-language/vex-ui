@@ -22,7 +22,7 @@ pub struct NativeNode {
     serial = 0
     /// The edit serial the core last saw, from its textSerial property.
     textSerial = 0
-    /// The text a label shows, unquoted.
+    /// The text a label or text input shows, unquoted.
     internal plainText = ""
     /// The encoded spans of a label, from its spans property.
     internal spanBytes = Bytes()
@@ -114,8 +114,21 @@ pub struct NativeNode {
     fn edit(text: string) {
         let end = text.toBytes().len
         serial += 1
-        props["text"] = quoted(text)
+        showInput(text)
         props["selection"] = "{end}..{end}"
+    }
+
+    /// Whether this view is a text input.
+    internal get isTextInput -> bool => kind == "textField" || kind == "textEditor"
+
+    /// Whether this view is a secure field, whose text is never printed.
+    get isSecure -> bool => props["secure"] == "true"
+
+    /// Shows [text] as a text input's text, printed as a bullet for each
+    /// character in a secure field.
+    fn showInput(text: string) {
+        plainText = text
+        props["text"] = quoted(if isSecure { masked(text) } else { text })
     }
 }
 
@@ -140,6 +153,8 @@ pub struct HeadlessBackend: TestBackend {
     pub safeBottom = 34.0
     /// The safe area inset from the right edge.
     pub safeRight = 0.0
+    /// The keyboard's overlap from the bottom edge, 0 while it is hidden.
+    pub keyboard = 0.0
     /// The window's layout direction.
     pub direction: ui.LayoutDirection = .leftToRight
     /// The colour scheme reported.
@@ -166,6 +181,8 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
+    /// The text input with the keyboard focus, if any.
+    focused: NativeNode? = nil
     metrics: layout.FixedMetrics = layout.FixedMetrics()
 
     /// Attaches this backend, which mounts the app's root view and applies
@@ -202,6 +219,7 @@ pub struct HeadlessBackend: TestBackend {
         safeLeft: safeLeft,
         safeBottom: safeBottom,
         safeRight: safeRight,
+        keyboard: keyboard,
         textScale: textScale,
         textStyleSizes: layout.headlessSizes().map { it * textScale },
         colorScheme: if colorScheme == .dark { 1 } else { 0 },
@@ -252,17 +270,19 @@ pub struct HeadlessBackend: TestBackend {
         send(NativeEvent(id: id, kind: render.EventKind.tap.rawValue, x: size.width / 2.0, y: size.height / 2.0), text: nil)
     }
 
-    /// Replaces the text of the text field [id] with [text], with the cursor
+    /// Replaces the text of the text input [id] with [text], with the cursor
     /// at its end, as a user's edit does, and reports it through the same
-    /// event path a platform backend uses.
+    /// event path a platform backend uses; an input without the focus takes
+    /// it first, as a user's tap gives it.
     ///
-    /// Stops the program, naming the view, when it isn't a text field taking
+    /// Stops the program, naming the view, when it isn't a text input taking
     /// edits.
     pub fn enterText(text: string, into: int) {
         let n = existing(into, op: "enterText")
-        if n.kind != "textField" || !n.events.contains("textChange") {
+        if !n.isTextInput || !n.events.contains("textChange") {
             panic("{title(n)} takes no text")
         }
+        moveFocus(n, notify: true)
         n.edit(text)
         let end = text.toBytes().len
         let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
@@ -282,6 +302,84 @@ pub struct HeadlessBackend: TestBackend {
         }
         n.change(value)
         send(NativeEvent(id: id, kind: render.EventKind.valueChange.rawValue, phase: phase, value: value), text: nil)
+    }
+
+    /// Gives the text input [id] the keyboard focus, as a user's tap does,
+    /// reporting the focus it takes and the focus another input loses
+    /// through the same event path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it isn't a text input.
+    pub fn focus(id: int) {
+        let n = existing(id, op: "focus")
+        if !n.isTextInput {
+            panic("{title(n)} takes no focus")
+        }
+        moveFocus(n, notify: true)
+    }
+
+    /// Presses the return key of the text field [id], which reports it
+    /// through the same event path a platform backend uses, or without a
+    /// handler for it hides the keyboard, as the platforms do.
+    ///
+    /// Stops the program, naming the view, when it isn't a text field.
+    pub fn submit(id: int) {
+        let n = existing(id, op: "submit")
+        if n.kind != "textField" {
+            panic("{title(n)} has no return key")
+        }
+        if n.events.contains("submit") {
+            send(NativeEvent(id: id, kind: render.EventKind.submit.rawValue), text: n.plainText)
+        } else if focused === n {
+            moveFocus(nil, notify: true)
+        }
+    }
+
+    /// Shows the keyboard overlapping the window by [height] from its bottom
+    /// edge, or hides it for 0, and reports it as a platform does: the
+    /// keyboard event, then the environment.
+    pub fn showKeyboard(height: float) {
+        if height == keyboard {
+            return
+        }
+        let phase = if keyboard == 0.0 { render.Phase.began } else if height == 0.0 { render.Phase.ended } else { render.Phase.changed }
+        keyboard = height
+        send(NativeEvent(id: 0, kind: render.EventKind.keyboard.rawValue, phase: phase.rawValue, dx: 0.25, value: height), text: nil)
+        reportEnvironment()
+    }
+
+    /// Moves the keyboard focus to the view [id] in this tree, which shadows
+    /// a platform's views, without telling the core.
+    fn focusShadow(id: int) {
+        moveFocus(node(id), notify: false)
+    }
+
+    /// Takes the keyboard focus from the view [id] in this tree, when it has
+    /// it, without telling the core.
+    fn unfocusShadow(id: int) {
+        if let f = focused, f.id == id {
+            moveFocus(nil, notify: false)
+        }
+    }
+
+    /// Moves the keyboard focus to [n], or takes it away for nil; with
+    /// [notify] the inputs that have focus events switched on are told, as
+    /// a user's change tells them.
+    fn moveFocus(n: NativeNode?, notify: bool) {
+        if let f = focused, f !== n {
+            f.props.remove("focused")
+            if notify && f.events.contains("focus") {
+                send(NativeEvent(id: f.id, kind: render.EventKind.focus.rawValue, phase: render.Phase.ended.rawValue), text: nil)
+            }
+        }
+        let was = focused
+        focused = n
+        guard let next = n, was !== next else {
+            return
+        }
+        next.props["focused"] = "true"
+        if notify && next.events.contains("focus") {
+            send(NativeEvent(id: next.id, kind: render.EventKind.focus.rawValue, phase: render.Phase.began.rawValue), text: nil)
+        }
     }
 
     /// Taps the link span [index] of the label [id], through the same event
@@ -328,7 +426,10 @@ pub struct HeadlessBackend: TestBackend {
     /// name, the events switched on, and its frame relative to its parent.
     pub fn printout() -> string {
         let dir = if direction == .rightToLeft { "rtl" } else { "ltr" }
-        let header = "window {number(width)}x{number(height)} scale {number(scale)} {dir} safe {number(safeTop)},{number(safeLeft)},{number(safeBottom)},{number(safeRight)}"
+        var header = "window {number(width)}x{number(height)} scale {number(scale)} {dir} safe {number(safeTop)},{number(safeLeft)},{number(safeBottom)},{number(safeRight)}"
+        if keyboard > 0.0 {
+            header += " keyboard={number(keyboard)}"
+        }
         return printTree(header, window, types: true).join("\n")
     }
 
@@ -391,17 +492,26 @@ pub struct HeadlessBackend: TestBackend {
             if name == "spans" {
                 n.spanBytes = readBytes(r)
             }
-            let v = value(r, h, prop: name)
+            var v = value(r, h, prop: name)
             if name == "textSerial" {
                 n.textSerial = vxui_reader_int(r)
             }
             if name == "text" && n.kind == "label" {
                 n.plainText = vxui_reader_string(r)
             }
+            let entered = name == "text" && n.isTextInput
+            if entered && n.isSecure {
+                v = quoted(masked(vxui_reader_string(r)))
+            }
             // A field edited since the core's last look keeps the user's text.
-            let stale = name == "text" && n.kind == "textField" && n.serial > n.textSerial
-            if !stale {
+            let stale = entered && n.serial > n.textSerial
+            if entered && !stale {
+                n.showInput(vxui_reader_string(r))
+            } else if !stale {
                 n.props[name] = v
+            }
+            if name == "secure" && n.props["text"] != nil {
+                n.showInput(n.plainText)
             }
             return "set {h.id} {name} {v}"
         }
@@ -428,8 +538,16 @@ pub struct HeadlessBackend: TestBackend {
             let name = vxui_command_name(h.arg) ?? "{h.arg}"
             if name == "openUrl" {
                 openedUrls.push(vxui_reader_string(r))
+            } else if name == "focus" {
+                let n = existing(h.id, op: op)
+                if n.isTextInput {
+                    moveFocus(n, notify: false)
+                }
+            } else if name == "blur" && (h.id == 0 || focused === node(h.id)) {
+                moveFocus(nil, notify: false)
             }
-            return "command {h.id} {name} {value(r, h, prop: "")}"
+            let v = value(r, h, prop: "")
+            return if v == "" { "command {h.id} {name}" } else { "command {h.id} {name} {v}" }
         }
         panic("headless: unknown op {op}")
     }
@@ -467,6 +585,9 @@ pub struct HeadlessBackend: TestBackend {
 
     /// Removes [n] and its descendants from the table of live views.
     fn forget(n: NativeNode) {
+        if focused === n {
+            focused = nil
+        }
         nodes[n.id & 0xffffff] = nil
         for c in n.children {
             forget(c)
@@ -488,6 +609,7 @@ pub struct HeadlessBackend: TestBackend {
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
             "vector" => "{number(vxui_reader_vector(r).x)}x{number(vxui_reader_vector(r).y)}"
+            "none" => ""
             _ => "?"
         }
     }
@@ -558,6 +680,9 @@ fn title(n: NativeNode) -> string {
     }
     return name
 }
+
+/// Returns a bullet for each character of [s], as a secure field shows it.
+fn masked(s: string) -> string => "\u{2022}".repeat(s.graphemeCount)
 
 /// Returns [s] in double quotes, with its quotes, backslashes and line
 /// breaks escaped.
