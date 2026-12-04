@@ -196,7 +196,7 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
 
 ### Lists
-- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
+- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, the Android host's own `VexListView`, [performance](docs/design/performance.md)), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
 - [ ] **U-522** Sections with headers and footers ([design](docs/design/scrolling-and-lists.md)) (M)
 - [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
 - [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)
@@ -294,7 +294,7 @@ Goal: what apps need from the device, built on the language's standard library w
 
 Goal: interaction and motion that feel native. Animation runs on the platform's own animators. (was V-700 to V-705)
 
-- [ ] **U-901** Design doc: gestures, implicit and explicit animations, the frame clock, how animations drive state (M)
+- [ ] **U-901** Design doc: gestures, implicit and explicit animations, the frame clock, how animations drive state, meeting the animation rules of the [performance design](docs/design/performance.md) (M)
 - [ ] **U-902** Gestures: tap, double tap, long press, drag, swipe, pinch, rotate, with velocity (L)
 - [ ] **U-903** Gesture conflicts with scrolling and the system's back gestures (M)
 - [ ] **U-904** Frame clock: `CADisplayLink` and `Choreographer` drive a frame stream at the display's rate (M)
@@ -388,6 +388,21 @@ Needs from the language repo: V-500 (hot reload runtime, with the parts listed i
 - [ ] **U-1072** Property editor: the arguments of the view call under the cursor in a form (text, numbers, enums, colours), written into the `.vx` source and hot reloaded; needs a language server request for calls from vex-lang ([design](docs/design/devtools.md)) (M)
 - [ ] **U-1073** DevTools environment overrides (`env.override`), the follow-up to U-1026: environment values set from the State panel for the run, in the framework's environment only; the platform's own conditions stay in U-1053 ([design](docs/design/devtools.md)) (S)
 
+### Performance program
+
+The [performance design](docs/design/performance.md) makes "smoother than a comparable framework in every complex case" a contract: scenarios P1 to P13 with absolute gates, measured on the reference phones.
+
+- [ ] **U-1074** Trace markers in profile builds: frame stages, list binds, image decodes and `vxui_frame` as `ATrace` sections on Android and `os_signpost` intervals on iOS, named as in DevTools, one check per stage when tracing is off ([design](docs/design/performance.md)) (M)
+- [ ] **U-1075** Performance app `examples/perf`: scenarios P1 to P13 chosen by a launch argument, seeded data and bundled images, each scenario also a headless view test of its records, `body` runs, allocations and binds ([design](docs/design/performance.md)) (L)
+- [ ] **U-1076** Android runner `tools/perf-android.sh` behind `tools/perf.sh`: drives scenarios with `adb input`, records Perfetto with FrameTimeline, `gfxinfo` framestats, `meminfo` and `am start -W`, discards throttled runs, prints JSON lines ([design](docs/design/performance.md)) (L)
+- [ ] **U-1077** iOS runner `tools/perf-ios.sh`: an XCTest UI target in the perf app driving the scenarios, `xctrace` Animation Hitches and signposts on devices, the simulator as a rough guide; device runs need U-308 ([design](docs/design/performance.md)) (L)
+- [ ] **U-1078** Gates and baselines: `examples/perf/gates.json` with the absolute gates, per-device baselines in `examples/perf/baseline/`, and `tools/perf-compare.sh` failing on a gate, with `--release` for the release gates ([design](docs/design/performance.md)) (M)
+- [ ] **U-1079** Release gate runs: the full suite before every preview tag and after each major OS update of a reference phone, results recorded in the pull request or release notes ([design](docs/design/performance.md)) (S)
+- [ ] **U-1080** Comparison runs: each scenario against an equivalent app in a comparable framework, kept outside the repo, measured with the same scripts; a loss filed as a task before the slice that ran it is ticked ([design](docs/design/performance.md)) (M)
+- [ ] **U-1081** Text layout reuse: the Android backend measures long texts with `PrecomputedText`, sets the same text on the label it draws, and precomputes prefetched rows off the main thread; on iOS a label drawing a cached layout only if P7 misses its gate ([design](docs/design/performance.md)) (M)
+- [ ] **U-1082** List diffs off the main thread: above a threshold measured on the reference phones, the changed middle of a list's keys diffed on a worker isolate on shared snapshots, the edit script applied as one `listUpdate`; needs the language's shared values for the no-copy path ([design](docs/design/performance.md)) (M)
+- [ ] **U-1083** Frame chart additions for the contract: frames with no Vex work counted, list binds per frame and their times as a track, per-frame readers marked on the frames they cost, and frame analysis hints for binds over budget and off-thread diffs ([design](docs/design/performance.md)) (M)
+
 **Phase 10 done when:** a new developer goes from install to an app on their phone with hot reload in under ten minutes, following only the docs.
 
 ---
@@ -459,7 +474,7 @@ Goal: an API that doesn't break within 1.x.
 - [ ] **U-1302** Deprecation support: warnings that name the replacement, and a policy of one minor release before removal (M)
 - [ ] **U-1303** Reference docs from doc comments; the public site brought in line with the shipped API (L)
 - [ ] **U-1304** Sample apps: todo, shop, chat, news reader, each on both platforms (L)
-- [ ] **U-1305** Performance targets met: launch time, frame rate, memory and app size, against published baselines (L)
+- [ ] **U-1305** Performance targets met: the release gates of the [performance design](docs/design/performance.md) (0 frames over budget in P1, P2 and P5 on the reference phones), launch time, memory and app size against published baselines (L)
 - [ ] **U-1306** Accessibility audit with VoiceOver and TalkBack on every view (M)
 - [ ] **U-1307** Security review against the checklist of the [security design](docs/design/security.md): release hardening and symbols, R8, secrets, storage, network, logging, screen protection, privacy manifests, deep links, native boundaries, code push, integrity packages and the supply chain, by someone who didn't build the part, recorded in the decisions log (blocks 1.0) (M)
 - [ ] **U-1308** Release: semantic versioning, changelog, migration guide from the last preview (S)
@@ -534,6 +549,13 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Later: value structs implementing interfaces, or escape analysis | Zero allocations per `Live` update (U-712, B3) |
 | Later: typed errors generic over the error type | `Loadable<T, E>` (U-708) |
 | Later: fixed-size inline arrays | Reader lists without a list object (U-701) |
+| Planned, design doc first: a benchmark of `isolate.run` on a 10,000-item diff and a 1 MB JSON decode | U-1082 (the off-thread diff threshold) |
+| Planned, design doc first: `share(x)`, a deep-frozen, reference-counted value readable from any isolate with no copy | U-1082, JSON decoded off the main thread with no copy back |
+| Planned, design doc first: large strings and `Bytes` crossing isolates in O(1) | Image bytes and payloads between isolates |
+| In progress: `for`-in over lists, ranges and maps with no allocation, iterators specialised where the type is known | 0 pipeline allocations with idiomatic loops ([performance](docs/design/performance.md)) |
+| Planned after those: profile builds with frame pointers, `os.isProfile`, a PC-to-line map (V-518) and stack capture | U-1041, U-1042, U-1074 |
+| To be filed: small `AnyHashable` values (an `int`, a short string) held inline | List key snapshots without a box per row (U-521) |
+| To be filed: `vex_poll` with a deadline, reporting that work remains | Task continuations kept out of the next frame's time ([performance](docs/design/performance.md)) |
 
 ## Open decisions
 
