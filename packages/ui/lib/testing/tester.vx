@@ -126,7 +126,7 @@ pub struct ViewTester {
 
     /// Returns the native view of the one view [finder] finds, stopping the
     /// program with the message of [problem] when there is none.
-    fn only(finder: Finder, op: string, event: string? = nil) -> HeadlessNode {
+    fn only(finder: Finder, op: string, event: string? = nil) -> NativeNode {
         if let p = problem(finder, op: op, event: event) {
             panic(p)
         }
@@ -262,7 +262,7 @@ pub struct Finder {
 
 /// Returns the accessibility label of [n] in its printed form: its own, or
 /// the placeholder of a text field without one.
-fn labelOf(n: HeadlessNode) -> string? {
+fn labelOf(n: NativeNode) -> string? {
     if let l = n.props["accessibilityLabel"] {
         return l
     }

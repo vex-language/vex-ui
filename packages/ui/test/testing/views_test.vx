@@ -40,7 +40,7 @@ struct FieldHolder: View {
 }
 
 /// Returns the first native view of [kind] under [n], or nil.
-fn firstOf(kind: string, n: HeadlessNode) -> HeadlessNode? {
+fn firstOf(kind: string, n: NativeNode) -> NativeNode? {
     for c in n.children {
         if c.kind == kind {
             return c
