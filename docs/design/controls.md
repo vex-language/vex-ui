@@ -70,7 +70,7 @@ Button.content(action: openProfile) {
 
 ### Headless
 
-`button (Button) "Delete" icon=trash role=destructive on=tap 0,0 92x36`. Sizes: title width plus 24 by 36, plus 24 for an icon; `iconOnly` 44 by 44.
+`button (Button) "Delete" icon="trash" role=destructive on=tap 0,0 96x36`. Sizes: title width plus 24 by 36, plus 24 for an icon; `iconOnly` 44 by 44.
 
 ### Accessibility
 
@@ -160,11 +160,11 @@ Stepper("Guests: {guests.value}", value: guests, range: 1..=12)
 | `slider` | `UISlider` (`minimumTrackTintColor` the tint); continuous `valueChanged` events, and the release from `UIControlEventTouchUpInside` and `TouchUpOutside` | Material `Slider` with `valueFrom`, `valueTo` and `stepSize`, `setTrackActiveTintList` and `thumbTintList` from the tint; `OnSliderTouchListener` for the release |
 | `stepper` | `VXUIStepper`: a `UILabel` and a `UIStepper` (`minimumValue`, `maximumValue`, `stepValue`), title leading, stepper trailing | no platform stepper: a `LinearLayout` holding the title and two `MaterialButton`s in `Widget.Material3.Button.IconButton.Outlined` with remove and add icons |
 
-Properties: `value` (float), `minValue`, `maxValue` (float), `step` (float; 0 for none) for both kinds, none affecting layout; the stepper's `text` and font affect layout. `valueChange` carries the value; for a slider with the phases `began`, `changed` and `ended`, the last one running `onRelease`.
+Properties: `value` (float), `minValue`, `maxValue` (float), `step` (float; 0 for none) for both kinds, none affecting layout, sent whole when the control is made, but a step of 0; the slider's title as `accessibilityLabel`; the stepper's `text` and font affect layout. `valueChange` carries the value; for a slider with the phases `began`, `changed` and `ended`, the last one running `onRelease`.
 
 ### Headless
 
-`slider (Slider) maxValue=1 minValue=0 value=0.5 on=valueChange 0,0 390x31`: a slider fills the width offered (200 with none) and is 31 tall. `stepper (Stepper) "Guests: 2" maxValue=12 minValue=1 step=1 value=2 on=valueChange 0,0 390x32`: the title's width plus 102 with none, 32 tall. `tester.slide(finder, to: 0.8)` and `tester.increment(finder)` send the events.
+`slider (Slider) accessibilityLabel="Volume" maxValue=1 minValue=0 value=0.5 on=valueChange 0,0 390x31`: a slider fills the width offered (200 with none) and is 31 tall. `stepper (Stepper) "Guests: 2" maxValue=12 minValue=1 step=1 value=2 on=valueChange 0,0 390x32`: the title's width plus 102 with none, 32 tall. `tester.slide(finder, to: 0.8)` and `tester.increment(finder)` send the events.
 
 ### Accessibility
 

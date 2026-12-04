@@ -185,7 +185,7 @@ The first shared set, about sixty names, one per role, each with a filled varian
 | Objects | `bell`, `calendar`, `clock`, `camera`, `photo`, `document`, `folder`, `mail`, `message`, `phone`, `location`, `link`, `lock`, `key`, `cart`, `tag`, `bookmark`, `flag` |
 | People and state | `person`, `people`, `heart`, `star`, `info`, `warning`, `error`, `help`, `checkCircle`, `settings`, `eye`, `eyeOff` |
 
-Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `ellipsis`, `chevronTrailing` to `chevron.forward`) and to a Material Symbols drawable (`add`, `delete`, `more_horiz`, `chevron_right`, mirrored in right-to-left layouts). The full table is part of U-528's pull request, checked by a test that every name exists on both platforms.
+Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `ellipsis`, `chevronTrailing` to `chevron.forward`) and to a Material Symbols drawable (`add`, `delete`, `more_horiz`, `chevron_right`, mirrored in right-to-left layouts); a filled variant takes the symbol's `.fill` name and the drawable's `_fill` one. The full table is `IconName`'s static members in `lib/src/views/icon.vx`. A view test that runs on iOS checks that every name draws a symbol; the drawable names are checked when the Gradle plugin generates them, with the Android backend. iOS has no vertical ellipsis, so `moreVertical` draws `ellipsis` there.
 
 ### Platforms
 
@@ -200,7 +200,7 @@ Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `
 
 ### Headless
 
-`image (Icon) symbol=bell fontSize=16 0,0 20x20`, the iOS name; an icon measures as a square of the font's line height (1.25 times its size), as text does in the headless metrics.
+`image (Icon) symbol="bell" 0,0 20x20`, the iOS name; an icon measures as a square of the font's line height (1.25 times its size), as text does in the headless metrics.
 
 ### Accessibility
 
