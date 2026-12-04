@@ -647,6 +647,27 @@ fn printTree(header: string, window: NativeNode, types: bool) -> [string] {
     return lines
 }
 
+/// Returns the traits assistive technologies read [n] with, as the platforms
+/// give views of its kind, comma-separated, or "" for none: a button, a
+/// switch, a checkbox as a toggle button, an adjustable slider or stepper, a
+/// progress indicator that updates often, and a container with a label as
+/// one element of static text.
+fn traits(n: NativeNode) -> string {
+    let k = n.kind
+    if k == "button" {
+        return "button"
+    } else if k == "toggle" {
+        return if n.props["toggleStyle"] == "checkbox" { "button,toggleButton" } else { "switch" }
+    } else if k == "slider" || k == "stepper" {
+        return "adjustable"
+    } else if k == "progress" {
+        return "updatesFrequently"
+    } else if k == "container", let l = n.props["accessibilityLabel"], l != "\"\"" {
+        return "staticText"
+    }
+    return ""
+}
+
 /// Adds the line of [n] and those of its descendants to [lines].
 fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
     var line = "  ".repeat(depth) + n.kind
@@ -667,9 +688,15 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
             names.push(name)
         }
     }
+    // A platform's read-back carries the traits its views give.
+    let read = if n.props["traits"] != nil { "" } else { traits(n) }
+    if read != "" {
+        names.push("traits")
+    }
     names.sort()
     for name in names {
-        line += " {name}={n.props[name] ?? ""}"
+        let value = if name == "traits" && read != "" { read } else { n.props[name] ?? "" }
+        line += " {name}={value}"
     }
     if n.events.len > 0 {
         let events = n.events.copy()
