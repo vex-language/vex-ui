@@ -107,3 +107,9 @@ test "text in a narrow row wraps and stays on whole numbers" {
     }
     expect(date.windowFrame.origin.y == 0.0, "first baselines line up")
 }
+
+test "reading a control's font leaves the plain font as it was" {
+    let font = fontOf([.fontWeight: .intValue(700), .fontDesign: .intValue(1), .italic: .boolValue(true), .fontSize: .floatValue(20)])
+    expect(font.weight == .bold && font.design == .serif && font.italic && font.size == 20.0)
+    expect(plainFont == Font(weight: .regular, design: .standard, relativeTo: nil))
+}

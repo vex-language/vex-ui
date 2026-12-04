@@ -404,24 +404,26 @@ internal struct FixedMetrics: Measurer {
 /// Returns the font the size-affecting properties [props] of a control
 /// describe.
 internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
-    var font = plainFont
-    if let v = props[.fontSize], v case floatValue(size) {
-        font.size = size
+    // Built from locals rather than by changing a copy of [plainFont], so the
+    // shared font is never written through.
+    var size = plainFont.size
+    var weight = FontWeight.regular
+    var design = FontDesign.standard
+    var italic = false
+    if let v = props[.fontSize], v case floatValue(s) {
+        size = s
     }
     if let v = props[.fontWeight], v case intValue(n) {
-        font.weight = FontWeight.from(n)
+        weight = FontWeight.from(n)
     }
     if let v = props[.fontDesign], v case intValue(n) {
-        font.design = FontDesign.from(n)
+        design = FontDesign.from(n)
     }
     if let v = props[.italic], v case boolValue(on) {
-        font.italic = on
+        italic = on
     }
     let family = stringOf(props[.fontFamily])
-    if family != "" {
-        font.family = family
-    }
-    return font
+    return Font(size: size, weight: weight, design: design, italic: italic, family: if family == "" { nil } else { family }, relativeTo: nil)
 }
 
 /// Returns the text [value] holds, or "" when it holds none.
