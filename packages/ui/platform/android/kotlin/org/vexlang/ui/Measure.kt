@@ -9,6 +9,12 @@ import kotlin.math.ceil
 internal object Measure {
     private var label: VexText? = null
 
+    // Drops the sizing views, made in the context of the window the backend
+    // was attached to.
+    fun release() {
+        label = null
+    }
+
     // Measures the text request in the scratch buffer, followed by [length]
     // bytes of UTF-8, and writes the width, height, both baselines and the
     // line count back as doubles.

@@ -20,6 +20,16 @@ struct PairRows: View {
     }
 }
 
+/// A count kept in the view's own state, with a button that adds one.
+struct OwnCount: View {
+    count = State(0)
+
+    fn body() -> View => Column {
+        support.TestText("Count: {count.value}")
+        Button("Add") { count.value += 1 }
+    }
+}
+
 /// Returns a headless backend attached to an app showing [root].
 fn attached(root: View, direction: LayoutDirection = .leftToRight) -> HeadlessBackend {
     app(root, config: AppConfig(debugBanner: false))
@@ -305,16 +315,67 @@ test "shutdown unmounts the tree and releases the backend" {
     expect(!h.pump())
 }
 
-test "attaching again mounts a fresh tree" {
+test "attaching again replays the tree" {
     let count = State(0)
     let h = attached(support.Tally(count: count))
+    let before = h.printout()
     h.detach()
     let again = HeadlessBackend()
     again.attach()
-    expect(again.printout() == h.printout())
+    expect(again.printout() == before)
     count.value = 1
     expect(again.requests == 1)
     expect(again.pump())
     expect(again.lastFrame.len == 1)
     expect(shown(again.window) == ["Tally", "Count: 1"])
+}
+
+test "a replayed tree keeps the views' own state and ids" {
+    let h = attached(OwnCount())
+    h.tap(idOf("Add", h.window))
+    h.pump()
+    h.tap(idOf("Add", h.window))
+    h.pump()
+    expect(shown(h.window) == ["Count: 2", "Add"])
+    let label = idOf("Count: 2", h.window)
+    let before = h.printout()
+    h.detach()
+    let again = HeadlessBackend()
+    again.attach()
+    expect(again.printout() == before)
+    expect(idOf("Count: 2", again.window) == label)
+    again.tap(idOf("Add", again.window))
+    expect(again.pump())
+    expect(shown(again.window) == ["Count: 3", "Add"])
+}
+
+test "a change made while detached shows after the next attach" {
+    let count = State(0)
+    let h = attached(support.Tally(count: count))
+    h.detach()
+    count.value = 5
+    let again = HeadlessBackend()
+    again.attach()
+    expect(again.pump())
+    expect(shown(again.window) == ["Tally", "Count: 5"])
+}
+
+test "a detach with no backend attached does nothing" {
+    let h = attached(OwnCount())
+    h.tap(idOf("Add", h.window))
+    h.pump()
+    h.detach()
+    h.detach()
+    let again = HeadlessBackend()
+    again.attach()
+    expect(shown(again.window) == ["Count: 1", "Add"])
+}
+
+test "a new root mounts a fresh tree" {
+    let h = attached(OwnCount())
+    h.tap(idOf("Add", h.window))
+    h.pump()
+    h.detach()
+    let again = attached(OwnCount())
+    expect(shown(again.window) == ["Count: 0", "Add"])
 }

@@ -2,8 +2,8 @@
 # Runs every check a change must pass: formatting, the generated ops.vx, the
 # tests of every module in debug and release builds, an app's [assets]
 # reaching package:ui, a release build's lack of DevTools, the C runtime's
-# tests with sanitizers and, on a Mac, a simulator compile of the iOS
-# platform sources.
+# tests with sanitizers, the Android host's plain Kotlin on the JVM and, on a
+# Mac, a simulator compile of the iOS platform sources.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the debug build's Vex tests with the address and
@@ -164,6 +164,22 @@ if [ -d "$rt/tests" ]; then
 			failed="$failed c:$name"
 		fi
 	done
+fi
+
+# The Android host's plain Kotlin, tested on the JVM with no device or
+# Android SDK. Skipped without kotlinc.
+android="$pkg/platform/android"
+if command -v kotlinc >/dev/null 2>&1 && [ -d "$android/tests" ]; then
+	step "android host on the JVM"
+	jar=$(mktemp -d)/host-tests.jar
+	if kotlinc -nowarn "$android/kotlin/org/vexlang/ui/Attachment.kt" "$android"/tests/*Test.kt -d "$jar" 2>/dev/null; then
+		for t in "$android"/tests/*Test.kt; do
+			kotlin -cp "$jar" "org.vexlang.ui.$(basename "$t" .kt)Kt" || failed="$failed kotlin:$(basename "$t" .kt)"
+		done
+	else
+		failed="$failed kotlin"
+	fi
+	rm -rf "$(dirname "$jar")"
 fi
 
 if [ -n "$failed" ]; then

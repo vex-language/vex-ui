@@ -21,10 +21,16 @@ open class VexActivity : ComponentActivity() {
         init {
             System.loadLibrary("app")
         }
+
+        // The activity whose window the backend is attached to: the core has
+        // one window, which the newest activity to show takes over.
+        val attachment = Attachment<VexActivity> { Native.detach() }
     }
 
     private lateinit var root: VexRootView
-    private var attached = false
+    private val attached get() = attachment.holds(this)
+    // Whether the root has been laid out with insets, so it can attach.
+    private var ready = false
     private var safe = Insets.NONE
     private var ime = Insets.NONE
     // Active 0, inactive 1, background 2.
@@ -41,7 +47,7 @@ open class VexActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Backend.debug = Native.start(ABI) and 1 != 0
         night = isNight(resources.configuration)
-        root = Backend.attachRoot(this)
+        root = VexRootView(this)
         root.onResize = { w, h ->
             width = w
             height = h
@@ -64,9 +70,8 @@ open class VexActivity : ComponentActivity() {
         root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
-                writeEnvironment()
-                attached = true
-                Backend.apply(Native.attach())
+                ready = true
+                attach()
                 return false
             }
         })
@@ -75,7 +80,9 @@ open class VexActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         phase = 0
-        report()
+        // An activity shown again after a newer one took the window takes
+        // it back.
+        if (ready && !attached) attach() else report()
     }
 
     override fun onPause() {
@@ -100,12 +107,22 @@ open class VexActivity : ComponentActivity() {
         report()
     }
 
+    // An activity Android recreates still calls this after the new one took
+    // the window, so only the owner detaches.
     override fun onDestroy() {
-        if (attached && !isChangingConfigurations) {
-            attached = false
-            Native.detach()
-        }
+        attachment.release(this)
         super.onDestroy()
+    }
+
+    // Attaches the backend to this activity's root, detaching the activity
+    // that had it first; the core replays the tree it kept into the new
+    // root, so the app's state carries on.
+    private fun attach() {
+        attachment.take(this)
+        Backend.attachRoot(this, root)
+        reported = null
+        writeEnvironment()
+        Backend.apply(Native.attach())
     }
 
     private fun isNight(c: Configuration) =

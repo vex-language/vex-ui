@@ -13,6 +13,10 @@ internal var renderer: render.Renderer? = nil
 /// The states saved by the previous build of the app, for the next attach.
 var savedStates: Bytes? = nil
 
+/// Whether [app] named a root since the tree was mounted, so the next attach
+/// mounts it rather than replaying the tree.
+var rootChanged = true
+
 /// Makes [root] the app's root view, run with [config]: the root is mounted
 /// when a backend attaches, and frames run whenever the backend calls for
 /// them.
@@ -22,6 +26,7 @@ var savedStates: Bytes? = nil
 pub fn app(root: View, config: AppConfig = AppConfig()) {
     appRoot = root
     appConfig = config
+    rootChanged = true
     os.onFatalError { e in
         if let note = buildingNote() {
             os.stderr.writeln(note)
@@ -61,12 +66,26 @@ internal fn restoreStates(bytes: Bytes) {
     savedStates = bytes
 }
 
-/// Mounts the root view in a window described by [env] and [locale] and
-/// commits the first frame, after unmounting the tree of an earlier window.
+/// Shows the app in a window described by [env] and [locale] and commits
+/// the first frame.
+///
+/// A window that follows a detached one gets the tree kept from it, its
+/// native views made again, so state carries on. A root newly given to
+/// [app], or states saved by the previous build, mount a new tree after
+/// unmounting the old one.
 fn attach(env: render.NativeEnvironment, locale: string) {
     guard let root = appRoot else {
         return
     }
+    if let r = renderer, r.root != nil, !rootChanged && savedStates == nil {
+        reactive.platformValues.report(env, tag: locale)
+        // The detached backend dropped any frame it was asked for.
+        reactive.frameRequested = false
+        r.replay(env)
+        phaseChanged(phaseFrom(int(env.phase)))
+        return
+    }
+    rootChanged = false
     renderer?.unmount()
     resetPhase(phaseFrom(int(env.phase)))
     reactive.dirtyElements = []

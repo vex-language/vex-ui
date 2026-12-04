@@ -489,8 +489,10 @@ const char *vxui_backend_name(void);
 // Called by the host or backend, on the main thread.
 
 // Attaches [b] with the first environment and locale and lets the core run its
-// first frame; stops the program when [b]'s ABI version is incompatible or a
-// backend is already attached.
+// first frame, which mounts the root or, after a detach, replays the tree it
+// kept; stops the program when [b]'s ABI version is incompatible. A backend
+// already attached is detached first, as [vxui_detach] does, so a new window
+// takes over from the old one.
 void vxui_attach(const vxui_backend *b, const vxui_environment *env, const char *locale);
 // Reports a new environment or locale.
 void vxui_environment_changed(const vxui_environment *env, const char *locale);
@@ -500,6 +502,7 @@ void vxui_send_event(const vxui_event *e, const char *text, size_t len);
 // Runs the frame the core requested.
 void vxui_frame(double time);
 // Detaches the backend, which is then released; the core keeps its tree.
+// Does nothing when no backend is attached.
 void vxui_detach(void);
 // Lets the core unmount everything, then releases the backend.
 void vxui_shutdown(void);

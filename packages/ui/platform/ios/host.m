@@ -239,12 +239,13 @@ vxui_environment vxui_ios_environment(void) {
 @property(nonatomic) BOOL attached;
 @end
 
-// The root view controller, once made.
+// The root view controller the backend is attached to, or the first one
+// made before any attach.
 static __weak VXUIViewController *controller;
 
 @implementation VXUIViewController
 - (void)loadView {
-    controller = self;
+    if (controller == nil) controller = self;
     self.view = [VXUIContainerView new];
     // The window shows black where nothing is drawn; the system background
     // follows light and dark mode as the launch screen does.
@@ -274,6 +275,14 @@ static __weak VXUIViewController *controller;
 - (void)viewIsAppearing:(BOOL)animated {
     [super viewIsAppearing:animated];
     if (self.attached || testing) return;
+    // The core has one window: a new scene's controller takes it over from
+    // the one attached, whose scene's later disconnect then detaches nothing.
+    VXUIViewController *previous = controller;
+    if (previous != nil && previous != self && previous.attached) {
+        core->detach();
+        previous.attached = NO;
+    }
+    controller = self;
     self.attached = YES;
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();

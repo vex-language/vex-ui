@@ -39,12 +39,10 @@ internal object Backend {
         apply(Native.frame(nanos))
     }
 
-    // Returns the root view, id 0, for [activity], with the views' theme.
-    fun attachRoot(activity: Context): VexRootView {
+    // Makes [r], the root view of [activity], id 0, with the views' theme.
+    fun attachRoot(activity: Context, r: VexRootView) {
         context = themed(activity)
-        val r = VexRootView(activity)
         root = r
-        return r
     }
 
     private fun themed(base: Context): Context =
@@ -427,6 +425,8 @@ internal object Backend {
         events = IntArray(64)
         interned.clear()
         root = null
+        if (framePosted) Choreographer.getInstance().removeFrameCallback(frameCallback)
         framePosted = false
+        Measure.release()
     }
 }
