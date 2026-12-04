@@ -129,3 +129,22 @@ test "a creation site adds no allocation to a view or a state" {
     expect(made { keptViews[it] = Column { Text("a") } } == made { keptViews[it] = Column(children: [Text("a", origin: nil)], origin: nil) })
     expect(made { keptStates[it] = State(0) } == made { keptStates[it] = State(0, origin: a) })
 }
+
+test "one row's state allocates the same for every row after a warm-up round" {
+    for n in [100, 400] {
+        let r = MountedRows.mount(n)
+        let rows = [n / 2, n / 3, n - 1, 0]
+        // One full round first, so each measured change repeats one done.
+        for row in rows {
+            r.allocations { rowCounts[row].value += 1 }
+        }
+        var counts: [int] = []
+        for row in rows {
+            counts.push(r.allocations { rowCounts[row].value += 1 })
+        }
+        for c in counts {
+            expect(c == counts[0], "rows cost {counts}")
+        }
+        r.backend.shutdown()
+    }
+}
