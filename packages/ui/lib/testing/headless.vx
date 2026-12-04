@@ -99,6 +99,16 @@ pub struct NativeNode {
         frame = f
     }
 
+    /// Shows [value] as the control's value, as a user's change does: on
+    /// when not 0 for a toggle, the number for a slider or stepper.
+    fn change(value: float) {
+        if kind == "toggle" {
+            props["isOn"] = if value != 0.0 { "true" } else { "false" }
+        } else {
+            props["value"] = number(value)
+        }
+    }
+
     /// Replaces the text with [text], with the cursor at its end, as one
     /// edit by the user.
     fn edit(text: string) {
@@ -257,6 +267,21 @@ pub struct HeadlessBackend: TestBackend {
         let end = text.toBytes().len
         let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
         send(event, text: text)
+    }
+
+    /// Changes the value of the control [id] to [value] in the continuous
+    /// event's [phase], or 0 for a discrete change, as a user's change does,
+    /// and reports it through the same event path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it isn't a control taking
+    /// changes.
+    pub fn changeValue(id: int, value: float, phase: int) {
+        let n = existing(id, op: "changeValue")
+        if !n.events.contains("valueChange") {
+            panic("{title(n)} takes no value")
+        }
+        n.change(value)
+        send(NativeEvent(id: id, kind: render.EventKind.valueChange.rawValue, phase: phase, value: value), text: nil)
     }
 
     /// Taps the link span [index] of the label [id], through the same event
@@ -488,6 +513,7 @@ pub struct HeadlessBackend: TestBackend {
             }
             match vxui_value_name(h.value) ?? "" {
                 "int" => props[prop] = .intValue(vxui_reader_int(r))
+                "enum" => props[prop] = .intValue(int(vxui_reader_enum(r)))
                 "float" => props[prop] = .floatValue(vxui_reader_float(r))
                 "bool" => props[prop] = .boolValue(vxui_reader_bool(r))
                 "string" => props[prop] = .stringValue(vxui_reader_string(r))

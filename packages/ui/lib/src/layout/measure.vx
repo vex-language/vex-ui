@@ -253,7 +253,7 @@ pub interface Measurer {
 ///
 /// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
 ///
-/// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
+/// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below, 24 wider with an icon, and 44 square showing only its icon; a switch takes the width offered, or its title's width plus 59, and is 31 tall; a checkbox is its title's width plus 32 by 24; a slider takes the width offered, or 200, and is 31 tall; a stepper takes the width offered, or its title's width plus 102, and is 32 tall; a spinner is 20 square and a bar takes the width offered, or 200, and is 4 tall; an icon is a square of its font's line height; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
 internal struct FixedMetrics: Measurer {
     /// The size of each image asset, by name; an asset not listed measures zero.
     internal assets: [string: Size] = [:]
@@ -394,8 +394,32 @@ internal struct FixedMetrics: Measurer {
         let font = fontOf(props)
         match kind {
             button => {
+                if props[.iconOnly] != nil {
+                    return Measured(size: Size(width: 44, height: 44))
+                }
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
-                return Measured(size: Size(width: line.width + 24, height: line.height + 16))
+                let icon = if props[.icon] != nil { 24.0 } else { 0.0 }
+                return Measured(size: Size(width: line.width + 24 + icon, height: line.height + 16))
+            }
+            toggle => {
+                let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                if caseOf(props[.toggleStyle]) == render.ToggleStyleCase.checkbox.rawValue {
+                    return Measured(size: Size(width: line.width + 32, height: math.max(line.height, 24.0)))
+                }
+                return Measured(size: Size(width: proposal.width ?? line.width + 59, height: math.max(line.height, 31.0)))
+            }
+            slider => return Measured(size: Size(width: proposal.width ?? 200, height: 31))
+            stepper => {
+                let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                return Measured(size: Size(width: proposal.width ?? line.width + 102, height: math.max(line.height, 32.0)))
+            }
+            progress => {
+                let style = caseOf(props[.progressStyle])
+                let bar = style == render.ProgressStyleCase.bar.rawValue || (style == 0 && props[.progress] != nil)
+                if bar {
+                    return Measured(size: Size(width: proposal.width ?? 200, height: 4))
+                }
+                return Measured(size: Size(width: 20, height: 20))
             }
             textField => {
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
@@ -404,6 +428,10 @@ internal struct FixedMetrics: Measurer {
                 return Measured(size: Size(width: width, height: line.height + 16))
             }
             image => {
+                if props[.symbol] != nil {
+                    let side = font.size * 1.25
+                    return Measured(size: Size(width: side, height: side))
+                }
                 if props[.url] != nil {
                     return Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
                 }
@@ -437,6 +465,17 @@ internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
     }
     let family = stringOf(props[.fontFamily])
     return Font(size: size, weight: weight, design: design, italic: italic, family: family, relativeTo: nil)
+}
+
+/// Returns the case an enumerated property's [value] holds, or 0 when it
+/// holds none.
+fn caseOf(value: render.PlatformValue?) -> int {
+    if let v = value {
+        if v case intValue(n) {
+            return n
+        }
+    }
+    return 0
 }
 
 /// Returns the text [value] holds, or "" when it holds none.

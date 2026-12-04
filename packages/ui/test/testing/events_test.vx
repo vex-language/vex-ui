@@ -13,7 +13,7 @@ struct TapCounter: View {
 
 /// A composed view whose label adds [step] to [count] when tapped, the step
 /// captured anew in each rebuild.
-struct Stepper: View {
+struct CountStepper: View {
     count: Binding<int>
     step: Binding<int>
 
@@ -86,7 +86,7 @@ test "a tap runs the handler and its writes land in one frame" {
 test "the handler of the current view runs, with no patch for a new closure" {
     let count = State(0)
     let step = State(1)
-    let h = attached(Stepper(count: count, step: step))
+    let h = attached(CountStepper(count: count, step: step))
     let id = idOf("Count: 0", h.window)
     step.value = 5
     expect(h.pump())

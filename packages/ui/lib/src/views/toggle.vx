@@ -1,0 +1,99 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A control that turns [isOn] on and off, labelled with [title].
+///
+/// Its look is set with [core.View.style]: `.switch`, a sliding switch at
+/// the trailing edge of the width offered, the default; or `.checkbox`, a
+/// box with a check mark before the title, hugging it.
+pub struct Toggle: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
+    /// The text shown beside the control.
+    pub title: string
+    /// Whether the toggle is on; each flip by the user writes it.
+    pub isOn: reactive.Binding<bool>
+    /// Where the toggle was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The value of [isOn] read for this view.
+    on = false
+
+    fn read() {
+        on = isOn.value
+    }
+
+    get nativeKind -> render.NativeKind => .toggle
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    get lookKey -> reactive.EnvironmentKey<int> => toggleLookKey
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        if leaf.style.look != 0 {
+            props[.toggleStyle] = .intValue(leaf.style.look)
+        }
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .toggle, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let shown = controlState(element)
+        let out = leaf.out
+        let id = leaf.id
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .toggleStyle, look)
+            resized = true
+        }
+        let before = if let old { (old as? Toggle)?.title ?? "" } else { "" }
+        if before != title {
+            render.vxui_set_string(out, id, .text, title)
+            resized = true
+        }
+        let value = if on { 1.0 } else { 0.0 }
+        if shown.value != value {
+            render.vxui_set_bool(out, id, .isOn, on)
+            shown.value = value
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.valueChange]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = controlState(element)
+        shown.value = if event.value != 0.0 { 1.0 } else { 0.0 }
+        let next = shown.value == 1.0
+        isOn.value = next
+        if isOn.value != next {
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// What a control's element keeps about its native control.
+struct ControlState: core.NativeState {
+    /// The value the control shows: 1 or 0 for a toggle.
+    value = 0.0
+}
+
+/// Returns what [element], a control's, keeps about its native control.
+fn controlState(element: core.Element) -> ControlState {
+    if let n = element.native, let s = n as? ControlState {
+        return s
+    }
+    let s = ControlState()
+    element.native = s
+    return s
+}

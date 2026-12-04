@@ -1,0 +1,68 @@
+import "vex:math"
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A view that shows work going on: how much of it is done when [value]
+/// is given, from 0 to 1, or that it is under way when nil.
+///
+/// Its look is set with [core.View.style]: `.spinner` or `.bar`. With none,
+/// it is a spinner without a value and a bar with one. Values outside 0 to
+/// 1 are clamped.
+pub struct Progress: core.Primitive, core.Located, render.NativePrimitive, render.Tinted, render.Styled {
+    /// What is in progress, read by assistive technologies but not drawn.
+    pub title: string = ""
+    /// How much of the work is done, from 0 to 1, or nil when that isn't
+    /// known.
+    pub value: float? = nil
+    /// Where the indicator was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    get nativeKind -> render.NativeKind => .progress
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => false
+
+    get lookKey -> reactive.EnvironmentKey<int> => progressLookKey
+
+    /// The value sent, clamped, or NaN for none.
+    get fraction -> float => if let v = value { math.min(math.max(v, 0.0), 1.0) } else { float.nan }
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if leaf.style.look != 0 {
+            props[.progressStyle] = .intValue(leaf.style.look)
+        }
+        // Without a style, whether there is a value picks the spinner or
+        // the bar, and so the size.
+        if value != nil {
+            props[.progress] = .floatValue(fraction)
+        }
+        return layout.ControlLayout(kind: .progress, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? Progress } else { nil }
+        let out = leaf.out
+        let id = leaf.id
+        render.patchControl(leaf)
+        var resized = false
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .progressStyle, look)
+            resized = true
+        }
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .text, title)
+        }
+        let was = o?.fraction ?? float.nan
+        let now = fraction
+        if !(was == now || (was.isNaN && now.isNaN)) {
+            render.vxui_set_float(out, id, .progress, now)
+            resized = resized || was.isNaN != now.isNaN
+        }
+        return resized
+    }
+}

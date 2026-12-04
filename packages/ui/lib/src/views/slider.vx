@@ -1,0 +1,192 @@
+import "vex:math"
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A control that picks [value] between [min] and [max] by dragging.
+///
+/// It writes [value] continuously while dragged, each value snapped to the
+/// bounds and to [step]; [onRelease] runs once the drag ends.
+pub struct Slider: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
+    /// What the slider sets, read by assistive technologies but not drawn.
+    pub title: string
+    /// The value picked.
+    pub value: reactive.Binding<float>
+    /// The least value.
+    pub min: float = 0
+    /// The greatest value.
+    pub max: float = 1
+    /// The distance between allowed values, or nil for any value.
+    pub step: float? = nil
+    /// Where the slider was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// Runs when the user lets go of the slider, set by [onRelease].
+    released: fn()? = nil
+    /// The value of [value] read for this view.
+    current = 0.0
+
+    /// Returns this slider running [action] when the user lets go of it.
+    pub fn onRelease(action: fn()) -> Slider => self.copy(released: action)
+
+    fn read() {
+        current = value.value
+    }
+
+    get nativeKind -> render.NativeKind => .slider
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.ControlLayout(kind: .slider, measurer: leaf.measurer)
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let o = if let old { old as? Slider } else { nil }
+        render.patchControl(leaf)
+        let id = leaf.id
+        let out = leaf.out
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .accessibilityLabel, title)
+        }
+        patchRange(leaf, old: if let o { (o.min, o.max, o.step ?? 0.0) } else { nil }, min: min, max: max, step: step ?? 0.0)
+        patchValue(leaf, controlState(element), value: snap(current, min: min, max: max, step: step ?? 0.0), created: o == nil)
+        return false
+    }
+
+    fn events() -> [render.EventKind] => [.valueChange]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = controlState(element)
+        shown.value = event.value
+        let next = snap(event.value, min: min, max: max, step: step ?? 0.0)
+        if value.value != next {
+            value.value = next
+        }
+        if value.value != shown.value {
+            reactive.invalidate(element)
+        }
+        if event.phase == render.Phase.ended.rawValue {
+            if let r = released {
+                r()
+            }
+        }
+    }
+}
+
+/// A control that moves [value] through [range] by [step] with two buttons,
+/// labelled with [title].
+///
+/// The buttons stop at the range's ends.
+pub struct Stepper: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
+    /// The text shown beside the buttons, usually with the value.
+    pub title: string
+    /// The value moved.
+    pub value: reactive.Binding<int>
+    /// The values the stepper moves through.
+    pub range: Range = 0..=100
+    /// How far each tap moves the value.
+    pub step: int = 1
+    /// Where the stepper was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The value of [value] read for this view.
+    current = 0
+
+    fn read() {
+        current = value.value
+    }
+
+    get nativeKind -> render.NativeKind => .stepper
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    /// The least value of [range].
+    get low -> float => float(range.start)
+
+    /// The greatest value of [range], or its start when it is empty.
+    get high -> float => float(range.start + math.max(range.len - 1, 0))
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .stepper, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let o = if let old { old as? Stepper } else { nil }
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(leaf.out, leaf.id, .text, title)
+            resized = true
+        }
+        patchRange(leaf, old: if let o { (o.low, o.high, float(o.step)) } else { nil }, min: low, max: high, step: float(step))
+        patchValue(leaf, controlState(element), value: snap(float(current), min: low, max: high, step: float(step)), created: o == nil)
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.valueChange]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = controlState(element)
+        shown.value = event.value
+        let next = int(snap(event.value, min: low, max: high, step: float(step)))
+        if value.value != next {
+            value.value = next
+        }
+        if float(value.value) != shown.value {
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// Returns [v] within [min] and [max], on a multiple of [step] from [min]
+/// when [step] is positive.
+fn snap(v: float, min: float, max: float, step: float) -> float {
+    let high = math.max(min, max)
+    var x = math.min(math.max(v, min), high)
+    if step > 0.0 {
+        x = min + math.round((x - min) / step) * step
+        if x > high {
+            x -= step
+        }
+    }
+    return x
+}
+
+/// Appends the bounds and step of [leaf]'s control that differ from [old],
+/// all of them when [old] is nil, but a step of 0.
+fn patchRange(leaf: render.Leaf, old: (float, float, float)?, min: float, max: float, step: float) {
+    let out = leaf.out
+    let id = leaf.id
+    let (min0, max0, step0) = old ?? (float.nan, float.nan, 0.0)
+    if min0 != min {
+        render.vxui_set_float(out, id, .minValue, min)
+    }
+    if max0 != max {
+        render.vxui_set_float(out, id, .maxValue, max)
+    }
+    if step0 != step {
+        render.vxui_set_float(out, id, .step, step)
+    }
+}
+
+/// Appends the value of [leaf]'s control when it differs from what [shown]
+/// says it shows, or when the control was just [created].
+fn patchValue(leaf: render.Leaf, shown: ControlState, value: float, created: bool) {
+    if created || shown.value != value {
+        render.vxui_set_float(leaf.out, leaf.id, .value, value)
+        shown.value = value
+    }
+}

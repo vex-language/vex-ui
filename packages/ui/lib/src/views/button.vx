@@ -1,12 +1,30 @@
 import "../core"
 import "../layout"
+import "../reactive"
 import "../render"
+
+/// What a button does, for its colour and its place in dialogs and menus.
+pub enum ButtonRole {
+    /// An ordinary action.
+    normal
+    /// An action that deletes something or can't be undone, drawn in the
+    /// error colour.
+    destructive
+    /// An action that dismisses without changing anything; it looks as a
+    /// normal one, and dialogs and menus place it.
+    cancel
+}
 
 /// A control that runs [action] when tapped, showing [title], or any views
 /// when made with [Button.content].
-pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimitive, render.Handler, render.Tinted {
+///
+/// Its look is set with [core.View.style]: with none, it is the platform's
+/// own, tinted text on iOS and a filled button on Android.
+pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
     /// The text shown on the button.
     pub title: string
+    /// The icon shown before the title, or nil for none.
+    pub icon: IconName? = nil
     /// The views shown on the button, for [Button.content].
     label: [core.View] = []
     /// Runs when the button is tapped. An action that waits becomes a task
@@ -15,10 +33,22 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
     pub action: async fn() throws
     /// Where the button was created, or nil for [Button.content].
     internal origin: SourceLocation? = #callerLocation
+    /// What the button does, set by [role].
+    buttonRole: ButtonRole = .normal
+    /// Whether only the icon is drawn, set by [iconOnly].
+    onlyIcon = false
 
     /// Returns a button that shows [label], any views, and runs [action] when
     /// tapped.
     pub static fn content(action: async fn() throws, label: [core.View]) -> Button => Button(title: "", label: label, action: action, origin: nil)
+
+    /// Returns this button with [role], which colours it and places it in
+    /// dialogs and menus.
+    pub fn role(role: ButtonRole) -> Button => self.copy(buttonRole: role)
+
+    /// Returns this button showing only its icon, its title read by
+    /// assistive technologies.
+    pub fn iconOnly(on: bool = true) -> Button => self.copy(onlyIcon: on)
 
     fn childViews() -> [core.View] => label
 
@@ -28,6 +58,11 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
 
     get takesInput -> bool => true
 
+    get lookKey -> reactive.EnvironmentKey<int> => buttonLookKey
+
+    /// The platform's name of the icon, or "" for none.
+    get symbol -> string => icon?.platformName ?? ""
+
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         if !label.isEmpty {
             return layout.Stack(children: [])
@@ -36,19 +71,49 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         if title != "" {
             props[.text] = .stringValue(title)
         }
+        let s = symbol
+        if s != "" {
+            props[.icon] = .stringValue(s)
+        }
+        if onlyIcon {
+            props[.iconOnly] = .boolValue(true)
+        }
+        if leaf.style.look != 0 {
+            props[.buttonStyle] = .intValue(leaf.style.look)
+        }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
     }
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
-        let resized = render.patchStyle(leaf)
+        let o = if let old { old as? Button } else { nil }
+        let out = leaf.out
+        let id = leaf.id
+        var resized = render.patchStyle(leaf)
         render.patchControl(leaf)
-        let before = if let old { (old as? Button)?.title ?? "" } else { "" }
-        if before == title {
-            return resized
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .buttonStyle, look)
+            resized = true
         }
-        render.vxui_set_string(leaf.out, leaf.id, .text, title)
-        return true
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .text, title)
+            resized = true
+        }
+        let s = symbol
+        if (o?.symbol ?? "") != s {
+            render.vxui_set_string(out, id, .icon, s)
+            resized = true
+        }
+        if (o?.onlyIcon ?? false) != onlyIcon {
+            render.vxui_set_bool(out, id, .iconOnly, onlyIcon)
+            resized = true
+        }
+        let role = buttonRole.roleCase
+        if (o?.buttonRole ?? ButtonRole.normal).roleCase != role {
+            render.vxui_set_enum(out, id, .role, role.rawValue)
+        }
+        return resized
     }
 
     fn events() -> [render.EventKind] => [.tap]
@@ -57,5 +122,14 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         if render.enabled(element) {
             element.start(action)
         }
+    }
+}
+
+extension ButtonRole {
+    /// The case of the role property for this role.
+    get roleCase -> render.RoleCase => match self {
+        normal => .normal
+        destructive => .destructive
+        cancel => .cancel
     }
 }
