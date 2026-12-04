@@ -81,6 +81,8 @@
 // The name of the symbol shown before the title, or "" for none.
 @property(nonatomic, copy) NSString *icon;
 @property(nonatomic) BOOL iconOnly;
+// The corner radius of the button's shape, or NAN for the platform's own.
+@property(nonatomic) double radius;
 // Builds the configuration again from the properties above.
 - (void)restyle;
 @end
@@ -202,6 +204,15 @@ bool vxui_ios_tap_link(UIView *v, NSInteger index);
 // Sends the URLs the app asks to open to [handler] in place of the system,
 // or to the system again when [handler] is NULL.
 void vxui_ios_set_url_handler(void (*handler)(NSString *url));
+// The smallest side of the area a control takes touches in, though its
+// frame may be smaller.
+#define VXUI_IOS_MIN_TARGET 44.0
+// Returns whether [p], in [v]'s space, falls within [v]'s bounds grown
+// evenly to at least [VXUI_IOS_MIN_TARGET] on each side.
+bool vxui_ios_in_target(UIView *v, CGPoint p);
+// Returns [control], a subview of [v], when [p], in [v]'s space, falls
+// within the touch area of [control] and [v] takes touches, or nil.
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p);
 // Sends the change of the value of the control [v] to [value] in [phase],
 // or 0 for a discrete change, and marks its value as set for reading back.
 void vxui_ios_send_value(UIView *v, double value, uint8_t phase);

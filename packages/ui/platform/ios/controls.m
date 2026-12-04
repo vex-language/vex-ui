@@ -142,18 +142,26 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     _label.textAlignment = NSTextAlignmentNatural;
 }
 
+// Gives the switch or box the touches within the smallest touch area
+// around it.
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
+    return vxui_ios_hit_control(self, [self checkbox] ? _box : _switch, p) ?: [super hitTest:p withEvent:event];
+}
+
 - (NSString *)accessibilityLabel {
     return [super accessibilityLabel] ?: self.title;
 }
 
 - (UIAccessibilityTraits)accessibilityTraits {
+    // A switch's own trait is the system's, there only while assistive
+    // technologies run.
     UIAccessibilityTraits t = [self checkbox] ? UIAccessibilityTraitButton | UIAccessibilityTraitToggleButton
-                                               : _switch.accessibilityTraits;
+                                               : UIAccessibilityTraitButton | _switch.accessibilityTraits;
     return self.enabled ? t : t | UIAccessibilityTraitNotEnabled;
 }
 
 - (NSString *)accessibilityValue {
-    return [self checkbox] ? (self.on ? @"1" : @"0") : _switch.accessibilityValue;
+    return self.on ? @"1" : @"0";
 }
 
 - (BOOL)accessibilityActivate {
@@ -228,6 +236,10 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     return CGSizeMake(offered(size.width) ? size.width : 200, own.height);
 }
 
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    return vxui_ios_in_target(self, p);
+}
+
 // Moves the value by [direction] steps for assistive technologies: by the
 // step, or a tenth of the range without one.
 - (void)adjust:(double)direction {
@@ -235,6 +247,22 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     double v = fmin(fmax(self.current + direction * by, self.low), self.high);
     [self show:v];
     vxui_ios_send_value(self, v, 0);
+}
+
+- (BOOL)isAccessibilityElement {
+    return YES;
+}
+
+- (UIAccessibilityTraits)accessibilityTraits {
+    UIAccessibilityTraits t = UIAccessibilityTraitAdjustable;
+    return self.enabled ? t : t | UIAccessibilityTraitNotEnabled;
+}
+
+// The value as a percentage of the range, as the platform reads sliders.
+- (NSString *)accessibilityValue {
+    double span = self.high - self.low;
+    double fraction = span > 0 ? (self.current - self.low) / span : 0;
+    return [NSNumberFormatter localizedStringFromNumber:@(fraction) numberStyle:NSNumberFormatterPercentStyle];
 }
 
 - (void)accessibilityIncrement {
@@ -344,6 +372,11 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
                                         control.width, control.height),
                              b, rtl);
     _label.frame = flipped(CGRectMake(0, 0, MAX(b.size.width - control.width - gap, 0), b.size.height), b, rtl);
+}
+
+// Gives the stepper the touches within the smallest touch area around it.
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
+    return vxui_ios_hit_control(self, _stepper, p) ?: [super hitTest:p withEvent:event];
 }
 
 - (NSString *)accessibilityLabel {

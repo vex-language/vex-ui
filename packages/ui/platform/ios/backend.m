@@ -75,6 +75,7 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
         _title = @"";
         _icon = @"";
         _titleFont = [UIFont systemFontOfSize:16];
+        _radius = NAN;
         [self restyle];
     }
     return self;
@@ -113,6 +114,17 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
         c.baseForegroundColor = self.titleColor ?: accent;
         break;
     }
+    // A clip outline on the button is its shape; else the radius set, if
+    // any, rounds the shape of the looks that draw one.
+    bool shaped = self.look == VXUI_CASE_buttonStyle_tinted || self.look == VXUI_CASE_buttonStyle_filled ||
+                  self.look == VXUI_CASE_buttonStyle_outlined;
+    bool clipped = vxui_ios_paint(self).clipOutline != VXUI_CASE_clipOutline_none;
+    if (shaped && (clipped || !isnan(self.radius))) {
+        c.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        UIBackgroundConfiguration *bg = c.background;
+        bg.cornerRadius = clipped ? 0 : self.radius;
+        c.background = bg;
+    }
     self.role = self.actionRole == VXUI_CASE_role_destructive ? UIButtonRoleDestructive
                 : self.actionRole == VXUI_CASE_role_cancel    ? UIButtonRoleCancel
                                                               : UIButtonRoleNormal;
@@ -130,8 +142,30 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
     if (self.look == VXUI_CASE_buttonStyle_outlined) [self restyle];
 }
 
+// Set here, not left to the system, which fills them in only while
+// assistive technologies run.
+- (BOOL)isAccessibilityElement {
+    return YES;
+}
+
+- (UIAccessibilityTraits)accessibilityTraits {
+    UIAccessibilityTraits t = UIAccessibilityTraitButton;
+    return self.enabled ? t : t | UIAccessibilityTraitNotEnabled;
+}
+
 - (NSString *)accessibilityLabel {
     return [super accessibilityLabel] ?: (self.iconOnly ? self.title : nil);
+}
+
+// Takes the touches of the views it holds, and those within the smallest
+// touch area around a smaller frame.
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
+    if (self.hidden || !self.userInteractionEnabled || self.alpha < 0.01) return nil;
+    return vxui_ios_in_target(self, p) ? self : nil;
+}
+
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    return vxui_ios_in_target(self, p);
 }
 
 - (CGSize)sizeThatFits:(CGSize)size {
@@ -322,7 +356,19 @@ static UIView *live(const vxui_decoded *r, uint32_t id) {
 
 static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
-    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll;
+    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_button;
+}
+
+bool vxui_ios_in_target(UIView *v, CGPoint p) {
+    CGRect b = v.bounds;
+    CGFloat dx = MAX(0, (VXUI_IOS_MIN_TARGET - b.size.width) / 2);
+    CGFloat dy = MAX(0, (VXUI_IOS_MIN_TARGET - b.size.height) / 2);
+    return CGRectContainsPoint(CGRectInset(b, -dx, -dy), p);
+}
+
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p) {
+    if (v.hidden || !v.userInteractionEnabled || v.alpha < 0.01 || control.hidden) return nil;
+    return vxui_ios_in_target(control, [v convertPoint:p toView:control]) ? control : nil;
 }
 
 // The font a label, button or text field shows, as its properties set it.
@@ -698,6 +744,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
         v.accessibilityLabel = s.length > 0 ? s : nil;
+        // A container with a label is read as one element, its label.
+        if ([v isKindOfClass:[VXUIContainerView class]]) {
+            v.isAccessibilityElement = s.length > 0;
+            v.accessibilityTraits = s.length > 0 ? UIAccessibilityTraitStaticText : UIAccessibilityTraitNone;
+        }
         break;
     }
     case VXUI_PROP_placeholder:
@@ -758,6 +809,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_clipOutline:
         paint_of(v).clipOutline = r->as.e;
         clip(v);
+        if ([v isKindOfClass:[VXUIButton class]]) [(VXUIButton *)v restyle];
+        break;
+    case VXUI_PROP_buttonRadius:
+        ((VXUIButton *)v).radius = r->as.f;
+        [(VXUIButton *)v restyle];
         break;
     case VXUI_PROP_borderColor:
         paint_of(v).borderColor = color_of(r);

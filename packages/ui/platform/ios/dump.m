@@ -245,9 +245,50 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return number(((VXUIProgress *)v).progress);
     case VXUI_PROP_progressStyle:
         return case_name(prop, ((VXUIProgress *)v).look);
+    case VXUI_PROP_buttonRadius:
+        return number(((VXUIButton *)v).radius);
     default:
         return @"?";
     }
+}
+
+// Returns the traits assistive technologies read [v] with, by the names the
+// headless backend prints, comma-separated, or nil for none it names; being
+// disabled shows as the enabled property instead.
+static NSString *traits(UIView *v, uint16_t kind) {
+    switch (kind) {
+    case VXUI_KIND_button:
+    case VXUI_KIND_toggle:
+    case VXUI_KIND_slider:
+    case VXUI_KIND_stepper:
+    case VXUI_KIND_progress:
+    case VXUI_KIND_container:
+        break;
+    default:
+        return nil;
+    }
+    if (!v.isAccessibilityElement) return nil;
+    UIAccessibilityTraits t = v.accessibilityTraits & ~UIAccessibilityTraitNotEnabled;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    static UIAccessibilityTraits switch_traits;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      switch_traits = [UISwitch new].accessibilityTraits;
+    });
+    // A switch is a button with the system's switch trait, which the system
+    // sets only while assistive technologies run.
+    if (kind == VXUI_KIND_toggle && ((VXUIToggle *)v).look != VXUI_CASE_toggleStyle_checkbox &&
+        (t & UIAccessibilityTraitButton)) {
+        [names addObject:@"switch"];
+        t &= ~(switch_traits | UIAccessibilityTraitButton);
+    }
+    if (t & UIAccessibilityTraitAdjustable) [names addObject:@"adjustable"];
+    if (t & UIAccessibilityTraitButton) [names addObject:@"button"];
+    if (t & UIAccessibilityTraitStaticText) [names addObject:@"staticText"];
+    if (t & UIAccessibilityTraitToggleButton) [names addObject:@"toggleButton"];
+    if (t & UIAccessibilityTraitUpdatesFrequently) [names addObject:@"updatesFrequently"];
+    [names sortUsingSelector:@selector(compare:)];
+    return names.count > 0 ? [names componentsJoinedByString:@","] : nil;
 }
 
 static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> *lines) {
@@ -270,6 +311,8 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
         if (p == VXUI_PROP_text || !(props & (1ull << p)) || info == NULL) continue;
         [rest addObject:[NSString stringWithFormat:@"%s=%@", info->name, value(v, kind, p)]];
     }
+    NSString *read = traits(v, kind);
+    if (read != nil) [rest addObject:[NSString stringWithFormat:@"traits=%@", read]];
     [rest sortUsingSelector:@selector(compare:)];
     for (NSString *s in rest) [line appendFormat:@" %@", s];
     NSMutableArray<NSString *> *events = [NSMutableArray array];
