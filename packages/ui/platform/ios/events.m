@@ -171,6 +171,17 @@ bool vxui_ios_send_link(UIView *v, NSInteger index, CGPoint at) {
     return true;
 }
 
+void vxui_ios_send_value(UIView *v, double value, uint8_t phase) {
+    uint32_t id = (uint32_t)v.tag;
+    if (vxui_ios_applying() || id == 0 || vxui_ios_view(id) != v) return;
+    vxui_ios_mark_set(id, vxui_ios_kind(id) == VXUI_KIND_toggle ? VXUI_PROP_isOn : VXUI_PROP_value);
+    if (!wanted(v, VXUI_EVENT_valueChange)) return;
+    vxui_event e = event_for(v, VXUI_EVENT_valueChange);
+    e.value = value;
+    e.phase = phase;
+    send(&e, nil);
+}
+
 void vxui_ios_watch_field(UITextField *f) {
     VXUIEventTarget *t = target();
     f.delegate = t;

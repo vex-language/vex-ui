@@ -80,7 +80,8 @@ static void test_kinds(void) {
     CHECK(l.backgroundColor == nil || CGColorGetAlpha(l.backgroundColor.CGColor) == 0);
     UIButton *b = (UIButton *)vxui_ios_view(3);
     CHECK([b isKindOfClass:[UIButton class]]);
-    CHECK([b.configuration.baseForegroundColor isEqual:[UIColor labelColor]]);
+    // With no look set, a button is tinted text.
+    CHECK(b.configuration.baseForegroundColor == nil);
     CHECK([vxui_ios_view(4) isKindOfClass:[UIImageView class]]);
     UITextField *f = (UITextField *)vxui_ios_view(5);
     CHECK([f isKindOfClass:[UITextField class]]);
@@ -800,6 +801,167 @@ static void test_shape(void) {
     detach();
 }
 
+static void test_button_looks(void) {
+    attach();
+    uint32_t looks[] = {VXUI_CASE_buttonStyle_text, VXUI_CASE_buttonStyle_tinted, VXUI_CASE_buttonStyle_filled,
+                        VXUI_CASE_buttonStyle_outlined, VXUI_CASE_buttonStyle_plain};
+    for (uint32_t i = 0; i < 5; i++) {
+        vxui_create(buf, i + 1, VXUI_KIND_button);
+        vxui_set_enum(buf, i + 1, VXUI_PROP_buttonStyle, looks[i]);
+        vxui_set_string(buf, i + 1, VXUI_PROP_text, "Go");
+        vxui_insert(buf, i + 1, 0, 0);
+    }
+    vxui_create(buf, 6, VXUI_KIND_button);
+    vxui_set_string(buf, 6, VXUI_PROP_text, "Delete");
+    vxui_set_string(buf, 6, VXUI_PROP_icon, "trash");
+    vxui_set_enum(buf, 6, VXUI_PROP_role, VXUI_CASE_role_destructive);
+    vxui_create(buf, 7, VXUI_KIND_button);
+    vxui_set_string(buf, 7, VXUI_PROP_text, "Share");
+    vxui_set_string(buf, 7, VXUI_PROP_icon, "square.and.arrow.up");
+    vxui_set_bool(buf, 7, VXUI_PROP_iconOnly, true);
+    vxui_insert(buf, 6, 0, 0);
+    vxui_insert(buf, 7, 0, 0);
+    vxui_commit(buf);
+
+    UIButton *tinted = (UIButton *)vxui_ios_view(2), *filled = (UIButton *)vxui_ios_view(3);
+    UIButton *outlined = (UIButton *)vxui_ios_view(4), *plain = (UIButton *)vxui_ios_view(5);
+    // A tinted and a filled button draw a shape; an outlined one a stroke.
+    CHECK(tinted.configuration.background.backgroundColor != nil || tinted.configuration.baseBackgroundColor == nil);
+    CHECK(outlined.configuration.background.strokeWidth == 1 && outlined.configuration.background.strokeColor != nil);
+    CHECK([plain.configuration.baseForegroundColor isEqual:[UIColor labelColor]]);
+    CHECK(filled.configuration.baseForegroundColor == nil);
+    UIButton *destructive = (UIButton *)vxui_ios_view(6);
+    CHECK([destructive.configuration.baseForegroundColor isEqual:[UIColor systemRedColor]]);
+    CHECK(destructive.configuration.image != nil && destructive.role == UIButtonRoleDestructive);
+    UIButton *share = (UIButton *)vxui_ios_view(7);
+    // An icon-only button draws no title and is read by it.
+    CHECK(share.configuration.title == nil && [share.accessibilityLabel isEqualToString:@"Share"]);
+    CGSize s = [share sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(s.width >= 44 && s.height >= 44);
+    CHECK([tree() isEqualToString:@"  button \"Go\" buttonStyle=text 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=tinted 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=filled 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=outlined 0,0 0x0\n"
+                                  @"  button \"Go\" buttonStyle=plain 0,0 0x0\n"
+                                  @"  button \"Delete\" icon=\"trash\" role=destructive 0,0 0x0\n"
+                                  @"  button \"Share\" icon=\"square.and.arrow.up\" iconOnly=true 0,0 0x0"]);
+    detach();
+}
+
+static void test_controls(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_toggle);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Wi-Fi");
+    vxui_set_bool(buf, 1, VXUI_PROP_isOn, true);
+    vxui_set_color(buf, 1, VXUI_PROP_tint, (vxui_color){0, 0, 0, 1, VXUI_COLOR_success});
+    vxui_set_event(buf, 1, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 2, VXUI_KIND_toggle);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Remember me");
+    vxui_set_enum(buf, 2, VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_checkbox);
+    vxui_create(buf, 3, VXUI_KIND_slider);
+    vxui_set_float(buf, 3, VXUI_PROP_minValue, 12);
+    vxui_set_float(buf, 3, VXUI_PROP_maxValue, 32);
+    vxui_set_float(buf, 3, VXUI_PROP_step, 2);
+    vxui_set_float(buf, 3, VXUI_PROP_value, 12.1);
+    vxui_set_event(buf, 3, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 4, VXUI_KIND_stepper);
+    vxui_set_string(buf, 4, VXUI_PROP_text, "Guests: 150");
+    vxui_set_float(buf, 4, VXUI_PROP_minValue, 150);
+    vxui_set_float(buf, 4, VXUI_PROP_maxValue, 200);
+    vxui_set_float(buf, 4, VXUI_PROP_step, 5);
+    vxui_set_float(buf, 4, VXUI_PROP_value, 150);
+    vxui_set_bool(buf, 4, VXUI_PROP_enabled, false);
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 31);
+    vxui_commit(buf);
+
+    VXUIToggle *t = (VXUIToggle *)vxui_ios_view(1);
+    [t layoutIfNeeded];
+    CHECK([t isKindOfClass:[VXUIToggle class]] && t.on && [t.label.text isEqualToString:@"Wi-Fi"]);
+    CHECK(t.isAccessibilityElement && [t.accessibilityLabel isEqualToString:@"Wi-Fi"]);
+    VXUIToggle *box = (VXUIToggle *)vxui_ios_view(2);
+    CGSize checkbox = [box sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)];
+    // A checkbox hugs its title; a switch fills the width offered.
+    CHECK(checkbox.width < 300 && checkbox.height >= 24);
+    CHECK(same([t sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 300));
+    VXUISlider *sl = (VXUISlider *)vxui_ios_view(3);
+    // The exact value is kept, though the slider holds a float.
+    CHECK(sl.current == 12.1 && sl.minimumValue == 12 && sl.maximumValue == 32);
+    VXUIStepper *st = (VXUIStepper *)vxui_ios_view(4);
+    // A range above the stepper's default bounds is taken whole.
+    CHECK(st.stepper.minimumValue == 150 && st.stepper.maximumValue == 200 && st.stepper.value == 150);
+    CHECK(st.stepper.stepValue == 5 && !st.stepper.enabled);
+    CHECK([tree() isEqualToString:@"  toggle \"Wi-Fi\" isOn=true tint=semantic(9) on=valueChange 0,0 300x31\n"
+                                  @"  toggle \"Remember me\" toggleStyle=checkbox 0,0 0x0\n"
+                                  @"  slider maxValue=32 minValue=12 step=2 value=12.1 on=valueChange 0,0 0x0\n"
+                                  @"  stepper \"Guests: 150\" enabled=false maxValue=200 minValue=150 step=5 value=150 0,0 0x0"]);
+
+    // A user's change is sent, and read back once made.
+    CHECK(vxui_ios_change_value(t, 0, 0));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_valueChange && received[0].value == 0 && !t.on);
+    CHECK(!vxui_ios_change_value(box, 1, 0));
+    CHECK(vxui_ios_change_value(sl, 0, VXUI_PHASE_began));
+    CHECK(vxui_ios_change_value(sl, 17.25, VXUI_PHASE_changed));
+    CHECK(vxui_ios_change_value(sl, 17.25, VXUI_PHASE_ended));
+    CHECK(received_count == 4 && received[1].phase == VXUI_PHASE_began && received[1].value == 12.1);
+    CHECK(received[2].phase == VXUI_PHASE_changed && received[2].value == 17.25 && received[3].phase == VXUI_PHASE_ended);
+    CHECK([tree() hasPrefix:@"  toggle \"Wi-Fi\" isOn=false "]);
+    CHECK([tree() containsString:@" value=17.25 "]);
+    // Values the core sets are sent nowhere.
+    vxui_set_bool(buf, 1, VXUI_PROP_isOn, true);
+    vxui_set_float(buf, 3, VXUI_PROP_value, 18);
+    vxui_commit(buf);
+    CHECK(received_count == 4 && t.on && sl.current == 18);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_progress_and_icons(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_progress);
+    vxui_create(buf, 2, VXUI_KIND_progress);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Uploading");
+    vxui_set_float(buf, 2, VXUI_PROP_progress, 0.4);
+    vxui_create(buf, 3, VXUI_KIND_progress);
+    vxui_set_enum(buf, 3, VXUI_PROP_progressStyle, VXUI_CASE_progressStyle_spinner);
+    vxui_set_float(buf, 3, VXUI_PROP_progress, 0.3);
+    vxui_create(buf, 4, VXUI_KIND_image);
+    vxui_set_string(buf, 4, VXUI_PROP_symbol, "bell");
+    vxui_set_float(buf, 4, VXUI_PROP_fontSize, 32);
+    vxui_set_int(buf, 4, VXUI_PROP_fontWeight, 700);
+    vxui_set_color(buf, 4, VXUI_PROP_color, (vxui_color){0, 0, 0, 1, VXUI_COLOR_error});
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    VXUIProgress *spinner = (VXUIProgress *)vxui_ios_view(1);
+    CHECK([spinner.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]]);
+    CHECK(((UIActivityIndicatorView *)spinner.subviews.firstObject).isAnimating);
+    CHECK(same([spinner sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 20));
+    VXUIProgress *bar = (VXUIProgress *)vxui_ios_view(2);
+    UIProgressView *pv = (UIProgressView *)bar.subviews.firstObject;
+    CHECK([pv isKindOfClass:[UIProgressView class]] && same(pv.progress, 0.4));
+    CHECK(same([bar sizeThatFits:CGSizeMake(300, CGFLOAT_MAX)].width, 300));
+    CHECK([bar.accessibilityLabel isEqualToString:@"Uploading"]);
+    VXUIProgress *ring = (VXUIProgress *)vxui_ios_view(3);
+    CHECK(![ring.subviews.firstObject isKindOfClass:[UIProgressView class]] &&
+          ![ring.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]]);
+    // Losing its progress turns a bar without a look into a spinner.
+    vxui_set_float(buf, 2, VXUI_PROP_progress, NAN);
+    vxui_commit(buf);
+    CHECK([bar.subviews.firstObject isKindOfClass:[UIActivityIndicatorView class]] && bar.subviews.count == 1);
+
+    VXUIImageView *icon = (VXUIImageView *)vxui_ios_view(4);
+    CHECK(icon.image != nil && icon.image.symbolConfiguration != nil);
+    CHECK([icon.tintColor isEqual:[UIColor systemRedColor]]);
+    CHECK([tree() isEqualToString:@"  progress 0,0 0x0\n"
+                                  @"  progress \"Uploading\" progress=nan 0,0 0x0\n"
+                                  @"  progress progress=0.3 progressStyle=spinner 0,0 0x0\n"
+                                  @"  image color=semantic(8) fontSize=32 fontWeight=700 symbol=\"bell\" 0,0 0x0"]);
+    detach();
+}
+
 // Returns spans with a bold run over [0, 4) and a link over [link, end).
 static NSData *encoded_spans(uint32_t link, uint32_t end) {
     vxui_spans *w = vxui_spans_new();
@@ -909,6 +1071,9 @@ static void run(void) {
     RUN(test_paint);
     RUN(test_shape);
     RUN(test_shadow_paths);
+    RUN(test_button_looks);
+    RUN(test_controls);
+    RUN(test_progress_and_icons);
     exit(finish());
 }
 

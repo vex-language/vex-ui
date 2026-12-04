@@ -91,8 +91,35 @@ static NSString *case_name(uint16_t prop, uint32_t c) {
 
 static NSString *text_of(UIView *v, uint16_t kind) {
     if (kind == VXUI_KIND_label) return ((VXUILabel *)v).plain;
-    if (kind == VXUI_KIND_button) return ((UIButton *)v).configuration.title;
+    if (kind == VXUI_KIND_button) return ((VXUIButton *)v).title;
+    if (kind == VXUI_KIND_toggle) return ((VXUIToggle *)v).title;
+    if (kind == VXUI_KIND_stepper) return ((VXUIStepper *)v).title;
+    if (kind == VXUI_KIND_progress) return ((VXUIProgress *)v).title;
     return ((UITextField *)v).text;
+}
+
+// Returns the colour of the text of [v] of [kind], or nil for the primary
+// colour.
+static UIColor *text_color(UIView *v, uint16_t kind) {
+    switch (kind) {
+    case VXUI_KIND_label: return ((VXUILabel *)v).plainColor;
+    case VXUI_KIND_button: return ((VXUIButton *)v).titleColor;
+    case VXUI_KIND_toggle: return ((VXUIToggle *)v).titleColor;
+    case VXUI_KIND_stepper: return ((VXUIStepper *)v).titleColor;
+    case VXUI_KIND_image: return ((VXUIImageView *)v).symbolColor;
+    default: return ((UITextField *)v).textColor;
+    }
+}
+
+// Returns the value of the property [prop], one of the value, bounds and
+// step of a slider or stepper [v] of [kind].
+static double range_value(UIView *v, uint16_t kind, uint16_t prop) {
+    if (kind == VXUI_KIND_slider) {
+        VXUISlider *s = (VXUISlider *)v;
+        return prop == VXUI_PROP_value ? s.current : prop == VXUI_PROP_minValue ? s.low : prop == VXUI_PROP_maxValue ? s.high : s.stride;
+    }
+    VXUIStepper *s = (VXUIStepper *)v;
+    return prop == VXUI_PROP_value ? s.value : prop == VXUI_PROP_minValue ? s.low : prop == VXUI_PROP_maxValue ? s.high : s.stride;
 }
 
 // Returns the value of the property [prop] that [v] of [kind] shows, in its
@@ -106,9 +133,7 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_hidden:
         return v.hidden ? @"true" : @"false";
     case VXUI_PROP_color:
-        if (kind == VXUI_KIND_label) return color(((VXUILabel *)v).plainColor);
-        if (kind == VXUI_KIND_button) return color(((UIButton *)v).configuration.baseForegroundColor);
-        return color(((UITextField *)v).textColor);
+        return color(text_color(v, kind) ?: [UIColor labelColor]);
     case VXUI_PROP_enabled:
         return ((UIControl *)v).enabled ? @"true" : @"false";
     case VXUI_PROP_accessibilityLabel:
@@ -130,10 +155,15 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return [NSString stringWithFormat:@"%lld..%lld", (long long)vxui_ios_utf8_offset(t, (NSUInteger)start),
                                           (long long)vxui_ios_utf8_offset(t, (NSUInteger)end)];
     }
-    case VXUI_PROP_fontSize:
+    case VXUI_PROP_fontSize: {
         if (kind == VXUI_KIND_label) return number(((VXUILabel *)v).plainFont.pointSize);
         if (kind == VXUI_KIND_button) return number(((VXUIButton *)v).fontSize);
-        return number(((UITextField *)v).font.pointSize);
+        if (kind == VXUI_KIND_textField) return number(((UITextField *)v).font.pointSize);
+        double size;
+        int64_t weight, design;
+        vxui_ios_text_style(v, &size, &weight, &design);
+        return number(size);
+    }
     case VXUI_PROP_fontWeight:
     case VXUI_PROP_fontDesign: {
         double size;
@@ -192,6 +222,29 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return color(((VXUIShapeView *)v).strokeColor ?: [UIColor clearColor]);
     case VXUI_PROP_strokeWidth:
         return number(((VXUIShapeView *)v).strokeWidth);
+    case VXUI_PROP_buttonStyle:
+        return case_name(prop, ((VXUIButton *)v).look);
+    case VXUI_PROP_role:
+        return case_name(prop, ((VXUIButton *)v).actionRole);
+    case VXUI_PROP_icon:
+        return quoted(((VXUIButton *)v).icon);
+    case VXUI_PROP_iconOnly:
+        return ((VXUIButton *)v).iconOnly ? @"true" : @"false";
+    case VXUI_PROP_symbol:
+        return quoted(((VXUIImageView *)v).symbol);
+    case VXUI_PROP_isOn:
+        return ((VXUIToggle *)v).on ? @"true" : @"false";
+    case VXUI_PROP_toggleStyle:
+        return case_name(prop, ((VXUIToggle *)v).look);
+    case VXUI_PROP_value:
+    case VXUI_PROP_minValue:
+    case VXUI_PROP_maxValue:
+    case VXUI_PROP_step:
+        return number(range_value(v, kind, prop));
+    case VXUI_PROP_progress:
+        return number(((VXUIProgress *)v).progress);
+    case VXUI_PROP_progressStyle:
+        return case_name(prop, ((VXUIProgress *)v).look);
     default:
         return @"?";
     }
