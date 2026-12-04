@@ -58,6 +58,12 @@ bool vxui_test_host_tap_link(int64_t id, int64_t index) {
     return host->tap_link((uint32_t)id, index);
 }
 
+// Changes the value of the control [id] to [value] in [phase]; returns false
+// when it takes no changes.
+bool vxui_test_host_change_value(int64_t id, double value, int64_t phase) {
+    return host->change_value((uint32_t)id, value, (uint8_t)phase);
+}
+
 // Returns the views read back, each line after the view's id and a tab.
 const char *vxui_test_host_read_back(void) {
     return host->read_back();

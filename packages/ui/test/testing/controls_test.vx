@@ -1,0 +1,395 @@
+import "package:ui"
+import "vex:runtime"
+
+/// Returns the line of [t]'s printout for the view of type [type] showing
+/// [text], or "".
+fn controlLine(t: ViewTester, type: string, text: string? = nil) -> string {
+    for l in lines(t) {
+        if l.contains("({type})") && (text == nil || l.contains("\"{text ?? ""}\"")) {
+            return l
+        }
+    }
+    return ""
+}
+
+/// Returns the words of [l] between its view type and its frame, but its
+/// font size, which is each platform's own.
+fn props(l: string) -> string {
+    let words = l.trim().split(" ")
+    return words.slice(2, words.len - 2).filter { !it.startsWith("fontSize=") }.join(" ")
+}
+
+test "buttons take the look set on them or on a container" {
+    let t = ViewTester(Column {
+        Button("Save") {}.style(.filled)
+        Row(spacing: 8) {
+            Button("Cut") {}
+            Button("Copy") {}.style(.outlined)
+        }
+            .style(.tinted)
+        Button("Plain") {}.style(.plain)
+        Button("Text") {}.style(.text)
+        Button("Default") {}
+    })
+    expect(props(controlLine(t, type: "Button", text: "Save")) == "\"Save\" buttonStyle=filled on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Cut")) == "\"Cut\" buttonStyle=tinted on=tap")
+    // The nearest style wins.
+    expect(props(controlLine(t, type: "Button", text: "Copy")) == "\"Copy\" buttonStyle=outlined on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Plain")) == "\"Plain\" buttonStyle=plain on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Text")) == "\"Text\" buttonStyle=text on=tap")
+    // With no style, the platform's own look is drawn and nothing is sent.
+    expect(props(controlLine(t, type: "Button", text: "Default")) == "\"Default\" on=tap")
+}
+
+test "a style of one family leaves the others alone" {
+    let on = State(false)
+    let t = ViewTester(Column {
+        Button("Go") {}
+        Toggle("Wi-Fi", isOn: on)
+        Progress()
+    }
+            .style(.checkbox)
+            .style(.filled)
+            .style(.bar)
+            .style(.segmented))
+    expect(props(controlLine(t, type: "Button")) == "\"Go\" buttonStyle=filled on=tap")
+    expect(props(controlLine(t, type: "Toggle")) == "\"Wi-Fi\" toggleStyle=checkbox on=valueChange")
+    expect(props(controlLine(t, type: "Progress")) == "progressStyle=bar")
+}
+
+test "a changed style sends only the style" {
+    let filled = State(false)
+    let t = ViewTester(StyleSwitch(filled: filled))
+    let id = topId(t)
+    filled.value = true
+    t.pump()
+    expect(t.backend.lastFrame.filter { !it.startsWith("frame ") } == ["set {id} buttonStyle filled"], "{t.backend.lastFrame}")
+    filled.value = false
+    t.pump()
+    expect(t.backend.lastFrame.filter { !it.startsWith("frame ") } == ["set {id} buttonStyle tinted"], "{t.backend.lastFrame}")
+}
+
+/// A button that is filled while [filled], and tinted otherwise.
+struct StyleSwitch: View {
+    filled: Binding<bool>
+
+    fn body() -> View => Button("Save") {}.style(if filled.value { .filled } else { .tinted })
+}
+
+test "a button shows its role and icon" {
+    let t = ViewTester(Column {
+        Button("Delete", icon: .trash) {}.role(.destructive)
+        Button("Close") {}.role(.cancel)
+        Button("Share", icon: .share) {}.iconOnly()
+    })
+    expect(props(controlLine(t, type: "Button", text: "Delete")) == "\"Delete\" icon=\"trash\" role=destructive on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Close")) == "\"Close\" role=cancel on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Share")) == "\"Share\" icon=\"square.and.arrow.up\" iconOnly=true on=tap")
+}
+
+test "an icon widens a button and an icon-only button is a square tap target" {
+    let t = ViewTester(Column {
+        Button("Add") {}
+        Button("Add", icon: .add) {}
+        Button("Add", icon: .add) {}.iconOnly()
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0].endsWith(" 48x36") && l[1].endsWith(" 72x36") && l[2].endsWith(" 44x44"), "{l}")
+}
+
+test "a disabled or tinted container reaches its controls" {
+    let on = State(true)
+    let v = State(0.5)
+    let t = ViewTester(Column {
+        Toggle("Wi-Fi", isOn: on)
+        Slider("Volume", value: v)
+        Button("Go") {}
+        Progress()
+    }
+            .tint(.success)
+            .disabled())
+    expect(controlLine(t, type: "Toggle").contains(" enabled=false "))
+    expect(controlLine(t, type: "Toggle").contains(" tint=semantic(9) "))
+    expect(controlLine(t, type: "Slider").contains(" enabled=false ") && controlLine(t, type: "Slider").contains(" tint=semantic(9) "))
+    expect(controlLine(t, type: "Button").contains(" enabled=false "))
+    // Progress shows the tint but takes no input.
+    expect(props(controlLine(t, type: "Progress")) == "tint=semantic(9)")
+}
+
+test "a switch fills the width offered and a checkbox hugs its title" {
+    let on = State(false)
+    let t = ViewTester(Column {
+        Toggle("Wi-Fi", isOn: on)
+        Toggle("Remember me", isOn: on).style(.checkbox)
+        Toggle("Alone", isOn: on).fixedSize()
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0] == "  toggle (Toggle) \"Wi-Fi\" on=valueChange 0,386 390x31", l[0])
+    expect(l[1] == "  toggle (Toggle) \"Remember me\" toggleStyle=checkbox on=valueChange 135,417 120x24", l[1])
+    expect(l[2].endsWith(" 99x31"), l[2])
+}
+
+test "flipping a toggle writes its binding" {
+    let on = State(false)
+    let t = ViewTester(Toggle("Wi-Fi", isOn: on))
+    t.toggle(t.find(text: "Wi-Fi"))
+    expect(on.value)
+    expect(controlLine(t, type: "Toggle").contains(" isOn=true "))
+    t.toggle(t.find(text: "Wi-Fi"))
+    expect(!on.value)
+    expect(controlLine(t, type: "Toggle").contains(" isOn=false "))
+}
+
+test "a write from elsewhere updates the toggle alone" {
+    let on = State(false)
+    var builds = 0
+    let t = ViewTester(Counted(builds: fn() { builds += 1 }, content: fn() => Toggle("Wi-Fi", isOn: on)))
+    let id = topId(t)
+    let before = builds
+    on.value = true
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} isOn true"], "{t.backend.lastFrame}")
+    expect(builds == before)
+}
+
+/// A view that counts its body runs through [builds] and shows [content].
+struct Counted: View {
+    builds: fn()
+    content: fn() -> View
+
+    fn body() -> View {
+        builds()
+        return content()
+    }
+}
+
+test "a toggle whose binding refuses the flip is turned back" {
+    let on = State(false)
+    let t = ViewTester(Toggle("Locked", isOn: Locked(state: on)))
+    t.toggle(t.find(text: "Locked"))
+    expect(!on.value)
+    expect(controlLine(t, type: "Toggle").contains(" isOn=false "), controlLine(t, type: "Toggle"))
+}
+
+/// A binding that reads [state] and ignores writes.
+struct Locked: Binding<bool> {
+    state: State<bool>
+
+    get value -> bool => state.value
+    set value(v: bool) {}
+}
+
+test "dragging a slider writes its binding as it goes and runs its release action once" {
+    let v = State(0.25)
+    var released: [float] = []
+    let t = ViewTester(Slider("Volume", value: v).onRelease { released.push(v.value) })
+    t.slide(t.find(label: "Volume"), to: 0.75)
+    expect(v.value == 0.75)
+    expect(released == [0.75])
+    expect(controlLine(t, type: "Slider").contains(" value=0.75 "))
+}
+
+test "a slider snaps the value to its step and bounds and sends it back" {
+    let v = State(12.0)
+    let t = ViewTester(Slider("Size", value: v, min: 12, max: 32, step: 2))
+    expect(props(controlLine(t, type: "Slider")) == "accessibilityLabel=\"Size\" maxValue=32 minValue=12 step=2 value=12 on=valueChange")
+    t.slide(t.find(label: "Size"), to: 17.2)
+    expect(v.value == 18.0)
+    expect(controlLine(t, type: "Slider").contains(" value=18 "), controlLine(t, type: "Slider"))
+    t.slide(t.find(label: "Size"), to: 40)
+    expect(v.value == 32.0)
+    expect(controlLine(t, type: "Slider").contains(" value=32 "), controlLine(t, type: "Slider"))
+}
+
+test "dragging a slider rebuilds nothing but the slider" {
+    let v = State(0.0)
+    var builds = 0
+    let t = ViewTester(Counted(builds: fn() { builds += 1 }, content: fn() => Column {
+        Text("Volume")
+        Slider("Volume", value: v)
+    }))
+    let before = builds
+    t.slide(t.find(label: "Volume"), to: 0.5)
+    expect(v.value == 0.5)
+    expect(builds == before)
+}
+
+test "a slider fills the width offered" {
+    let v = State(0.5)
+    let t = ViewTester(Column {
+        Slider("A", value: v)
+        Slider("B", value: v).fixedSize()
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0].endsWith(" 0,398 390x31") && l[1].endsWith(" 95,429 200x31"), "{l}")
+}
+
+test "a stepper moves its value by its step and stops at the end of its range" {
+    let n = State(10)
+    let t = ViewTester(GuestStepper(guests: n))
+    expect(props(controlLine(t, type: "Stepper")) == "\"Guests: 10\" maxValue=12 minValue=1 step=1 value=10 on=valueChange")
+    t.increment(t.find(type: "Stepper"))
+    expect(n.value == 11)
+    expect(t.text(of: t.find(type: "Stepper")) == "Guests: 11")
+    t.increment(t.find(type: "Stepper"))
+    t.increment(t.find(type: "Stepper"))
+    expect(n.value == 12)
+    expect(controlLine(t, type: "Stepper").contains(" value=12 "))
+}
+
+/// A stepper of guests showing their number.
+struct GuestStepper: View {
+    guests: Binding<int>
+
+    fn body() -> View => Stepper("Guests: {guests.value}", value: guests, range: 1..=12)
+}
+
+test "a stepper is its title's width plus its buttons, or the width offered" {
+    let n = State(0)
+    let t = ViewTester(Column {
+        Stepper("Count", value: n, step: 5)
+        Stepper("Count", value: n).fixedSize()
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0] == "  stepper (Stepper) \"Count\" maxValue=100 minValue=0 step=5 value=0 on=valueChange 0,397 390x32", l[0])
+    expect(l[1].endsWith(" 142x32"), l[1])
+}
+
+test "progress is a spinner without a value and a bar with one" {
+    let t = ViewTester(Column {
+        Progress()
+        Progress("Uploading", value: 0.4)
+        Progress(value: 0.3).style(.spinner)
+        Progress(value: 1.5)
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0] == "  progress (Progress) 185,405 20x20", l[0])
+    expect(l[1] == "  progress (Progress) \"Uploading\" progress=0.4 0,425 390x4", l[1])
+    expect(l[2] == "  progress (Progress) progress=0.3 progressStyle=spinner 185,429 20x20", l[2])
+    // Values are clamped.
+    expect(l[3].startsWith("  progress (Progress) progress=1 "), l[3])
+}
+
+test "a progress value that changes sends only the value" {
+    let p = State<float?>(0.25)
+    let t = ViewTester(Upload(fraction: p))
+    let id = topId(t)
+    p.value = 0.5
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} progress 0.5"], "{t.backend.lastFrame}")
+    p.value = nil
+    t.pump()
+    expect(t.backend.lastFrame[0] == "set {id} progress NaN" || t.backend.lastFrame[0] == "set {id} progress nan", "{t.backend.lastFrame}")
+    expect(controlLine(t, type: "Progress").contains(" progress="))
+}
+
+/// Progress of an upload, a bar or a spinner by [fraction].
+struct Upload: View {
+    fraction: Binding<float?>
+
+    fn body() -> View => Progress("Uploading", value: fraction.value)
+}
+
+test "an icon is the platform's symbol drawn in the font and foreground colour" {
+    let t = ViewTester(Column {
+        Icon(.bell)
+        Icon(.heartFill, label: "Liked").foregroundColor(.error)
+        Icon(.settings).font(Font(size: 32, weight: .bold, relativeTo: nil))
+    })
+    expect(props(controlLine(t, type: "Icon")) == "symbol=\"bell\"")
+    let l = lines(t)
+    expect(props(l[1]) == "accessibilityLabel=\"Liked\" color=semantic(8) symbol=\"heart.fill\"", l[1])
+    expect(props(l[2]) == "fontWeight=700 symbol=\"gearshape\"" && l[2].contains(" fontSize=32 "), l[2])
+}
+
+test "an icon measures as a square of its font's line height" {
+    let t = ViewTester(Row {
+        Icon(.bell)
+        Icon(.bell).font(Font(size: 32, relativeTo: nil))
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0].endsWith(" 20x20") && l[1].endsWith(" 40x40"), "{l}")
+}
+
+test "a label is its icon before its title" {
+    let t = ViewTester(Label("Due tomorrow", icon: .calendar).foregroundColor(.secondary), backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l.len == 2, "{l}")
+    expect(l[0].startsWith("  image (Icon) color=semantic(2) symbol=\"calendar\" ") && l[0].endsWith(" 20x20"), l[0])
+    expect(l[1].startsWith("  label (Text) \"Due tomorrow\" color=semantic(2) "), l[1])
+}
+
+test "every shared icon names a symbol the platform has" {
+    // A symbol the platform lacks draws nothing, and measures empty.
+    let icons: [IconName] = [
+        .add, .remove, .close, .check, .edit, .trash, .trashFill, .share, .copy, .search, .filter, .sort,
+        .refresh, .download, .upload, .send, .sendFill, .pin, .pinFill, .more, .moreVertical,
+        .back, .forward, .chevronUp, .chevronDown, .chevronLeading, .chevronTrailing, .home, .homeFill, .menu, .external,
+        .bell, .bellFill, .calendar, .clock, .clockFill, .camera, .cameraFill, .photo, .photoFill, .document,
+        .documentFill, .folder, .folderFill, .mail, .mailFill, .message, .messageFill, .phone, .phoneFill,
+        .location, .locationFill, .link, .lock, .lockFill, .key, .keyFill, .cart, .cartFill, .tag, .tagFill,
+        .bookmark, .bookmarkFill, .flag, .flagFill,
+        .person, .personFill, .people, .peopleFill, .heart, .heartFill, .star, .starFill, .info, .infoFill,
+        .warning, .warningFill, .error, .errorFill, .help, .helpFill, .checkCircle, .checkCircleFill,
+        .settings, .settingsFill, .eye, .eyeFill, .eyeOff, .eyeOffFill,
+    ]
+    let t = ViewTester(Column { for i in icons { Icon(i) } })
+    let l = lines(t)
+    expect(l.len == icons.len)
+    for i in 0..l.len {
+        expect(!l[i].endsWith(" 0x0") && !l[i].contains(" 0x"), "{icons[i].ios}: {l[i]}")
+        expect(icons[i].android != "")
+    }
+}
+
+/// Returns the objects allocated by [change] and the frame after it, with
+/// one change and frame first to warm shared tables.
+fn allocations(t: ViewTester, change: fn()) -> int {
+    change()
+    t.pump()
+    runtime.collect()
+    let before = runtime.stats()
+    change()
+    t.pump()
+    return runtime.stats().since(before).allocations
+}
+
+test "a control's value changed elsewhere allocates a bounded amount" {
+    // Measured in debug builds: 42 for a toggle and 43 for a slider, the
+    // control alone being read again, and 53 for progress, whose parent's
+    // body runs. Most of it is the update queued, the style read, the
+    // record and the headless backend printing the frame. The bounds leave
+    // about 15%.
+    let on = State(false)
+    let v = State(0.0)
+    let p = State<float?>(0.0)
+    let t = ViewTester(Column {
+        Toggle("Wi-Fi", isOn: on)
+        Slider("Volume", value: v)
+        Upload(fraction: p)
+    }, backend: HeadlessBackend())
+    let toggle = allocations(t) { on.value = !on.value }
+    expect(toggle <= 48, "{toggle}")
+    expect(allocations(t) { on.value = !on.value } == toggle)
+    let slide = allocations(t) { v.value = if v.value == 0.25 { 0.75 } else { 0.25 } }
+    expect(slide <= 50, "{slide}")
+    let progress = allocations(t) { p.value = if p.value == 0.25 { 0.75 } else { 0.25 } }
+    expect(progress <= 61, "{progress}")
+}
+
+test "dragging a slider allocates the same bounded amount at each step" {
+    // Measured in debug builds: 42, as for a value written elsewhere, since
+    // the drag writes the binding and the slider alone reads it again.
+    let v = State(0.0)
+    let t = ViewTester(Slider("Volume", value: v), backend: HeadlessBackend())
+    let id = topId(t)
+    var x = 0.0
+    let step = fn() {
+        x += 0.01
+        // Phase 2 is a drag moving on.
+        t.backend.changeValue(id, value: x, phase: 2)
+    }
+    let first = allocations(t, change: step)
+    expect(first <= 48, "{first}")
+    expect(allocations(t, change: step) == first)
+}

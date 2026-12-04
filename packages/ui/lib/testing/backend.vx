@@ -26,6 +26,10 @@ pub interface TestBackend {
     /// Taps the link span [index] of the label [id], through the event path
     /// a user's tap on it takes.
     fn tapLink(index: int, id: int)
+    /// Changes the value of the control [id] to [value] in the continuous
+    /// event's [phase], or 0 for a discrete change, through the event path a
+    /// user's change takes.
+    fn changeValue(id: int, value: float, phase: int)
     /// Returns the live native view [id], or nil when there is none; id 0 is
     /// the window.
     fn node(id: int) -> NativeNode?

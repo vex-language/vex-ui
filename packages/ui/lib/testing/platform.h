@@ -27,6 +27,11 @@ typedef struct {
     // Taps the link span [index] of the live label [id] as the platform
     // delivers a tap on it; returns false when it has no such link.
     bool (*tap_link)(uint32_t id, int64_t index);
+    // Changes the value of the live control [id] to [value] as the user
+    // does, in the continuous event's [phase] or 0 for a discrete change:
+    // on when not 0 for a toggle, the number for a slider or stepper;
+    // returns false when it takes no changes.
+    bool (*change_value)(uint32_t id, double value, uint8_t phase);
     // Returns the native tree read back from the views, one line per view
     // in the headless printed form without view types, each after the
     // view's id and a tab. The text lasts until the next call.
