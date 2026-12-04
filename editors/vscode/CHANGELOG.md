@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+### Changed
+
+- Hot Reload is an orange lightning bolt, placed in the debug toolbar after Step Out and before Restart.
+- Runs start with debugging again, so the toolbar shows Pause. Pausing says in the Debug Console that it isn't supported for Vex UI apps yet, and the app runs on.
+
 ## 0.1.2
 
 ### Changed

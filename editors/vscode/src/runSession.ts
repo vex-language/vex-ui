@@ -165,6 +165,10 @@ export class RunSession {
         this.reload(message.arguments?.kind === "restart" ? "restart" : "reload");
         this.respond(message);
         return;
+      case "pause":
+        this.output("console", "Pausing isn't supported for Vex UI apps yet.\n");
+        this.respond(message);
+        return;
       case "terminate":
         this.stop();
         this.respond(message);

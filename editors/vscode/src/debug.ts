@@ -37,9 +37,6 @@ export class RunConfigurationProvider implements vscode.DebugConfigurationProvid
     config.name ??= "Debug";
     config.program ??= "lib/main.vx";
     config.mode ??= "debug";
-    // The app can't be paused or stepped, so the session runs as a run
-    // without debugging, which hides the pause button.
-    config.noDebug ??= true;
     return config;
   }
 

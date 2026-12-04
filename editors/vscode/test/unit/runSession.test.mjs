@@ -129,6 +129,25 @@ test("the session ends when the device shuts down, saying so", async () => {
   assert.equal(events(sent, "terminated").length, 1);
 });
 
+test("a pause request is answered and said to be unsupported", async () => {
+  let paused = false;
+  const { sent } = await withEnv({ FAKE_CLI_SCENARIO: "stay" }, () =>
+    drive({
+      onEvent: (m, session) => {
+        if (!paused && m.event === "output" && m.body.output === "from the log\n") {
+          paused = true;
+          session.handle({ seq: 50, type: "request", command: "pause", arguments: { threadId: 1 } });
+        }
+      },
+      stopAfter: (m) => m.event === "output" && m.body.output.startsWith("Pausing"),
+    }),
+  );
+  const response = sent.find((m) => m.type === "response" && m.command === "pause");
+  assert.equal(response.success, true);
+  assert.ok(outputs(sent).some(([c, o]) => c === "console" && o === "Pausing isn't supported for Vex UI apps yet."));
+  assert.equal(events(sent, "stopped").length, 0);
+});
+
 test("refuses tools that speak another protocol", async () => {
   const { sent } = await withEnv({ FAKE_CLI_PROTOCOL: "3" }, () => drive());
   assert.ok(outputs(sent).some(([c, o]) => c === "stderr" && /protocol 3.*protocol 1/.test(o)));

@@ -34,7 +34,15 @@ test("puts only Hot Reload in the debug toolbar, beside its own Restart", () => 
     items.map((item) => item.command),
     ["vexui.hotReload"],
   );
-  assert.match(items[0].group, /^navigation@/);
+  // Step Out is at 40 and Restart at 60 in the editor's own toolbar.
+  assert.equal(items[0].group, "navigation@58");
+});
+
+test("gives Hot Reload its orange icons", () => {
+  const command = manifest.contributes.commands.find((c) => c.command === "vexui.hotReload");
+  for (const file of [command.icon.light, command.icon.dark]) {
+    assert.match(fs.readFileSync(new URL(file, root), "utf8"), /#F5A623/);
+  }
 });
 
 test("puts Hot Reload and Hot Restart in the editor title and the Run and Debug view", () => {
