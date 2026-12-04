@@ -48,6 +48,8 @@ pub struct Session {
     /// When the newest launch reported its first frame, in nanoseconds;
     /// 0 until then.
     pub frameAt = 0
+    /// The toolchain that builds the app.
+    pub toolchain = Toolchain(vex: os.env("VEX") ?? "vex")
     /// The host's notes about library swaps, oldest first, until taken.
     pub swapNotes: [json.Json] = []
 

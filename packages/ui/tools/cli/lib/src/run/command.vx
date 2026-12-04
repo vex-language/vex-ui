@@ -67,6 +67,9 @@ async fn start(s: Session, opts: Options) throws {
     let path = absolute(opts.program)
     let project = projectOf(path)
     let program = if d.platform == "headless" && project == nil && path.endsWith(".vx") { path } else { project ?? path }
+    if let dir = project {
+        s.toolchain = try await toolchainFor(dir)
+    }
     if d.platform == "headless" {
         try await runHeadless(s, opts, program)
     } else if d.platform == "android" {

@@ -20,7 +20,7 @@ fn packageName(dir: string) -> string? {
 /// Runs [program] on the headless backend: the view tests of an app's
 /// folder, or a `.vx` file with `vex run`.
 pub async fn runHeadless(s: Session, opts: Options, program: string) throws {
-    let vex = os.env("VEX") ?? "vex"
+    let vex = s.toolchain.vex
     let isFile = program.endsWith(".vx")
     var args = if isFile { [vex, "run", program] } else { [vex, "test"] }
     if !isFile && opts.mode != "debug" {

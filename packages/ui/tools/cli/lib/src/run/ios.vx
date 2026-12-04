@@ -3,7 +3,6 @@ import "../protocol"
 import "vex:datetime"
 import "vex:fs"
 import "vex:json"
-import "vex:os"
 import "vex:process"
 import "vex:time"
 
@@ -35,6 +34,9 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
     let config = if opts.mode == "debug" { "Debug" } else { "Release" }
     s.out.emit(protocol.event("building").text("device", device.id).text("configuration", config).text("project", "ios/Runner.xcodeproj"))
     s.out.say("Building for {device.name} ({config})...")
+    if !(try await syncXcodeSettings(s, device, appDir, config, report)) {
+        return nil
+    }
     var args = ["xcodebuild", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner", "-configuration", config,
         "-destination", "id={device.id}", "-derivedDataPath", "build/ios"]
     if device.kind == "simulator" {
@@ -86,6 +88,47 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
     }
     let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
     return try builtApp("{appDir}/build/ios/Build/Products/{config}-{sdk}")
+}
+
+/// Writes the app's `ios/Vex` again with the session's toolchain when
+/// `Generated.xcconfig` is missing or names another toolchain in
+/// `VEX_ROOT`, since Xcode's build phase runs the toolchain named there.
+/// Returns false when the run was stopped.
+async fn syncXcodeSettings(s: Session, device: devices.Device, appDir: string, config: string, report: fn(Diagnostic)?) throws -> bool {
+    guard let root = s.toolchain.root else {
+        return true
+    }
+    let path = "{appDir}/ios/Vex/Generated.xcconfig"
+    let text = try fs.read(path) catch { "" }
+    if xcconfigValue(text, "VEX_ROOT") == root {
+        return true
+    }
+    let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
+    let arch = if device.kind == "simulator" { (try await process.output(["uname", "-m"])).stdout.trim() } else { "arm64" }
+    s.out.say("Writing ios/Vex for the Vex toolchain at {root}...")
+    let reader = ErrorReader(dir: appDir)
+    var errors: [Diagnostic] = []
+    let status = try await s.step([s.toolchain.vex, "build", "--xcode", appDir, "--platform", sdk, "--archs", arch, "--configuration", config],
+        dir: "{appDir}/ios") { stream, line in
+        s.remember(line)
+        if let d = reader.feed(line) {
+            errors.push(d)
+        }
+    }
+    if s.stoppedEarly() {
+        return false
+    }
+    if !status.success {
+        for d in errors {
+            if let report {
+                report(d)
+            } else {
+                s.compileError(d)
+            }
+        }
+        throw Error(if errors.len > 0 { "the Vex code has errors" } else { "writing ios/Vex with {s.toolchain.vex} failed" })
+    }
+    return true
 }
 
 /// Returns how the process [pid] on the simulator [udid] ended, from the
@@ -404,8 +447,7 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
         app.swapFallback = "main changed"
     }
     timing.mark("prepare")
-    let vex = os.env("VEX") ?? "vex"
-    let args = [vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
+    let args = [s.toolchain.vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
     // A suspended app never reads the control file, so the running app is
     // brought to the front while the code compiles; launching an app that
     // runs activates it without starting it again.
@@ -497,8 +539,7 @@ async fn fastRestart(app: SimulatorApp, timing: Timing, changed: Future<string?>
     timing.mark("prepare")
 
     // The Vex library, optimised for compile time in debug runs.
-    let vex = os.env("VEX") ?? "vex"
-    var args = [vex, "build", "--target", simulatorTarget(arch), "--archive", "--min-os", minOs, "-o", archive]
+    var args = [s.toolchain.vex, "build", "--target", simulatorTarget(arch), "--archive", "--min-os", minOs, "-o", archive]
     if app.opts.mode == "debug" {
         args.push("--debug")
     }

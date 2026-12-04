@@ -1,0 +1,36 @@
+import "vex:fs"
+import "vex:os"
+
+test "the ui path dependency is read from package.toml" {
+    let text = """
+        [package]
+        name = "notes"
+        path = "not/this"
+
+        [dependencies]
+        json = \{ path = "../json" \}
+        ui = \{ path = "/src/vex-ui/packages/ui" \}
+        """
+    expect(uiDependency(text) == "/src/vex-ui/packages/ui")
+    expect(uiDependency("[dependencies]\nui = \{path=\"../ui\"\}\n") == "../ui")
+    expect(uiDependency("[dependencies]\nui = \"1.0\"\n") == nil)
+    expect(uiDependency("[dev-dependencies]\nui = \{ path = \"../ui\" \}\n") == nil)
+    expect(uiDependency("[package]\nname = \"ui\"\n") == nil)
+}
+
+test "the framework is the nearest folder above with VEX_COMMIT and tools/vex.sh" {
+    let here = try os.cwd() catch { "" }
+    guard let framework = frameworkOf(here) else {
+        expect(false)
+        return
+    }
+    expect(fs.exists("{framework}/VEX_COMMIT"))
+    expect(frameworkOf("{framework}/packages/ui") == framework)
+    expect(frameworkOf("/") == nil)
+}
+
+test "paths lose their . and .. parts" {
+    expect(normalize("/a/app/../packages/./ui") == "/a/packages/ui")
+    expect(normalize("/a/b/") == "/a/b")
+    expect(normalize("/..") == "/")
+}
