@@ -35,7 +35,8 @@ static uint32_t id_of(uint32_t index, uint32_t generation) {
 
 static void attach(void) {
     CGSize s = root.bounds.size;
-    vxui_environment env = {s.width, s.height, root.traitCollection.displayScale, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0};
+    vxui_environment env = {s.width, s.height, root.traitCollection.displayScale, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+                            {34, 28, 22, 17, 17, 16, 15, 13, 12}};
     vxui_attach(vxui_ios_backend(root), &env, "en");
     buf = vxui_buffer_new();
 }
@@ -98,14 +99,14 @@ static void test_properties(void) {
     vxui_create(buf, 1, VXUI_KIND_label);
     vxui_set_string(buf, 1, VXUI_PROP_text, "Buy milk");
     vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){1, 0, 0, 1, 0});
-    vxui_set_color(buf, 1, VXUI_PROP_background, (vxui_color){0, 0, 0, 0, VXUI_COLOR_surface});
+    vxui_set_color(buf, 1, VXUI_PROP_background, (vxui_color){0, 0, 0, 1, VXUI_COLOR_surface});
     vxui_set_bool(buf, 1, VXUI_PROP_hidden, true);
     vxui_set_string(buf, 1, VXUI_PROP_accessibilityLabel, "Item");
     vxui_set_float(buf, 1, VXUI_PROP_fontSize, 20);
     vxui_create(buf, 2, VXUI_KIND_button);
     vxui_set_string(buf, 2, VXUI_PROP_text, "Save");
     vxui_set_bool(buf, 2, VXUI_PROP_enabled, false);
-    vxui_set_color(buf, 2, VXUI_PROP_color, (vxui_color){0, 0, 0, 0, VXUI_COLOR_accent});
+    vxui_set_color(buf, 2, VXUI_PROP_color, (vxui_color){0, 0, 0, 1, VXUI_COLOR_accent});
     vxui_set_float(buf, 2, VXUI_PROP_fontSize, 18);
     vxui_create(buf, 3, VXUI_KIND_textField);
     vxui_set_string(buf, 3, VXUI_PROP_placeholder, "Name");
@@ -139,7 +140,7 @@ static void test_properties(void) {
 
     // Setting a property back to its default shows the default and is still printed.
     vxui_set_bool(buf, 1, VXUI_PROP_hidden, false);
-    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){0, 0, 0, 0, VXUI_COLOR_label});
+    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){0, 0, 0, 1, VXUI_COLOR_label});
     vxui_set_color(buf, 1, VXUI_PROP_background, (vxui_color){0.5f, 0.25f, 0, 0.75f, 0});
     vxui_commit(buf);
     CHECK(!l.hidden && [l.textColor isEqual:[UIColor labelColor]]);
@@ -166,7 +167,7 @@ static void test_font_and_corners(void) {
     vxui_commit(buf);
 
     UILabel *l = (UILabel *)vxui_ios_view(1);
-    CHECK([l.font isEqual:vxui_ios_font(16, 0, 600, false, 3)]);
+    CHECK([l.font isEqual:vxui_ios_font(16, nil, 600, false, 3)]);
     UIButton *b = (UIButton *)vxui_ios_view(2);
     [b layoutIfNeeded];
     CHECK(b.titleLabel.font.pointSize == 28);
@@ -176,7 +177,7 @@ static void test_font_and_corners(void) {
                                   @"  button \"+\" cornerRadius=40 fontSize=28 fontWeight=500 0,0 56x56"]);
 
     // Text measured in a weight and design matches the label drawing it.
-    vxui_text_request req = {16, 0, 600, 0, 0, 0, 3, 0};
+    vxui_text_request req = {16, 0, 600, 0, 0, 0, 3, 0, NULL, 0};
     vxui_text_metrics m = vxui_ios_measure_text(NULL, &req, "0.8ms", 5);
     CHECK(fabs(m.width - [l sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) < 0.5);
     detach();
@@ -518,9 +519,9 @@ static void test_measure_text(void) {
     uint32_t next = 1;
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         text_case c = cases[k];
-        vxui_text_request req = {c.size, 0, c.weight, 0, c.width > 0, c.limit, 0, c.width};
-        vxui_text_metrics m = vxui_measure_text(req, c.text, (int64_t)strlen(c.text));
-        UIFont *font = vxui_ios_font(c.size, 0, c.weight, false, 0);
+        vxui_text_request req = {c.size, 0, c.weight, 0, c.width > 0, c.limit, 0, c.width, NULL, 0};
+        vxui_text_metrics m = vxui_measure_text(req, c.text, (int64_t)strlen(c.text), NULL, 0);
+        UIFont *font = vxui_ios_font(c.size, nil, c.weight, false, 0);
         CHECK(isfinite(m.width) && isfinite(m.height) && m.width >= 0 && m.height > 0);
         CHECK(m.first_baseline > 0 && m.first_baseline <= m.last_baseline && m.last_baseline <= m.height);
         if (c.width > 0) CHECK(m.width <= c.width);
@@ -548,13 +549,13 @@ static void test_measure_text(void) {
 
     // A line limit measures what a label limited to those lines draws.
     UILabel *limited = [UILabel new];
-    limited.font = vxui_ios_font(17, 0, 400, false, 0);
+    limited.font = vxui_ios_font(17, nil, 400, false, 0);
     limited.numberOfLines = 2;
     limited.lineBreakMode = NSLineBreakByTruncatingTail;
     limited.text = @(cases[5].text);
     CGSize want = [limited sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)];
-    vxui_text_request req = {17, 0, 400, 0, 1, 2, 0, 200};
-    vxui_text_metrics m = vxui_measure_text(req, cases[5].text, (int64_t)strlen(cases[5].text));
+    vxui_text_request req = {17, 0, 400, 0, 1, 2, 0, 200, NULL, 0};
+    vxui_text_metrics m = vxui_measure_text(req, cases[5].text, (int64_t)strlen(cases[5].text), NULL, 0);
     CHECK(same(want.width, m.width) && same(want.height, m.height));
     detach();
 }
@@ -614,6 +615,160 @@ static void test_measure_control(void) {
     detach();
 }
 
+static void test_text_options(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Very long path name");
+    vxui_set_int(buf, 1, VXUI_PROP_lineLimit, 1);
+    vxui_set_enum(buf, 1, VXUI_PROP_textAlignment, VXUI_CASE_textAlignment_trailing);
+    vxui_set_enum(buf, 1, VXUI_PROP_truncation, VXUI_CASE_truncation_middle);
+    vxui_set_bool(buf, 1, VXUI_PROP_selectable, true);
+    vxui_set_bool(buf, 1, VXUI_PROP_italic, true);
+    vxui_set_string(buf, 1, VXUI_PROP_fontFamily, "Georgia");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_commit(buf);
+    VXUILabel *l = (VXUILabel *)vxui_ios_view(1);
+    CHECK(l.numberOfLines == 1 && l.lineBreakMode == NSLineBreakByTruncatingMiddle);
+    CHECK(l.textAlignment == NSTextAlignmentRight);
+    CHECK(l.selectable && l.userInteractionEnabled && l.canBecomeFirstResponder);
+    CHECK([l canPerformAction:@selector(copy:) withSender:nil]);
+    CHECK([l.font.familyName isEqualToString:@"Georgia"]);
+    CHECK(l.font.fontDescriptor.symbolicTraits & UIFontDescriptorTraitItalic);
+    CHECK([tree() isEqualToString:@"  label \"Very long path name\" fontFamily=\"Georgia\" italic=true lineLimit=1 "
+                                  @"selectable=true textAlignment=trailing truncation=middle 0,0 0x0"]);
+    [l copy:nil];
+    CHECK([[UIPasteboard generalPasteboard].string isEqualToString:@"Very long path name"]);
+
+    // Back to the defaults.
+    vxui_set_int(buf, 1, VXUI_PROP_lineLimit, 0);
+    vxui_set_enum(buf, 1, VXUI_PROP_textAlignment, VXUI_CASE_textAlignment_center);
+    vxui_set_enum(buf, 1, VXUI_PROP_truncation, VXUI_CASE_truncation_head);
+    vxui_set_bool(buf, 1, VXUI_PROP_selectable, false);
+    vxui_set_string(buf, 1, VXUI_PROP_fontFamily, "");
+    vxui_commit(buf);
+    CHECK(l.numberOfLines == 0 && l.lineBreakMode == NSLineBreakByTruncatingHead);
+    CHECK(l.textAlignment == NSTextAlignmentCenter && !l.selectable && !l.userInteractionEnabled);
+    CHECK(![l.font.familyName isEqualToString:@"Georgia"]);
+    detach();
+}
+
+static void test_colors(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){0, 0, 0, 0.5f, VXUI_COLOR_secondaryLabel});
+    vxui_set_dynamic_color(buf, 1, VXUI_PROP_background, (vxui_color){1, 1, 1, 1, 0},
+                           (vxui_color){0, 0, 0, 1, VXUI_COLOR_groupedBackground});
+    vxui_create(buf, 2, VXUI_KIND_label);
+    vxui_set_color(buf, 2, VXUI_PROP_color, (vxui_color){0, 0, 0, 1, VXUI_COLOR_onAccent});
+    vxui_set_color(buf, 2, VXUI_PROP_background, (vxui_color){0, 0, 0, 1, VXUI_COLOR_fill});
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_commit(buf);
+    UILabel *l = (UILabel *)vxui_ios_view(1);
+    UITraitCollection *light = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleLight];
+    UITraitCollection *dark = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark];
+    UIColor *secondary = [[UIColor secondaryLabelColor] resolvedColorWithTraitCollection:light];
+    UIColor *half = [l.textColor resolvedColorWithTraitCollection:light];
+    CHECK(same(CGColorGetAlpha(half.CGColor), CGColorGetAlpha(secondary.CGColor) * 0.5));
+    CHECK([[l.backgroundColor resolvedColorWithTraitCollection:light] isEqual:[UIColor colorWithRed:1 green:1 blue:1 alpha:1]]);
+    CHECK([[l.backgroundColor resolvedColorWithTraitCollection:dark]
+        isEqual:[[UIColor systemGroupedBackgroundColor] resolvedColorWithTraitCollection:dark]]);
+    UILabel *m = (UILabel *)vxui_ios_view(2);
+    CHECK([[m.textColor resolvedColorWithTraitCollection:dark] isEqual:[UIColor colorWithWhite:1 alpha:1]] ||
+          [[m.textColor resolvedColorWithTraitCollection:dark] isEqual:[UIColor whiteColor]]);
+    CHECK([tree() isEqualToString:@"  label background=dynamic(rgba(1,1,1,1),semantic(12)) color=semantic(2)@0.5 0,0 0x0\n"
+                                  @"  label background=semantic(11) color=semantic(14) 0,0 0x0"]);
+    detach();
+}
+
+// Returns spans with a bold run over [0, 4) and a link over [link, end).
+static NSData *encoded_spans(uint32_t link, uint32_t end) {
+    vxui_spans *w = vxui_spans_new();
+    vxui_span bold = {0};
+    bold.start = 0;
+    bold.end = 4;
+    bold.set = VXUI_SPAN_size | VXUI_SPAN_weight | VXUI_SPAN_design;
+    bold.size = 24;
+    bold.weight = 700;
+    vxui_spans_add(w, bold, NULL);
+    vxui_span plain = {0};
+    plain.start = 4;
+    plain.end = link;
+    vxui_spans_add(w, plain, NULL);
+    vxui_span tapped = {0};
+    tapped.start = link;
+    tapped.end = end;
+    tapped.set = VXUI_SPAN_link | VXUI_SPAN_underline;
+    vxui_spans_add(w, tapped, NULL);
+    NSData *d = [NSData dataWithBytes:vxui_spans_data(w) length:(NSUInteger)vxui_spans_size(w)];
+    vxui_spans_free(w);
+    return d;
+}
+
+static void test_spans_and_links(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    const char *text = "Bold and the terms";
+    NSData *d = encoded_spans(13, 18);
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_string(buf, 1, VXUI_PROP_text, text);
+    vxui_set_bytes(buf, 1, VXUI_PROP_spans, d.bytes, d.length);
+    vxui_set_event(buf, 1, VXUI_EVENT_link, true);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_commit(buf);
+    VXUILabel *l = (VXUILabel *)vxui_ios_view(1);
+    CHECK([l.attributedText.string isEqualToString:@(text)]);
+    UIFont *bold = [l.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    CHECK(bold.pointSize == 24 && (bold.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold));
+    UIFont *rest = [l.attributedText attribute:NSFontAttributeName atIndex:5 effectiveRange:NULL];
+    CHECK(rest.pointSize == 16);
+    CHECK([[l.attributedText attribute:NSUnderlineStyleAttributeName atIndex:14 effectiveRange:NULL] integerValue] ==
+          NSUnderlineStyleSingle);
+    CHECK([[l.attributedText attribute:NSForegroundColorAttributeName atIndex:14 effectiveRange:NULL] isEqual:l.tintColor]);
+    CHECK(l.links.count == 1 && NSEqualRanges(l.links[@2].rangeValue, NSMakeRange(13, 5)));
+    // Drawing again keeps the text's own font where no span sets one.
+    vxui_set_color(buf, 1, VXUI_PROP_color, (vxui_color){0, 0, 1, 1, 0});
+    vxui_commit(buf);
+    CHECK([[l.attributedText attribute:NSFontAttributeName atIndex:5 effectiveRange:NULL] pointSize] == 16);
+    CHECK([[l.attributedText attribute:NSFontAttributeName atIndex:5 effectiveRange:NULL] isEqual:[UIFont systemFontOfSize:16]]);
+    CHECK([tree() isEqualToString:@"  label \"Bold and the terms\" color=rgba(0,0,1,1) "
+                                  @"spans=[0..4 size=24 w700, 13..18 underline link] on=link 0,0 0x0"]);
+
+    // Text measured with the spans is as tall as the bold run and fits the label.
+    vxui_text_request req = {16, 0, 400, 0, 0, 0, 0, 0, d.bytes, (uint32_t)d.length};
+    vxui_text_metrics m = vxui_measure_text(req, text, (int64_t)strlen(text), d.bytes, (int64_t)d.length);
+    CGSize want = [l sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CHECK(same(m.width, want.width) && same(m.height, want.height) && m.line_count == 1);
+    CHECK(m.height >= bold.lineHeight - 0.5);
+
+    // A tap over the link sends its span index; one elsewhere sends nothing.
+    vxui_set_frame(buf, 1, 0, 0, m.width, m.height);
+    vxui_commit(buf);
+    CGRect r = [l rectForRange:NSMakeRange(13, 5)];
+    CHECK(r.size.width > 0 && CGRectGetMaxX(r) <= m.width + 0.5);
+    CHECK([l linkAtPoint:CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r))] == 2);
+    CHECK([l linkAtPoint:CGPointMake(2, m.height / 2)] == -1);
+    CHECK(l.userInteractionEnabled);
+
+    // Assistive technologies see the whole text and the link, which they can
+    // activate.
+    CHECK(!l.isAccessibilityElement && l.accessibilityElements.count == 2);
+    UIAccessibilityElement *link = l.accessibilityElements[1];
+    CHECK([link.accessibilityLabel isEqualToString:@"terms"] && (link.accessibilityTraits & UIAccessibilityTraitLink));
+    CHECK([link accessibilityActivate]);
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_link && received[0].serial == 2 && received[0].id == 1);
+
+    // Without spans the label draws one style again.
+    vxui_set_bytes(buf, 1, VXUI_PROP_spans, NULL, 0);
+    vxui_set_event(buf, 1, VXUI_EVENT_link, false);
+    vxui_commit(buf);
+    CHECK(l.links.count == 0 && l.isAccessibilityElement && !l.userInteractionEnabled);
+    CHECK([[l.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] pointSize] == 16);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -629,6 +784,9 @@ static void run(void) {
     RUN(test_field_events);
     RUN(test_measure_text);
     RUN(test_measure_control);
+    RUN(test_text_options);
+    RUN(test_colors);
+    RUN(test_spans_and_links);
     exit(finish());
 }
 

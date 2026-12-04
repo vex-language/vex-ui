@@ -11,8 +11,13 @@ extern fn vxui_test_host_tap(id: int) -> bool
 /// Enters the [len] bytes of [text] into the text field [id]; false when it
 /// takes no text.
 extern fn vxui_test_host_enter_text(id: int, text: string, len: int) -> bool
+/// Taps the link span [index] of the label [id] as the platform does; false
+/// when it has no such link.
+extern fn vxui_test_host_tap_link(id: int, index: int) -> bool
 /// Returns the views read back, each line after the view's id and a tab.
 extern fn vxui_test_host_read_back() -> string
+/// Returns the URLs the platform was asked to open, one per line.
+extern fn vxui_test_host_opened_urls() -> string
 
 /// The backend of a platform's test host: the core drives the platform's
 /// own views in the host's window, and the views are read back for the
@@ -30,6 +35,11 @@ struct PlatformBackend: TestBackend {
     get frames -> int => shadow.frames
 
     get lastFrame -> [string] => shadow.lastFrame
+
+    get openedUrls -> [string] {
+        let text = vxui_test_host_opened_urls()
+        return if text.isEmpty { [] } else { text.split("\n") }
+    }
 
     fn attach() {
         shadow = HeadlessBackend()
@@ -53,6 +63,14 @@ struct PlatformBackend: TestBackend {
         views = nil
     }
 
+    fn tapLink(index: int, id: int) {
+        let n = existing(id, op: "tapLink")
+        if !n.events.contains("link") || !vxui_test_host_tap_link(id, index) {
+            panic("{title(n)} has no link {index}")
+        }
+        views = nil
+    }
+
     fn enterText(text: string, into: int) {
         let n = existing(into, op: "enterText")
         if n.kind != "textField" || !n.events.contains("textChange") {
@@ -65,7 +83,18 @@ struct PlatformBackend: TestBackend {
         views = nil
     }
 
-    fn node(id: int) -> NativeNode? => readBack().nodes[id]
+    fn node(id: int) -> NativeNode? {
+        guard let n = readBack().nodes[id] else {
+            return nil
+        }
+        // Spans are read back in their printed form, so their bytes come
+        // from the records.
+        if let s = shadow.node(id) {
+            n.plainText = s.plainText
+            n.spanBytes = s.spanBytes
+        }
+        return n
+    }
 
     fn printout() -> string {
         let v = readBack()
@@ -270,6 +299,7 @@ fn words(line: string) -> [string] {
     var word = ""
     var inQuotes = false
     var escaped = false
+    var brackets = 0
     for c in line.chars() {
         if inQuotes {
             word += c
@@ -282,7 +312,12 @@ fn words(line: string) -> [string] {
             }
             continue
         }
-        if c == " " {
+        if c == "[" {
+            brackets += 1
+        } else if c == "]" && brackets > 0 {
+            brackets -= 1
+        }
+        if c == " " && brackets == 0 {
             if word != "" {
                 out.push(word)
                 word = ""

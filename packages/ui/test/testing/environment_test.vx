@@ -179,7 +179,7 @@ test "a phase change rebuilds the views that read the phase" {
 test "outside a body the environment is the window's" {
     attachedTo(Plain(), setUp: fn(h) { h.colorScheme = .dark })
     expect(Environment.current().colorScheme == .dark)
-    expect(Environment.current().font == Font())
+    expect(Environment.current().font == Font.body)
     expect(Environment.current().foregroundColor == nil)
 }
 

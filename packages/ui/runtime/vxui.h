@@ -64,6 +64,24 @@ typedef enum {
 #include "ops.def"
 } vxui_semantic_color;
 
+// A one-off action of a command record.
+typedef enum {
+#define VXUI_COMMAND(name, number, since) VXUI_COMMAND_##name = (number),
+#include "ops.def"
+} vxui_command;
+
+// The cases of the enumerated properties, as VXUI_CASE_<property>_<name>.
+typedef enum {
+#define VXUI_CASE(property, name, number, since) VXUI_CASE_##property##_##name = (number),
+#include "ops.def"
+} vxui_case;
+
+// The bits of an encoded span's attributes, as VXUI_SPAN_<name>.
+typedef enum {
+#define VXUI_SPAN(name, bit, since) VXUI_SPAN_##name = 1u << (bit),
+#include "ops.def"
+} vxui_span_attribute;
+
 // The shape of an op's payload.
 typedef enum {
     VXUI_PAYLOAD_NONE,   // nothing after the header
@@ -112,6 +130,11 @@ typedef struct {
     uint32_t semantic;
 } vxui_color;
 
+// A colour shown in light mode and another shown in dark mode.
+typedef struct {
+    vxui_color light, dark;
+} vxui_dynamic_color;
+
 // A frame relative to the nearest native ancestor.
 typedef struct {
     double x, y, width, height;
@@ -147,6 +170,14 @@ const char *vxui_event_name(uint16_t kind);
 uint32_t vxui_event_kinds(uint16_t kind);
 // Returns what ops.def says about the property [prop], or NULL when it is unknown.
 const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
+// Returns whether a property whose value kind is [prop] takes a value of
+// kind [value]: the same kind, or a dynamic colour for a colour.
+bool vxui_value_fits(uint8_t prop, uint8_t value);
+// Returns the name of the case [c] of the enumerated property [prop], or NULL
+// when ops.def has no such case.
+const char *vxui_case_name(uint16_t prop, uint32_t c);
+// Returns the name of the command [command], or NULL when it is unknown.
+const char *vxui_command_name(uint32_t command);
 // Returns whether a backend of version [backend] can apply buffers of a core
 // of version [core]: the same major and a minor at least the core's.
 bool vxui_abi_compatible(uint32_t backend, uint32_t core);
@@ -189,6 +220,9 @@ void vxui_set_string(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s);
 void vxui_set_string_n(vxui_buffer *b, uint32_t id, uint16_t prop, const char *s, size_t len);
 // Appends a set of the colour property [prop] of [id].
 void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
+// Appends a set of the colour property [prop] of [id] to [light] in light
+// mode and [dark] in dark mode.
+void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color light, vxui_color dark);
 // Appends a set of the bytes property [prop] of [id] to [len] bytes at [p].
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
 // Appends a set of the enumerated property [prop] of [id] to case [c].
@@ -201,6 +235,9 @@ void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double widt
 void vxui_set_event(vxui_buffer *b, uint32_t id, uint16_t kind, bool on);
 // Appends a record interning [name] as [number].
 void vxui_intern(vxui_buffer *b, uint32_t number, const char *name);
+// Appends a command record running [command] on [id], or on the window for
+// id 0, with the NUL-terminated UTF-8 [s].
+void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const char *s);
 
 // A record read by the decoder, its payload decoded in place.
 typedef struct {
@@ -216,7 +253,8 @@ typedef struct {
         bool b;
         uint32_t e;
         uint32_t anchor;
-        vxui_color color;
+        vxui_color color; // also the light colour of a dynamic colour
+        vxui_dynamic_color dynamic;
         vxui_rect rect;
         vxui_range range;
         struct {
@@ -278,8 +316,11 @@ bool vxui_reader_bool(const vxui_reader *r);
 uint32_t vxui_reader_enum(const vxui_reader *r);
 // Returns the anchor of the insert or move read last.
 uint32_t vxui_reader_anchor(const vxui_reader *r);
-// Returns the colour payload of the record read last.
+// Returns the colour payload of the record read last, the light one of a
+// dynamic colour.
 vxui_color vxui_reader_color(const vxui_reader *r);
+// Returns the dark colour of the dynamic colour payload read last.
+vxui_color vxui_reader_dark_color(const vxui_reader *r);
 // Returns the frame of the frame record read last.
 vxui_rect vxui_reader_rect(const vxui_reader *r);
 // Returns the range payload of the record read last.
@@ -313,6 +354,44 @@ void vxui_ids_commit(vxui_ids *t);
 // Returns the number of live ids.
 int64_t vxui_ids_live_count(const vxui_ids *t);
 
+// One run of encoded spans, decoded.
+typedef struct {
+    uint32_t start, end;  // UTF-8 offsets into the text
+    uint32_t set;         // the VXUI_SPAN_ bits of the attributes it sets
+    uint16_t weight;      // 100 to 900
+    uint8_t design;       // as the fontDesign property numbers it
+    uint8_t reserved;
+    double size;
+    vxui_color color, dark_color;
+} vxui_span;
+
+// Returns the number of spans in the [len] encoded bytes at [p], or -1 when
+// they are malformed: truncated, out of order, past [text_len] bytes of text
+// when that isn't negative, or with unknown attribute bits.
+int64_t vxui_spans_count(const uint8_t *p, int64_t len, int64_t text_len);
+// Returns span [i] of the [len] encoded bytes at [p], which must be well
+// formed; a span with no attributes when [i] is out of range.
+vxui_span vxui_spans_get(const uint8_t *p, int64_t len, int64_t i);
+// Returns the NUL-terminated family of span [i], inside [p], or NULL when it
+// sets none.
+const char *vxui_spans_family(const uint8_t *p, int64_t len, int64_t i);
+
+// Writes encoded spans.
+typedef struct vxui_spans vxui_spans;
+
+// Returns a new, empty spans writer; stops the program when memory runs out.
+vxui_spans *vxui_spans_new(void);
+// Frees [s].
+void vxui_spans_free(vxui_spans *s);
+// Empties [s], keeping its memory.
+void vxui_spans_reset(vxui_spans *s);
+// Appends [span], with the NUL-terminated [family] when its family bit is set.
+void vxui_spans_add(vxui_spans *s, vxui_span span, const char *family);
+// Returns the encoded bytes of [s], valid until the next write or reset.
+const uint8_t *vxui_spans_data(const vxui_spans *s);
+// Returns the size of the encoded bytes of [s].
+int64_t vxui_spans_size(const vxui_spans *s);
+
 // A size in points or dp.
 typedef struct {
     double width, height;
@@ -321,14 +400,21 @@ typedef struct {
 // What to measure a text with.
 typedef struct {
     double size;      // points or dp, text scale already applied
-    uint32_t family;  // interned family name; 0 is the system font
+    uint32_t family;  // interned family name; 0 is the system font. The core
+                      // sends families as spans, since it measures before the
+                      // frame that would intern them is applied
     uint16_t weight;  // 100 to 900
     uint8_t italic;
     uint8_t wraps;    // 1 when width is set
     int32_t line_limit; // 0 for no limit
     uint8_t design;   // standard 0, serif 1, rounded 2, monospaced 3
     double width;     // the width to wrap at
+    const uint8_t *spans; // encoded spans, or NULL for one style
+    uint32_t spans_len;
 } vxui_text_request;
+
+// The number of text styles in vxui_environment.text_style_sizes.
+#define VXUI_TEXT_STYLES 9
 
 // The size and baselines of a measured text.
 typedef struct {
@@ -348,6 +434,9 @@ typedef struct {
     uint8_t direction;           // leftToRight, rightToLeft
     uint8_t phase;               // active, inactive, background
     uint32_t flags;              // VXUI_ENV_ bits
+    // The size of each text style at the user's text size: display, headline,
+    // title, subtitle, body, callout, label, footnote and caption.
+    double text_style_sizes[VXUI_TEXT_STYLES];
 } vxui_environment;
 
 // An event a backend reports.
@@ -441,8 +530,10 @@ void vxui_request_frame(void);
 bool vxui_frame_requested(void);
 // Hands the records of [b] to the backend in one call and resets [b].
 void vxui_commit(vxui_buffer *b);
-// Measures [len] bytes of UTF-8 [text] through the backend.
-vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len);
+// Measures [len] bytes of UTF-8 [text] through the backend, with the
+// [spans_len] bytes of encoded spans at [spans], or NULL for one style.
+vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len, const uint8_t *spans,
+                                    int64_t spans_len);
 // Measures a control of [kind] described by the [len] bytes at [props]: a patch
 // buffer of set records with id 0, one for each size-affecting property not at
 // its default. A negative length in [proposal] means no proposal on that axis.

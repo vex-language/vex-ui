@@ -60,6 +60,13 @@ function bits(mask, n, parts, i, v, out) {
 	}
 	else if (macro == "VXUI_PHASE") add("Phase", a[1], a[2])
 	else if (macro == "VXUI_COLOR") add("SemanticColor", a[1], a[2])
+	else if (macro == "VXUI_COMMAND") add("Command", a[1], a[2])
+	else if (macro == "VXUI_CASE") {
+		name = toupper(substr(a[1], 1, 1)) substr(a[1], 2) "Case"
+		if (!(name in consts)) caseGroups[++caseCount] = name
+		add(name, a[2], a[3])
+	}
+	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2])
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	if (macro == "VXUI_VALUE") valueOf[a[1]] = a[2]
 }
@@ -79,6 +86,9 @@ END {
 	group("Event", "A kind of event a backend sends.")
 	group("Phase", "The phase of a continuous event.")
 	group("SemanticColor", "A colour the platform resolves, so it follows light and dark.")
+	group("Command", "A one-off action of a command record.")
+	for (i = 1; i <= caseCount; i++) group(caseGroups[i], "The cases of an enum property.")
+	group("SpanBit", "The bit numbers of the attributes of an encoded span.")
 	print ""
 	print "// The bits (1 shl kind) of the native kinds that take each property, by number."
 	printf "internal val propKinds = intArrayOf("
@@ -125,6 +135,13 @@ function add(name, label, number, doc) {
 	else if (macro == "VXUI_EVENT") add("EventKind", a[1], a[2], doc)
 	else if (macro == "VXUI_PHASE") add("Phase", a[1], a[2], doc)
 	else if (macro == "VXUI_COLOR") add("SemanticColor", a[1], a[2], doc)
+	else if (macro == "VXUI_COMMAND") add("Command", a[1], a[2], doc)
+	else if (macro == "VXUI_CASE") {
+		e = toupper(substr(a[1], 1, 1)) substr(a[1], 2) "Case"
+		if (!(e in caseDocs)) { caseDocs[e] = a[1]; caseOrder[++caseCount] = e }
+		add(e, a[2], a[3], doc)
+	}
+	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2], doc)
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	doc = ""
 	next
@@ -149,5 +166,13 @@ END {
 	flush("Phase", "uint8", "/// The phase of a continuous event.")
 	print ""
 	flush("SemanticColor", "uint32", "/// A colour the platform resolves, so it follows light and dark.")
+	print ""
+	flush("Command", "uint32", "/// A one-off action of a command record.")
+	for (i = 1; i <= caseCount; i++) {
+		print ""
+		flush(caseOrder[i], "uint32", "/// The cases of the [Prop." caseDocs[caseOrder[i]] "] property.")
+	}
+	print ""
+	flush("SpanBit", "uint32", "/// The bit numbers of the attributes of an encoded span.")
 }
 ' "$root/packages/ui/runtime/ops.def"

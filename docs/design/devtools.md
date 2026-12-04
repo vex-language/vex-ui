@@ -218,7 +218,7 @@ Importing a module links its C packages and system frameworks into every build, 
 ## Inside the framework
 
 - **Where.** `packages/ui/lib/src/debug/devtools/`: `transport.vx` (the seam over `runtime/devtools.c`), `server.vx` (hello, the token check, dispatch), `tree.vx` (nodes from the element tree, reusing `debugTree`'s walk and the headless property formatter), `frames.vx` (subscriptions over `FrameStats`), `highlight.vx` (the layer's views), `logs.vx` (the ring buffer, fed by the reporting path of [errors](errors.md)). Nothing in it is public; `lastFrame()` stays internal unless the owner wants it public with U-1010 ([debug banner](debug-banner.md) proposed that).
-- **Highlight.** Ordinary views in the debug wrapper's `Stack`: a rectangle sized with `frame` and moved with `offset` to the node's window frame, so it runs on headless and its tests read the printed tree. Its container must not take touches: **Proposal:** an internal property `passesTouches` (`bool`, default false, not affecting layout) in `ops.def` for `container`, ABI 1.4; iOS sets `userInteractionEnabled = NO`, headless prints `passesTouches`. Bounds of every view use the same layer with outlines, which need a border: the internal properties `borderWidth` and `borderColor` in the same ABI step, kept internal until U-505 decides the public `border` modifier.
+- **Highlight.** Ordinary views in the debug wrapper's `Stack`: a rectangle sized with `frame` and moved with `offset` to the node's window frame, so it runs on headless and its tests read the printed tree. Its container must not take touches: **Proposal:** an internal property `passesTouches` (`bool`, default false, not affecting layout) in `ops.def` for `container`, ABI 2.0; iOS sets `userInteractionEnabled = NO`, headless prints `passesTouches`. Bounds of every view use the same layer with outlines, which need a border: the internal properties `borderWidth` and `borderColor` in the same ABI step, kept internal until U-505 decides the public `border` modifier.
 - **Reload.** The server lives in the reloadable library (U-1017), so it stops with the old library and the new one opens a new port; nothing of it crosses `vxui_entry`.
 
 ## Full feature map
@@ -502,7 +502,7 @@ Every feature above keeps the rules of Debug-only guarantees: nothing in release
 | Task | Scope | Size | Needs |
 |---|---|---|---|
 | **U-1022** DevTools first version | The server with `hello`, `tree.get`, `node.get` (view, native properties, modifiers), `subscribe` for `frames`, `stats` and `tree`; the CLI's token, environment and `devtools` event; the extension's command, toolbar button, status item and panel with the Inspector tree and details and the Performance panel | L | U-1015 (done) |
-| **U-1023** Highlight and layout | `node.select` with the device highlight, `overlay.set` bounds, the layout section, `passesTouches` and border properties (ABI 1.4) on headless and iOS | M | U-1022 |
+| **U-1023** Highlight and layout | `node.select` with the device highlight, `overlay.set` bounds, the layout section, `passesTouches` and border properties (ABI 2.0) on headless and iOS | M | U-1022 |
 | **U-1024** Logs and environment | The framework's log buffer and `log` events, merged with the run's output; `env.get` and `environmentChanged`; links to `.vx` lines in traces | M | U-1022 |
 | **U-1025** Jump to source | Origins as links, `declaredAt` for composed views, the nearest-descendant fallback until then, "Reveal in DevTools" | S | U-1022, `Type.declaredAt` (gap 1a) |
 | **U-1026** State and rebuild counts | `state.get` with values, types and versions, by name once gap 2 lands, by position before; rebuild counts in the tree with a reset | M | U-1022, field names (gap 2) for names |
@@ -544,7 +544,7 @@ Approved (2026-12-04), except what is marked **Later**:
   - **Later, after protocol v1 is declared stable (U-1071):** `DevTools.handle(name) { params in … }` and `DevTools.post(name, data)` in `package:ui`, and the `ext.<package>.<method>` namespace and `ext` event.
   - **Recording (U-1064, U-1065, U-1068):** `vex run --record-startup <cpu,network,trace>`, the `recordStartup` launch attribute and the `VEXUI_DEVTOOLS_RECORD` variable; the `.vxdevtools` file format and the command `vexui.openDevToolsFile`.
   - **Protocol:** `node.hover`, `Node.package`, `trace.set`, `frame.analyze`, `animation.speed`, `memory.trace`, `memory.traced`, `network.record`, `network.clear`; `overlay.set` gaining `oversizedImages` and `performance`; `cpu.start` gaining `rate`; `imageLoad` gaining `decodeMs` and `mainThread` between core and backend.
-- Internal only, listed for review: the `passesTouches`, `borderWidth` and `borderColor` properties (ABI 1.4); the `perfGraph` native kind and its `samples` property (U-1060).
+- Internal only, listed for review: the `passesTouches`, `borderWidth` and `borderColor` properties (ABI 2.0); the `perfGraph` native kind and its `samples` property (U-1060).
 - Provisional, not approved API (Decision 9): `Trace.span` and `Trace.mark` (U-1039), `Log` with `debug`, `info`, `warning` and `error` (U-1047). No app-facing name ships until the panel that reads it does.
 - No new Vex API for apps in the first version.
 

@@ -58,6 +58,8 @@ internal extern struct NativeEnvironment {
     /// 0 for active, 1 for inactive, 2 for background.
     internal phase: uint8
     internal flags: uint32
+    /// The size of each text style at the user's text size.
+    internal textStyleSizes: [9 of float64]
 }
 
 /// What a backend measures a text with.
@@ -76,7 +78,28 @@ extern struct NativeTextRequest {
     /// monospaced 3.
     design: uint8
     width: float64
+    /// Encoded spans, filled in by [vxui_measure_text].
+    spans: Pointer<uint8>?
+    spansLen: uint32
 }
+
+/// One run of encoded spans.
+internal extern struct NativeSpan {
+    /// The UTF-8 offsets of the run in the text.
+    internal start: uint32
+    internal end: uint32
+    /// A bit, 1 shifted by a [SpanBit], for each attribute set.
+    internal set: uint32
+    internal weight: uint16
+    internal design: uint8
+    reserved: uint8
+    internal size: float64
+    internal color: PatchColor
+    internal darkColor: PatchColor
+}
+
+/// A writer of encoded spans in C memory.
+internal extern type SpansWriter as "vxui_spans" release "vxui_spans_free"
 
 /// A size, or a proposal in which a negative length means none on that axis.
 extern struct NativeSize {
@@ -166,10 +189,13 @@ internal extern fn vxui_set_bool(b: PatchBuffer, id: uint32, prop: Prop, v: bool
 internal extern fn vxui_set_string(b: PatchBuffer, id: uint32, prop: Prop, s: string)
 /// Appends a set of the colour property [prop] of [id].
 internal extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: PatchColor)
+/// Appends a set of the colour property [prop] of [id] to [light] in light
+/// mode and [dark] in dark mode.
+internal extern fn vxui_set_dynamic_color(b: PatchBuffer, id: uint32, prop: Prop, light: PatchColor, dark: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
-extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
+internal extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
 /// Appends a set of the enumerated property [prop] of [id] to case [c].
-extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint32)
+internal extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint32)
 /// Appends a set of the range property [prop] of [id] to [start] and [end].
 internal extern fn vxui_set_range(b: PatchBuffer, id: uint32, prop: Prop, start: int, end: int)
 /// Appends the frame of [id].
@@ -178,6 +204,27 @@ extern fn vxui_set_frame(b: PatchBuffer, id: uint32, x: float, y: float, width: 
 extern fn vxui_set_event(b: PatchBuffer, id: uint32, kind: EventKind, on: bool)
 /// Appends a record interning [name] as [number].
 extern fn vxui_intern(b: PatchBuffer, number: uint32, name: string)
+/// Appends a command record running [command] on [id], or on the window for
+/// id 0, with [s].
+internal extern fn vxui_command_string(b: PatchBuffer, id: uint32, command: Command, s: string)
+
+/// Returns a new, empty spans writer.
+internal extern fn vxui_spans_new() -> SpansWriter
+/// Empties [s], keeping its memory.
+internal extern fn vxui_spans_reset(s: SpansWriter)
+/// Appends [span] to [s], with [family] when its family bit is set.
+internal extern fn vxui_spans_add(s: SpansWriter, span: NativeSpan, family: string?)
+/// Returns the encoded bytes of [s], valid until the next write or reset.
+internal extern fn vxui_spans_data(s: SpansWriter) -> Pointer<uint8>
+/// Returns the size of the encoded bytes of [s].
+internal extern fn vxui_spans_size(s: SpansWriter) -> int
+/// Returns the number of spans encoded in [data], or -1 when they are
+/// malformed or reach past [textLen] bytes of text, unless it is negative.
+internal extern fn vxui_spans_count(data: Bytes, textLen: int) -> int
+/// Returns span [i] of the well-formed [data].
+internal extern fn vxui_spans_get(data: Bytes, i: int) -> NativeSpan
+/// Returns the family of span [i] of [data], or nil when it sets none.
+internal extern fn vxui_spans_family(data: Bytes, i: int) -> string?
 
 /// Returns a reader over [len] bytes at [data], which must outlive it.
 extern fn vxui_reader_new(data: Pointer<uint8>, len: int) -> PatchReader
@@ -251,7 +298,10 @@ internal extern fn vxui_keep_state(data: Bytes)
 internal extern fn vxui_keep_state_report(json: string)
 /// Returns a bit, 1 shifted by the kind's number, for each native kind that sends events of [kind].
 extern fn vxui_event_kinds(kind: uint16) -> uint32
-/// Measures [len] bytes of UTF-8 [text] through the backend.
-extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int) -> NativeTextMetrics
+/// Measures [len] bytes of UTF-8 [text] through the backend, with the
+/// encoded [spans], or nil for one style.
+extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int, spans: Bytes?) -> NativeTextMetrics
+/// Returns the name of the backend attached, such as "ios" or "headless".
+internal extern fn vxui_backend_name() -> string
 /// Measures a control of [kind] described by a patch buffer of [len] bytes at [props] holding set records with id 0.
 extern fn vxui_measure_control(kind: NativeKind, props: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize

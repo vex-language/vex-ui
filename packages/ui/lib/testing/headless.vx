@@ -22,6 +22,10 @@ pub struct NativeNode {
     serial = 0
     /// The edit serial the core last saw, from its textSerial property.
     textSerial = 0
+    /// The text a label shows, unquoted.
+    internal plainText = ""
+    /// The encoded spans of a label, from its spans property.
+    internal spanBytes = Bytes()
     /// The first and last children, and the siblings before and after this
     /// view, linked so a view is inserted or taken out in constant time.
     first: NativeNode? = nil
@@ -148,6 +152,8 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) requests = 0
     /// The records of the last buffer applied, one line each.
     pub private(set) lastFrame: [string] = []
+    /// The URLs the core asked the platform to open, oldest first.
+    pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
     metrics: layout.FixedMetrics = layout.FixedMetrics()
@@ -187,6 +193,7 @@ pub struct HeadlessBackend: TestBackend {
         safeBottom: safeBottom,
         safeRight: safeRight,
         textScale: textScale,
+        textStyleSizes: layout.headlessSizes().map { it * textScale },
         colorScheme: if colorScheme == .dark { 1 } else { 0 },
         direction: if direction == .rightToLeft { 1 } else { 0 },
         phase: match phase {
@@ -250,6 +257,18 @@ pub struct HeadlessBackend: TestBackend {
         let end = text.toBytes().len
         let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
         send(event, text: text)
+    }
+
+    /// Taps the link span [index] of the label [id], through the same event
+    /// path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it doesn't take link taps.
+    pub fn tapLink(index: int, id: int) {
+        let n = existing(id, op: "tap")
+        if !n.events.contains("link") {
+            panic("{title(n)} has no links")
+        }
+        send(NativeEvent(id: id, kind: render.EventKind.link.rawValue, serial: index), text: nil)
     }
 
     /// Delivers [event] to the core, with [text] when it carries one.
@@ -344,9 +363,15 @@ pub struct HeadlessBackend: TestBackend {
         if op == "set" {
             let n = existing(h.id, op: op)
             let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
-            let v = value(r, h)
+            if name == "spans" {
+                n.spanBytes = readBytes(r)
+            }
+            let v = value(r, h, prop: name)
             if name == "textSerial" {
                 n.textSerial = vxui_reader_int(r)
+            }
+            if name == "text" && n.kind == "label" {
+                n.plainText = vxui_reader_string(r)
             }
             // A field edited since the core's last look keeps the user's text.
             let stale = name == "text" && n.kind == "textField" && n.serial > n.textSerial
@@ -373,6 +398,13 @@ pub struct HeadlessBackend: TestBackend {
         }
         if op == "intern" {
             return "intern {h.arg} {quoted(vxui_reader_string(r))}"
+        }
+        if op == "command" {
+            let name = vxui_command_name(h.arg) ?? "{h.arg}"
+            if name == "openUrl" {
+                openedUrls.push(vxui_reader_string(r))
+            }
+            return "command {h.id} {name} {value(r, h, prop: "")}"
         }
         panic("headless: unknown op {op}")
     }
@@ -416,9 +448,9 @@ pub struct HeadlessBackend: TestBackend {
         }
     }
 
-    /// Returns the payload of the set record [h] that [r] read last, in its
-    /// printed form.
-    fn value(r: PatchReader, h: PatchRecord) -> string {
+    /// Returns the payload of the record [h] that [r] read last, in its
+    /// printed form; [prop] names the property it sets, if any.
+    fn value(r: PatchReader, h: PatchRecord, prop: string) -> string {
         let kind = vxui_value_name(h.value) ?? ""
         return match kind {
             "int" => "{vxui_reader_int(r)}"
@@ -426,11 +458,20 @@ pub struct HeadlessBackend: TestBackend {
             "bool" => "{vxui_reader_bool(r)}"
             "string" => quoted(vxui_reader_string(r))
             "color" => color(vxui_reader_color(r))
-            "bytes" => "bytes({vxui_reader_length(r)})"
-            "enum" => "{vxui_reader_enum(r)}"
+            "dynamicColor" => "dynamic({color(vxui_reader_color(r))},{color(vxui_reader_dark_color(r))})"
+            "bytes" => if prop == "spans" { spans(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
+            "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
             _ => "?"
         }
+    }
+
+    /// Returns a copy of the bytes payload that [r] read last.
+    fn readBytes(r: PatchReader) -> Bytes {
+        guard let p = vxui_reader_bytes(r) else {
+            return Bytes()
+        }
+        return p.copyBytes(vxui_reader_length(r))
     }
 
     /// Returns the answer of [metrics] for a control of [kind] described by
@@ -465,7 +506,12 @@ pub struct HeadlessBackend: TestBackend {
     fn measure(r: NativeTextRequest, text: string) -> NativeTextMetrics {
         let wrap: float? = if r.wraps != 0 { r.width } else { nil }
         let limit: int? = if r.lineLimit > 0 { r.lineLimit } else { nil }
-        let m = metrics.text(ui.TextRequest(text: text, font: ui.Font(size: r.size, weight: ui.FontWeight.from(int(r.weight)), design: ui.FontDesign.from(int(r.design))), lineLimit: limit, width: wrap))
+        let font = ui.Font(size: r.size, weight: ui.FontWeight.from(int(r.weight)), design: ui.FontDesign.from(int(r.design)), italic: r.italic != 0, relativeTo: nil)
+        var spans: Bytes? = nil
+        if let p = r.spans, r.spansLen > 0 {
+            spans = p.copyBytes(r.spansLen)
+        }
+        let m = metrics.text(ui.TextRequest(text: text, font: font, lineLimit: limit, width: wrap, spans: spans))
         return NativeTextMetrics(
             width: m.size.width,
             height: m.size.height,
@@ -491,12 +537,63 @@ fn title(n: NativeNode) -> string {
 fn quoted(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
 
 /// Returns [c] in its printed form: `rgba(1,0,0,1)`, or `semantic(2)` for a
-/// colour the platform resolves.
+/// colour the platform resolves, followed by `@0.5` for its opacity when it
+/// isn't 1.
 fn color(c: PatchColor) -> string {
     if c.semantic != 0 {
-        return "semantic({c.semantic})"
+        return if c.a == 1.0 { "semantic({c.semantic})" } else { "semantic({c.semantic})@{number(c.a)}" }
     }
     return "rgba({number(c.r)},{number(c.g)},{number(c.b)},{number(c.a)})"
+}
+
+/// Returns the encoded spans [data] in their printed form: the UTF-8 range of
+/// each span that sets something, and what it sets, such as
+/// `[0..5 size=20 w700, 15..20 link]`.
+fn spans(data: Bytes) -> string {
+    let count = vxui_spans_count(data, -1)
+    if count < 0 {
+        return "malformed({data.len})"
+    }
+    let bit = fn(s: NativeSpan, b: render.SpanBit) -> bool => (s.set & (1 << b.rawValue)) != 0
+    var out: [string] = []
+    for i in 0..count {
+        let s = vxui_spans_get(data, i)
+        if s.set == 0 {
+            continue
+        }
+        var parts = ["{s.start}..{s.end}"]
+        if bit(s, .size) {
+            parts.push("size={number(s.size)}")
+            if s.weight != 400 {
+                parts.push("w{s.weight}")
+            }
+            if s.design != 0 {
+                parts.push("design={s.design}")
+            }
+        }
+        if bit(s, .italic) {
+            parts.push("italic")
+        }
+        if let family = vxui_spans_family(data, i) {
+            parts.push("family={quoted(family)}")
+        }
+        if bit(s, .darkColor) {
+            parts.push("color=dynamic({color(s.color)},{color(s.darkColor)})")
+        } else if bit(s, .color) {
+            parts.push("color={color(s.color)}")
+        }
+        if bit(s, .underline) {
+            parts.push("underline")
+        }
+        if bit(s, .strikethrough) {
+            parts.push("strikethrough")
+        }
+        if bit(s, .link) {
+            parts.push("link")
+        }
+        out.push(parts.join(" "))
+    }
+    return "[{out.join(", ")}]"
 }
 
 /// Returns [v] with no decimal point when it is a whole number.

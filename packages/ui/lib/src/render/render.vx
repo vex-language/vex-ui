@@ -64,21 +64,32 @@ internal enum Placement {
     awaitingMove
 }
 
+/// The URLs to open, sent as commands with the next frame.
+var queuedUrls: [string] = []
+
+/// Asks the platform to open [url], with the next frame.
+internal fn openUrl(url: string) {
+    queuedUrls.push(url)
+    reactive.requestFrame()
+}
+
 /// Measures text and native controls through the attached backend.
 struct BackendMeasurer: layout.Measurer {
     /// The buffer the properties of a measured control are written to.
     scratch: PatchBuffer = vxui_buffer_new()
 
     fn text(request: layout.TextRequest) -> layout.TextMetrics {
+        let font = request.font
         let r = NativeTextRequest(
-            size: request.font.size,
-            weight: request.font.weight.number,
+            size: font.size,
+            weight: (font.weight ?? .regular).number,
+            italic: if font.italic { 1 } else { 0 },
             wraps: if request.width != nil { 1 } else { 0 },
             lineLimit: request.lineLimit ?? 0,
-            design: request.font.design.number,
+            design: (font.design ?? .standard).number,
             width: request.width ?? 0
         )
-        let m = vxui_measure_text(r, request.text, request.text.toBytes().len)
+        let m = vxui_measure_text(r, request.text, request.text.toBytes().len, request.spans)
         return layout.TextMetrics(
             size: layout.Size(width: m.width, height: m.height),
             firstBaseline: m.firstBaseline,
@@ -151,6 +162,8 @@ internal struct Renderer {
     switchedOn: [int: [EventKind]] = [:]
     /// The style sent to each native primitive's view, by its id.
     styles: [int: Style] = [:]
+    /// The text style sizes the native views were last patched with.
+    textSizes: layout.TextStyleSizes? = nil
     /// The number of events dropped because their view was gone or no longer
     /// handled them.
     internal private(set) droppedEvents = 0
@@ -172,7 +185,7 @@ internal struct Renderer {
         let buffer = vxui_buffer_new()
         let measurer = BackendMeasurer()
         let leaf = Leaf(out: buffer, text: layout.TextCache(measurer: measurer), measurer: measurer)
-        return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf)
+        return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf, textSizes: values.textStyleSizes.value)
     }
 
     /// Lays the window out again for [env], whose values the environment has
@@ -186,6 +199,16 @@ internal struct Renderer {
         engine.size = layout.Size(width: env.width, height: env.height)
         engine.scale = env.scale
         engine.direction = values.layoutDirection.value
+        let sizes = values.textStyleSizes.value
+        let same = if let t = textSizes { t == sizes } else { false }
+        if !same {
+            textSizes = sizes
+            for _, e in hosts {
+                if e.view is NativePrimitive {
+                    reactive.invalidate(e)
+                }
+            }
+        }
         reactive.requestFrame()
     }
 
@@ -223,6 +246,7 @@ internal struct Renderer {
         guard os.isDebug else {
             build()
             prepare()
+            sendCommands()
             vxui_commit(buffer)
             vxui_ids_commit(ids)
             core.runEffects()
@@ -235,6 +259,7 @@ internal struct Renderer {
         recordOps()
         let diffed = clock()
         layOut()
+        sendCommands()
         let laid = clock()
         vxui_commit(buffer)
         vxui_ids_commit(ids)
@@ -252,6 +277,17 @@ internal struct Renderer {
             observe(stats, end, structureChanged)
         }
         structureChanged = false
+    }
+
+    /// Appends the commands queued since the last frame.
+    fn sendCommands() {
+        if queuedUrls.isEmpty {
+            return
+        }
+        for url in queuedUrls {
+            vxui_command_string(buffer, 0, .openUrl, url)
+        }
+        queuedUrls = []
     }
 
     /// Records the element changes queued since the last frame, lays out,

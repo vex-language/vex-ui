@@ -81,7 +81,7 @@ static void test_bad_header(void) {
     vxui_decoder d;
     CHECK(!vxui_decoder_init(&d, NULL, 0));
 
-    put32(p, 2u << 16);
+    put32(p, 3u << 16);
     CHECK(!vxui_decoder_init(&d, p, n) && strstr(d.error, "major") != NULL);
     put32(p, VXUI_ABI + 1); // a newer minor still decodes
     CHECK(vxui_decoder_init(&d, p, n));

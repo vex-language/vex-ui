@@ -7,9 +7,10 @@
 
 static NSString *const tap_name = @"vxui.tap";
 static NSString *const long_press_name = @"vxui.longPress";
+static NSString *const link_name = @"vxui.link";
 
 // Receives the callbacks of every view.
-@interface VXUIEventTarget : NSObject <UITextFieldDelegate>
+@interface VXUIEventTarget : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
 @end
 
 static VXUIEventTarget *target(void) {
@@ -97,6 +98,18 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
     send(&e, nil);
 }
 
+- (void)link:(UITapGestureRecognizer *)g {
+    CGPoint p = [g locationInView:g.view];
+    NSInteger i = [(VXUILabel *)g.view linkAtPoint:p];
+    if (i >= 0) vxui_ios_send_link(g.view, i, p);
+}
+
+// A link tap begins only over a link, so a tap elsewhere goes to the label.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if (![g.name isEqualToString:link_name]) return YES;
+    return [(VXUILabel *)g.view linkAtPoint:[g locationInView:g.view]] >= 0;
+}
+
 - (void)edited:(VXUITextField *)f {
     if (vxui_ios_applying()) return;
     f.serial++;
@@ -148,6 +161,16 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
 }
 @end
 
+bool vxui_ios_send_link(UIView *v, NSInteger index, CGPoint at) {
+    if (!wanted(v, VXUI_EVENT_link)) return false;
+    vxui_event e = event_for(v, VXUI_EVENT_link);
+    e.serial = index;
+    e.x = at.x;
+    e.y = at.y;
+    send(&e, nil);
+    return true;
+}
+
 void vxui_ios_watch_field(UITextField *f) {
     VXUIEventTarget *t = target();
     f.delegate = t;
@@ -176,22 +199,29 @@ void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on) {
         }
         return;
     }
-    if (event != VXUI_EVENT_tap && event != VXUI_EVENT_longPress) return;
-    NSString *name = event == VXUI_EVENT_tap ? tap_name : long_press_name;
+    bool link = event == VXUI_EVENT_link && kind == VXUI_KIND_label;
+    if (event != VXUI_EVENT_tap && event != VXUI_EVENT_longPress && !link) return;
+    NSString *name = link ? link_name : event == VXUI_EVENT_tap ? tap_name : long_press_name;
     UIGestureRecognizer *g = recognizer(v, name);
     if (on && g == nil) {
-        SEL action = @selector(gesture:);
-        g = event == VXUI_EVENT_tap ? [[UITapGestureRecognizer alloc] initWithTarget:t action:action]
-                                    : [[UILongPressGestureRecognizer alloc] initWithTarget:t action:action];
+        if (link) {
+            g = [[UITapGestureRecognizer alloc] initWithTarget:t action:@selector(link:)];
+            g.delegate = t;
+        } else if (event == VXUI_EVENT_tap) {
+            g = [[UITapGestureRecognizer alloc] initWithTarget:t action:@selector(gesture:)];
+        } else {
+            g = [[UILongPressGestureRecognizer alloc] initWithTarget:t action:@selector(gesture:)];
+        }
         g.name = name;
         [v addGestureRecognizer:g];
     } else if (!on && g != nil) {
         [v removeGestureRecognizer:g];
     }
+    // A tap on a link is the link's, not the label's.
+    UIGestureRecognizer *tap = recognizer(v, tap_name), *linkTap = recognizer(v, link_name);
+    if (tap != nil && linkTap != nil) [tap requireGestureRecognizerToFail:linkTap];
     // Labels and images take touches only while a recogniser listens.
-    if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) {
-        v.userInteractionEnabled = recognizer(v, tap_name) != nil || recognizer(v, long_press_name) != nil;
-    }
+    if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) v.userInteractionEnabled = v.gestureRecognizers.count > 0;
 }
 
 bool vxui_ios_tap(UIView *v) {

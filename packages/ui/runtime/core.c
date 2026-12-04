@@ -283,9 +283,12 @@ void vxui_commit(vxui_buffer *b) {
     if (!in_frame) drain();
 }
 
-vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len) {
+vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64_t len, const uint8_t *spans,
+                                    int64_t spans_len) {
     vxui_text_metrics none = {0, 0, 0, 0, 0};
     if (backend->measure_text == NULL) return none;
+    r.spans = spans_len > 0 ? spans : NULL;
+    r.spans_len = spans_len > 0 && spans_len <= UINT32_MAX ? (uint32_t)spans_len : 0;
     return backend->measure_text(backend->ctx, &r, text, len < 0 ? 0 : (size_t)len);
 }
 

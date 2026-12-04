@@ -13,20 +13,21 @@ Fonts, text options, colours, the theme, visual modifiers and shapes. The shared
 /// slant and family.
 pub struct Font: Hashable {
     /// The size in points, for a font with no [textStyle].
-    pub size: float = 16
+    pub let size: float = 16
     /// How thick the strokes are, or nil for the style's own weight.
-    pub weight: FontWeight? = nil
+    pub let weight: FontWeight? = nil
     /// The family of the system font, or nil for the style's own.
-    pub design: FontDesign? = nil
+    pub let design: FontDesign? = nil
     /// Whether the letters slant.
-    pub italic: bool = false
-    /// The family of a font bundled with the app, or nil for the system font.
-    pub family: string? = nil
+    pub let italic: bool = false
+    /// The family of a font bundled with the app, or "" for the system font;
+    /// `string?` again once optional strings pack into 16 bytes.
+    pub let family: string = ""
     /// The text style whose size, weight and family this font takes, scaled
     /// with the user's text size; nil for a fixed [size].
-    pub textStyle: TextStyle? = nil
+    pub let textStyle: TextStyle? = nil
     /// The text style a fixed [size] scales with, or nil to keep it fixed.
-    pub relativeTo: TextStyle? = .body
+    pub let relativeTo: TextStyle? = .body
 
     /// The largest text, for a screen's opening title.
     pub static let display = Font(textStyle: .display)
@@ -81,7 +82,7 @@ The names are this framework's, chosen for the role they play. The sizes come fr
 
 - **iOS.** `UIFont systemFontOfSize:weight:` with the italic and design traits added through its descriptor, or `UIFont fontWithDescriptor:` for a family with the weight trait; `adjustsFontForContentSizeCategory` stays off, since sizes arrive scaled. Bundled fonts are registered once at start-up with `CTFontManagerRegisterFontsForURL`, so `Info.plist` needs no font list.
 - **Android.** `Typeface.create(family, weight, italic)` (API 28), the family from `Typeface.createFromAsset` for bundled fonts or `sans-serif`, `serif` and `monospace` for designs; sizes are set in pixels with `setTextSize(COMPLEX_UNIT_PX, ...)`, so the system's font scale isn't applied twice.
-- **New properties**, for `label`, `button`, `textField`, `textEditor`, `toggle`, `stepper`, `picker`, `menuButton` and `listCell`'s header: `italic` (`bool`, affects layout, default `false`) and `fontFamily` (`string`, affects layout, default `""` for the system font). `vxui_text_request` already carries `family` (interned) and `italic`.
+- **New properties**, for `label`, `button`, `textField`, `textEditor`, `toggle`, `stepper`, `picker`, `menuButton` and `listCell`'s header: `italic` (`bool`, affects layout, default `false`) and `fontFamily` (`string`, affects layout, default `""` for the system font). `vxui_text_request` already carries `family` (interned) and `italic`; the core leaves `family` at 0 and sends a family as a span over the whole text instead, since it measures before the frame that interns the name is applied.
 
 ### Headless
 
@@ -178,7 +179,7 @@ label (Text) "Very long path name" lineLimit=1 truncation=middle 0,0 160x20
 label (Text) "I agree to the terms and the privacy policy" spans=[15..20 link, 29..43 link] on=link 0,0 344x20
 ```
 
-Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). `tester.tap(link: "terms", in: finder)` sends a `link` event.
+Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). A tester sends a `link` event for the span with a given text: `tester.tapLink("terms", within: finder)`. (`in` can't be an argument label, since it is a keyword.)
 
 ### Accessibility
 
@@ -498,4 +499,4 @@ Reads the foreground colour, for its default fill, and the theme's palette for s
 
 - **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete until it lands.
 
-`Font` grows past the 64 bytes that keep a struct inline (an optional `string` family and two optional text styles), so fonts are allocated like other structs. That costs an allocation per font made, not per frame, since leaves compare fonts and keep the one sent; it needs nothing from the language.
+`Font` is an all-`let` value struct of exactly 64 bytes: a float size, an italic flag, a `string` family (`""` for the system font, a temporary exception until optional strings pack into 16 bytes, when it goes back to `string?`) and four optional enums. It is stored inline and changed through `copy(...)`, so making or changing one allocates nothing. `Color` stays inline too: a dynamic colour refers to its dark side by a number into a table of the dark colours made, each kept once.

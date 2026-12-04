@@ -1,11 +1,14 @@
 import "package:ui"
 
 /// A composed view with a greeting and a button, for a snapshot.
+///
+/// Its font has a fixed size, since body text is a different size on each
+/// platform and the snapshot is compared on every one.
 struct Hello: View {
     fn body() -> View => Column(spacing: 8) {
         Text("Hello")
         Button("Wave") {}.testId("wave")
-    }
+    }.font(Font(size: 16, relativeTo: nil))
 }
 
 test "snapshots are read back in the order they were stored" {

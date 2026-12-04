@@ -4,11 +4,17 @@ import "../reactive"
 
 /// The inherited styling a leaf shows: its font and foreground colour.
 internal struct Style: Equatable {
-    /// The font of the leaf's text.
-    internal font: layout.Font = layout.Font()
+    /// The font of the leaf's text, resolved.
+    internal let font: layout.Font = layout.plainFont
     /// The colour of the leaf's text, or nil for the default.
-    internal color: Color? = nil
+    internal let color: Color? = nil
+    /// The text style sizes the leaf's fonts are resolved with.
+    internal let sizes: layout.TextStyleSizes = startSizes
 }
+
+/// The text style sizes of a style made before any platform reported its
+/// own.
+let startSizes = layout.TextStyleSizes.headless()
 
 /// A modifier that sets properties or handlers on the native view of the
 /// view it wraps, or on a container of its own when it can't.
@@ -31,15 +37,37 @@ internal interface Paint: core.Parent {
 internal fn takes(kind: NativeKind, event: EventKind) -> bool =>
     (vxui_event_kinds(event.rawValue) & (1 << kind.rawValue)) != 0
 
+/// The sizes [resolvedFonts] were resolved with.
+var resolvedWith: layout.TextStyleSizes? = nil
+/// The fonts read from the environment, resolved, so a leaf that is
+/// patched again resolves its font without making a new one.
+var resolvedFonts: [layout.Font: layout.Font] = [:]
+
+/// Returns [font] resolved with [sizes].
+fn resolved(font: layout.Font, sizes: layout.TextStyleSizes) -> layout.Font {
+    if let w = resolvedWith, w === sizes || w == sizes {
+        if let f = resolvedFonts[font] {
+            return f
+        }
+    } else {
+        resolvedWith = sizes
+        resolvedFonts = [:]
+    }
+    let f = sizes.resolve(font)
+    resolvedFonts[font] = f
+    return f
+}
+
 /// Returns the style [e], a native primitive's element, shows now, reading
 /// it with [e] as the reader.
 fn readStyle(e: core.Element) -> Style {
-    var style = Style()
+    var style: Style? = nil
     reactive.reading(e) {
         let env = reactive.Environment.current()
-        style = Style(font: env.font, color: env.foregroundColor)
+        let sizes = env.textStyleSizes
+        style = Style(font: resolved(env.font, sizes: sizes), color: env.foregroundColor, sizes: sizes)
     }
-    return style
+    return style ?? Style()
 }
 
 /// Appends to [Leaf.out] the font and colour of [leaf] that differ from the
@@ -48,7 +76,7 @@ internal fn patchStyle(leaf: Leaf) -> bool {
     let before = leaf.sentStyle ?? Style()
     let style = leaf.style
     if before.color != style.color {
-        vxui_set_color(leaf.out, leaf.id, .color, patchColor(style.color ?? Color.primary))
+        setColor(leaf.out, leaf.id, .color, style.color ?? Color.primary)
     }
     let was = before.font
     let font = style.font
@@ -56,10 +84,16 @@ internal fn patchStyle(leaf: Leaf) -> bool {
         vxui_set_float(leaf.out, leaf.id, .fontSize, font.size)
     }
     if was.weight != font.weight {
-        vxui_set_int(leaf.out, leaf.id, .fontWeight, font.weight.number)
+        vxui_set_int(leaf.out, leaf.id, .fontWeight, (font.weight ?? .regular).number)
     }
     if was.design != font.design {
-        vxui_set_int(leaf.out, leaf.id, .fontDesign, font.design.number)
+        vxui_set_int(leaf.out, leaf.id, .fontDesign, (font.design ?? .standard).number)
+    }
+    if was.italic != font.italic {
+        vxui_set_bool(leaf.out, leaf.id, .italic, font.italic)
+    }
+    if was.family != font.family {
+        vxui_set_string(leaf.out, leaf.id, .fontFamily, font.family)
     }
     return was != font
 }
@@ -68,15 +102,21 @@ internal fn patchStyle(leaf: Leaf) -> bool {
 /// properties of a control, leaving out each part at its default.
 internal fn addFont(props: [Prop: PlatformValue], leaf: Leaf) {
     let font = leaf.style.font
-    let plain = layout.Font()
+    let plain = layout.plainFont
     if font.size != plain.size {
         props[.fontSize] = .floatValue(font.size)
     }
     if font.weight != plain.weight {
-        props[.fontWeight] = .intValue(font.weight.number)
+        props[.fontWeight] = .intValue((font.weight ?? .regular).number)
     }
     if font.design != plain.design {
-        props[.fontDesign] = .intValue(font.design.number)
+        props[.fontDesign] = .intValue((font.design ?? .standard).number)
+    }
+    if font.italic {
+        props[.italic] = .boolValue(true)
+    }
+    if font.family != "" {
+        props[.fontFamily] = .stringValue(font.family)
     }
 }
 

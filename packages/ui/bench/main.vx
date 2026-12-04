@@ -82,6 +82,7 @@ extern struct BenchEnvironment {
     direction: uint8
     phase: uint8
     flags: uint32
+    textStyleSizes: [9 of float64]
 }
 
 /// What the core asks to measure a text with.
@@ -92,7 +93,10 @@ extern struct BenchTextRequest {
     italic: uint8
     wraps: uint8
     lineLimit: int32
+    design: uint8
     width: float64
+    spans: Pointer<uint8>?
+    spansLen: uint32
 }
 
 /// The size and baselines of a measured text.

@@ -1,0 +1,20 @@
+import "../core"
+import "../reactive"
+import "../render"
+
+/// Opens URLs for links and link spans: the platform's opener unless a view
+/// above sets another.
+pub struct UrlOpener: Equatable {
+    /// Opens the URL given.
+    pub let open: fn(string)
+}
+
+/// The opener that asks the platform to open each URL.
+let platformOpener = UrlOpener(open: fn(url: string) { render.openUrl(url) })
+
+internal let urlOpenerKey = reactive.EnvironmentKey(platformOpener)
+
+pub extension core.View {
+    /// Returns this view opening the URLs of its links with [opener].
+    fn urlOpener(opener: UrlOpener) -> core.View => reactive.EnvironmentSetter(content: self, key: urlOpenerKey, value: opener)
+}

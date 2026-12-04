@@ -1,0 +1,347 @@
+import "package:ui"
+
+/// Returns the lines of [t]'s printout below the window's.
+fn textLines(t: ViewTester) -> [string] {
+    let lines = t.printout().split("\n")
+    return lines.slice(1, lines.len)
+}
+
+/// Returns a tester of [root] on a headless backend reporting [textScale],
+/// for tests that depend on its text metrics and sizes.
+fn scaled(root: View, textScale: float = 1) -> ViewTester => ViewTester(root, backend: HeadlessBackend(textScale: textScale))
+
+/// Returns the headless backend of [t].
+fn hb(t: ViewTester) -> HeadlessBackend {
+    guard let h = t.backend as? HeadlessBackend else {
+        panic("the tester isn't on the headless backend")
+    }
+    return h
+}
+
+/// A text whose font a state chooses.
+struct StyledText: View {
+    font: Binding<Font>
+
+    fn body() -> View => Text("Inbox").font(font.value)
+}
+
+test "text styles take the platform's size for the user's text size" {
+    let t = scaled(Text("Inbox").font(.display))
+    expect(textLines(t) == ["  label (Text) \"Inbox\" fontSize=34 153,407 85x43"])
+    t.backend.shutdown()
+    let big = scaled(Text("Inbox").font(.display), textScale: 2)
+    expect(textLines(big)[0].startsWith("  label (Text) \"Inbox\" fontSize=68 "))
+}
+
+test "each text style has its size and weight" {
+    let styles: [Font] = [.display, .headline, .title, .subtitle, .body, .callout, .label, .footnote, .caption]
+    let want = [
+        "fontSize=34",
+        "fontSize=28",
+        "fontSize=22",
+        "fontSize=17 fontWeight=600",
+        "",
+        "fontSize=15",
+        "fontSize=14 fontWeight=500",
+        "fontSize=13",
+        "fontSize=12",
+    ]
+    for i in 0..styles.len {
+        let t = scaled(Text("a").font(styles[i]))
+        let line = textLines(t)[0]
+        t.backend.shutdown()
+        let props = if want[i] == "" { "" } else { want[i] + " " }
+        expect(line.startsWith("  label (Text) \"a\" {props}"), "{line} for {styles[i].textStyle}")
+    }
+}
+
+test "a font's own weight and design win over its style's" {
+    let t = scaled(Column {
+        Text("a").font(Font.subtitle.copy(weight: .bold))
+        Text("b").font(Font.label.copy(design: .rounded))
+    })
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" fontSize=17 fontWeight=700 "))
+    expect(lines[1].startsWith("  label (Text) \"b\" fontDesign=2 fontSize=14 fontWeight=500 "))
+}
+
+test "a fixed size scales with body text unless it scales with nothing" {
+    let t = scaled(Column {
+        Text("a").font(Font(size: 48, weight: .light, design: .rounded))
+        Text("b").font(Font(size: 11, relativeTo: nil))
+        Text("c").font(Font(size: 11, relativeTo: .title))
+    }, textScale: 2)
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" fontDesign=2 fontSize=96 fontWeight=300 "))
+    expect(lines[1].startsWith("  label (Text) \"b\" fontSize=11 "))
+    expect(lines[2].startsWith("  label (Text) \"c\" fontSize=22 "))
+    // Body text is 16 on the headless backend, so a fixed size scales by
+    // the text scale.
+    t.backend.shutdown()
+    expect(textLines(scaled(Text("a").font(Font(size: 48))))[0].startsWith("  label (Text) \"a\" fontSize=48 "))
+}
+
+test "unstyled text is body text, which follows the text size" {
+    let t = scaled(Text("Hi"))
+    expect(textLines(t)[0] == "  label (Text) \"Hi\" 187,419 16x20")
+    t.backend.shutdown()
+    expect(textLines(scaled(Text("Hi"), textScale: 1.5))[0] == "  label (Text) \"Hi\" fontSize=24 183,414 24x30")
+}
+
+test "a change of text size updates every text and lays them out again" {
+    let t = scaled(Column {
+        Text("a").font(.title)
+        Text("b").font(Font(size: 10, relativeTo: nil))
+        Button("Go") {}
+    })
+    hb(t).textScale = 2
+    hb(t).reportEnvironment()
+    t.pump()
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" fontSize=44 "))
+    expect(lines[1].startsWith("  label (Text) \"b\" fontSize=10 "))
+    expect(lines[2].startsWith("  button (Button) \"Go\" fontSize=32 on=tap "))
+    // The fixed text keeps its font, so nothing is sent for it.
+    let sets = t.backend.lastFrame.filter { it.startsWith("set ") }
+    expect(sets.len == 2, "{sets}")
+}
+
+test "a report with the same text size changes nothing" {
+    let t = scaled(Text("a").font(.title))
+    let frames = t.backend.frames
+    hb(t).reportEnvironment()
+    t.pump()
+    expect(t.backend.frames == frames)
+}
+
+test "italic and a family print when set" {
+    let t = scaled(Column {
+        Text("a").font(Font(italic: true))
+        Text("b").font(Font(family: "Inter", textStyle: .headline))
+    })
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" italic=true "))
+    expect(lines[1].startsWith("  label (Text) \"b\" fontFamily=\"Inter\" fontSize=28 "))
+}
+
+test "changing a font sends only the parts that changed" {
+    let font = State(Font.body)
+    let t = scaled(StyledText(font: font))
+    let id = hb(t).window.children[0].id
+    font.value = Font.body.copy(italic: true)
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} italic true"])
+    font.value = Font.body
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} italic false"])
+    font.value = Font.footnote
+    t.pump()
+    expect(t.backend.lastFrame[0] == "set {id} fontSize 13")
+}
+
+test "a line limit cuts the text and its height" {
+    let long = "Very long path name that wraps over many lines"
+    let t = scaled(Text(long).lineLimit(1).truncation(.middle).frame(width: 160))
+    expect(textLines(t)[0].contains("label (Text) \"{long}\" lineLimit=1 truncation=middle "))
+    expect(textLines(t)[0].endsWith(" 115,419 160x20"))
+    t.backend.shutdown()
+    let two = scaled(Text(long).lineLimit(2).frame(width: 160))
+    expect(textLines(two)[0].endsWith(" 115,409 160x40"))
+    two.backend.shutdown()
+    let all = scaled(Text(long).lineLimit(nil).frame(width: 160))
+    expect(!textLines(all)[0].contains("lineLimit"))
+}
+
+test "alignment and selection print by name" {
+    let t = scaled(Column {
+        Text("a").alignment(.center)
+        Text("b").alignment(.trailing).selectable()
+        Text("c").alignment(.leading).truncation(.tail).selectable(on: false)
+    })
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" textAlignment=center "))
+    expect(lines[1].startsWith("  label (Text) \"b\" selectable=true textAlignment=trailing "))
+    // Options at their defaults send nothing.
+    expect(lines[2].startsWith("  label (Text) \"c\" ") && !lines[2].contains("="), lines[2])
+}
+
+/// A text whose options states choose.
+struct Options: View {
+    limit: Binding<int?>
+    center: Binding<bool>
+
+    fn body() -> View => Text("a b c").lineLimit(limit.value).alignment(if center.value { .center } else { .leading })
+}
+
+test "changing an option sends only that option" {
+    let limit = State<int?>(nil)
+    let center = State(false)
+    let t = scaled(Options(limit: limit, center: center))
+    let id = hb(t).window.children[0].id
+    center.value = true
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} textAlignment center"])
+    limit.value = 1
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} lineLimit 1"])
+    limit.value = nil
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} lineLimit 0"])
+}
+
+/// The terms text of the design, with a link that opens a URL and one that
+/// runs an action.
+struct Terms: View {
+    shown: Binding<bool>
+
+    fn body() -> View => Text.spans {
+        Span("I agree to the ")
+        Span("terms").link("https://example.com/terms")
+        Span(" and the ")
+        Span("privacy policy").onTap { shown.value = true }
+    }
+}
+
+test "spans print their ranges and switch on link taps" {
+    let t = scaled(Terms(shown: State(false)))
+    expect(textLines(t) == [
+        "  label (Text) \"I agree to the terms and the privacy policy\" spans=[15..20 link, 29..43 link] on=link 23,419 344x20",
+    ])
+}
+
+test "a link span opens its URL and an onTap span runs its action" {
+    let shown = State(false)
+    let t = ViewTester(Terms(shown: shown))
+    t.tapLink("terms", within: t.find(type: "Terms"))
+    expect(t.openedUrls == ["https://example.com/terms"])
+    expect(t.backend.lastFrame == ["command 0 openUrl \"https://example.com/terms\""])
+    t.tapLink("privacy policy", within: t.find(type: "Terms"))
+    expect(shown.value)
+    expect(t.openedUrls.len == 1)
+}
+
+test "an opener set above a link receives its URL" {
+    var opened: [string] = []
+    let t = ViewTester(Terms(shown: State(false)).urlOpener(UrlOpener(open: fn(url: string) { opened.push(url) })))
+    t.tapLink("terms", within: t.find(type: "Terms"))
+    expect(opened == ["https://example.com/terms"])
+    expect(t.openedUrls.isEmpty)
+}
+
+test "text without links takes no link taps" {
+    let t = scaled(Text.spans { Span("plain") })
+    expect(textLines(t)[0] == "  label (Text) \"plain\" 175,419 40x20")
+}
+
+test "spans print what each sets" {
+    let t = scaled(Text.spans {
+        Span("Bold").font(Font(weight: .bold))
+        Span(" slanted").font(Font(italic: true, textStyle: .title))
+        Span(" red").foregroundColor(Color(red: 1, green: 0, blue: 0))
+        Span(" lined").underline().strikethrough()
+        Span(" dark").foregroundColor(Color.dynamic(light: .primary, dark: .white))
+        Span(" Inter").font(Font(family: "Inter"))
+    })
+    let first = "spans=[0..4 size=16 w700, 4..12 size=22 italic, 12..16 color=rgba(1,0,0,1), 16..22 underline strikethrough, "
+    let want = first + "22..27 color=dynamic(semantic(1),rgba(1,1,1,1)), 27..33 size=16 family=\"Inter\"]"
+    expect(textLines(t)[0].contains(want), textLines(t)[0])
+}
+
+test "a span in a bigger font is measured as drawn" {
+    let t = scaled(Text.spans {
+        Span("a ")
+        Span("BIG").font(Font(size: 32, relativeTo: nil))
+    })
+    // Two characters of 8 and three of 16, one line as tall as 32 points.
+    expect(textLines(t)[0] == "  label (Text) \"a BIG\" spans=[2..5 size=32] 163,409 64x40")
+}
+
+/// A text whose spans a state chooses.
+struct SwappedSpans: View {
+    bold: Binding<bool>
+
+    fn body() -> View => Text.spans {
+        Span("a")
+        Span("b").font(Font(weight: if bold.value { .bold } else { .regular }))
+    }
+}
+
+test "changing a span sends the spans again, and nothing when they stay" {
+    let bold = State(false)
+    let t = scaled(SwappedSpans(bold: bold))
+    let id = hb(t).window.children[0].id
+    bold.value = true
+    t.pump()
+    expect(t.backend.lastFrame[0] == "set {id} spans [1..2 size=16 w700]", "{t.backend.lastFrame}")
+    bold.value = true
+    t.pump()
+    expect(t.backend.lastFrame[0] == "set {id} spans [1..2 size=16 w700]")
+}
+
+test "a span's text style follows the text size" {
+    let t = scaled(Text.spans {
+        Span("a")
+        Span("b").font(.headline)
+    })
+    let id = hb(t).window.children[0].id
+    hb(t).textScale = 0.5
+    hb(t).reportEnvironment()
+    t.pump()
+    expect(t.backend.lastFrame.contains("set {id} spans [1..2 size=14]"), "{t.backend.lastFrame}")
+}
+
+test "a family is measured through a span over the whole text" {
+    let t = scaled(Text("abc").font(Font(family: "Inter")))
+    expect(textLines(t)[0] == "  label (Text) \"abc\" fontFamily=\"Inter\" 183,419 24x20")
+}
+
+test "a span sets the text of a finder" {
+    let t = ViewTester(Terms(shown: State(false)))
+    expect(t.find(text: "I agree to the terms and the privacy policy").exists)
+}
+
+/// Colours chosen by a state.
+struct Tinted: View {
+    color: Binding<Color>
+
+    fn body() -> View => Text("a").foregroundColor(color.value).background(color.value)
+}
+
+test "colours print their opacity and both sides of a dynamic colour" {
+    let t = scaled(Column {
+        Text("a").foregroundColor(Color.secondary.opacity(0.5))
+        Text("b").foregroundColor(Color(red: 1, green: 0.5, blue: 0).opacity(0.5))
+        Text("c").background(Color.dynamic(light: Color(red: 1, green: 0.75, blue: 0.5), dark: Color(red: 0.25, green: 0, blue: 0)))
+        Text("d").foregroundColor(.fill).background(.groupedBackground)
+        Text("e").foregroundColor(.groupedSurface).background(.onAccent)
+    })
+    let lines = textLines(t)
+    expect(lines[0].startsWith("  label (Text) \"a\" color=semantic(2)@0.5 "))
+    expect(lines[1].startsWith("  label (Text) \"b\" color=rgba(1,0.5,0,0.5) "))
+    expect(lines[2].startsWith("  label (Text) \"c\" background=dynamic(rgba(1,0.75,0.5,1),rgba(0.25,0,0,1)) "))
+    expect(lines[3].startsWith("  label (Text) \"d\" background=semantic(12) color=semantic(11) "))
+    expect(lines[4].startsWith("  label (Text) \"e\" background=semantic(14) color=semantic(13) "))
+}
+
+test "opacity reaches both sides of a dynamic colour" {
+    let c = Color.dynamic(light: .primary, dark: .white).opacity(0.5)
+    let t = scaled(Text("a").foregroundColor(c))
+    expect(textLines(t)[0].startsWith("  label (Text) \"a\" color=dynamic(semantic(1)@0.5,rgba(1,1,1,0.5)) "))
+    expect(c == Color.dynamic(light: Color.primary.opacity(0.5), dark: Color.white.opacity(0.5)))
+    expect(c != Color.primary.opacity(0.5))
+}
+
+test "changing a colour to a dynamic one and back sends each" {
+    let color = State(Color.primary)
+    let t = scaled(Tinted(color: color))
+    let id = hb(t).window.children[0].id
+    color.value = Color.dynamic(light: .black, dark: .white)
+    t.pump()
+    expect(t.backend.lastFrame == [
+        "set {id} background dynamic(rgba(0,0,0,1),rgba(1,1,1,1))",
+        "set {id} color dynamic(rgba(0,0,0,1),rgba(1,1,1,1))",
+    ])
+    color.value = .black
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} background rgba(0,0,0,1)", "set {id} color rgba(0,0,0,1)"])
+}

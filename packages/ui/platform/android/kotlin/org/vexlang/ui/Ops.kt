@@ -2,7 +2,7 @@
 package org.vexlang.ui
 
 // The ABI version of the patch buffer, major shl 16 or minor.
-internal const val ABI = 65540
+internal const val ABI = 131072
 
 // A patch operation.
 internal object Op {
@@ -14,6 +14,7 @@ internal object Op {
     const val FRAME = 6
     const val EVENT = 7
     const val INTERN = 8
+    const val COMMAND = 9
 }
 
 // The kind of value a record carries.
@@ -27,6 +28,7 @@ internal object Value {
     const val BYTES = 6
     const val ENUM = 7
     const val RANGE = 8
+    const val DYNAMIC_COLOR = 9
 }
 
 // A kind of native view.
@@ -58,6 +60,13 @@ internal object Prop {
     const val CORNER_RADIUS = 13
     const val FONT_WEIGHT = 14
     const val FONT_DESIGN = 15
+    const val ITALIC = 16
+    const val FONT_FAMILY = 17
+    const val LINE_LIMIT = 18
+    const val TEXT_ALIGNMENT = 19
+    const val TRUNCATION = 20
+    const val SELECTABLE = 21
+    const val SPANS = 22
 }
 
 // A kind of event a backend sends.
@@ -72,6 +81,7 @@ internal object Event {
     const val PLATFORM = 8
     const val COMPOSITION = 9
     const val KEYBOARD = 10
+    const val LINK = 11
 }
 
 // The phase of a continuous event.
@@ -94,13 +104,50 @@ internal object SemanticColor {
     const val ERROR = 8
     const val SUCCESS = 9
     const val WARNING = 10
+    const val FILL = 11
+    const val GROUPED_BACKGROUND = 12
+    const val GROUPED_SURFACE = 13
+    const val ON_ACCENT = 14
+}
+
+// A one-off action of a command record.
+internal object Command {
+    const val OPEN_URL = 1
+}
+
+// The cases of an enum property.
+internal object TextAlignmentCase {
+    const val LEADING = 0
+    const val CENTER = 1
+    const val TRAILING = 2
+}
+
+// The cases of an enum property.
+internal object TruncationCase {
+    const val TAIL = 0
+    const val HEAD = 1
+    const val MIDDLE = 2
+}
+
+// The bit numbers of the attributes of an encoded span.
+internal object SpanBit {
+    const val SIZE = 0
+    const val WEIGHT = 1
+    const val DESIGN = 2
+    const val ITALIC = 3
+    const val FAMILY = 4
+    const val COLOR = 5
+    const val DARK_COLOR = 6
+    const val UNDERLINE = 7
+    const val STRIKETHROUGH = 8
+    const val LINK = 9
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 44, 254, 254, 44, 40, 254, 32, 16, 16, 32, 32, 44, 254, 44, 44)
+internal val propKinds = intArrayOf(0, 44, 254, 254, 44, 40, 254, 32, 16, 16, 32, 32, 44, 254, 44, 44, 44, 44, 4, 4, 4, 4, 4)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
-internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0)
+internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0, 4)

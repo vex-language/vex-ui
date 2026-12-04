@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 // Returns [v] with no decimal point when it is whole, else in the fewest
 // digits that read back as [v].
@@ -24,9 +25,23 @@ static NSString *quoted(NSString *s) {
     return [NSString stringWithFormat:@"\"%@\"", s];
 }
 
+// Returns the patch colour [c] in its printed form.
+static NSString *patch_color(vxui_color c) {
+    if (c.semantic != 0) {
+        NSString *s = [NSString stringWithFormat:@"semantic(%u)", c.semantic];
+        return c.a == 1 ? s : [s stringByAppendingFormat:@"@%@", number(c.a)];
+    }
+    return [NSString stringWithFormat:@"rgba(%@,%@,%@,%@)", number(c.r), number(c.g), number(c.b), number(c.a)];
+}
+
 static NSString *color(UIColor *c) {
-    for (uint32_t semantic = VXUI_COLOR_label; semantic <= VXUI_COLOR_warning; semantic++) {
-        vxui_color probe = {0, 0, 0, 0, semantic};
+    vxui_color light, dark;
+    if (vxui_ios_color_source(c, &light, &dark)) {
+        if (memcmp(&light, &dark, sizeof light) == 0) return patch_color(light);
+        return [NSString stringWithFormat:@"dynamic(%@,%@)", patch_color(light), patch_color(dark)];
+    }
+    for (uint32_t semantic = VXUI_COLOR_label; semantic <= VXUI_COLOR_onAccent; semantic++) {
+        vxui_color probe = {0, 0, 0, 1, semantic};
         if ([c isEqual:vxui_ios_color(probe)]) return [NSString stringWithFormat:@"semantic(%u)", semantic];
     }
     CGFloat r = 0, g = 0, b = 0, a = 0;
@@ -35,8 +50,47 @@ static NSString *color(UIColor *c) {
                                       number((float)a)];
 }
 
+// Returns the encoded spans [d] in their printed form, as the headless
+// backend prints them.
+static NSString *spans(NSData *d) {
+    const uint8_t *p = d.bytes;
+    int64_t len = (int64_t)d.length, count = vxui_spans_count(p, len, -1);
+    if (count < 0) return [NSString stringWithFormat:@"malformed(%lld)", (long long)len];
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (int64_t i = 0; i < count; i++) {
+        vxui_span s = vxui_spans_get(p, len, i);
+        if (s.set == 0) continue;
+        NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"%u..%u", s.start, s.end]];
+        if (s.set & VXUI_SPAN_size) {
+            [parts addObject:[NSString stringWithFormat:@"size=%@", number(s.size)]];
+            if (s.weight != 400) [parts addObject:[NSString stringWithFormat:@"w%u", s.weight]];
+            if (s.design != 0) [parts addObject:[NSString stringWithFormat:@"design=%u", s.design]];
+        }
+        if (s.set & VXUI_SPAN_italic) [parts addObject:@"italic"];
+        const char *family = vxui_spans_family(p, len, i);
+        if (family != NULL) [parts addObject:[NSString stringWithFormat:@"family=%@", quoted(@(family))]];
+        if (s.set & VXUI_SPAN_darkColor) {
+            [parts addObject:[NSString stringWithFormat:@"color=dynamic(%@,%@)", patch_color(s.color),
+                                                        patch_color(s.dark_color)]];
+        } else if (s.set & VXUI_SPAN_color) {
+            [parts addObject:[NSString stringWithFormat:@"color=%@", patch_color(s.color)]];
+        }
+        if (s.set & VXUI_SPAN_underline) [parts addObject:@"underline"];
+        if (s.set & VXUI_SPAN_strikethrough) [parts addObject:@"strikethrough"];
+        if (s.set & VXUI_SPAN_link) [parts addObject:@"link"];
+        [out addObject:[parts componentsJoinedByString:@" "]];
+    }
+    return [NSString stringWithFormat:@"[%@]", [out componentsJoinedByString:@", "]];
+}
+
+// Returns the name of case [c] of the property [prop].
+static NSString *case_name(uint16_t prop, uint32_t c) {
+    const char *name = vxui_case_name(prop, c);
+    return name != NULL ? @(name) : [NSString stringWithFormat:@"%u", c];
+}
+
 static NSString *text_of(UIView *v, uint16_t kind) {
-    if (kind == VXUI_KIND_label) return ((UILabel *)v).text;
+    if (kind == VXUI_KIND_label) return ((VXUILabel *)v).plain;
     if (kind == VXUI_KIND_button) return ((UIButton *)v).configuration.title;
     return ((UITextField *)v).text;
 }
@@ -52,7 +106,7 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_hidden:
         return v.hidden ? @"true" : @"false";
     case VXUI_PROP_color:
-        if (kind == VXUI_KIND_label) return color(((UILabel *)v).textColor);
+        if (kind == VXUI_KIND_label) return color(((VXUILabel *)v).plainColor);
         if (kind == VXUI_KIND_button) return color(((UIButton *)v).configuration.baseForegroundColor);
         return color(((UITextField *)v).textColor);
     case VXUI_PROP_enabled:
@@ -77,7 +131,7 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
                                           (long long)vxui_ios_utf8_offset(t, (NSUInteger)end)];
     }
     case VXUI_PROP_fontSize:
-        if (kind == VXUI_KIND_label) return number(((UILabel *)v).font.pointSize);
+        if (kind == VXUI_KIND_label) return number(((VXUILabel *)v).plainFont.pointSize);
         if (kind == VXUI_KIND_button) return number(((VXUIButton *)v).fontSize);
         return number(((UITextField *)v).font.pointSize);
     case VXUI_PROP_fontWeight:
@@ -89,6 +143,27 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     }
     case VXUI_PROP_cornerRadius:
         return number(vxui_ios_corner_radius(v));
+    case VXUI_PROP_italic:
+    case VXUI_PROP_fontFamily: {
+        NSString *family;
+        bool italic = vxui_ios_text_italic(v, &family);
+        if (prop == VXUI_PROP_fontFamily) return quoted(family);
+        return italic ? @"true" : @"false";
+    }
+    case VXUI_PROP_lineLimit:
+        return [NSString stringWithFormat:@"%lld", (long long)((UILabel *)v).numberOfLines];
+    case VXUI_PROP_textAlignment:
+        return case_name(prop, ((VXUILabel *)v).alignment);
+    case VXUI_PROP_truncation: {
+        NSLineBreakMode m = ((UILabel *)v).lineBreakMode;
+        return case_name(prop, m == NSLineBreakByTruncatingHead     ? VXUI_CASE_truncation_head
+                               : m == NSLineBreakByTruncatingMiddle ? VXUI_CASE_truncation_middle
+                                                                    : VXUI_CASE_truncation_tail);
+    }
+    case VXUI_PROP_selectable:
+        return ((VXUILabel *)v).selectable ? @"true" : @"false";
+    case VXUI_PROP_spans:
+        return spans(((VXUILabel *)v).spans);
     default:
         return @"?";
     }

@@ -17,6 +17,9 @@
 // VXUI_EVENT(name, number, native kinds, since)
 // VXUI_PHASE(name, number, since)
 // VXUI_COLOR(name, number, since)
+// VXUI_COMMAND(name, number, since)
+// VXUI_CASE(property, name, number, since)
+// VXUI_SPAN(name, bit, since)
 
 #ifndef VXUI_VERSION
 #define VXUI_VERSION(major, minor)
@@ -42,8 +45,17 @@
 #ifndef VXUI_COLOR
 #define VXUI_COLOR(name, number, since)
 #endif
+#ifndef VXUI_COMMAND
+#define VXUI_COMMAND(name, number, since)
+#endif
+#ifndef VXUI_CASE
+#define VXUI_CASE(property, name, number, since)
+#endif
+#ifndef VXUI_SPAN
+#define VXUI_SPAN(name, bit, since)
+#endif
 
-VXUI_VERSION(1, 4)
+VXUI_VERSION(2, 0)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -61,6 +73,8 @@ VXUI_OP(frame, 6, RECT, 0x10000)
 VXUI_OP(event, 7, NONE, 0x10000)
 // Interns the string payload as the name numbered [arg], for platform view properties and events.
 VXUI_OP(intern, 8, VALUE, 0x10000)
+// Runs the one-off action in [arg] on the view [id], or on the window for id 0, with the value in the payload.
+VXUI_OP(command, 9, VALUE, 0x20000)
 
 // No payload.
 VXUI_VALUE(none, 0, 0x10000)
@@ -72,7 +86,7 @@ VXUI_VALUE(float, 2, 0x10000)
 VXUI_VALUE(bool, 3, 0x10000)
 // UTF-8 text: a 32-bit byte count, the bytes and a NUL.
 VXUI_VALUE(string, 4, 0x10000)
-// Red, green, blue and alpha as 32-bit floats in extended sRGB, then a 32-bit semantic colour.
+// Red, green, blue and alpha as 32-bit floats in extended sRGB, then a 32-bit semantic colour; a semantic colour's alpha multiplies the alpha it resolves to.
 VXUI_VALUE(color, 5, 0x10000)
 // A 32-bit byte count and the bytes.
 VXUI_VALUE(bytes, 6, 0x10000)
@@ -80,6 +94,8 @@ VXUI_VALUE(bytes, 6, 0x10000)
 VXUI_VALUE(enum, 7, 0x10000)
 // A start and an end as signed 64-bit integers, such as a selection's UTF-8 offsets.
 VXUI_VALUE(range, 8, 0x10001)
+// Two colours, each as a color payload without its padding, shown in light mode and in dark mode; taken wherever a color is.
+VXUI_VALUE(dynamicColor, 9, 0x20000)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
@@ -128,6 +144,20 @@ VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIE
 VXUI_PROP(fontWeight, 14, int, LABEL | BUTTON | TEXT_FIELD, 1, "400", 0x10003)
 // The design of the system font of text: standard 0, serif 1, rounded 2, monospaced 3.
 VXUI_PROP(fontDesign, 15, int, LABEL | BUTTON | TEXT_FIELD, 1, "0", 0x10003)
+// Whether the letters of text slant.
+VXUI_PROP(italic, 16, bool, LABEL | BUTTON | TEXT_FIELD, 1, "false", 0x20000)
+// The family of a font bundled with the app or installed on the system; empty for the system font.
+VXUI_PROP(fontFamily, 17, string, LABEL | BUTTON | TEXT_FIELD, 1, "", 0x20000)
+// The most lines a label shows; 0 for as many as it needs.
+VXUI_PROP(lineLimit, 18, int, LABEL, 1, "0", 0x20000)
+// How the lines of a label line up, flipping in right-to-left layouts.
+VXUI_PROP(textAlignment, 19, enum, LABEL, 0, "leading", 0x20000)
+// Where a label's text that doesn't fit is cut, shown with an ellipsis.
+VXUI_PROP(truncation, 20, enum, LABEL, 0, "tail", 0x20000)
+// Whether the user can select and copy a label's text.
+VXUI_PROP(selectable, 21, bool, LABEL, 0, "false", 0x20000)
+// The runs of a label's text with styles of their own, encoded as the VXUI_SPAN entries describe; empty for one style.
+VXUI_PROP(spans, 22, bytes, LABEL, 1, "", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -149,6 +179,8 @@ VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
 VXUI_EVENT(composition, 9, TEXT_FIELD, 0x10001)
 // The keyboard is about to show (began), move (changed) or hide (ended), sent to id 0 before the environment that holds its overlap: value is the overlap, dx the duration in seconds and flags the platform's animation curve.
 VXUI_EVENT(keyboard, 10, 0, 0x10002)
+// A link span of a label was tapped; serial is the span's index.
+VXUI_EVENT(link, 11, LABEL, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
@@ -179,6 +211,56 @@ VXUI_COLOR(error, 8, 0x10001)
 VXUI_COLOR(success, 9, 0x10001)
 // The colour of states that need attention but aren't errors.
 VXUI_COLOR(warning, 10, 0x10001)
+// The colour of fills behind controls, such as a search field or a track.
+VXUI_COLOR(fill, 11, 0x20000)
+// The colour of the background of grouped lists and forms.
+VXUI_COLOR(groupedBackground, 12, 0x20000)
+// The colour of rows and cards on the grouped background.
+VXUI_COLOR(groupedSurface, 13, 0x20000)
+// The colour of text and icons on the accent colour.
+VXUI_COLOR(onAccent, 14, 0x20000)
+
+// Opens the URL in the string payload with the platform's handler for it; sent to the window.
+VXUI_COMMAND(openUrl, 1, 0x20000)
+
+// The lines line up on the leading edge.
+VXUI_CASE(textAlignment, leading, 0, 0x20000)
+// Each line is centred.
+VXUI_CASE(textAlignment, center, 1, 0x20000)
+// The lines line up on the trailing edge.
+VXUI_CASE(textAlignment, trailing, 2, 0x20000)
+// The end of the text is cut.
+VXUI_CASE(truncation, tail, 0, 0x20000)
+// The start of the text is cut.
+VXUI_CASE(truncation, head, 1, 0x20000)
+// The middle of the text is cut.
+VXUI_CASE(truncation, middle, 2, 0x20000)
+
+// Encoded spans are a 32-bit count, then for each span its start and end as
+// UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed
+// by the values of those attributes in the order of their bits. Every field
+// is little-endian and 4-byte aligned.
+//
+// The font size, a 64-bit float.
+VXUI_SPAN(size, 0, 0x20000)
+// The font weight, 100 to 900, 32-bit.
+VXUI_SPAN(weight, 1, 0x20000)
+// The design of the system font, as fontDesign numbers it, 32-bit.
+VXUI_SPAN(design, 2, 0x20000)
+// The letters slant; no value.
+VXUI_SPAN(italic, 3, 0x20000)
+// The font family: a 32-bit byte count, the UTF-8 bytes and a NUL, padded to 4.
+VXUI_SPAN(family, 4, 0x20000)
+// The colour of the text, as a color payload without its padding.
+VXUI_SPAN(color, 5, 0x20000)
+// The colour of the text in dark mode, as a color payload without its padding, after color.
+VXUI_SPAN(darkColor, 6, 0x20000)
+// The text is underlined; no value.
+VXUI_SPAN(underline, 7, 0x20000)
+// The text is struck through; no value.
+VXUI_SPAN(strikethrough, 8, 0x20000)
+// The span is a link, drawn in the tint colour unless it sets one; no value.
+VXUI_SPAN(link, 9, 0x20000)
 
 #undef VXUI_VERSION
 #undef VXUI_OP
@@ -188,3 +270,6 @@ VXUI_COLOR(warning, 10, 0x10001)
 #undef VXUI_EVENT
 #undef VXUI_PHASE
 #undef VXUI_COLOR
+#undef VXUI_COMMAND
+#undef VXUI_CASE
+#undef VXUI_SPAN

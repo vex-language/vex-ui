@@ -25,10 +25,9 @@ static UIFontDescriptorSystemDesign design_of(uint8_t d) {
     }
 }
 
-UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic, uint8_t design) {
+UIFont *vxui_ios_font(double size, NSString *family, uint16_t weight, bool italic, uint8_t design) {
     UIFont *font = nil;
-    NSString *name = family != 0 ? vxui_ios_interned(family) : nil;
-    if (name != nil) font = [UIFont fontWithName:name size:size];
+    if (family.length > 0) font = [UIFont fontWithName:family size:size];
     if (font == nil) {
         UIFontWeight w = weight_of(weight);
         font = w == UIFontWeightRegular ? [UIFont systemFontOfSize:size] : [UIFont systemFontOfSize:size weight:w];
@@ -52,23 +51,41 @@ static double length_of(double v) {
 
 vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
     (void)ctx;
-    static UILabel *label;
-    if (label == nil) label = (UILabel *)vxui_ios_make(VXUI_KIND_label);
-    UIFont *font = vxui_ios_font(r->size, r->family, r->weight, r->italic != 0, r->design);
-    label.font = font;
+    static VXUILabel *label;
+    if (label == nil) label = (VXUILabel *)vxui_ios_make(VXUI_KIND_label);
+    NSString *family = r->family != 0 ? vxui_ios_interned(r->family) : nil;
+    UIFont *font = vxui_ios_font(r->size, family, r->weight, r->italic != 0, r->design);
+    label.plainFont = font;
     label.numberOfLines = r->line_limit > 0 ? r->line_limit : 0;
-    label.text = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";
+    label.plain = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";
+    label.spans = r->spans_len > 0 ? [NSData dataWithBytes:r->spans length:r->spans_len] : nil;
+    [label refresh];
+    // A line is as tall as the tallest font in it.
+    __block CGFloat lineHeight = font.lineHeight, ascender = font.ascender;
+    if (label.spans != nil) {
+        [label.attributedText enumerateAttribute:NSFontAttributeName
+                                         inRange:NSMakeRange(0, label.attributedText.length)
+                                         options:0
+                                      usingBlock:^(UIFont *f, NSRange range, BOOL *stop) {
+                                          (void)range;
+                                          (void)stop;
+                                          if (f.lineHeight > lineHeight) lineHeight = f.lineHeight;
+                                          if (f.ascender > ascender) ascender = f.ascender;
+                                      }];
+    }
     CGFloat width = r->wraps ? (CGFloat)r->width : CGFLOAT_MAX;
     CGSize s = [label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
     if (r->wraps && s.width > r->width) s.width = r->width;
     // An empty text keeps the height of one line, as a text of one space does.
     if (len == 0) {
-        label.text = @" ";
+        label.spans = nil;
+        label.plain = @" ";
+        [label refresh];
         s = CGSizeMake(0, [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].height);
     }
-    int32_t lines = (int32_t)lround(s.height / font.lineHeight);
+    int32_t lines = (int32_t)lround(s.height / lineHeight);
     if (lines < 1) lines = 1;
-    double first = font.ascender, last = first + (lines - 1) * font.lineHeight;
+    double first = ascender, last = first + (lines - 1) * lineHeight;
     vxui_text_metrics m = {length_of(s.width), length_of(s.height), first, last, lines};
     return m;
 }
@@ -83,7 +100,8 @@ vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *prop
         vxui_decoded r;
         while (vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD) {
             const vxui_prop_info *info = vxui_prop_lookup((uint16_t)r.arg);
-            if (r.op == VXUI_OP_set && info != NULL && (info->kinds & (1u << kind)) && info->value == r.value) {
+            if (r.op == VXUI_OP_set && info != NULL && (info->kinds & (1u << kind)) &&
+                vxui_value_fits(info->value, r.value)) {
                 vxui_ios_set(v, kind, &r);
             }
         }

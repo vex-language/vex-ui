@@ -1,5 +1,7 @@
 import ".." as ui
 import "../src/core"
+import "../src/render"
+import "vex:math"
 import "vex:time"
 
 /// Drives a view on a test backend as a user would, for tests: finds views,
@@ -93,6 +95,30 @@ pub struct ViewTester {
         backend.pump()
     }
 
+    /// Taps the link span showing [link] in the text [within] finds.
+    ///
+    /// Stops the program, printing the tree, unless [within] finds one view
+    /// with a link span showing exactly [link].
+    pub fn tapLink(link: string, within: Finder) {
+        let n = only(within, op: "tap", event: "link")
+        let bytes = n.plainText.toBytes()
+        let count = vxui_spans_count(n.spanBytes, bytes.len)
+        for i in 0..math.max(count, 0) {
+            let s = vxui_spans_get(n.spanBytes, i)
+            let shown = bytes[s.start..s.end].decodeUtf8() ?? ""
+            if (s.set & (1 << render.SpanBit.link.rawValue)) != 0 && shown == link {
+                backend.tapLink(i, id: n.id)
+                backend.pump()
+                return
+            }
+        }
+        panic("tap: {title(n)} has no link \"{link}\"\n{printout()}")
+    }
+
+    /// The URLs the views asked the platform to open, oldest first, through
+    /// the opener used when no view sets one.
+    pub get openedUrls -> [string] => backend.openedUrls
+
     /// Replaces the text of the text field [into] finds with [text], with the
     /// cursor at its end, as one edit by the user.
     ///
@@ -166,7 +192,11 @@ pub struct ViewTester {
             return "{op}: the native view of {nameOf(e)} isn't live\n{printout()}"
         }
         if let event, !n.events.contains(event) {
-            let lack = if event == "tap" { "has no tap handler" } else { "takes no text" }
+            let lack = match event {
+                "tap" => "has no tap handler"
+                "link" => "has no links"
+                _ => "takes no text"
+            }
             return "{op}: {title(n)} {lack}\n{printout()}"
         }
         return nil
