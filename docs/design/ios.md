@@ -120,6 +120,7 @@ The id table is an `NSMutableArray` of views indexed by the id's index, holding 
 | `textField` | `UITextField` | rounded border style, 16-point system font, `labelColor`, the shared delegate |
 | `scroll` | `UIScrollView` | `contentInsetAdjustmentBehavior` never; children placed relative to its content |
 | `platform` | the registered factory's view (U-1102) | until factories exist, a `create` of it stops the program |
+| `shape` | `VXUIShapeView`, a `UIView` whose layer is a `CAShapeLayer` | rectangle outline filled with `labelColor`, user interaction off |
 | `debugBadge` | `VXUIDebugBadge`, a `UIView` holding a label rotated 45° as the band ([debug badge](debug-banner.md)) | `clipsToBounds` on, user interaction off, so touches reach the views below |
 
 Every view gets the defaults `ops.def` lists in `create`, and `translatesAutoresizingMaskIntoConstraints` stays on with no constraints, so nothing but `frame` records moves a view. The fixed 16-point default is `ops.def`'s `fontSize`, applied without Dynamic Type scaling, since the core applies the text scale (U-501).
@@ -140,7 +141,12 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 | `textSerial` | stored on the field, for the `text` check |
 | `selection` | `selectedTextRange`, UTF-8 offsets turned into UTF-16 ones and moved back to a grapheme boundary |
 | `fontSize`, `fontWeight`, `fontDesign` | One font from the three, kept on the view: `systemFontOfSize:weight:`, its descriptor changed to the serif, rounded or monospaced system design; for a button through the configuration's title attributes |
-| `cornerRadius` | `layer.cornerRadius`, at most half the shorter side and applied again with each frame, continuous corners, `clipsToBounds` while above 0 |
+| `clipOutline`, `cornerRadius` | `clipsToBounds` for any outline; `layer.cornerRadius` at most half the shorter side with continuous corners for a rounded rectangle, half the shorter side with circular corners for a capsule and a circle in a square frame, and a `CAShapeLayer` mask for a circle in any other frame; applied again with each frame. `cornerRadius` alone clips nothing |
+| `borderColor`, `borderWidth` | `layer.borderColor`, resolved again on each change of appearance, and `layer.borderWidth` |
+| `shadowColor`, `shadowRadius`, `shadowOffset` | `layer.shadowColor`, resolved again on each change of appearance, with `shadowOpacity` 1, so the colour's alpha is the shadow's; `layer.shadowRadius` at half the radius, which UIKit takes as the blur's half; `layer.shadowOffset`. No `shadowPath`, so the shadow follows the content |
+| `alpha` | `alpha` |
+| `tint` | `tintColor` on the view itself, never inherited; a label draws its links in it |
+| `outline`, `outlineRadius`, `fill`, `strokeColor`, `strokeWidth` | a `VXUIShapeView`, whose `CAShapeLayer` path is built for the bounds inset by half the stroke on each frame, with its colours resolved again on each change of appearance; it takes no touches |
 
 Colours: a semantic colour maps to the dynamic system colour (`label` to `labelColor`, `secondaryLabel`, `tertiaryLabel`, `background` to `systemBackgroundColor`, `surface` to `secondarySystemBackgroundColor`, `separator`, `accent` to `tintColor`, `error` to `systemRedColor`, `success` to `systemGreenColor`, `warning` to `systemOrangeColor`), so light and dark switch with no frame; a fixed one is `colorWithRed:green:blue:alpha:`, which takes extended sRGB.
 

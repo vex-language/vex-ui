@@ -160,6 +160,7 @@ static void test_font_and_corners(void) {
     vxui_set_string(buf, 2, VXUI_PROP_text, "+");
     vxui_set_float(buf, 2, VXUI_PROP_fontSize, 28);
     vxui_set_int(buf, 2, VXUI_PROP_fontWeight, 500);
+    vxui_set_enum(buf, 2, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_roundedRectangle);
     vxui_set_float(buf, 2, VXUI_PROP_cornerRadius, 40);
     vxui_insert(buf, 1, 0, 0);
     vxui_insert(buf, 2, 0, 0);
@@ -174,7 +175,7 @@ static void test_font_and_corners(void) {
     // The radius is limited to half the shorter side, a circle here.
     CHECK(b.layer.cornerRadius == 28 && b.clipsToBounds);
     CHECK([tree() isEqualToString:@"  label \"0.8ms\" fontDesign=3 fontWeight=600 0,0 0x0\n"
-                                  @"  button \"+\" cornerRadius=40 fontSize=28 fontWeight=500 0,0 56x56"]);
+                                  @"  button \"+\" clipOutline=roundedRectangle cornerRadius=40 fontSize=28 fontWeight=500 0,0 56x56"]);
 
     // Text measured in a weight and design matches the label drawing it.
     vxui_text_request req = {16, 0, 600, 0, 0, 0, 3, 0, NULL, 0};
@@ -679,6 +680,85 @@ static void test_colors(void) {
     detach();
 }
 
+static void test_paint(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_container);
+    vxui_set_color(buf, 1, VXUI_PROP_borderColor, (vxui_color){0, 0, 0, 1, VXUI_COLOR_separator});
+    vxui_set_float(buf, 1, VXUI_PROP_borderWidth, 2);
+    vxui_set_dynamic_color(buf, 1, VXUI_PROP_shadowColor, (vxui_color){0, 0, 0, 0.25f, 0}, (vxui_color){1, 1, 1, 0.5f, 0});
+    vxui_set_float(buf, 1, VXUI_PROP_shadowRadius, 12);
+    vxui_set_vector(buf, 1, VXUI_PROP_shadowOffset, 0, 4);
+    vxui_set_float(buf, 1, VXUI_PROP_alpha, 0.5);
+    vxui_create(buf, 2, VXUI_KIND_label);
+    vxui_set_enum(buf, 2, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_capsule);
+    vxui_set_color(buf, 2, VXUI_PROP_tint, (vxui_color){0, 0, 0, 1, VXUI_COLOR_error});
+    vxui_create(buf, 3, VXUI_KIND_image);
+    vxui_set_enum(buf, 3, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_circle);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_insert(buf, 3, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 100, 50);
+    vxui_set_frame(buf, 2, 0, 0, 60, 20);
+    vxui_set_frame(buf, 3, 0, 0, 40, 20);
+    vxui_commit(buf);
+
+    UIView *c = vxui_ios_view(1);
+    CHECK(c.layer.borderWidth == 2 && c.layer.shadowRadius == 6 && c.layer.shadowOpacity == 1);
+    CHECK(CGSizeEqualToSize(c.layer.shadowOffset, CGSizeMake(0, 4)) && c.alpha == 0.5 && !c.clipsToBounds);
+    CHECK(same(CGColorGetAlpha(c.layer.shadowColor), 0.25));
+    UIView *l = vxui_ios_view(2);
+    // A capsule takes half the shorter side; a circle in a frame that isn't
+    // square takes a mask.
+    CHECK(l.clipsToBounds && l.layer.cornerRadius == 10 && l.layer.mask == nil);
+    UIView *i = vxui_ios_view(3);
+    CHECK(i.clipsToBounds && i.layer.mask != nil);
+    CHECK([tree() isEqualToString:@"  container alpha=0.5 borderColor=semantic(7) borderWidth=2 "
+                                  @"shadowColor=dynamic(rgba(0,0,0,0.25),rgba(1,1,1,0.5)) shadowOffset=0x4 shadowRadius=12 0,0 100x50\n"
+                                  @"  label clipOutline=capsule tint=semantic(8) 0,0 60x20\n"
+                                  @"  image clipOutline=circle 0,0 40x20"]);
+
+    // A square frame clips the circle with corners, and no clip undoes it.
+    vxui_set_frame(buf, 3, 0, 0, 20, 20);
+    vxui_set_enum(buf, 2, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_none);
+    vxui_commit(buf);
+    CHECK(i.layer.mask == nil && i.layer.cornerRadius == 10);
+    CHECK(!l.clipsToBounds && l.layer.cornerRadius == 0);
+    detach();
+}
+
+static void test_shape(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_shape);
+    vxui_set_enum(buf, 1, VXUI_PROP_outline, VXUI_CASE_outline_roundedRectangle);
+    vxui_set_float(buf, 1, VXUI_PROP_outlineRadius, 12);
+    vxui_set_color(buf, 1, VXUI_PROP_fill, (vxui_color){0, 0, 0, 0, 0});
+    vxui_set_color(buf, 1, VXUI_PROP_strokeColor, (vxui_color){0, 0, 0, 1, VXUI_COLOR_separator});
+    vxui_set_float(buf, 1, VXUI_PROP_strokeWidth, 2);
+    vxui_create(buf, 2, VXUI_KIND_shape);
+    vxui_set_enum(buf, 2, VXUI_PROP_outline, VXUI_CASE_outline_circle);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 100, 50);
+    vxui_set_frame(buf, 2, 0, 0, 40, 20);
+    vxui_commit(buf);
+
+    VXUIShapeView *a = (VXUIShapeView *)vxui_ios_view(1);
+    CAShapeLayer *layer = (CAShapeLayer *)a.layer;
+    CHECK([a isKindOfClass:[VXUIShapeView class]] && !a.userInteractionEnabled);
+    CHECK(layer.lineWidth == 2 && CGColorGetAlpha(layer.fillColor) == 0);
+    // The stroke is drawn inside the frame.
+    CHECK(same_rect(CGPathGetBoundingBox(layer.path), CGRectMake(1, 1, 98, 48)));
+    VXUIShapeView *b = (VXUIShapeView *)vxui_ios_view(2);
+    // The circle is the largest centred in the frame, filled with the
+    // primary colour by default.
+    CHECK(same_rect(CGPathGetBoundingBox(((CAShapeLayer *)b.layer).path), CGRectMake(10, 0, 20, 20)));
+    CHECK([b.fill isEqual:[UIColor labelColor]]);
+    CHECK([tree() isEqualToString:@"  shape fill=rgba(0,0,0,0) outline=roundedRectangle outlineRadius=12 strokeColor=semantic(7) "
+                                  @"strokeWidth=2 0,0 100x50\n"
+                                  @"  shape outline=circle 0,0 40x20"]);
+    detach();
+}
+
 // Returns spans with a bold run over [0, 4) and a link over [link, end).
 static NSData *encoded_spans(uint32_t link, uint32_t end) {
     vxui_spans *w = vxui_spans_new();
@@ -785,6 +865,8 @@ static void run(void) {
     RUN(test_text_options);
     RUN(test_colors);
     RUN(test_spans_and_links);
+    RUN(test_paint);
+    RUN(test_shape);
     exit(finish());
 }
 

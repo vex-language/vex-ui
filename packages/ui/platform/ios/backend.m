@@ -63,15 +63,74 @@
 }
 @end
 
-static void round_corners(UIView *v);
-double vxui_ios_corner_radius(UIView *v);
+static void clip(UIView *v);
 
 @implementation VXUIButton
 // The button's configuration sets the layer's corners when it lays out, so
-// the radius set on it is applied again after.
+// the clip set on it is applied again after.
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (vxui_ios_corner_radius(self) > 0) round_corners(self);
+    if (vxui_ios_paint(self).clipOutline != VXUI_CASE_clipOutline_none) clip(self);
+}
+@end
+
+@implementation VXUIPaint
+@end
+
+@implementation VXUIShapeView
++ (Class)layerClass {
+    return [CAShapeLayer class];
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        _fill = [UIColor labelColor];
+        [self registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class ]
+                           withAction:@selector(redraw)];
+        [self redraw];
+    }
+    return self;
+}
+
+- (void)setBounds:(CGRect)bounds {
+    [super setBounds:bounds];
+    [self redraw];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self redraw];
+}
+
+- (void)redraw {
+    CAShapeLayer *layer = (CAShapeLayer *)self.layer;
+    CGFloat w = self.strokeWidth;
+    CGRect r = CGRectInset(self.bounds, w / 2, w / 2);
+    if (r.size.width < 0 || r.size.height < 0) r = CGRectZero;
+    CGFloat half = MIN(r.size.width, r.size.height) / 2;
+    UIBezierPath *path;
+    switch (self.outline) {
+    case VXUI_CASE_outline_roundedRectangle:
+        path = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:MIN(self.outlineRadius, half)];
+        break;
+    case VXUI_CASE_outline_circle:
+        path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(CGRectGetMidX(r) - half, CGRectGetMidY(r) - half,
+                                                                  2 * half, 2 * half)];
+        break;
+    case VXUI_CASE_outline_capsule:
+        path = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:half];
+        break;
+    default:
+        path = [UIBezierPath bezierPathWithRect:r];
+        break;
+    }
+    UITraitCollection *t = self.traitCollection;
+    layer.path = path.CGPath;
+    layer.fillColor = [self.fill resolvedColorWithTraitCollection:t].CGColor;
+    layer.strokeColor = [self.strokeColor resolvedColorWithTraitCollection:t].CGColor;
+    layer.lineWidth = w;
 }
 @end
 
@@ -181,7 +240,7 @@ static bool takes_children(uint32_t id) {
 @implementation VXUITextStyle
 @end
 
-static char textStyleKey, cornerRadiusKey;
+static char textStyleKey, cornerRadiusKey, paintKey;
 
 // Returns the text style kept on [v], made at the defaults on first use.
 static VXUITextStyle *text_style(UIView *v) {
@@ -212,14 +271,56 @@ double vxui_ios_corner_radius(UIView *v) {
     return [objc_getAssociatedObject(v, &cornerRadiusKey) doubleValue];
 }
 
-// Rounds the corners of [v] to its radius, at most half its shorter side.
-static void round_corners(UIView *v) {
-    double r = vxui_ios_corner_radius(v);
+VXUIPaint *vxui_ios_paint(UIView *v) {
+    return objc_getAssociatedObject(v, &paintKey);
+}
+
+// Resolves the border and shadow colours of [v] for its appearance; a
+// layer's colours don't follow it.
+static void resolve_layer_colors(UIView *v) {
+    VXUIPaint *p = vxui_ios_paint(v);
+    UITraitCollection *t = v.traitCollection;
+    v.layer.borderColor = [p.borderColor resolvedColorWithTraitCollection:t].CGColor;
+    v.layer.shadowColor = [p.shadowColor resolvedColorWithTraitCollection:t].CGColor;
+}
+
+// Returns the paint state of [v], made on first use, which also resolves
+// the layer's colours again on each change of appearance.
+static VXUIPaint *paint_of(UIView *v) {
+    VXUIPaint *p = vxui_ios_paint(v);
+    if (p == nil) {
+        p = [VXUIPaint new];
+        objc_setAssociatedObject(v, &paintKey, p, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [v registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class ]
+                       withHandler:^(UIView *view, UITraitCollection *previous) {
+                           (void)previous;
+                           resolve_layer_colors(view);
+                       }];
+    }
+    return p;
+}
+
+// Clips [v] to its outline for its bounds: radii are limited to half the
+// shorter side, and a circle in a frame that isn't square takes a mask.
+static void clip(UIView *v) {
+    uint32_t outline = vxui_ios_paint(v).clipOutline;
     CGSize s = v.bounds.size;
-    double most = MIN(s.width, s.height) / 2;
-    v.layer.cornerRadius = r < most ? r : most;
-    v.layer.cornerCurve = kCACornerCurveContinuous;
-    v.clipsToBounds = r > 0;
+    double half = MIN(s.width, s.height) / 2;
+    double r = 0;
+    bool circle = outline == VXUI_CASE_clipOutline_circle;
+    if (outline == VXUI_CASE_clipOutline_roundedRectangle) r = MIN(vxui_ios_corner_radius(v), half);
+    if (outline == VXUI_CASE_clipOutline_capsule || (circle && s.width == s.height)) r = half;
+    v.layer.cornerRadius = r;
+    v.layer.cornerCurve = outline == VXUI_CASE_clipOutline_roundedRectangle ? kCACornerCurveContinuous : kCACornerCurveCircular;
+    v.clipsToBounds = outline != VXUI_CASE_clipOutline_none;
+    if (circle && s.width != s.height) {
+        CAShapeLayer *mask = [CAShapeLayer layer];
+        mask.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(s.width / 2 - half, s.height / 2 - half,
+                                                                       2 * half, 2 * half)].CGPath;
+        v.layer.mask = mask;
+    } else {
+        v.layer.mask = nil;
+    }
 }
 
 // Returns [c] with its title in [font].
@@ -275,6 +376,8 @@ UIView *vxui_ios_make(uint16_t kind) {
     }
     case VXUI_KIND_debugBadge:
         return [VXUIDebugBadge new];
+    case VXUI_KIND_shape:
+        return [VXUIShapeView new];
     default:
         return nil;
     }
@@ -489,8 +592,52 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     }
     case VXUI_PROP_cornerRadius:
         objc_setAssociatedObject(v, &cornerRadiusKey, @(r->as.f), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        round_corners(v);
+        if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) clip(v);
         break;
+    case VXUI_PROP_clipOutline:
+        paint_of(v).clipOutline = r->as.e;
+        clip(v);
+        break;
+    case VXUI_PROP_borderColor:
+        paint_of(v).borderColor = color_of(r);
+        resolve_layer_colors(v);
+        break;
+    case VXUI_PROP_borderWidth:
+        v.layer.borderWidth = r->as.f;
+        break;
+    case VXUI_PROP_shadowColor:
+        paint_of(v).shadowColor = color_of(r);
+        v.layer.shadowOpacity = 1;
+        resolve_layer_colors(v);
+        break;
+    case VXUI_PROP_shadowRadius:
+        paint_of(v).shadowRadius = r->as.f;
+        v.layer.shadowRadius = r->as.f / 2;
+        break;
+    case VXUI_PROP_shadowOffset:
+        paint_of(v).shadowOffset = CGSizeMake(r->as.vector.x, r->as.vector.y);
+        v.layer.shadowOffset = CGSizeMake(r->as.vector.x, r->as.vector.y);
+        break;
+    case VXUI_PROP_alpha:
+        v.alpha = r->as.f;
+        break;
+    case VXUI_PROP_tint:
+        v.tintColor = color_of(r);
+        break;
+    case VXUI_PROP_outline:
+    case VXUI_PROP_outlineRadius:
+    case VXUI_PROP_fill:
+    case VXUI_PROP_strokeColor:
+    case VXUI_PROP_strokeWidth: {
+        VXUIShapeView *shape = (VXUIShapeView *)v;
+        if (r->arg == VXUI_PROP_outline) shape.outline = r->as.e;
+        else if (r->arg == VXUI_PROP_outlineRadius) shape.outlineRadius = r->as.f;
+        else if (r->arg == VXUI_PROP_fill) shape.fill = color_of(r);
+        else if (r->arg == VXUI_PROP_strokeColor) shape.strokeColor = color_of(r);
+        else shape.strokeWidth = r->as.f;
+        [shape redraw];
+        break;
+    }
     case VXUI_PROP_lineLimit:
         ((UILabel *)v).numberOfLines = r->as.i > 0 ? (NSInteger)r->as.i : 0;
         break;
@@ -586,7 +733,7 @@ static void frame(UIView *v, vxui_rect f) {
     v.bounds = b;
     CGPoint a = v.layer.anchorPoint;
     v.center = CGPointMake(f.x + f.width * a.x, f.y + f.height * a.y);
-    if (vxui_ios_corner_radius(v) > 0) round_corners(v);
+    if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) clip(v);
 }
 
 static void event(const vxui_decoded *r) {
