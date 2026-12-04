@@ -29,7 +29,7 @@ fn attached(root: View, direction: LayoutDirection = .leftToRight) -> HeadlessBa
 }
 
 /// Returns the text of each label under [n], in tree order.
-fn shown(n: HeadlessNode) -> [string] {
+fn shown(n: NativeNode) -> [string] {
     var out: [string] = []
     for c in n.children {
         if let t = c.props["text"] {
@@ -41,7 +41,7 @@ fn shown(n: HeadlessNode) -> [string] {
 }
 
 /// Returns the id of the label showing [text] under [n], or 0.
-fn idOf(text: string, n: HeadlessNode) -> int {
+fn idOf(text: string, n: NativeNode) -> int {
     for c in n.children {
         if c.props["text"] == "\"{text}\"" {
             return c.id

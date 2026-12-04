@@ -48,22 +48,25 @@ pub async fn run(out: protocol.Output, opts: Options) -> bool {
     return true
 }
 
+/// Returns the device whose id, or else whose name alone, is [id].
+async fn findDevice(id: string) throws -> devices.Device {
+    let listing = await devices.list()
+    if let d = listing.find(id) {
+        return d
+    }
+    let named = listing.devices.filter(fn(d) => d.name == id)
+    guard named.len == 1 else {
+        throw Error("no device {id}; vex-ui devices lists them")
+    }
+    return named[0]
+}
+
 /// Finds the device and runs the app on it.
 async fn start(s: Session, opts: Options) throws {
     if opts.mode != "debug" && opts.mode != "profile" && opts.mode != "release" {
         throw Error("unknown mode {opts.mode}: use debug, profile or release")
     }
-    let listing = await devices.list()
-    var device = listing.find(opts.device)
-    if device == nil {
-        let named = listing.devices.filter(fn(d) => d.name == opts.device)
-        if named.len == 1 {
-            device = named[0]
-        }
-    }
-    guard let d = device else {
-        throw Error("no device {opts.device}; vex-ui devices lists them")
-    }
+    let d = try await findDevice(opts.device)
     let path = absolute(opts.program)
     let project = projectOf(path)
     let program = if d.platform == "headless" && project == nil && path.endsWith(".vx") { path } else { project ?? path }

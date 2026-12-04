@@ -94,7 +94,7 @@ fn attachedTo(root: View, setUp: fn(HeadlessBackend) = fn(h) {}) -> HeadlessBack
 
 /// Returns the text of the first label under [n], in tree order, without its
 /// quotes.
-fn label(n: HeadlessNode) -> string {
+fn label(n: NativeNode) -> string {
     for c in n.children {
         if let t = c.props["text"] {
             return t[1..t.len - 1]
@@ -108,7 +108,7 @@ fn label(n: HeadlessNode) -> string {
 }
 
 /// Returns the texts of the labels under [n], in tree order, without quotes.
-fn labels(n: HeadlessNode) -> [string] {
+fn labels(n: NativeNode) -> [string] {
     var out: [string] = []
     for c in n.children {
         if let t = c.props["text"] {

@@ -3,6 +3,7 @@
 #ifndef VXUI_ENTRY_H
 #define VXUI_ENTRY_H
 
+#include "../lib/testing/platform.h"
 #include "../runtime/vxui.h"
 
 #ifdef __cplusplus
@@ -12,7 +13,9 @@ extern "C" {
 // The version of [vxui_entry], raised whenever its fields change.
 #define VXUI_ENTRY_VERSION 3u
 
-// The runtime and core calls of one build of the program.
+// The runtime and core calls of one build of the program. A test library
+// has no [start]: its host registers a test host with [test_host] and runs
+// [test_main] in place of the app, which a program's build never calls.
 typedef struct {
     uint32_t version;  // VXUI_ENTRY_VERSION
     uint32_t abi;      // VXUI_ABI
@@ -35,6 +38,10 @@ typedef struct {
     int (*devtools_fd)(void);
     void (*devtools_poll)(void);
     void (*devtools_stop)(void);
+    // A test library's vex_test_main, and the call that registers the
+    // host's test calls before it runs.
+    int (*test_main)(int argc, char **argv);
+    void (*test_host)(const vxui_test_host *host);
 } vxui_entry;
 
 // Returns the table of the build this function is linked into.

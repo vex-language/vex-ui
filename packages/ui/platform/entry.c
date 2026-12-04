@@ -3,10 +3,20 @@
 #include "entry.h"
 #include "../runtime/devtools.h"
 
-void vex_start(void);
+// A test library has no vex_start; its host links it with -U _vex_start, so
+// the table's start is then NULL.
+void vex_start(void) __attribute__((weak));
 int64_t vex_poll(void);
 int vex_wake_fd(void);
 void vex_stop(void);
+
+// Defined by a test library. A program's build has only this one, which the
+// host never calls, since that build has vex_start.
+__attribute__((weak)) int vex_test_main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    return 2;
+}
 
 static const vxui_entry entry = {
     VXUI_ENTRY_VERSION, VXUI_ABI,           vex_start,  vex_poll,   vex_wake_fd,           vex_stop, vxui_attach,
@@ -17,6 +27,7 @@ static const vxui_entry entry = {
 #else
     NULL, NULL, NULL,
 #endif
+    vex_test_main, vxui_test_host_register,
 };
 
 const vxui_entry *vxui_entry_get(void) {

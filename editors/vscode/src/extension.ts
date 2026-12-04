@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { CliCommand } from "./cli";
 import { DEBUG_TYPE, RunAdapterFactory, RunConfigurationProvider } from "./debug";
 import { Devices } from "./devices";
+import { DevTools } from "./devtools";
 import { newApp } from "./newApp";
 import { Reloads } from "./reload";
 import { expandHome, isAppProject, resolveCli } from "./project";
@@ -59,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.DebugConfigurationProviderTriggerKind.Dynamic,
     ),
     reloads,
+    new DevTools(context, log),
     vscode.debug.registerDebugAdapterDescriptorFactory(
       DEBUG_TYPE,
       new RunAdapterFactory(getDevices, cliFor, () => root, problems, log, (status) => reloads.show(status)),

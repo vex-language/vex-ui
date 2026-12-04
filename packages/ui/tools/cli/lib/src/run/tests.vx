@@ -1,0 +1,471 @@
+import "../devices"
+import "../protocol"
+import "vex:fs"
+import "vex:json"
+import "vex:os"
+import "vex:process"
+import "vex:time"
+
+/// How a test run was asked to go.
+pub struct TestOptions {
+    /// The id or name of the device to run on.
+    pub let device: string
+    /// The project folder, or a module folder in it.
+    pub let program = "."
+    /// Runs only the tests whose names contain it.
+    pub let filter: string? = nil
+    /// The seconds a test may run before it fails.
+    pub let timeout: int? = nil
+}
+
+/// A test library `vex test --archive` built: one module's tests.
+pub struct TestArchive {
+    /// The module, as `vex test` names it, or nil when the build had one.
+    pub let module: string?
+    /// The library's path.
+    pub let library: string
+    /// The flags the library links with.
+    pub let flags: [string]
+}
+
+/// Returns the libraries in the output of `vex test --archive`: each
+/// `Built <library> and its header <header>` line, under the `=== <module>`
+/// line before it, followed by its `Link it with:` line.
+pub fn parseArchives(output: string) -> [TestArchive] {
+    var out: [TestArchive] = []
+    var module: string? = nil
+    var library: string? = nil
+    let built = "Built "
+    let link = "Link it with:"
+    for raw in output.lines() {
+        let line = raw.trim()
+        if line.startsWith("=== ") {
+            module = line.substring(4, line.len)
+        } else if line.startsWith(built), let end = line.indexOf(" and its header ") {
+            library = line.substring(built.len, end)
+        } else if line.startsWith(link), let lib = library {
+            let flags = line.substring(link.len, line.len).split(" ").filter(fn(w) => w != "")
+            out.push(TestArchive(module: module, library: lib, flags: flags))
+            library = nil
+        }
+    }
+    return out
+}
+
+/// Returns the exit status in the host's note [line], `{"testExit":1}` after
+/// the note's mark, or nil when it holds none.
+pub fn testExit(line: string) -> int? {
+    if !line.startsWith(hostNote) {
+        return nil
+    }
+    guard let note = try? json.parse(line.substring(hostNote.len, line.len)) else {
+        return nil
+    }
+    return note.get("testExit")?.asInt
+}
+
+/// Returns the arguments the host hands to the tests for [opts], as
+/// `vex test` gives them to its test program.
+pub fn testArguments(opts: TestOptions) -> [string] {
+    var args: [string] = []
+    if let f = opts.filter {
+        args.push("-filter")
+        args.push(f)
+    }
+    if let t = opts.timeout {
+        args.push("-timeout")
+        args.push("{t}")
+    }
+    return args
+}
+
+/// Returns the Info.plist of a plain test host whose executable is [exe],
+/// with the bundle id [id], for iOS [minOs] and later.
+pub fn hostInfoPlist(exe: string, id: string, minOs: string) -> string => """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+    	<key>CFBundleIdentifier</key>
+    	<string>{id}</string>
+    	<key>CFBundleExecutable</key>
+    	<string>{exe}</string>
+    	<key>CFBundleName</key>
+    	<string>{exe}</string>
+    	<key>CFBundlePackageType</key>
+    	<string>APPL</string>
+    	<key>CFBundleVersion</key>
+    	<string>1</string>
+    	<key>CFBundleShortVersionString</key>
+    	<string>1.0</string>
+    	<key>MinimumOSVersion</key>
+    	<string>{minOs}</string>
+    	<key>UIDeviceFamily</key>
+    	<array>
+    		<integer>1</integer>
+    		<integer>2</integer>
+    	</array>
+    	<key>UILaunchScreen</key>
+    	<dict/>
+    	<key>UIApplicationSceneManifest</key>
+    	<dict>
+    		<key>UIApplicationSupportsMultipleScenes</key>
+    		<false/>
+    	</dict>
+    </dict>
+    </plist>
+
+    """
+
+/// The one-line main of a plain test host.
+const hostMain = """
+    int vxui_ios_main(int argc, char *argv[]);
+
+    int main(int argc, char *argv[]) \{
+        return vxui_ios_main(argc, argv);
+    \}
+
+    """
+
+/// The seconds a test may run when the run sets no timeout, as in
+/// `vex test`.
+const defaultTimeout = 30
+
+/// Runs the tests of [opts.program] on a device and reports them to [out]
+/// as `vex test ./...` does. Returns the exit status: 0 when every test
+/// passed and 1 otherwise, an error having been reported when the tests
+/// couldn't run.
+pub async fn test(out: protocol.Output, opts: TestOptions) -> int {
+    let s = Session(out: out)
+    out.emit(protocol.header("test"))
+    let code = try await testOn(s, opts) catch e {
+        let details = s.tail.join("\n")
+        out.emit(protocol.event("error").text("message", e.message).text("details", if details == "" { nil } else { details }))
+        if !out.isJson {
+            os.stderr.writeln("error: {e.message}")
+            if details != "" {
+                os.stderr.writeln(details)
+            }
+        }
+        out.emit(protocol.event("exited").number("code", 1).flag("stopped", false))
+        return 1
+    }
+    out.emit(protocol.event("exited").number("code", code).flag("stopped", s.stopSignal() != nil))
+    return code
+}
+
+/// Finds the device and runs the tests there.
+async fn testOn(s: Session, opts: TestOptions) throws -> int {
+    let d = try await findDevice(opts.device)
+    if d.platform == "headless" {
+        throw Error("tests run headless with vex test; vex-ui test runs them on a simulator")
+    }
+    if d.platform == "android" {
+        throw Error("tests can't run on Android until the Android layer is built (Phase 4)")
+    }
+    if d.kind != "simulator" {
+        throw Error("tests run on iOS simulators; {d.name} is a device")
+    }
+    let path = absolute(opts.program)
+    guard let project = projectOf(path) else {
+        throw Error("{path} is in no project: no package.toml at or above it")
+    }
+    s.toolchain = try await toolchainFor(project)
+    let booted = try await devices.bootSimulator(s.out, d)
+    if s.stopSignal() != nil {
+        return 1
+    }
+    let arch = (try await process.output(["uname", "-m"])).stdout.trim()
+    let run = DeviceTests(s: s, opts: opts, device: booted, arch: arch, project: project,
+        program: if path == project { "." } else { path.substring(project.len + 1, path.len) })
+    return try await run.start()
+}
+
+/// A test run on one simulator.
+struct DeviceTests {
+    let s: Session
+    let opts: TestOptions
+    let device: devices.Device
+    /// The Mac's processor, which the simulator shares.
+    let arch: string
+    /// The project folder.
+    let project: string
+    /// What `vex test` builds, relative to [project].
+    let program: string
+    /// The bundle ids installed so far, uninstalled at the end.
+    installed: [string] = []
+
+    /// The folder the run builds into.
+    get dir -> string => "{project}/build/ios-test"
+
+    /// Builds the host and the test libraries, then runs each module's
+    /// tests in turn, and returns the exit status.
+    async fn start() throws -> int {
+        try fs.makeDir(dir) catch {}
+        let app = try await buildApp()
+        if s.stopSignal() != nil {
+            return 1
+        }
+        let archives = try await buildLibraries(app?.minOs ?? "18.0")
+        if s.stopSignal() != nil {
+            return 1
+        }
+        var results: [ModuleResult] = []
+        var failure: Error? = nil
+        try await runAll(archives, app, results) catch e {
+            failure = e
+        }
+        await uninstallAll()
+        if let e = failure {
+            throw e
+        }
+        return summarize(results)
+    }
+
+    /// Runs the module of each of [archives] and adds how it went to
+    /// [results].
+    async fn runAll(archives: [TestArchive], app: BuiltApp?, results: [ModuleResult]) throws {
+        let base = if program == "." { relative(project) } else { relative("{project}/{program}") }
+        for a in archives {
+            let name = if let m = a.module { "{relative(project)}/{m}" } else { base }
+            s.out.show("=== {name}")
+            let code = try await runModule(a, app, name)
+            results.push(ModuleResult(name: name, code: code))
+            s.out.emit(protocol.event("tested").text("module", a.module ?? program).number("code", code))
+            s.out.show("")
+            if s.stopSignal() != nil {
+                return
+            }
+        }
+    }
+
+    /// Prints a line per module and the count, as `vex test ./...` does,
+    /// and returns the exit status.
+    fn summarize(results: [ModuleResult]) -> int {
+        var passed = 0
+        for r in results {
+            let ok = r.code == 0
+            if ok {
+                passed += 1
+            }
+            s.out.show("{if ok { "ok  " } else { "FAIL" }}  {r.name}")
+        }
+        let n = results.len
+        s.out.show("\n{n} module{if n == 1 { "" } else { "s" }}: {passed} passed, {n - passed} failed")
+        return if passed == n && n > 0 { 0 } else { 1 }
+    }
+
+    /// Builds an app project's Runner with xcodebuild, once, for its asset
+    /// catalog, Info.plist and native code; returns nil for a project
+    /// without `ios/`, whose host is made from a one-line main.
+    async fn buildApp() throws -> BuiltApp? {
+        if !fs.exists("{project}/ios/Runner.xcodeproj") {
+            return nil
+        }
+        let runOpts = Options(device: device.id, mode: "debug", program: project)
+        guard let path = try await build(s, runOpts, device, project, derived: "build/ios-test") else {
+            return nil
+        }
+        let exe = try await plistValue(path, "CFBundleExecutable")
+        let id = try await plistValue(path, "CFBundleIdentifier")
+        let built = try await process.output(["xcrun", "vtool", "-show-build", "{path}/{exe}"])
+        let fileList = "{dir}/Build/Intermediates.noindex/Runner.build/Debug-iphonesimulator/Runner.build/Objects-normal/{arch}/Runner.LinkFileList"
+        if !fs.exists(fileList) {
+            throw Error("Xcode's objects for {arch} are missing: {fileList}")
+        }
+        return BuiltApp(path: path, exe: exe, id: id, minOs: minimumOs(built.stdout) ?? "18.0", fileList: fileList)
+    }
+
+    /// Builds each test module of [program] into a library with
+    /// `vex_test_main`, for iOS [minOs] and later.
+    async fn buildLibraries(minOs: string) throws -> [TestArchive] {
+        let lib = "{dir}/vex"
+        let _ = try? await process.output(["rm", "-rf", lib])
+        try fs.makeDir(lib) catch {}
+        s.out.emit(protocol.event("building").text("device", device.id).text("configuration", "Debug").text("project", program))
+        s.out.say("Building the tests of {program} for {device.name}...")
+        let reader = ErrorReader(dir: project)
+        var errors: [Diagnostic] = []
+        var output: [string] = []
+        let status = try await s.step([s.toolchain.vex, "test", "--target", simulatorTarget(arch), "--archive", "--min-os", minOs, "-o", lib, program],
+            dir: project) { stream, line in
+            s.remember(line)
+            output.push(line)
+            if let d = reader.feed(line) {
+                errors.push(d)
+            }
+        }
+        if s.stopSignal() != nil {
+            return []
+        }
+        if !status.success {
+            for d in errors {
+                s.compileError(d)
+            }
+            throw Error(if errors.len > 0 { "the tests have errors" } else { "vex test --archive failed: {s.tail.last ?? ""}" })
+        }
+        let archives = parseArchives(output.join("\n"))
+        if archives.isEmpty {
+            throw Error("{program} has no tests")
+        }
+        return archives
+    }
+
+    /// Makes the host app for [a], installs it, runs its tests and returns
+    /// their exit status, or nil when the host ended without one.
+    async fn runModule(a: TestArchive, app: BuiltApp?, name: string) throws -> int? {
+        let exe = app?.exe ?? "Tests"
+        let bundle = "{dir}/{exe}.app"
+        let id = if let app { "{app.id}.tests" } else { "org.vexlang.{packageName(project) ?? "vex"}.tests" }
+        let _ = try? await process.output(["rm", "-rf", bundle])
+        var link = ["xcrun", "--sdk", "iphonesimulator", "clang", "-target", "{arch}-apple-ios{app?.minOs ?? "18.0"}-simulator"]
+        if let app {
+            let copied = try await process.output(["cp", "-R", app.path, bundle])
+            if !copied.success {
+                throw Error("copying {app.path} failed: {copied.stderr.trim()}")
+            }
+            let named = try await process.output(["plutil", "-replace", "CFBundleIdentifier", "-string", id, "{bundle}/Info.plist"])
+            if !named.success {
+                throw Error("setting the test host's bundle id failed: {named.stderr.trim()}")
+            }
+            for w in ["-fobjc-link-runtime", "-filelist", app.fileList] {
+                link.push(w)
+            }
+        } else {
+            try fs.makeDir(bundle) catch e {
+                throw Error("making {bundle} failed: {e.message}")
+            }
+            try fs.write("{dir}/main.m", hostMain)
+            try fs.write("{bundle}/Info.plist", hostInfoPlist(exe, id: id, minOs: "18.0"))
+            link.push("{dir}/main.m")
+        }
+        link.push(a.library)
+        for f in a.flags {
+            link.push(f)
+        }
+        // The library is a test library, which has no vex_start.
+        for w in ["-Wl,-U,_vex_start", "-o", "{bundle}/{exe}"] {
+            link.push(w)
+        }
+        let linked = try await s.step(link) { stream, line in s.remember(line) }
+        if !linked.success {
+            throw Error("linking the test host failed: {s.tail.last ?? ""}")
+        }
+        let signed = try await process.output(["codesign", "--force", "--sign", "-", bundle])
+        if !signed.success {
+            throw Error("signing the test host failed: {signed.stderr.trim()}")
+        }
+        s.out.emit(protocol.event("installing").text("path", bundle))
+        let install = try await s.step(["xcrun", "simctl", "install", device.id, bundle]) { stream, line in s.remember(line) }
+        if !install.success {
+            throw Error("simctl install failed: {s.tail.last ?? ""}")
+        }
+        if !installed.contains(id) {
+            installed.push(id)
+        }
+        return try await launch(id, name)
+    }
+
+    /// Launches the installed host [id] on its console, shows its output
+    /// and returns the exit status its note gives, or nil when it ended
+    /// without one or stopped printing for longer than a test may run.
+    async fn launch(id: string, name: string) throws -> int? {
+        s.out.emit(protocol.event("launching").text("appId", id))
+        var args = ["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", device.id, id]
+        for a in testArguments(opts) {
+            args.push(a)
+        }
+        let p = try process.start(args, stdin: .discard, stdout: .pipe, stderr: .pipe)
+        s.setState("sim {device.id} {id}")
+        var code: int? = nil
+        var last = time.nanos()
+        let pidLine = "{id}: "
+        let onLine = fn(stream: string, line: string) {
+            last = time.nanos()
+            if line.startsWith(pidLine) {
+                return
+            }
+            if let c = testExit(line) {
+                code = c
+                return
+            }
+            s.out.emit(protocol.event("log").text("stream", stream).text("text", line))
+            if !s.out.isJson {
+                s.out.show(line)
+            }
+        }
+        let a = pump(p.stdout, "stdout", onLine)
+        let b = pump(p.stderr, "stderr", onLine)
+        let limit = ((opts.timeout ?? defaultTimeout) + 30) * 1_000_000_000
+        var silent = false
+        while !p.hasExited {
+            await time.sleep(200)
+            if time.nanos() - last > limit {
+                silent = true
+                let _ = try? await process.output(["xcrun", "simctl", "terminate", device.id, id])
+                p.kill()
+            }
+        }
+        await a
+        await b
+        s.setState("")
+        if silent {
+            let message = "the tests printed nothing for {limit / 1_000_000_000} s; stopped"
+            s.out.emit(protocol.event("log").text("stream", "stderr").text("text", message))
+            if !s.out.isJson {
+                os.stderr.writeln(message)
+            }
+            return nil
+        }
+        if code == nil && s.stopSignal() == nil {
+            let message = "the test host for {name} ended without an exit status"
+            s.out.emit(protocol.event("log").text("stream", "stderr").text("text", message))
+            if !s.out.isJson {
+                os.stderr.writeln(message)
+            }
+        }
+        return code
+    }
+
+    /// Uninstalls the hosts this run installed.
+    async fn uninstallAll() {
+        for id in installed {
+            let _ = try? await process.output(["xcrun", "simctl", "uninstall", device.id, id])
+        }
+        installed = []
+    }
+}
+
+/// The app a project's Runner builds, which test hosts are made from.
+struct BuiltApp {
+    /// The built `.app` folder.
+    let path: string
+    /// Its executable's name.
+    let exe: string
+    /// Its bundle id.
+    let id: string
+    /// Its executable's minimum iOS version.
+    let minOs: string
+    /// Xcode's list of the objects Runner links.
+    let fileList: string
+}
+
+/// How one module's tests went.
+struct ModuleResult {
+    /// The module, as the summary names it.
+    let name: string
+    /// The host's exit status, or nil when it gave none.
+    let code: int?
+}
+
+/// Returns [path] relative to the current folder when it lies inside it.
+fn relative(path: string) -> string {
+    let cwd = try os.cwd() catch { "" }
+    if cwd != "" && path.startsWith(cwd + "/") {
+        return path.substring(cwd.len + 1, path.len)
+    }
+    if path == cwd {
+        return "."
+    }
+    return path
+}
