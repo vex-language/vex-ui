@@ -165,6 +165,8 @@ struct SimulatorApp {
     /// The installed app's folder, its executable's minimum iOS and its
     /// processor, found on the first restart after each install.
     installed: InstalledApp? = nil
+    /// Why the run ended, when the watch on the simulator ended it.
+    ended: string? = nil
 
     /// The file a full build leaves, older than any change since.
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
@@ -228,11 +230,23 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     }
     let oslog = if opts.oslog { streamOslog(s, booted.id, exe) } else { nil }
     let commands = listen(s) { r in restartSimulator(sim, r) }
+    let watcher = watchSimulator(sim)
     let _ = await s.waitForEnd(first)
     commands.cancel()
+    watcher.cancel()
     oslog?.kill()
     s.setState("")
     let stopped = s.stopSignal() != nil
+    if !stopped {
+        if let why = sim.ended {
+            s.exited(Ending(reason: why), stopped: false)
+            return
+        }
+        if !(await simulatorBooted(booted.id)) {
+            s.exited(Ending(reason: deviceShutDown), stopped: false)
+            return
+        }
+    }
     guard let launchedPid = sim.pid else {
         if stopped {
             s.exited(Ending(signal: s.stopSignal()), stopped: true)
@@ -243,12 +257,65 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     s.exited(await simulatorEnding(booted.id, launchedPid), stopped: stopped)
 }
 
+/// Returns whether the simulator [udid] is booted; true when that can't
+/// be told.
+async fn simulatorBooted(udid: string) -> bool {
+    let r = try? await process.output(["xcrun", "simctl", "list", "devices", "-j"])
+    guard let out = r, out.success, let all = try? devices.parseSimulators(out.stdout) else {
+        return true
+    }
+    guard let d = all.find(fn(d) => d.id == udid) else {
+        return false
+    }
+    return d.state == "booted"
+}
+
+/// Looks at the simulator every second while [app] runs, and ends the
+/// run when the simulator shuts down, when Simulator.app quits (stopping
+/// the app, which would otherwise run on unseen), or when the app is gone
+/// while its console stays open, which `simctl launch` doesn't notice.
+async fn watchSimulator(app: SimulatorApp) {
+    let s = app.s
+    let watch = ExitWatch()
+    while true {
+        await time.sleep(1000)
+        if s.stopSignal() != nil {
+            return
+        }
+        let gen = s.generation
+        let busy = s.restarting || s.relaunching
+        let r = try? await process.output(["xcrun", "simctl", "spawn", app.device.id, "launchctl", "list"])
+        var booted = true
+        var running = false
+        if let out = r, out.success {
+            running = appPid(out.stdout, app.appId) != nil
+        } else {
+            booted = await simulatorBooted(app.device.id)
+        }
+        let visible = (try? await process.output(["pgrep", "-x", "Simulator"]))?.success ?? true
+        // A relaunch that started during the look may have hidden the app.
+        let restarted = busy || s.restarting || s.relaunching || gen != s.generation
+        if let why = watch.observe(booted: booted, visible: visible, running: running, busy: restarted, generation: s.generation) {
+            app.ended = why
+            if why == simulatorClosed {
+                let _ = try? await process.output(["xcrun", "simctl", "terminate", app.device.id, app.appId])
+            }
+            s.current?.app?.kill()
+            return
+        }
+    }
+}
+
 /// Carries out [r] for the app on a simulator: rebuilds the Vex library,
 /// relinks the installed app and relaunches it, or builds and installs
 /// it in full when its native project, assets or manifest changed. The
 /// old app runs on when anything fails before the relaunch.
 async fn restartSimulator(app: SimulatorApp, r: Request) {
     let s = app.s
+    s.restarting = true
+    defer {
+        s.restarting = false
+    }
     let timing = Timing()
     reportReloading(s, r)
     app.tell("reloading", r.id)

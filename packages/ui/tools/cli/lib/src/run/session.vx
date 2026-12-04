@@ -43,6 +43,8 @@ pub struct Session {
     /// Set while a restart may end the running app before launching the
     /// next one.
     pub relaunching = false
+    /// Set while a reload or restart request is carried out.
+    pub restarting = false
     /// When the newest launch reported its first frame, in nanoseconds;
     /// 0 until then.
     pub frameAt = 0
@@ -121,7 +123,16 @@ pub struct Session {
     /// Reports how the app ended.
     pub fn exited(ending: Ending, stopped: bool) {
         markLaunchedLogs()
-        out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped))
+        out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped)
+                .text("reason", ending.reason))
+        if !stopped && ending.reason == deviceShutDown {
+            out.say("The device shut down.")
+            return
+        }
+        if !stopped && ending.reason == simulatorClosed {
+            out.say("Simulator closed; the app was stopped.")
+            return
+        }
         let how = if let s = ending.signal { "with {s}" } else if let c = ending.code { "with code {c}" } else { "" }
         out.say(if stopped { "Stopped." } else { "The app exited {how}.".replace("  ", " ").replace(" .", ".") })
     }
