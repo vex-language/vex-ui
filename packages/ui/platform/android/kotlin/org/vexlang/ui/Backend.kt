@@ -1,0 +1,326 @@
+package org.vexlang.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.ColorSpace
+import android.util.TypedValue
+import android.view.Choreographer
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import java.nio.ByteBuffer
+
+// The Android backend: the id table, and the patch records the native half
+// checked, applied to Android views.
+internal object Backend {
+    private var root: VexRootView? = null
+    private var context: Context? = null
+    private var views = arrayOfNulls<View>(64)
+    private var ids = IntArray(64)
+    private var kinds = IntArray(64)
+    // The semantic colour of each view's text and background, or 0 when it
+    // is fixed, applied again when light and dark switch.
+    private var textColors = IntArray(64)
+    private var backgroundColors = IntArray(64)
+    private val interned = HashMap<Int, String>()
+    private var framePosted = false
+    var debug = false
+
+    // Whether a patch buffer is being applied, when listeners send nothing.
+    var applying = false
+        private set
+
+    private val frameCallback = Choreographer.FrameCallback { nanos ->
+        framePosted = false
+        apply(Native.frame(nanos))
+    }
+
+    // Returns the root view, id 0, for [activity], with the views' theme.
+    fun attachRoot(activity: Context): VexRootView {
+        context = themed(activity)
+        val r = VexRootView(activity)
+        root = r
+        return r
+    }
+
+    private fun themed(base: Context): Context =
+        android.view.ContextThemeWrapper(base, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar)
+
+    fun requestFrame() {
+        if (framePosted || root == null) return
+        framePosted = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    // Applies the [length] bytes of patch buffers at the start of the patch
+    // buffer, one after another.
+    fun apply(length: Int) {
+        if (length <= 0) return
+        val b = Native.patch
+        var pos = 0
+        applying = true
+        try {
+            while (pos < length) {
+                val size = b.getInt(pos + 4)
+                val count = b.getInt(pos + 8)
+                var at = pos + 16
+                repeat(count) {
+                    val recordSize = b.getInt(at + 4)
+                    applyRecord(b, at)
+                    at += recordSize
+                }
+                pos += size
+            }
+        } finally {
+            applying = false
+        }
+    }
+
+    private fun fail(b: ByteBuffer, at: Int, message: String): Nothing {
+        val op = b.getShort(at).toInt() and 0xffff
+        throw IllegalStateException("vxui android: op $op ${b.getInt(at + 8).toUInt()} ${b.getInt(at + 12).toUInt()}: $message")
+    }
+
+    private fun unknown(b: ByteBuffer, at: Int, what: String) {
+        if (debug) fail(b, at, what)
+    }
+
+    private fun index(id: Int) = id and 0xffffff
+
+    // Returns the live view of [id], or null; id 0 is the root.
+    fun view(id: Int): View? {
+        if (id == 0) return root
+        val i = index(id)
+        return if (i < ids.size && ids[i] == id) views[i] else null
+    }
+
+    private fun kindOf(id: Int): Int {
+        if (id == 0) return if (root != null) Kind.CONTAINER else 0
+        val i = index(id)
+        return if (i < ids.size && ids[i] == id) kinds[i] else 0
+    }
+
+    private fun live(b: ByteBuffer, at: Int, id: Int): View = view(id) ?: fail(b, at, "the view isn't live")
+
+    private fun grow(i: Int) {
+        if (i < ids.size) return
+        var n = ids.size
+        while (n <= i) n *= 2
+        views = views.copyOf(n)
+        ids = ids.copyOf(n)
+        kinds = kinds.copyOf(n)
+        textColors = textColors.copyOf(n)
+        backgroundColors = backgroundColors.copyOf(n)
+    }
+
+    private fun string(b: ByteBuffer, at: Int): String {
+        val n = b.getInt(at + 16)
+        val bytes = ByteArray(n)
+        for (k in 0 until n) bytes[k] = b.get(at + 20 + k)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun applyRecord(b: ByteBuffer, at: Int) {
+        val op = b.getShort(at).toInt() and 0xffff
+        val id = b.getInt(at + 8)
+        when (op) {
+            Op.CREATE -> create(b, at, id, b.getInt(at + 12))
+            Op.DESTROY -> {
+                val v = live(b, at, id)
+                (v.parent as? ViewGroup)?.removeView(v)
+                forget(v)
+            }
+            Op.INSERT, Op.MOVE -> place(b, at, op, id, b.getInt(at + 12), b.getInt(at + 16))
+            Op.SET -> set(b, at, id)
+            Op.FRAME -> frame(live(b, at, id), b.getDouble(at + 16), b.getDouble(at + 24), b.getDouble(at + 32), b.getDouble(at + 40))
+            Op.EVENT -> event(b, at, id)
+            Op.INTERN -> interned[b.getInt(at + 12)] = string(b, at)
+            else -> unknown(b, at, "unknown op")
+        }
+    }
+
+    private fun make(kind: Int): View? {
+        val c = context!!
+        return when (kind) {
+            Kind.CONTAINER -> VexContainer(c)
+            Kind.LABEL -> VexText(c).also {
+                labelDefaults(it)
+                it.setTextColor(semantic(SemanticColor.LABEL))
+            }
+            Kind.DEBUG_BADGE -> VexBadge(c)
+            else -> null
+        }
+    }
+
+    private fun create(b: ByteBuffer, at: Int, id: Int, kind: Int) {
+        val i = index(id)
+        grow(i)
+        if (ids[i] != 0) fail(b, at, "the id is live")
+        if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
+        var k = kind
+        val v = make(kind) ?: run {
+            if (kind in 1..Kind.DEBUG_BADGE) fail(b, at, "native kind $kind isn't on Android yet")
+            unknown(b, at, "unknown native kind")
+            k = Kind.CONTAINER
+            VexContainer(context!!)
+        }
+        (v as VexView).vexId = id
+        v.layoutParams = Frame(0, 0, 0, 0)
+        views[i] = v
+        ids[i] = id
+        kinds[i] = k
+        textColors[i] = if (k == Kind.LABEL) SemanticColor.LABEL else 0
+        backgroundColors[i] = 0
+    }
+
+    private fun forget(v: View) {
+        if (v is VexContainer) {
+            for (c in 0 until v.childCount) forget(v.getChildAt(c))
+        }
+        val id = (v as? VexView)?.vexId ?: return
+        val i = index(id)
+        if (i < ids.size && ids[i] == id) {
+            views[i] = null
+            ids[i] = 0
+            kinds[i] = 0
+        }
+    }
+
+    private fun place(b: ByteBuffer, at: Int, op: Int, id: Int, parentId: Int, anchor: Int) {
+        val child = live(b, at, id)
+        val parent = live(b, at, parentId) as? VexContainer ?: fail(b, at, "the parent's kind takes no children")
+        val kind = kindOf(parentId)
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL) fail(b, at, "the parent's kind takes no children")
+        if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
+        if (op == Op.MOVE) {
+            if (child.parent !== parent) fail(b, at, "the view isn't a child of the parent")
+            parent.removeView(child)
+        }
+        if (anchor == 0) {
+            parent.addView(child)
+            return
+        }
+        val a = live(b, at, anchor)
+        if (a.parent !== parent) fail(b, at, "the anchor isn't a child of the parent")
+        parent.addView(child, parent.indexOfChild(a))
+    }
+
+    private fun frame(v: View, x: Double, y: Double, w: Double, h: Double) {
+        val d = v.resources.displayMetrics.density
+        val left = Math.round(x * d).toInt()
+        val top = Math.round(y * d).toInt()
+        val right = Math.round((x + w) * d).toInt()
+        val bottom = Math.round((y + h) * d).toInt()
+        val f = v.layoutParams as Frame
+        if (f.x == left && f.y == top && f.width == right - left && f.height == bottom - top) return
+        f.x = left
+        f.y = top
+        f.width = right - left
+        f.height = bottom - top
+        v.requestLayout()
+    }
+
+    private fun set(b: ByteBuffer, at: Int, id: Int) {
+        val v = live(b, at, id)
+        val kind = kindOf(id)
+        val prop = b.getInt(at + 12)
+        val value = b.get(at + 2).toInt() and 0xff
+        if (prop <= 0 || prop >= propKinds.size || propValues[prop] == 0) return unknown(b, at, "unknown property")
+        if (propKinds[prop] and (1 shl kind) == 0) fail(b, at, "the view's kind doesn't take the property")
+        if (propValues[prop] != value) fail(b, at, "the value is of another kind than the property's")
+        val i = index(id)
+        when (prop) {
+            Prop.TEXT -> (v as? TextView)?.text = string(b, at)
+            Prop.BACKGROUND -> {
+                val semantic = b.getInt(at + 32)
+                backgroundColors[i] = semantic
+                v.setBackgroundColor(color(b, at))
+            }
+            Prop.HIDDEN -> v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
+            Prop.COLOR -> {
+                textColors[i] = b.getInt(at + 32)
+                (v as? TextView)?.setTextColor(color(b, at))
+            }
+            Prop.ACCESSIBILITY_LABEL -> v.contentDescription = string(b, at).ifEmpty { null }
+            Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN -> if (v is VexText) {
+                when (prop) {
+                    Prop.FONT_SIZE -> v.fontSize = b.getDouble(at + 16)
+                    Prop.FONT_WEIGHT -> v.fontWeight = b.getLong(at + 16).toInt()
+                    else -> v.fontDesign = b.getLong(at + 16).toInt()
+                }
+                styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
+            }
+            else -> if (debug) fail(b, at, "property $prop isn't on Android yet")
+        }
+    }
+
+    private fun event(b: ByteBuffer, at: Int, id: Int) {
+        live(b, at, id)
+        val kind = b.getInt(at + 12)
+        if (kind <= 0 || kind >= eventKinds.size) return unknown(b, at, "unknown event kind")
+        if (id != 0 && eventKinds[kind] and (1 shl kindOf(id)) == 0) fail(b, at, "the view's kind doesn't send the event")
+    }
+
+    // Returns the colour of the colour payload at [at].
+    private fun color(b: ByteBuffer, at: Int): Int {
+        val semantic = b.getInt(at + 32)
+        if (semantic != 0) return semantic(semantic)
+        val c = Color.valueOf(
+            b.getFloat(at + 16), b.getFloat(at + 20), b.getFloat(at + 24), b.getFloat(at + 28),
+            ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB),
+        )
+        return c.convert(ColorSpace.get(ColorSpace.Named.SRGB)).toArgb()
+    }
+
+    // Returns the colour the semantic colour [s] stands for in the views'
+    // theme.
+    fun semantic(s: Int): Int {
+        val c = context!!
+        val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val attr = when (s) {
+            SemanticColor.LABEL -> com.google.android.material.R.attr.colorOnSurface
+            SemanticColor.SECONDARY_LABEL -> com.google.android.material.R.attr.colorOnSurfaceVariant
+            SemanticColor.TERTIARY_LABEL -> com.google.android.material.R.attr.colorOutline
+            SemanticColor.BACKGROUND -> com.google.android.material.R.attr.colorSurface
+            SemanticColor.SURFACE -> com.google.android.material.R.attr.colorSurfaceContainer
+            SemanticColor.SEPARATOR -> com.google.android.material.R.attr.colorOutlineVariant
+            SemanticColor.ACCENT -> androidx.appcompat.R.attr.colorPrimary
+            SemanticColor.ERROR -> androidx.appcompat.R.attr.colorError
+            SemanticColor.SUCCESS -> return if (night) 0xFF81C784.toInt() else 0xFF2E7D32.toInt()
+            SemanticColor.WARNING -> return if (night) 0xFFFFB74D.toInt() else 0xFFE65100.toInt()
+            else -> return Color.TRANSPARENT
+        }
+        val tv = TypedValue()
+        return if (c.theme.resolveAttribute(attr, tv, true)) tv.data else Color.MAGENTA
+    }
+
+    // Applies the semantic colours again for the configuration of [base],
+    // after light and dark switched.
+    fun configurationChanged(base: Context) {
+        context = themed(base)
+        for (i in ids.indices) {
+            val v = views[i] ?: continue
+            if (textColors[i] != 0) (v as? TextView)?.setTextColor(semantic(textColors[i]))
+            if (backgroundColors[i] != 0) v.setBackgroundColor(semantic(backgroundColors[i]))
+        }
+    }
+
+    // Returns the views' themed context.
+    fun context(): Context = context!!
+
+    fun release() {
+        for (i in ids.indices) {
+            val v = views[i] ?: continue
+            (v.parent as? ViewGroup)?.removeView(v)
+        }
+        views = arrayOfNulls(64)
+        ids = IntArray(64)
+        kinds = IntArray(64)
+        textColors = IntArray(64)
+        backgroundColors = IntArray(64)
+        interned.clear()
+        root = null
+        framePosted = false
+    }
+}
