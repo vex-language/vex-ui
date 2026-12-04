@@ -118,6 +118,25 @@ pub struct NativeNode {
         props["selection"] = "{end}..{end}"
     }
 
+    /// The offset of a scroll view's content from its place at rest.
+    internal get offset -> ui.Point {
+        guard let o = props["offset"] else {
+            return ui.Point(x: 0, y: 0)
+        }
+        let parts = o.split(",")
+        return ui.Point(x: float.parse(parts[0]) ?? 0.0, y: float.parse(parts[1]) ?? 0.0)
+    }
+
+    /// Shows the offset [x], [y] of a scroll view's content, printed unless
+    /// it is at rest.
+    fn showOffset(x: float, y: float) {
+        if x == 0.0 && y == 0.0 {
+            props.remove("offset")
+        } else {
+            props["offset"] = "{number(x)},{number(y)}"
+        }
+    }
+
     /// Whether this view is a text input.
     internal get isTextInput -> bool => kind == "textField" || kind == "textEditor"
 
@@ -302,6 +321,30 @@ pub struct HeadlessBackend: TestBackend {
         }
         n.change(value)
         send(NativeEvent(id: id, kind: render.EventKind.valueChange.rawValue, phase: phase, value: value), text: nil)
+    }
+
+    /// Scrolls the scroll view [id] to the offset [x], [y] from its content's
+    /// place at rest, as a user's drag does, reporting it through the same
+    /// event path a platform backend uses: each frame of the drag while its
+    /// offset is read, and where it comes to rest.
+    ///
+    /// Stops the program, naming the view, when it isn't a scroll view.
+    pub fn scroll(id: int, x: float, y: float) {
+        let n = existing(id, op: "scroll")
+        if n.kind != "scroll" {
+            panic("{title(n)} doesn't scroll")
+        }
+        let from = n.offset
+        n.showOffset(x, y: y)
+        if n.events.contains("scroll") {
+            let kind = render.EventKind.scroll.rawValue
+            send(NativeEvent(id: id, kind: kind, phase: render.Phase.began.rawValue, dx: from.x, dy: from.y), text: nil)
+            send(NativeEvent(id: id, kind: kind, phase: render.Phase.changed.rawValue, dx: x, dy: y), text: nil)
+            send(NativeEvent(id: id, kind: kind, phase: render.Phase.ended.rawValue, dx: x, dy: y), text: nil)
+        }
+        if n.events.contains("scrollEnd") {
+            send(NativeEvent(id: id, kind: render.EventKind.scrollEnd.rawValue, dx: x, dy: y), text: nil)
+        }
     }
 
     /// Gives the text input [id] the keyboard focus, as a user's tap does,
@@ -545,9 +588,13 @@ pub struct HeadlessBackend: TestBackend {
                 }
             } else if name == "blur" && (h.id == 0 || focused === node(h.id)) {
                 moveFocus(nil, notify: false)
+            } else if name == "scrollTo" {
+                let v = vxui_reader_vector(r)
+                existing(h.id, op: op).showOffset(v.x, y: v.y)
             }
             let v = value(r, h, prop: "")
-            return if v == "" { "command {h.id} {name}" } else { "command {h.id} {name} {v}" }
+            let animated = if name == "scrollTo" && (h.flags & 1) != 0 { " animated" } else { "" }
+            return if v == "" { "command {h.id} {name}" } else { "command {h.id} {name} {v}{animated}" }
         }
         panic("headless: unknown op {op}")
     }

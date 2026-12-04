@@ -1,0 +1,350 @@
+import "package:ui"
+import "../src/render"
+import "vex:runtime"
+import "test/support"
+
+/// A long column of [count] numbered rows, 50 points tall, in a scroll view.
+struct NumberedRows: View {
+    count: int
+    position: ScrollPosition? = nil
+    axes: Axes = .vertical
+
+    fn body() -> View => ScrollView(axes: axes, position: position) {
+        ForEach(rowNumbers(count), id: fn(i) => i) { i in support.TestText("row {i}").frame(width: 60, height: 50) }
+    }
+}
+
+/// Returns 0 up to [n].
+fn rowNumbers(n: int) -> [int] => [for i in 0..n i]
+
+/// The number of builds of [OffsetLabel] and [QuietRows].
+var scrollBuilds = 0
+
+/// A view that shows the offset of the rows it scrolls, and counts its
+/// builds.
+struct OffsetLabel: View {
+    position: ScrollPosition
+
+    fn body() -> View {
+        scrollBuilds += 1
+        return Column {
+            support.TestText("at {int(position.offset.y)}")
+            NumberedRows(count: 200, position: position).flex()
+        }
+    }
+}
+
+/// A view that counts its builds and holds rows it never reads the offset
+/// of.
+struct QuietRows: View {
+    fn body() -> View {
+        scrollBuilds += 1
+        return NumberedRows(count: 200)
+    }
+}
+
+/// Returns the line of [t]'s printout for its only scroll view.
+fn scrollLine(t: ViewTester) -> string => t.printout().split("\n").filter { it.trim().startsWith("scroll ") }[0]
+
+/// Returns the id of [t]'s only scroll view.
+fn scrollId(t: ViewTester) -> int {
+    for c in t.backend.node(0)?.children ?? [] {
+        if c.kind == "scroll" {
+            return c.id
+        }
+    }
+    return 0
+}
+
+/// Sends [n] scroll events to the scroll view [id], down to [y].
+fn dragTo(id: int, y: float, n: int) {
+    // The window takes keyboard events without a handler, so for id 0 this
+    // makes the events and nothing else.
+    let kind = if id == 0 { render.EventKind.keyboard.rawValue } else { render.EventKind.scroll.rawValue }
+    for i in 1..n + 1 {
+        vxui_headless_send_event(NativeEvent(id: id, kind: kind, phase: render.Phase.changed.rawValue, dy: y * float(i) / float(n)), nil, 0)
+    }
+}
+
+test "a scroll view insets its content to rest inside the safe area" {
+    let t = ViewTester(NumberedRows(count: 30), backend: HeadlessBackend())
+    let l = t.printout().split("\n")
+    expect(l[1] == "  scroll (ScrollView) contentInset=47,0,34,0 contentSize=390x1500 on=scrollEnd 0,0 390x844", l[1])
+    expect(l[2] == "    label (TestText) \"row 0\" 175,15 40x20", l[2])
+    expect(l[31] == "    label (TestText) \"row 29\" 171,1465 48x20", l[31])
+}
+
+test "a horizontal scroll view lays its children in a row" {
+    let t = ViewTester(NumberedRows(count: 10, axes: .horizontal), backend: HeadlessBackend())
+    let l = scrollLine(t)
+    expect(l.contains(" contentInset=0,0,0,0 ") || !l.contains("contentInset"), l)
+    expect(l.contains(" contentSize=600x763 ") && l.contains(" scrollAxes=horizontal "), l)
+    expect(l.endsWith(" 0,47 390x763"), l)
+}
+
+test "a scroll view hides its indicators and the keyboard as asked" {
+    let t = ViewTester(ScrollView(showsIndicators: false) { support.TestText("a") }.dismissesKeyboard(.interactive), backend: HeadlessBackend())
+    let l = scrollLine(t)
+    expect(l.contains(" keyboardDismiss=interactive ") && l.contains(" showsIndicators=false "), l)
+}
+
+test "scrolling builds nothing when no view reads the offset (P12)" {
+    let t = ViewTester(QuietRows(), backend: HeadlessBackend())
+    let id = scrollId(t)
+    let frames = t.backend.frames
+    let before = scrollBuilds
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 400))
+    expect(scrollLine(t).contains(" offset=0,400 "), scrollLine(t))
+    expect(t.backend.frames == frames && scrollBuilds == before, "no frame and no build")
+    // The scroll event, sent each frame of a drag, stays off.
+    expect(!scrollLine(t).contains("scroll,") && !scrollLine(t).contains("=scroll "), scrollLine(t))
+    dragTo(id, y: 900, n: 120)
+    expect(!t.pump() && scrollBuilds == before)
+}
+
+test "steady scrolling allocates nothing (P12)" {
+    let t = ViewTester(QuietRows(), backend: HeadlessBackend())
+    let id = scrollId(t)
+    dragTo(id, y: 100, n: 10)
+    t.pump()
+    runtime.collect()
+    let before = runtime.stats()
+    dragTo(id, y: 3000, n: 600)
+    t.pump()
+    let quiet = runtime.stats().since(before).allocations
+    // The events themselves, made here as a platform makes them in C.
+    runtime.collect()
+    let sending = runtime.stats()
+    dragTo(0, y: 3000, n: 600)
+    let made = runtime.stats().since(sending).allocations
+    expect(quiet == made, "{quiet - made} allocations in 600 scroll events")
+}
+
+test "a view reading the offset builds once per frame while it scrolls (P12)" {
+    let position = ScrollPosition()
+    let t = ViewTester(OffsetLabel(position: position), backend: HeadlessBackend())
+    expect(scrollLine(t).contains(" on=scroll,scrollEnd "), scrollLine(t))
+    let id = scrollId(t)
+    let before = scrollBuilds
+    // A frame's worth of events, more than any display sends per frame.
+    dragTo(id, y: 240, n: 8)
+    expect(scrollBuilds == before, "events build nothing until the frame")
+    t.pump()
+    expect(scrollBuilds == before + 1, "{scrollBuilds - before} builds")
+    expect(t.find(text: "at 240").exists, t.printout())
+    // Frames with no new offset build nothing.
+    let more = t.pump()
+    expect(!more && scrollBuilds == before + 1, "{more} {t.backend.lastFrame}")
+}
+
+test "the offset's readers build within a bounded allocation per frame" {
+    let position = ScrollPosition()
+    let t = ViewTester(OffsetLabel(position: position), backend: HeadlessBackend())
+    let id = scrollId(t)
+    dragTo(id, y: 10, n: 4)
+    t.pump()
+    var counts: [int] = []
+    for frame in 0..3 {
+        runtime.collect()
+        let before = runtime.stats()
+        dragTo(id, y: 20 + float(frame) * 10, n: 4)
+        t.pump()
+        counts.push(runtime.stats().since(before).allocations)
+    }
+    // Each frame rebuilds the label's view, its text and the column; the
+    // count stays the same however far it scrolls.
+    expect(counts[1] == counts[0] && counts[2] == counts[0], "{counts}")
+}
+
+test "a view that stops reading the offset stops the scroll event" {
+    let reads = State(true)
+    let position = ScrollPosition()
+    let t = ViewTester(MaybeReads(position: position, reads: reads), backend: HeadlessBackend())
+    expect(scrollLine(t).contains(" on=scroll,scrollEnd "), scrollLine(t))
+    reads.value = false
+    t.pump()
+    dragTo(scrollId(t), y: 50, n: 2)
+    t.pump()
+    expect(scrollLine(t).contains(" on=scrollEnd "), scrollLine(t))
+    reads.value = true
+    t.pump()
+    t.pump()
+    expect(scrollLine(t).contains(" on=scroll,scrollEnd "), scrollLine(t))
+}
+
+/// A view that reads the offset while [reads] holds.
+struct MaybeReads: View {
+    position: ScrollPosition
+    reads: State<bool>
+
+    fn body() -> View => Column {
+        support.TestText(if reads.value { "at {position.offset.y}" } else { "-" })
+        NumberedRows(count: 40, position: position).flex()
+    }
+}
+
+test "a position scrolls to a keyed view and to an edge" {
+    let position = ScrollPosition()
+    let t = ViewTester(NumberedRows(count: 40, position: position), backend: HeadlessBackend())
+    let id = scrollId(t)
+    position.scrollTo(id: 10, animated: false)
+    t.pump()
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x500"), "{t.backend.lastFrame}")
+    expect(position.offset == Point(x: 0, y: 500))
+    position.scrollTo(id: 20, anchor: .center)
+    t.pump()
+    // The visible part is 844 less the insets, 763 tall; row 20 spans
+    // 1000 to 1050.
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x643.5 animated"), "{t.backend.lastFrame}")
+    position.scrollToEdge(.bottom)
+    t.pump()
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x1237 animated"), "{t.backend.lastFrame}")
+    expect(scrollLine(t).contains(" offset=0,1237 "), scrollLine(t))
+    position.scrollToEdge(.top, animated: false)
+    t.pump()
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x0"), "{t.backend.lastFrame}")
+    expect(!scrollLine(t).contains("offset="), scrollLine(t))
+}
+
+test "a position keeps its offset across rebuilds of its view" {
+    let position = ScrollPosition()
+    let t = ViewTester(OffsetLabel(position: position), backend: HeadlessBackend())
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 120))
+    expect(t.find(text: "at 120").exists, t.printout())
+    // The label's build made a new scroll view, which kept the same box.
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 130))
+    expect(position.offset.y == 130 && t.find(text: "at 130").exists, t.printout())
+}
+
+/// A long form whose last field sits below the keyboard.
+struct LongForm: View {
+    names: [State<string>]
+
+    fn fields() -> [AnyState] => names
+
+    fn body() -> View => ScrollView {
+        Column(spacing: 20) {
+            ForEach(rowNumbers(names.len), id: fn(i) => i) { i in TextField("Field {i}", text: names[i]).frame(height: 40) }
+        }
+    }
+}
+
+test "a field near the content's end scrolls only as far as the content" {
+    let names = [for i in 0..12 State("")]
+    let t = ViewTester(LongForm(names: names), backend: HeadlessBackend())
+    t.focus(t.find(label: "Field 11"))
+    t.showKeyboard(336)
+    // The content is 700 tall, so 700 - 461 is as far as it goes.
+    expect(t.backend.lastFrame.contains("command {scrollId(t)} scrollTo 0x239"), "{t.backend.lastFrame}")
+}
+
+test "a focused field is kept above the keyboard" {
+    let names = [for i in 0..14 State("")]
+    let t = ViewTester(LongForm(names: names), backend: HeadlessBackend())
+    let id = scrollId(t)
+    // Field 11 spans 662 to 698 in the content, 709 to 745 at rest.
+    t.focus(t.find(label: "Field 11"))
+    expect(!t.backend.lastFrame.any { it.contains("scrollTo") }, "{t.backend.lastFrame}")
+    t.showKeyboard(336)
+    // Above the keyboard 844 - 47 - 336 = 461 points show; the field's
+    // bottom edge goes 16 above it, moving with the keyboard.
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x253"), "{t.backend.lastFrame}")
+    expect(scrollLine(t).contains(" contentInset=47,0,336,0 "), scrollLine(t))
+    // A field moved to with the keyboard up scrolls into view animated.
+    t.focus(t.find(label: "Field 0"))
+    expect(t.backend.lastFrame.contains("command {id} scrollTo 0x2 animated"), "{t.backend.lastFrame}")
+    t.showKeyboard(0)
+    expect(scrollLine(t).contains(" contentInset=47,0,34,0 "), scrollLine(t))
+}
+
+test "a field already in view is left where it is" {
+    let names = [for i in 0..12 State("")]
+    let t = ViewTester(LongForm(names: names), backend: HeadlessBackend())
+    t.focus(t.find(label: "Field 1"))
+    t.showKeyboard(336)
+    expect(!t.backend.lastFrame.any { it.contains("scrollTo") }, "{t.backend.lastFrame}")
+}
+
+test "a view that ignores the keyboard keeps its layout" {
+    let names = [for i in 0..12 State("")]
+    let t = ViewTester(LongForm(names: names).ignoresKeyboard(), backend: HeadlessBackend())
+    t.showKeyboard(336)
+    expect(scrollLine(t).contains(" contentInset=47,0,34,0 "), scrollLine(t))
+}
+
+test "a background ignoring the safe area reaches under the bars" {
+    let t = ViewTester(support.TestText("a").fill().background(Color.accent).ignoresSafeArea(), backend: HeadlessBackend())
+    let l = t.printout().split("\n")
+    expect(l[1].endsWith(" 0,0 390x844"), t.printout())
+}
+
+/// A form of 30 fields, each moving the focus to the next on return.
+struct ThirtyFields: View {
+    names: [State<string>]
+    focus: State<int?>
+
+    fn fields() -> [AnyState] => [...names, focus]
+
+    fn body() -> View => ScrollView {
+        Column(spacing: 12) {
+            ForEach(rowNumbers(names.len), id: fn(i) => i) { i in
+                TextField("Field {i}", text: names[i])
+                    .focused(focus, equals: i)
+                    .submitLabel(.next)
+                    .onSubmit { focus.value = i + 1 }
+            }
+        }
+    }
+        .dismissesKeyboard(.interactive)
+}
+
+/// Returns the frame of the field labelled [label] in [t] relative to the
+/// window, given its scroll view's [offset] and top inset.
+fn fieldBottom(t: ViewTester, label: string, offset: float) -> float {
+    for l in t.printout().split("\n") {
+        if l.contains("placeholder=\"{label}\"") {
+            let parts = l.trim().split(" ")
+            let origin = parts[parts.len - 2].split(",")
+            let size = parts[parts.len - 1].split("x")
+            return (float.parse(origin[1]) ?? 0.0) + (float.parse(size[1]) ?? 0.0) + 47 - offset
+        }
+    }
+    return 0
+}
+
+test "a 30-field form keeps the focused field above the keyboard in its first frame (P8)" {
+    let names = [for i in 0..30 State("")]
+    let focus = State<int?>(nil)
+    let t = ViewTester(ThirtyFields(names: names, focus: focus), backend: HeadlessBackend())
+    let id = scrollId(t)
+    let position = fn() -> float {
+        let l = scrollLine(t)
+        guard l.contains(" offset=") else {
+            return 0.0
+        }
+        return float.parse(l.split(" offset=")[1].split(" ")[0].split(",")[1]) ?? 0.0
+    }
+    t.focus(t.find(label: "Field 15"))
+    t.showKeyboard(336)
+    // The inset and the scroll go in the same frame, which the keyboard's
+    // animation carries.
+    let frame = t.backend.lastFrame
+    expect(frame.contains("set {id} contentInset 47,0,336,0") && frame.any { it.startsWith("command {id} scrollTo ") && !it.endsWith("animated") }, "{frame}")
+    let keyboardTop = 844.0 - 336
+    expect(fieldBottom(t, label: "Field 15", offset: position()) <= keyboardTop - 16, t.printout())
+    t.typeText("twenty characters ok", into: t.find(label: "Field 15"))
+    expect(names[15].value == "twenty characters ok")
+    for next in 16..20 {
+        t.submit(t.find(label: "Field {next - 1}"))
+        t.pump()
+        expect(t.isFocused(t.find(label: "Field {next}")), "focus on {next}")
+        let bottom = fieldBottom(t, label: "Field {next}", offset: position())
+        expect(bottom <= keyboardTop - 16 + 0.5 && bottom > 47, "field {next} at {bottom}\n{t.printout()}")
+    }
+    // A drag with the keyboard up builds nothing.
+    let records = t.backend.frames
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 100))
+    expect(t.backend.frames == records)
+    t.showKeyboard(0)
+    expect(scrollLine(t).contains(" contentInset=47,0,34,0 "), scrollLine(t))
+}
