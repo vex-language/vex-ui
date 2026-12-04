@@ -10,11 +10,11 @@ pub struct AppConfig {
     /// This is where an app sends errors to its crash reporting. Without a
     /// handler, errors are printed in debug builds and dropped in release
     /// builds.
-    pub onError: (fn(Error, ErrorSource))? = nil
+    pub let onError: (fn(Error, ErrorSource))? = nil
     /// Whether debug builds show a badge reading `DEBUG` across the top
     /// trailing corner of the window. Release builds never show it, whatever
     /// this says.
-    pub debugBanner: bool = true
+    pub let debugBanner: bool = true
 }
 
 /// Where an uncaught error came from: what raised it and the view it belongs

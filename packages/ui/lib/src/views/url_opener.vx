@@ -6,7 +6,7 @@ import "../render"
 /// above sets another.
 pub struct UrlOpener: Equatable {
     /// Opens the URL given.
-    pub open: fn(string)
+    pub let open: fn(string)
 }
 
 /// The opener that asks the platform to open each URL.

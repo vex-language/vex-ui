@@ -1,20 +1,27 @@
 /// A colour: fixed components in the sRGB colour space, or a semantic colour
 /// the platform resolves, so it follows light and dark mode with no rebuild.
-pub struct Color: Equatable {
+///
+/// Its fields are all `let` and fit in 64 bytes, so a colour is stored
+/// inline and copied by value.
+pub struct Color: Hashable {
     /// The red component, from 0 to 1.
-    pub red: float
+    pub let red: float
     /// The green component, from 0 to 1.
-    pub green: float
+    pub let green: float
     /// The blue component, from 0 to 1.
-    pub blue: float
+    pub let blue: float
     /// How opaque the colour is, from 0 (transparent) to 1 (opaque).
-    pub alpha: float = 1
+    pub let alpha: float = 1
     /// The [SemanticColor] the platform resolves in place of the components,
     /// or 0 for a fixed colour; [alpha] multiplies the alpha it resolves to.
-    semantic = 0
+    let semantic = 0
+    /// The number of the colour shown in dark mode in [darkColors], counted
+    /// from 1, or 0 for a colour that isn't dynamic.
+    let darkId = 0
+
     /// The colour shown in dark mode in place of this one, for a colour made
     /// with [Color.dynamic].
-    internal dark: Color? = nil
+    internal get dark -> Color? => if darkId == 0 { nil } else { darkColors[darkId - 1] }
 
     /// The colour of primary text.
     pub static let primary = Color.resolved(.label)
@@ -59,14 +66,36 @@ pub struct Color: Equatable {
     )
 
     /// Returns this colour with its opacity multiplied by [amount].
-    pub fn opacity(amount: float) -> Color => self.copy(alpha: alpha * amount, dark: dark?.opacity(amount))
+    pub fn opacity(amount: float) -> Color {
+        let d = if let d = dark { darkNumber(d.opacity(amount)) } else { 0 }
+        return self.copy(alpha: alpha * amount, darkId: d)
+    }
 
     /// Returns a colour that is [light] in light mode and [dark] in dark mode,
     /// resolved by the platform with no rebuild.
-    pub static fn dynamic(light: Color, dark: Color) -> Color => light.copy(dark: dark.dark ?? dark)
+    pub static fn dynamic(light: Color, dark: Color) -> Color =>
+        light.copy(darkId: darkNumber(dark.dark ?? dark))
 
     /// Returns the semantic colour [s].
     static fn resolved(s: SemanticColor) -> Color => Color(red: 0, green: 0, blue: 0, semantic: s.rawValue)
+}
+
+/// The dark sides of the dynamic colours made so far, each once, so a colour
+/// refers to its dark side by number and stays small.
+var darkColors: [Color] = []
+/// The number of each colour in [darkColors].
+var darkNumbers: [Color: int] = [:]
+
+/// Returns the number of [c], without its own dark side, in [darkColors],
+/// adding it when it is new.
+fn darkNumber(c: Color) -> int {
+    let plain = c.copy(darkId: 0)
+    if let n = darkNumbers[plain] {
+        return n
+    }
+    darkColors.push(plain)
+    darkNumbers[plain] = darkColors.len
+    return darkColors.len
 }
 
 /// Returns [c] as a patch record carries it; the light colour of a dynamic
