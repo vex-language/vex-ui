@@ -10,7 +10,7 @@ pub struct UrlOpener: Equatable {
 }
 
 /// The opener that asks the platform to open each URL.
-let platformOpener = UrlOpener(open: fn(url: string) { render.openUrl(url) })
+let platformOpener = UrlOpener(open: render.openUrl)
 
 internal let urlOpenerKey = reactive.EnvironmentKey(platformOpener)
 

@@ -39,6 +39,33 @@
 - (CGRect)rectForRange:(NSRange)range;
 @end
 
+// A view that draws an outline, filled and stroked, over its bounds; it takes
+// no touches, since it is decoration.
+@interface VXUIShapeView : UIView
+// The outline drawn, as the outline property numbers it.
+@property(nonatomic) uint32_t outline;
+// The radius of a rounded rectangle's corners.
+@property(nonatomic) double outlineRadius;
+@property(nonatomic, strong) UIColor *fill;
+@property(nonatomic, strong) UIColor *strokeColor;
+@property(nonatomic) double strokeWidth;
+// Builds the path again for the bounds and resolves the colours for the
+// current appearance.
+- (void)redraw;
+@end
+
+// What the paint properties of a view set, kept to resolve its layer's
+// colours again when the appearance changes, and for reading back.
+@interface VXUIPaint : NSObject
+@property(nonatomic, strong) UIColor *borderColor;
+@property(nonatomic, strong) UIColor *shadowColor;
+// The blur asked for, which the layer takes at half.
+@property(nonatomic) double shadowRadius;
+@property(nonatomic) CGSize shadowOffset;
+// The outline the view is clipped to, as the clipOutline property numbers it.
+@property(nonatomic) uint32_t clipOutline;
+@end
+
 // A push button whose title font size is kept for reading back.
 @interface VXUIButton : UIButton
 @property(nonatomic) CGFloat fontSize;
@@ -142,6 +169,8 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
 // Returns the corner radius last set on [v], before it is limited to half
 // the shorter side.
 double vxui_ios_corner_radius(UIView *v);
+// Returns what the paint properties set on [v], or nil when none was.
+VXUIPaint *vxui_ios_paint(UIView *v);
 // Returns the UTF-16 index of the UTF-8 offset [offset] in [s], moved back
 // to the start of the character it falls in.
 NSUInteger vxui_ios_utf16_index(NSString *s, int64_t offset);

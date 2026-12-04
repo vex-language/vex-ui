@@ -74,7 +74,7 @@ pub extension View {
 
 - A paint modifier, like `background`: it folds into the native view below it and is promoted to a container by the same rules ([render pipeline](render-pipeline.md), Modifier wrappers). `Text("a").background(.red).cornerRadius(6)` rounds the label itself; `Column { ... }.background(.surface).cornerRadius(12)` rounds the background's container.
 - A new property in `ops.def`, `cornerRadius`: `float`, for `container`, `label`, `button`, `image`, `textField` and `scroll`, not affecting layout, default 0. ABI 1.3.
-- **Replaced in Phase 5.** `cornerRadius(radius:)` is removed by U-505 in favour of `clipShape(.roundedRectangle(r))`, which sets this property with `clipOutline` ([text and styling](text-and-styling.md)).
+- **Replaced in Phase 5.** `cornerRadius(radius:)` is removed by U-505 in favour of `clipShape(.roundedRectangle(r))`, which sets this property with `clipOutline` ([text and styling](text-and-styling.md)): `.cornerRadius(r)` becomes `.clipShape(.roundedRectangle(r))`, and the template's round `+` button `.clipShape(.circle)`.
 - iOS: `layer.cornerRadius` with `cornerCurve` continuous, and `clipsToBounds` while the radius is above 0. Headless prints `cornerRadius 28`.
 - A radius above half the shorter side is clamped there by the backend, so `cornerRadius(28)` on a 56-point square is a circle.
 
@@ -140,7 +140,7 @@ pub struct Home: View {
                 .font(Font(size: 28, weight: .medium))
                 .foregroundColor(.white)
                 .background(.accent)
-                .cornerRadius(28)
+                .clipShape(.circle)
                 .fill()
                 .frame(width: 56, height: 56)
                 .padding(16)

@@ -164,6 +164,34 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return ((VXUILabel *)v).selectable ? @"true" : @"false";
     case VXUI_PROP_spans:
         return spans(((VXUILabel *)v).spans);
+    case VXUI_PROP_borderColor:
+        return color(vxui_ios_paint(v).borderColor ?: [UIColor clearColor]);
+    case VXUI_PROP_borderWidth:
+        return number(v.layer.borderWidth);
+    case VXUI_PROP_shadowColor:
+        return color(vxui_ios_paint(v).shadowColor ?: [UIColor clearColor]);
+    case VXUI_PROP_shadowRadius:
+        return number(vxui_ios_paint(v).shadowRadius);
+    case VXUI_PROP_shadowOffset: {
+        CGSize o = vxui_ios_paint(v).shadowOffset;
+        return [NSString stringWithFormat:@"%@x%@", number(o.width), number(o.height)];
+    }
+    case VXUI_PROP_alpha:
+        return number(v.alpha);
+    case VXUI_PROP_clipOutline:
+        return case_name(prop, vxui_ios_paint(v).clipOutline);
+    case VXUI_PROP_tint:
+        return color(v.tintColor);
+    case VXUI_PROP_outline:
+        return case_name(prop, ((VXUIShapeView *)v).outline);
+    case VXUI_PROP_outlineRadius:
+        return number(((VXUIShapeView *)v).outlineRadius);
+    case VXUI_PROP_fill:
+        return color(((VXUIShapeView *)v).fill);
+    case VXUI_PROP_strokeColor:
+        return color(((VXUIShapeView *)v).strokeColor ?: [UIColor clearColor]);
+    case VXUI_PROP_strokeWidth:
+        return number(((VXUIShapeView *)v).strokeWidth);
     default:
         return @"?";
     }

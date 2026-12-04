@@ -402,6 +402,8 @@ Approved with the design (2026-12-04).
 
 Each is filed in `../VEX/BACKLOG.md` by the language session, in the language owner's order (2026-12-04); none is worked around here.
 
+`Codable` on value structs, the identity fast path in `==` with `freeze()` and `isFrozen`, and `lazy let` merged at vex-lang 67ab7ec; nothing built yet works around their absence, and U-702 and U-703 use them as the tables below say.
+
 **Now**
 
 | Feature | What it gives | Until then |

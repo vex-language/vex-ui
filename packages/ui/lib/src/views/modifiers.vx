@@ -15,37 +15,132 @@ struct Background: core.Primitive, core.Parent, render.Paint {
 
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
-    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
         if let old, let o = old as? Background, o.color == color {
             return
         }
-        render.setColor(out, id, .background, color)
+        render.setColor(out, id, .background, colors.resolve(color))
     }
 }
 
-/// A view with rounded corners, on its own native view when it can, or on a
-/// container of its own.
-struct CornerRadius: core.Primitive, core.Parent, render.Paint {
-    /// The view rounded.
+/// A view with a border inside its edges.
+struct Border: core.Primitive, core.Parent, render.Paint {
+    /// The view bordered.
     content: core.View
-    /// The radius of the corners, in points.
-    radius: float
+    /// The colour of the border.
+    color: render.Color
+    /// The width of the border, in points.
+    width: float
 
     fn childViews() -> [core.View] => [content]
 
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
-    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {
-        if let old, let o = old as? CornerRadius, o.radius == radius {
-            return
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let o = if let old { old as? Border } else { nil }
+        if o?.color != color {
+            render.setColor(out, id, .borderColor, colors.resolve(color))
         }
-        render.vxui_set_float(out, id, .cornerRadius, radius)
+        if (o?.width ?? 0.0) != width {
+            render.vxui_set_float(out, id, .borderWidth, width)
+        }
+    }
+}
+
+/// A view casting a shadow.
+struct Shadow: core.Primitive, core.Parent, render.Paint, render.Shadowing {
+    /// The view casting the shadow.
+    content: core.View
+    /// How far the shadow is blurred, in points.
+    radius: float
+    /// How far the shadow is moved towards the trailing edge.
+    x: float
+    /// How far the shadow is moved down.
+    y: float
+    /// The colour of the shadow.
+    color: render.Color
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let o = if let old { old as? Shadow } else { nil }
+        if o?.color != color {
+            render.setColor(out, id, .shadowColor, colors.resolve(color))
+        }
+        if (o?.radius ?? 0.0) != radius {
+            render.vxui_set_float(out, id, .shadowRadius, radius)
+        }
+        if (o?.x ?? 0.0) != x || (o?.y ?? 0.0) != y {
+            render.vxui_set_vector(out, id, .shadowOffset, x, y)
+        }
+    }
+}
+
+/// A view drawn at an opacity.
+struct Opacity: core.Primitive, core.Parent, render.Paint {
+    /// The view drawn.
+    content: core.View
+    /// How opaque the view is, from 0 to 1.
+    opacity: float
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let was = if let old { (old as? Opacity)?.opacity ?? 1.0 } else { 1.0 }
+        if was != opacity {
+            render.vxui_set_float(out, id, .alpha, opacity)
+        }
+    }
+}
+
+/// A view with its content clipped to an outline.
+struct ClipShape: core.Primitive, core.Parent, render.Paint, render.Clipping {
+    /// The view clipped.
+    content: core.View
+    /// The outline it is clipped to.
+    outline: Outline
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let was = if let old { (old as? ClipShape)?.outline } else { nil }
+        if was?.clipCase != outline.clipCase {
+            render.vxui_set_enum(out, id, .clipOutline, outline.clipCase.rawValue)
+        }
+        if (was?.radius ?? 0.0) != outline.radius {
+            render.vxui_set_float(out, id, .cornerRadius, outline.radius)
+        }
+    }
+}
+
+/// A view hidden, still taking its space.
+struct Hidden: core.Primitive, core.Parent, render.Paint {
+    /// The view hidden.
+    content: core.View
+    /// Whether it is hidden.
+    on: bool
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let was = if let old { (old as? Hidden)?.on ?? false } else { false }
+        if was != on {
+            render.vxui_set_bool(out, id, .hidden, on)
+        }
     }
 }
 
 /// A view that runs [action] when tapped, through the native view it shows
 /// when that one can take taps, or through a container of its own.
-struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler {
+struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler, render.Disableable {
     /// The view tapped.
     content: core.View
     /// Runs when the view is tapped.
@@ -63,7 +158,7 @@ struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler {
         return true
     }
 
-    fn paint(id: int, old: core.View?, out: render.PatchBuffer) {}
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {}
 
     fn events() -> [render.EventKind] => [.tap]
 
@@ -92,12 +187,48 @@ pub extension core.View {
     /// Returns this view over [color], which fills exactly the view's frame.
     fn background(color: render.Color) -> core.View => Background(content: self, color: color)
 
-    /// Returns this view with its corners rounded to [radius] points,
-    /// clipping its background and content to the rounded shape.
+    /// Returns this view over [content], which is proposed exactly this
+    /// view's size and placed in it by [alignment].
+    fn backgroundContent(alignment: layout.Alignment = .center, content: [core.View]) -> core.View =>
+        layout.Decorated(children: [...content, self], behind: true, alignment: alignment)
+
+    /// Returns this view under [content], proposed exactly this view's size.
+    fn overlay(alignment: layout.Alignment = .center, content: [core.View]) -> core.View =>
+        layout.Decorated(children: [self, ...content], behind: false, alignment: alignment)
+
+    /// Returns this view with a border of [color] and [width] points inside
+    /// its edges, following its clip outline.
+    fn border(color: render.Color, width: float = 1) -> core.View => Border(content: self, color: color, width: width)
+
+    /// Returns this view casting a shadow of [color], blurred by [radius]
+    /// points and moved by [x] and [y].
     ///
-    /// A radius above half the view's shorter side is taken as half of it,
-    /// so a square becomes a circle.
-    fn cornerRadius(radius: float) -> core.View => CornerRadius(content: self, radius: radius)
+    /// Android draws shadows from an elevation equal to [radius], with its
+    /// own light, so the offset is ignored there.
+    fn shadow(radius: float = 8, x: float = 0, y: float = 2, color: render.Color = render.Color.black.opacity(0.2)) -> core.View =>
+        Shadow(content: self, radius: radius, x: x, y: y, color: color)
+
+    /// Returns this view drawn at [opacity], from 0 (invisible) to 1.
+    fn opacity(opacity: float) -> core.View => Opacity(content: self, opacity: opacity)
+
+    /// Returns this view with its content, background and border clipped to
+    /// [outline].
+    fn clipShape(outline: Outline) -> core.View => ClipShape(content: self, outline: outline)
+
+    /// Returns this view hidden, still taking its space, when [on].
+    fn hidden(on: bool = true) -> core.View => Hidden(content: self, on: on)
+
+    /// Returns this view with its controls and tap handlers turned off when
+    /// [on]; a view below can't turn them on again.
+    fn disabled(on: bool = true) -> core.View => reactive.EnvironmentSetter(content: self, key: reactive.disabledKey, value: on)
+
+    /// Returns this view with its controls, links and selection drawn in
+    /// [color], unless a nearer modifier sets another.
+    fn tint(color: render.Color) -> core.View => reactive.EnvironmentSetter<render.Color?>(content: self, key: reactive.tintKey, value: color)
+
+    /// Returns this view with [theme] for itself and everything below it,
+    /// unless a nearer modifier sets another.
+    fn theme(theme: render.Theme) -> core.View => reactive.EnvironmentSetter(content: self, key: reactive.themeKey, value: theme)
 
     /// Returns this view running [action] when tapped. An action that waits
     /// becomes a task of the view, cancelled when the view goes.

@@ -152,8 +152,14 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Controls
 - [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
@@ -483,17 +489,17 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
 | Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
-| Now: `Codable` on value structs, keeping them inline | U-711, app domain types |
-| Now: identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
-| Now: lazy `let` fields that may use `self` | Stores with derived values (U-703) |
+| Merged (67ab7ec): `Codable` on value structs, keeping them inline | U-711, app domain types |
+| Merged (67ab7ec): identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
+| Merged (67ab7ec): lazy `let` fields that may use `self` | Stores with derived values (U-703) |
 | Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
 | Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
 | Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
 | Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
 | Before 1.0: TLS on Android in `vex:net` | U-527 on Android (https images), U-814 |
-| With V-515: tables of `package.toml` owned by an extension | U-529 (`[assets]`) |
-| V-622 Tests that expect a fatal error | U-521 (the re-entry guard's debug stop) |
+| Merged (67ab7ec): tables of `package.toml` owned by a package, `owns = ["assets"]` | U-529 (`[assets]`) |
+| Merged (67ab7ec): V-622 tests that expect a fatal error, `@expectFatal` | U-521 (the re-entry guard's debug stop) |
 | Before 1.0: release hardening flags (hidden visibility everywhere, sections and dead stripping, stack protector, fortify, RELRO and `now`, 16 KB pages on Android), written explicitly | U-1211, U-1214 |
 | Before 1.0: split debug information in release (line tables without `VEX_DEBUG`, `App.framework.dSYM` from `--xcode-embed`, unstripped Android libraries, no machine paths) | U-1212 |
 | Before 1.0: V-518 release symbols and `vex symbolize` | U-1011, U-1212 |
@@ -533,4 +539,5 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-04 | The keyed collection store is `Rows`, keeping `Table` free for a table view |
 | 2026-12-04 | The Android Gradle plugin is 9.3.3, pinned only in `package:ui`'s Gradle plugin, which apps load: AGP 9.4 and 9.5 need Gradle 9.6, so 9.3.x is the newest stable line Gradle 9.5 supports, and Android Studio Rabbit 2 (2026.2.2, stable) supports AGP up to 9.5. 9.3.3 over 9.3.1 for its fixes, among them a lint crash on JDK 17 ([Android layer](docs/design/android.md), The Gradle plugin) |
 | 2026-12-04 | The Phase 5 views design is approved: one ABI 2.0 for the phase, styles through one `.style(...)` environment modifier, `clipShape` replacing `cornerRadius`, synchronous cell binding under the re-entry guard, URL images loaded in Vex, asset options in `package.toml` ([views and styling](docs/design/views.md), Decisions) |
+| 2026-12-04 | Shape's fill is a constructor parameter; View.fill keeps its layout meaning |
 | 2026-12-04 | The outline of the security plan is approved by the owner; its design is proposed in [security](docs/design/security.md), with the release-blocking tasks marked (blocks 1.0) |

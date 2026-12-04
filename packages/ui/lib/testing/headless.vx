@@ -462,6 +462,7 @@ pub struct HeadlessBackend: TestBackend {
             "bytes" => if prop == "spans" { spans(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
+            "vector" => "{number(vxui_reader_vector(r).x)}x{number(vxui_reader_vector(r).y)}"
             _ => "?"
         }
     }

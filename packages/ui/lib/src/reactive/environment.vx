@@ -34,8 +34,13 @@ internal let layoutDirectionKey = EnvironmentKey(layout.LayoutDirection.leftToRi
 let textScaleKey = EnvironmentKey(1.0)
 let safeAreaKey = EnvironmentKey(layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
 let phaseKey = EnvironmentKey(core.AppPhase.active)
-internal let fontKey = EnvironmentKey(layout.Font(textStyle: .body))
+internal let fontKey = EnvironmentKey(layout.Font.body)
 internal let foregroundColorKey = EnvironmentKey<render.Color?>(nil)
+internal let themeKey = EnvironmentKey(render.defaultTheme)
+internal let tintKey = EnvironmentKey<render.Color?>(nil)
+/// Whether a view above turned its subtree's controls off; the subtree is
+/// disabled when any of them did.
+internal let disabledKey = EnvironmentKey(false)
 
 /// The values a view reads from the views around it: the window's, as the
 /// platform reports them, and those set by modifiers above it.
@@ -87,6 +92,29 @@ pub struct Environment {
 
     /// The colour of text, or nil for the platform's text colour.
     pub get foregroundColor -> render.Color? => value(foregroundColorKey)
+
+    /// The colours, fonts, corner radii and spacing of the nearest theme.
+    pub get theme -> render.Theme => value(themeKey)
+
+    /// The colour of controls, links and selection, or nil for the theme's
+    /// accent.
+    pub get tint -> render.Color? => value(tintKey)
+
+    /// Whether controls and tap handlers take input: false when a view above
+    /// is disabled.
+    pub get isEnabled -> bool {
+        var at: EnvironmentScope? = scope
+        while let s = at {
+            if let e = s.entries[disabledKey.id], let typed = e as? Entry<bool> {
+                typed.readers.record()
+                if typed.value {
+                    return false
+                }
+            }
+            at = s.parent
+        }
+        return true
+    }
 
     /// The size of each text style at the user's text size, as the platform
     /// reports them.

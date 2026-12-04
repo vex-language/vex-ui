@@ -1,0 +1,6 @@
+import "../render"
+
+test "the platform opener is the openUrl function itself" {
+    expect(platformOpener == UrlOpener(open: render.openUrl))
+    expect(platformOpener != UrlOpener(open: fn(url: string) { render.openUrl(url) }))
+}

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of every module in debug and release builds, a release build's lack
-# of DevTools, the C runtime's tests with sanitizers and, on a Mac, a
-# simulator compile of the iOS platform sources.
+# tests of every module in debug and release builds, an app's [assets]
+# reaching package:ui, a release build's lack of DevTools, the C runtime's
+# tests with sanitizers and, on a Mac, a simulator compile of the iOS
+# platform sources.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the debug build's Vex tests with the address and
@@ -107,6 +108,38 @@ if [ -n "$sanitize" ]; then
 fi
 step "test (release)"
 "$vex" test ./... --release || failed="$failed release"
+
+# An app's [assets] tables, which package:ui owns, reach its tools through
+# vex build --print-app-info.
+step "an app's [assets] reaches package:ui"
+app=$(mktemp -d)
+cat >"$app/package.toml" <<EOF
+[package]
+name = "assets_check"
+version = "0.1.0"
+
+[dependencies]
+ui = { path = "$root/$pkg" }
+
+[assets]
+images = ["images"]
+
+[assets.fonts]
+"Inter Bold" = { file = "fonts/inter.ttf", weight = 700 }
+EOF
+printf 'fn main() {}\n' >"$app/main.vx"
+info=$("$vex" build --print-app-info --json "$app") || failed="$failed assets"
+rm -rf "$app"
+for want in '"assets":{"package":"ui","values":{"images":["images"]}}' \
+	'"assets.fonts":{"package":"ui","values":{"Inter Bold":{"file":"fonts/inter.ttf","weight":700}}}'; do
+	case $info in
+	*"$want"*) ;;
+	*)
+		echo "print-app-info lacks $want: $info" >&2
+		failed="$failed assets"
+		;;
+	esac
+done
 
 step "release has no DevTools"
 tools/release-size-check.sh || failed="$failed release-size"
