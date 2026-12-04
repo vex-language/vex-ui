@@ -233,6 +233,8 @@ On the `run` command's stdin, one JSON object per line, as reserved in [devices 
 
 ## The debug banner's row (U-1020)
 
+The corner badge replaced the banner and its panel on 2026-12-04 ([debug badge](debug-banner.md)), so this row has no place yet; its states and the control file below stand, and where they show is decided with U-1020.
+
 The panel's `reload` row, which the [debug banner](debug-banner.md) leaves out until reload exists, is shown only when the app runs under a reload session (its control folder exists), so an app started from Xcode or the home screen shows none:
 
 ```text

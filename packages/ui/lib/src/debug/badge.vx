@@ -1,0 +1,69 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// The side of the square in the window's top trailing corner that holds the
+/// debug badge and clips its ribbon.
+internal const badgeSide = 65.0
+
+/// The app's root view with the debug badge across the window's top trailing
+/// corner.
+///
+/// The root is laid out as it is without the badge. The badge's native view
+/// comes after the app's, so it is drawn over it, and it lets touches through
+/// to the app.
+internal struct DebugRoot: core.View {
+    /// The app's root view.
+    internal content: core.View
+
+    fn body() -> core.View => DebugCorner(insets: reactive.Environment.current().safeArea, children: [content, DebugBadge()])
+}
+
+/// Lays out the app's root as the window does, in the safe area, and the
+/// badge in the window's top trailing corner, over the safe area's insets.
+struct DebugCorner: core.Primitive, layout.Layout, layout.NodeLayout {
+    /// The window's safe area insets, which the badge reaches over.
+    insets: layout.EdgeInsets
+    /// The app's root view, then the badge.
+    pub children: [core.View]
+
+    /// Returns the size offered, which the window gives exactly.
+    pub fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
+        layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    /// Centres the app's root in [size], as the window does, and puts the
+    /// badge in the window's corner.
+    pub fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        guard children.len == 2 else {
+            return
+        }
+        let s = children[0].measure(layout.Proposal.exactly(size)).size
+        children[0].place(layout.Rect(
+            origin: layout.Point(x: (size.width - s.width) / 2.0, y: (size.height - s.height) / 2.0),
+            size: s
+        ))
+        let side = layout.Size(width: badgeSide, height: badgeSide)
+        children[1].place(layout.Rect(
+            origin: layout.Point(x: size.width + insets.trailing - badgeSide, y: -insets.top),
+            size: side
+        ))
+    }
+}
+
+/// The ribbon reading `DEBUG` across the corner, which the backend draws.
+struct DebugBadge: core.Primitive, render.NativePrimitive {
+    get nativeKind -> render.NativeKind => .debugBadge
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => BadgeLayout()
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool => false
+}
+
+/// The layout of [DebugBadge]: a square of [badgeSide] whatever it is offered.
+struct BadgeLayout: layout.NodeLayout {
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
+        layout.Measured(size: layout.Size(width: badgeSide, height: badgeSide))
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+}
