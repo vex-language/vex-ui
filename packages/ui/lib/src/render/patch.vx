@@ -209,6 +209,9 @@ extern fn vxui_intern(b: PatchBuffer, number: uint32, name: string)
 /// Appends a command record running [command] on [id], or on the window for
 /// id 0, with [s].
 internal extern fn vxui_command_string(b: PatchBuffer, id: uint32, command: Command, s: string)
+/// Appends a command record running [command] on [id], or on the window for
+/// id 0, with no payload.
+extern fn vxui_command_none(b: PatchBuffer, id: uint32, command: Command)
 
 /// Returns a new, empty spans writer.
 internal extern fn vxui_spans_new() -> SpansWriter

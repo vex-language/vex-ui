@@ -53,11 +53,12 @@ extension Renderer {
     /// handlers of its current view and of the modifiers folded into it.
     fn syncEvents(e: core.Element) {
         let id = e.host
+        let native = if let n = e.view as? NativePrimitive { n.nativeKind } else { NativeKind.container }
         var wanted: [EventKind] = []
         for x in [e, ...foldedInto(e)] {
             if let h = x.view as? Handler, handles(x) {
                 for kind in h.events() {
-                    if !wanted.contains(kind) {
+                    if takes(native, event: kind) && !wanted.contains(kind) {
                         wanted.push(kind)
                     }
                 }

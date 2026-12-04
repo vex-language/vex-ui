@@ -56,6 +56,8 @@ internal let toggleLookKey = reactive.EnvironmentKey(0)
 /// The look of progress indicators, as a case of the progressStyle
 /// property.
 internal let progressLookKey = reactive.EnvironmentKey(0)
+/// The look of text fields, as a case of the fieldStyle property.
+internal let fieldLookKey = reactive.EnvironmentKey(0)
 
 pub extension core.View {
     /// Returns this view with [style] for itself and every view below it
@@ -70,6 +72,8 @@ pub extension core.View {
         checkbox => look(self, toggleLookKey, render.ToggleStyleCase.checkbox.rawValue)
         spinner => look(self, progressLookKey, render.ProgressStyleCase.spinner.rawValue)
         bar => look(self, progressLookKey, render.ProgressStyleCase.bar.rawValue)
+        bordered => look(self, fieldLookKey, render.FieldStyleCase.bordered.rawValue)
+        borderless => look(self, fieldLookKey, render.FieldStyleCase.borderless.rawValue)
         // The families of the other looks come with their views.
         _ => self
     }

@@ -1,0 +1,93 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A control that edits the text of a binding over many lines, growing with
+/// its text until it is limited, then scrolling.
+///
+/// It is measured as its text wrapped at the width offered, at least one
+/// line tall; once a frame limit makes it shorter than its text, it scrolls
+/// inside it. A return inserts a line. The binding and the keyboard work as
+/// for a [TextField], but for the return key's label and action, which a
+/// text editor doesn't take.
+pub struct TextEditor: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
+    /// The text shown, dimmed, while the editor is empty.
+    pub placeholder: string
+    /// The text edited.
+    pub text: reactive.Binding<string>
+    /// Where the editor was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The value of [text] read for this view.
+    value = ""
+    /// The input settings read for this view.
+    settings = InputSettings()
+
+    fn read() {
+        value = text.value
+        settings = readInput(secure: false).copy(submitLabel: 0, submits: false)
+    }
+
+    get nativeKind -> render.NativeKind => .textEditor
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if value != "" {
+            props[.text] = .stringValue(value)
+        }
+        if placeholder != "" {
+            props[.placeholder] = .stringValue(placeholder)
+        }
+        render.addFont(props, leaf)
+        return EditorLayout(control: layout.ControlLayout(kind: .textEditor, props: props, measurer: leaf.measurer))
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let shown = fieldState(element)
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        let hint = if let old { (old as? TextEditor)?.placeholder ?? "" } else { "" }
+        if hint != placeholder {
+            render.vxui_set_string(leaf.out, leaf.id, .placeholder, placeholder)
+            resized = true
+        }
+        patchInput(leaf, shown, next: settings)
+        patchText(leaf, shown, value: value, first: old == nil)
+        // The user's edits change the height too, with no text sent back.
+        if shown.laidOut != value {
+            shown.laidOut = value
+            resized = true
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.textChange, .selectionChange, .composition]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        handleEdit(event, text: text, element: element, binding: self.text, limit: settings.maxLength)
+    }
+}
+
+/// The layout of a text editor: its text's size, no taller than the height
+/// offered, past which the editor scrolls.
+struct EditorLayout: layout.NodeLayout {
+    /// Measures the editor's text.
+    control: layout.ControlLayout
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        let m = control.measure(proposal, children)
+        guard let height = proposal.height, m.size.height > height else {
+            return m
+        }
+        return layout.Measured(size: layout.Size(width: m.size.width, height: height))
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+}
