@@ -137,53 +137,53 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 
 ## Phase 5: Views and styling (v0.4)
 
-Goal: the views a typical app needs. Each task follows "Done for a view or modifier" above.
+Goal: the views a typical app needs. Each task follows "Done for a view or modifier" above. The design is [views and styling](docs/design/views.md), which orders the tasks into nine build slices.
 
 ### Text and styling
-- [ ] **U-501** Fonts: system text styles, weights, custom fonts bundled with the app, scaling with the user's text size (M)
-- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (M)
-- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed colours, opacity (S)
-- [ ] **U-504** Theme: app-wide colours, fonts, corner radius and spacing, read and overridden per subtree (M)
-- [ ] **U-505** Visual modifiers: background, border, corner radius, shadow, opacity, clipping, hidden, disabled, tint (M)
-- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape (M)
+- [ ] **U-501** Fonts: text styles sized by each platform, weights, italic, custom fonts bundled with the app, scaling with the user's text size ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (`Text.spans`) ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed and dynamic colours, opacity ([design](docs/design/text-and-styling.md)) (S)
+- [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
 
 ### Controls
-- [ ] **U-507** Buttons: styles, roles, custom content, disabled state (M)
-- [ ] **U-508** Toggle and checkbox (M)
-- [ ] **U-509** Slider and stepper (M)
-- [ ] **U-510** Pickers: menu, segmented and wheel styles (L)
-- [ ] **U-511** Date and time pickers (M)
-- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate (S)
-- [ ] **U-513** Menus and links (M)
+- [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
+- [ ] **U-508** Toggle and checkbox ([design](docs/design/controls.md)) (M)
+- [ ] **U-509** Slider and stepper ([design](docs/design/controls.md)) (M)
+- [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
+- [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
+- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
+- [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
 
 ### Input
-- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits (L)
-- [ ] **U-515** Secure fields and multi-line text editors (M)
-- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard (M)
-- [ ] **U-517** Forms: grouped sections and validation patterns (M)
+- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
+- [ ] **U-515** Secure fields (`TextField.secure`) and multi-line text editors ([design](docs/design/input.md)) (M)
+- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard ([design](docs/design/input.md)) (M)
+- [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
 
 ### Layout and scrolling
-- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance (L)
-- [ ] **U-519** Grids: fixed columns and adaptive columns (M)
-- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts (M)
+- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
+- [ ] **U-519** Grids: fixed columns and adaptive columns ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
 
 ### Lists
-- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, plain, inset and grouped styles (XL)
-- [ ] **U-522** Sections with headers and footers (M)
-- [ ] **U-523** Swipe actions, delete and reorder (L)
-- [ ] **U-524** Pull to refresh and loading more at the end (M)
-- [ ] **U-525** Selection and edit mode (M)
+- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
+- [ ] **U-522** Sections with headers and footers ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
+- [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-525** Selection and edit mode ([design](docs/design/scrolling-and-lists.md)) (M)
 
 ### Images and icons
-- [ ] **U-526** Images from assets, with scales per screen density and content modes (M)
-- [ ] **U-527** Images from URLs: async loading, memory and disk cache, placeholders, downsampling (L)
-- [ ] **U-528** Icons: one shared icon name set mapped to the system symbols of each platform (M)
-- [ ] **U-529** Assets pipeline: the assets folder, manifest entries, reading bundled files at run time (M)
+- [ ] **U-526** Images from assets and bytes, with scales per screen density, content modes and template rendering ([design](docs/design/images.md)) (M)
+- [ ] **U-527** Images from URLs: async loading, bounded memory and disk caches, placeholders, downsampling; https on Android once `vex:net` has TLS there ([design](docs/design/images.md)) (L)
+- [ ] **U-528** Icons: one shared icon name set mapped to the system symbols on iOS and to drawables generated for the names used on Android, and `Label` ([design](docs/design/images.md)) (M)
+- [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
 ### Early slices
 Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.
 
-- [x] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505) ([design](docs/design/debug-banner.md)) (S)
+- [x] **U-530** `cornerRadius(radius:)`: a paint modifier that rounds and clips a view, the `cornerRadius` property (part of U-505; replaced by `clipShape(.roundedRectangle(r))` in U-505, the property kept for rounded outlines) ([design](docs/design/debug-banner.md)) (S)
 - [x] **U-531** `Font.weight` (nine weights) and `Font.design` (standard, serif, rounded, monospaced): the `fontWeight` and `fontDesign` properties and their measurement (part of U-501) ([design](docs/design/debug-banner.md)) (S)
 
 **Phase 5 done when:** a settings screen, a form, a long list and a photo grid can be built with no native code, and all their tests pass on both platforms.
@@ -412,13 +412,18 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
-| Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709 |
+| Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
 | Now: `Codable` on value structs, keeping them inline | U-711, app domain types |
 | Now: identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
 | Now: lazy `let` fields that may use `self` | Stores with derived values (U-703) |
 | Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
 | Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
+| Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
+| Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
+| Next: TLS on Android in `vex:net` | U-527 on Android (https images) |
+| With V-515: tables of `package.toml` owned by an extension | U-529 (`[assets]`) |
+| V-622 Tests that expect a fatal error | U-521 (the re-entry guard's debug stop) |
 | Later: value structs implementing interfaces, or escape analysis | Zero allocations per `Live` update (U-712, B3) |
 | Later: typed errors generic over the error type | `Loadable<T, E>` (U-708) |
 | Later: fixed-size inline arrays | Reader lists without a list object (U-701) |
@@ -441,3 +446,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | App projects hold committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, kept thin, with machine-specific values in git-ignored generated files; this reverses U-109's generated host projects (owner's decision) |
 | 2026-12-03 | An app's version is `[package] version = "1.0.0+N"`, N the build number; platform levels come from the SDK's `[platforms]` table, with an optional `[app]` table only for overrides; an app project is marked by its `ios/` or `android/` folders; name, id, icon, splash and permissions live in the native projects (owner's decision) |
 | 2026-12-04 | The keyed collection store is `Rows`, keeping `Table` free for a table view |
+| 2026-12-04 | The Phase 5 views design is approved: one ABI 2.0 for the phase, styles through one `.style(...)` environment modifier, `clipShape` replacing `cornerRadius`, synchronous cell binding under the re-entry guard, URL images loaded in Vex, asset options in `package.toml` ([views and styling](docs/design/views.md), Decisions) |
