@@ -1,0 +1,127 @@
+import "package:ui"
+import "package:ui/testing"
+import "../../../../lib/src/render"
+import "vex:json"
+import "vex:net"
+import "vex:os"
+import "vex:time"
+
+/// A screen with one label.
+struct Hello: View {
+    fn body() -> View => Text("Hello")
+}
+
+/// Polls the server's socket, as a host's run loop would, until [stop] is
+/// set.
+struct Poller {
+    stop = false
+
+    async fn run() {
+        while !stop {
+            vxui_devtools_poll()
+            await time.sleep(2)
+        }
+    }
+}
+
+/// Returns the next line [c] reads as JSON, or null when it closed.
+async fn readJson(c: net.Socket) throws -> json.Json {
+    guard let line = try await c.readLine() else {
+        return json.Json.null
+    }
+    return try json.parse(line)
+}
+
+/// Checks, over the socket on [port], that a wrong token and a second
+/// client are refused and that the next client is taken.
+async fn talk(port: int) throws {
+    let wrong = try await net.connect("127.0.0.1", port)
+    try await wrong.writeString("\{\"id\":1,\"method\":\"hello\",\"params\":\{\"token\":\"0123456789abcdef0123456789abcdee\"\}\}\n")
+    expect((try await readJson(wrong)).get("error")?.get("code")?.asString == "unauthorized")
+    expect((try await wrong.readLine()) == nil)
+    wrong.close()
+
+    let first = try await net.connect("127.0.0.1", port)
+    try await first.writeString(hello)
+    expect((try await readJson(first)).get("result")?.get("protocol")?.asInt == 1)
+
+    let second = try await net.connect("127.0.0.1", port)
+    expect((try await readJson(second)).get("error")?.get("code")?.asString == "busy")
+    second.close()
+
+    try await first.writeString("\{\"id\":2,\"method\":\"tree.get\"\}\n")
+    let tree = try await readJson(first)
+    expect(tree.get("result")?.get("root")?.get("type")?.asString == "Hello", "{tree}")
+    first.close()
+
+    // The server notices the close on a later poll, then takes a new client.
+    var taken = false
+    for _ in 0..50 {
+        await time.sleep(10)
+        let c = try await net.connect("127.0.0.1", port)
+        try await c.writeString(hello)
+        let answer = try await readJson(c)
+        c.close()
+        if answer.get("result") != nil {
+            taken = true
+            break
+        }
+    }
+    expect(taken)
+}
+
+/// The hello line with the test's token.
+const hello = "\{\"id\":1,\"method\":\"hello\",\"params\":\{\"token\":\"0123456789abcdef0123456789abcdef\"\}\}\n"
+
+test "the socket refuses wrong tokens and second clients, then takes the next" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Hello())
+    let s = Server(token: "0123456789abcdef0123456789abcdef", link: Link.socket())
+    guard let port = listen(s) else {
+        panic("couldn't listen on 127.0.0.1")
+    }
+    let poller = Poller()
+    let polling = poller.run()
+    try run(talk(port)) catch e {
+        expect(false, "{e}")
+    }
+    poller.stop = true
+    run(polling)
+    stopListening()
+    tester.backend.shutdown()
+}
+
+test "an app without the token opens no port" {
+    guard os.isDebug else {
+        return
+    }
+    expect(os.env("VEXUI_DEVTOOLS_TOKEN") == nil)
+    let tester = ViewTester(Hello())
+    expect(server == nil)
+    expect(vxui_devtools_fd() == -1)
+    tester.backend.shutdown()
+}
+
+test "a listening server with no client runs no frame and keeps no timer" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = ViewTester(Hello())
+    let s = Server(token: "0123456789abcdef0123456789abcdef", link: Link.socket())
+    guard let _ = listen(s) else {
+        panic("couldn't listen on 127.0.0.1")
+    }
+    run(tester.settle())
+    let frames = tester.backend.frames
+    let requests = tester.backend.requests
+    clock.advance(10000)
+    vxui_devtools_poll()
+    expect(tester.backend.frames == frames)
+    expect(tester.backend.requests == requests)
+    expect(render.frameObserver == nil)
+    stopListening()
+    tester.backend.shutdown()
+}
