@@ -4,9 +4,9 @@ import "vex:json"
 import "vex:process"
 import "vex:time"
 
-/// Why a reload asked for before state-preserving reload exists becomes a
-/// restart.
-pub const reloadFallback = "hot reload doesn't keep state yet"
+/// Why a reload becomes a restart in a run that relaunches the app instead of
+/// swapping its code in place.
+pub const reloadFallback = "this run can't keep state"
 
 /// Returns the host's note in [notes] about the swap of request [id], with
 /// `reloaded` or `reloadFailed` set to it, or nil while there is none.
@@ -32,9 +32,21 @@ pub fn clearReloadFolder(dir: string) {
 }
 
 /// Returns the control file's text asking the app to load the library
-/// [file] for request [id].
-pub fn loadRequest(id: int, file: string) -> string =>
-    json.write(.object(["state": .text("load"), "id": .integer(id), "path": .text(file)])) + "\n"
+/// [file] for request [id]: a `reload` keeps the app's state, a `restart`
+/// starts it afresh.
+pub fn loadRequest(id: int, file: string, kind: string) -> string =>
+    json.write(.object(["state": .text("load"), "id": .integer(id), "path": .text(file), "kind": .text(kind)])) + "\n"
+
+/// Returns the text of the app's entry file in [appDir], whose change makes
+/// a reload a restart, or nil when it has none.
+pub fn mainSource(appDir: string) -> string? {
+    for p in ["lib/main.vx", "main.vx"] {
+        if let text = try? fs.read("{appDir}/{p}") {
+            return text
+        }
+    }
+    return nil
+}
 
 /// A request read from the command channel.
 pub struct Request {
@@ -268,13 +280,43 @@ pub fn reportRestarted(s: Session, r: Request, timing: Timing, pid: int?, fallba
     s.out.say("Restarted in {ms / 1000}.{(ms % 1000) / 100} s{note}.")
 }
 
+/// Returns the `reloaded` event of request [r], asked as [kind], whose code
+/// was swapped in the running process [pid], with the host's [note] on the
+/// swap. A reload says which states it kept and reset; one whose state the
+/// new code couldn't adopt at all is a restart with the reason.
+pub fn swappedEvent(r: Request, kind: string, timing: Timing, pid: int?, note: json.Json?, fallback: string? = nil) -> protocol.Line {
+    let why = fallback ?? note?.get("fallback")?.asString
+    var e = protocol.event("reloaded").number("id", r.id)
+    if kind == "reload" && why == nil {
+        e = e.text("kind", "reload").number("kept", note?.get("kept")?.asInt ?? 0).value("reset", note?.get("reset") ?? .list([]))
+    } else {
+        e = e.text("kind", "restart").text("fallback", why)
+    }
+    return e.number("pid", pid).value("ms", timing.asJson())
+}
+
+/// Returns the line a terminal shows for the `reloaded` event [e].
+pub fn swappedMessage(e: json.Json) -> string {
+    let ms = e.get("ms")?.get("total")?.asInt ?? 0
+    let took = "{ms / 1000}.{(ms % 1000) / 100} s"
+    if e.get("kind")?.asString != "reload" {
+        let note = if let f = e.get("fallback")?.asString { ", {f}" } else { "" }
+        return "Restarted in {took} (same process{note})."
+    }
+    var line = "Reloaded in {took} · kept {e.get("kept")?.asInt ?? 0}"
+    if let reset = e.get("reset")?.asList, reset.len > 0 {
+        let names = reset.map { "{it.get("view")?.asString ?? "?"}.{it.get("field")?.asString ?? "?"}, {it.get("reason")?.asString ?? ""}" }
+        line += ", reset {reset.len}: {names.join("; ")}"
+    }
+    return line + "."
+}
+
 /// Reports that request [r] swapped the app's code in its running process,
-/// [pid], as [kind] asked.
-pub fn reportSwapped(s: Session, r: Request, timing: Timing, pid: int?) {
-    s.out.emit(protocol.event("reloaded").number("id", r.id).text("kind", r.kind).number("pid", pid).value("ms", timing.asJson()))
-    let ms = timing.total
-    let what = if r.kind == "reload" { "Reloaded" } else { "Restarted" }
-    s.out.say("{what} in {ms / 1000}.{(ms % 1000) / 100} s (same process).")
+/// [pid], as [kind] asked, with the host's [note] on the swap.
+pub fn reportSwapped(s: Session, r: Request, kind: string, timing: Timing, pid: int?, note: json.Json?, fallback: string? = nil) {
+    let e = swappedEvent(r, kind, timing, pid, note, fallback: fallback)
+    s.out.emit(e)
+    s.out.say(swappedMessage(e.asJson))
 }
 
 /// Reports compile error [d] of request [r], which unlike `error` doesn't

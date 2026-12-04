@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 // The version of [vxui_entry], raised whenever its fields change.
-#define VXUI_ENTRY_VERSION 1u
+#define VXUI_ENTRY_VERSION 2u
 
 // The runtime and core calls of one build of the program.
 typedef struct {
@@ -26,6 +26,9 @@ typedef struct {
     void (*frame)(double time);
     void (*detach)(void);
     bool (*frame_requested)(void);
+    uint8_t *(*save_state)(size_t *len);
+    void (*restore_state)(const uint8_t *data, size_t len);
+    const char *(*state_report)(void);
 } vxui_entry;
 
 // Returns the table of the build this function is linked into.

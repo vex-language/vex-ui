@@ -241,6 +241,14 @@ internal extern fn vxui_set_environment_handler(handler: fn(NativeEnvironment, s
 internal extern fn vxui_set_event_sink(sink: fn(NativeEvent, string?))
 /// Registers the closure that unmounts everything before the backend is released.
 internal extern fn vxui_set_shutdown_handler(handler: fn())
+/// Registers the closure that saves the tree's states for the next build.
+internal extern fn vxui_set_save_handler(handler: fn())
+/// Registers the closure that receives the states saved by the previous build.
+internal extern fn vxui_set_restore_handler(handler: fn(Bytes))
+/// Keeps [data] as the states the host carries to the next build.
+internal extern fn vxui_keep_state(data: Bytes)
+/// Keeps [json] as the report of the last adoption of saved states.
+internal extern fn vxui_keep_state_report(json: string)
 /// Returns a bit, 1 shifted by the kind's number, for each native kind that sends events of [kind].
 extern fn vxui_event_kinds(kind: uint16) -> uint32
 /// Measures [len] bytes of UTF-8 [text] through the backend.
