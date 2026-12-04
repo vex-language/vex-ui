@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
 # tests of every module in debug and release builds, a release build's lack
-# of DevTools, and the C runtime's tests with sanitizers.
+# of DevTools, the C runtime's tests with sanitizers and, on a Mac, a
+# simulator compile of the iOS platform sources.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the debug build's Vex tests with the address and
@@ -44,6 +45,35 @@ fi
 step check
 "$vex" check $pkg || failed="$failed check"
 "$vex" check tools/bench_compare.vx || failed="$failed check"
+
+# The iOS sources and hosts of package.toml's [c.ios], compiled for the
+# simulator with the section's flags, as an app's debug and release builds
+# compile them, so a broken include fails here and not only in app builds.
+# Skipped without the iOS simulator SDK.
+if xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+	step "iOS platform C compiles"
+	# Prints the strings of the list <key> in package.toml's [c.ios].
+	ios_list() {
+		awk -v key="$1" '
+			/^\[/ { in_ios = ($0 == "[c.ios]") }
+			in_ios && $1 == key { sub(/^[^=]*= *\[/, ""); sub(/\] *$/, ""); gsub(/[",]/, " "); print }
+		' "$pkg/package.toml"
+	}
+	ios_flags=$(ios_list flags)
+	ios_min=$(sed -n 's/^ios *= *"\(.*\)"$/\1/p' "$pkg/package.toml")
+	for f in $(ios_list sources) $(ios_list host); do
+		lang=
+		case "$f" in *.m) lang="-x objective-c -fobjc-arc" ;; esac
+		for debug in -DVEX_DEBUG=1 ""; do
+			# shellcheck disable=SC2086
+			xcrun --sdk iphonesimulator clang -target "arm64-apple-ios$ios_min-simulator" \
+				-std=gnu11 -fwrapv -pthread $lang $ios_flags $debug -fsyntax-only "$pkg/$f" || {
+				failed="$failed ios-compile"
+				break
+			}
+		done
+	done
+fi
 
 # Vex tests: every project under the root, such as packages/ui and the
 # examples, and in each every module with tests in test/ or beside it. The
