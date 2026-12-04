@@ -275,24 +275,26 @@ test "a changed theme updates the views that read it" {
 }
 
 test "the nearest theme wins, and views read it from the environment" {
-    var radii: [float] = []
+    var radii: [float?] = []
     let t = ViewTester(Column {
         RadiusReader(radii: radii)
         RadiusReader(radii: radii).theme(Theme(radius: Radii(medium: 20)))
     }
             .theme(Theme(radius: Radii(medium: 14))))
     expect(radii == [14.0, 20.0], "{radii}")
+    let none = Theme().radius
+    expect(none.small == nil && none.medium == nil && none.large == nil)
     t.backend.shutdown()
 }
 
 /// A view that records the theme's medium radius in [radii].
 struct RadiusReader: View {
-    radii: [float]
+    radii: [float?]
 
     fn body() -> View {
         let theme = Environment.current().theme
         radii.push(theme.radius.medium)
-        return Text("r").padding(theme.spacing.medium).clipShape(.roundedRectangle(theme.radius.medium))
+        return Text("r").padding(theme.spacing.medium).clipShape(.roundedRectangle(theme.radius.medium ?? 10))
     }
 }
 

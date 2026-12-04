@@ -486,28 +486,39 @@ test "controls are read with their platform's traits" {
     ], "{traits}")
 }
 
-test "a button takes the theme's small radius only when the theme sets one" {
+test "a button keeps the platform's corner unless the theme sets a small radius" {
     let plain = ViewTester(Button("Go") {}.style(.filled), backend: HeadlessBackend())
     expect(!lines(plain)[0].contains("buttonRadius"), lines(plain)[0])
+    plain.backend.shutdown()
+    // An explicit radius is sent, even the old default.
+    let six = ViewTester(Button("Go") {}.style(.filled).theme(Theme(radius: Radii(small: 6))), backend: HeadlessBackend())
+    expect(lines(six)[0].contains(" buttonRadius=6 "), lines(six)[0])
+    six.backend.shutdown()
     let rounded = ViewTester(Button("Go") {}.style(.filled).theme(Theme(radius: Radii(small: 12))), backend: HeadlessBackend())
     expect(lines(rounded)[0].contains(" buttonRadius=12 "), lines(rounded)[0])
 }
 
+test "a clip shape on a button is sent with the theme's radius, for the platform to put first" {
+    let t = ViewTester(Button("Go") {}.style(.filled).clipShape(.capsule).theme(Theme(radius: Radii(small: 12))))
+    let l = lines(t)[0]
+    expect(l.contains(" buttonRadius=12 ") && l.contains(" clipOutline=capsule "), l)
+}
+
 test "a changed theme radius sends the button only its radius" {
-    let small = State(12.0)
+    let small = State<float?>(12.0)
     let t = ViewTester(ThemedCorner(small: small))
     let id = topId(t)
     small.value = 20
     t.pump()
     expect(t.backend.lastFrame.filter { it.startsWith("set {id} ") } == ["set {id} buttonRadius 20"], "{t.backend.lastFrame}")
-    small.value = 6
+    small.value = nil
     t.pump()
     expect(t.backend.lastFrame.filter { it.startsWith("set {id} ") } == ["set {id} buttonRadius nan"], "{t.backend.lastFrame}")
 }
 
 /// A filled button under a theme whose small radius is [small].
 struct ThemedCorner: View {
-    small: Binding<float>
+    small: Binding<float?>
 
     fn body() -> View => Button("Go") {}.style(.filled).theme(Theme(radius: Radii(small: small.value)))
 }

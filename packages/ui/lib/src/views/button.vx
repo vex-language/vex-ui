@@ -111,10 +111,10 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
             render.vxui_set_bool(out, id, .iconOnly, onlyIcon)
             resized = true
         }
-        let radius = shapeRadius(leaf.style)
-        let sent = if let was = leaf.sentStyle { shapeRadius(was) } else { float.nan }
-        if radius != sent && !(radius.isNaN && sent.isNaN) {
-            render.vxui_set_float(out, id, .buttonRadius, radius)
+        let radius = leaf.style.theme.radius.small
+        let sent = leaf.sentStyle?.theme?.radius?.small
+        if radius != sent {
+            render.vxui_set_float(out, id, .buttonRadius, radius ?? float.nan)
         }
         let role = buttonRole.roleCase
         if (o?.buttonRole ?? ButtonRole.normal).roleCase != role {
@@ -131,18 +131,6 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         }
     }
 }
-
-/// Returns the corner radius of a button's shape under [style]: the theme's
-/// small radius when the theme sets one other than the default, or nan for
-/// the platform's own corner.
-fn shapeRadius(style: render.Style) -> float {
-    let r = style.theme.radius.small
-    return if r == defaultRadius { float.nan } else { r }
-}
-
-/// The small radius of the default theme, which leaves buttons the
-/// platform's own corners.
-let defaultRadius = render.Radii().small
 
 extension ButtonRole {
     /// The case of the role property for this role.

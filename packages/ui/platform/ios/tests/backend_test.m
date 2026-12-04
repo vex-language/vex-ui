@@ -1110,6 +1110,10 @@ static void test_button_radius(void) {
     VXUIButton *b = (VXUIButton *)vxui_ios_view(1);
     // With no radius set, the platform's own corner.
     CHECK(b.configuration.cornerStyle != UIButtonConfigurationCornerStyleFixed);
+    vxui_set_float(buf, 1, VXUI_PROP_buttonRadius, 6);
+    vxui_commit(buf);
+    CHECK(b.configuration.cornerStyle == UIButtonConfigurationCornerStyleFixed);
+    CHECK(b.configuration.background.cornerRadius == 6);
     vxui_set_float(buf, 1, VXUI_PROP_buttonRadius, 12);
     vxui_commit(buf);
     CHECK(b.configuration.cornerStyle == UIButtonConfigurationCornerStyleFixed);
