@@ -6,7 +6,7 @@
 #import <UIKit/UIKit.h>
 
 #include "../../runtime/vxui.h"
-#include "entry.h"
+#include "../entry.h"
 
 // A plain view that holds children and leaves their frames alone.
 @interface VXUIContainerView : UIView

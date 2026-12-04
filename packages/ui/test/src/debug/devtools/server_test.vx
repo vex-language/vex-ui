@@ -1,0 +1,289 @@
+import "package:ui"
+import "package:ui/testing"
+import "../../../../lib/src/core"
+import "../../../../lib/src/render"
+import "vex:json"
+import "vex:os"
+import "vex:time"
+
+/// A count, a button that adds one, and a note shown once the count is 2.
+struct Counter: View {
+    count = State(0)
+
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}").testId("count")
+        Button("Add") { count.value += 1 }
+        if count.value >= 2 {
+            Text("Two or more")
+        }
+    }
+}
+
+/// A server whose lines go to a list, as a client would read them.
+struct Probe {
+    lines: [string] = []
+    hungUp = 0
+    authorizes = 0
+    server: Server? = nil
+
+    /// Returns a server for the token `t0k3n` that writes to this probe.
+    fn make() -> Server {
+        let s = Server(token: "t0k3n", link: Link(
+            send: fn(line: string) { lines.push(line) },
+            hangUp: fn() { hungUp += 1 },
+            authorize: fn() { authorizes += 1 },
+            backlog: fn() -> int { return 0 }
+        ))
+        server = s
+        return s
+    }
+
+    /// Returns the last line as JSON.
+    fn last() -> json.Json => try json.parse(lines.last ?? "null") catch { json.Json.null }
+
+    /// Sends [method] with [params] as request [id] and returns the answer.
+    fn ask(method: string, params: string = "\{\}", id: int = 7) -> json.Json {
+        server?.receive("\{\"id\":{id},\"method\":\"{method}\",\"params\":{params}\}")
+        return last()
+    }
+}
+
+/// Returns a probe whose server's client is connected and said hello.
+fn authorized() -> Probe {
+    let p = Probe()
+    let s = p.make()
+    s.connect()
+    s.receive("\{\"id\":1,\"method\":\"hello\",\"params\":\{\"protocol\":1,\"token\":\"t0k3n\",\"client\":\"test\"\}\}")
+    return p
+}
+
+/// Returns the nodes of [tree] and its descendants, depth first.
+fn flat(tree: json.Json) -> [json.Json] {
+    var out = [tree]
+    for c in tree.get("children")?.asList ?? [] {
+        for n in flat(c) {
+            out.push(n)
+        }
+    }
+    return out
+}
+
+/// Returns the first node of [tree] with [field] equal to [value].
+fn nodeWith(tree: json.Json, field: string, value: string) -> json.Json? {
+    for n in flat(tree) {
+        if n.get(field)?.asString == value {
+            return n
+        }
+    }
+    return nil
+}
+
+test "tokens compare equal only when every byte matches" {
+    expect(tokensMatch("9f2c", "9f2c"))
+    expect(!tokensMatch("9f2d", "9f2c"))
+    expect(!tokensMatch("af2c", "9f2c"))
+    expect(!tokensMatch("9f2", "9f2c"))
+    expect(!tokensMatch("", "9f2c"))
+}
+
+test "a wrong token, a request before hello and bad JSON are refused" {
+    guard os.isDebug else {
+        return
+    }
+    for first in [
+        "\{\"id\":1,\"method\":\"hello\",\"params\":\{\"token\":\"nope\"\}\}",
+        "\{\"id\":1,\"method\":\"tree.get\",\"params\":\{\}\}",
+        "not json",
+    ] {
+        let p = Probe()
+        let s = p.make()
+        s.connect()
+        s.receive(first)
+        expect(p.last().get("error")?.get("code")?.asString != nil, p.lines.last ?? "")
+        expect(p.hungUp == 1)
+        expect(!s.authorized && p.authorizes == 0)
+    }
+}
+
+test "hello answers with the protocol and the methods offered" {
+    guard os.isDebug else {
+        return
+    }
+    let p = authorized()
+    let r = p.last().get("result")
+    expect(p.last().get("id")?.asInt == 1)
+    expect(p.authorizes == 1)
+    expect(r?.get("protocol")?.asInt == protocolVersion)
+    let caps = r?.get("capabilities")?.asList ?? []
+    expect(caps.contains(.text("tree.get")) && caps.contains(.text("node.get")) && caps.contains(.text("subscribe")))
+    expect(p.ask("nope").get("error")?.get("code")?.asString == "unknownMethod")
+}
+
+test "a client that doesn't say hello in time is closed" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let p = Probe()
+    let s = p.make()
+    s.connect()
+    clock.advance(helloMillis - 1)
+    expect(p.hungUp == 0)
+    clock.advance(1)
+    expect(p.hungUp == 1)
+    expect(p.last().get("error")?.get("code")?.asString == "timeout")
+}
+
+test "tree.get gives the app's views with kinds, paths and frames" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Counter(), config: AppConfig(debugBanner: true))
+    let p = authorized()
+    let answer = p.ask("tree.get").get("result")
+    let root = answer?.get("root") ?? json.Json.null
+    expect(root.get("type")?.asString == "Counter", "{root}")
+    expect(root.get("kind")?.asString == "composed")
+    expect(root.get("declaredAt")?.asString?.contains("server_test.vx") ?? false, "{root}")
+    let label = nodeWith(root, "testId", "count") ?? json.Json.null
+    expect(label.get("path")?.asString == "Counter/Column/TestIdentified", "{label}")
+    let text = nodeWith(root, "path", "Counter/Column/TestIdentified/Text") ?? json.Json.null
+    expect(text.get("kind")?.asString == "native", "{text}")
+    expect(text.get("native")?.get("kind")?.asString == "label")
+    expect(text.get("origin")?.asString?.contains("server_test.vx") ?? false, "{text}")
+    expect((text.get("frame")?.asList ?? []).len == 4)
+    expect(nodeWith(root, "type", "DebugBadge") == nil)
+    let shallow = p.ask("tree.get", params: "\{\"depth\":1\}").get("result")?.get("root") ?? json.Json.null
+    let column = shallow.get("children")?.at(0) ?? json.Json.null
+    expect(column.get("children") == nil)
+    expect(column.get("more")?.asInt == 2, "{column}")
+    tester.backend.shutdown()
+}
+
+test "a tree past the node limit says how many children were left out" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Counter())
+    guard let root = appRoot() else {
+        panic("no root")
+    }
+    let cut = nodeOf(root, "Counter", -1, Budget(left: 3))
+    let nodes = flat(cut)
+    expect(nodes.len == 3, "{cut}")
+    expect(nodes.any { it.get("more") != nil })
+    tester.backend.shutdown()
+}
+
+test "node.get gives the view, its native properties and its modifiers" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Counter())
+    let p = authorized()
+    let tree = p.ask("tree.get").get("result")?.get("root") ?? json.Json.null
+    let text = nodeWith(tree, "path", "Counter/Column/TestIdentified/Text") ?? json.Json.null
+    let id = text.get("node")?.asInt ?? 0
+    let details = p.ask("node.get", params: "\{\"node\":{id}\}").get("result") ?? json.Json.null
+    expect(details.get("view")?.asString?.contains("Count: 0") ?? false, "{details}")
+    expect(details.get("properties")?.get("text")?.asString == "\"Count: 0\"", "{details}")
+    expect(details.get("modifiers")?.at(0)?.get("type")?.asString == "TestIdentified", "{details}")
+    expect(details.get("modifiers")?.at(0)?.get("detail")?.asString == "testId \"count\"", "{details}")
+    expect(p.ask("node.get", params: "\{\"node\":999999\}").get("error")?.get("code")?.asString == "unknownNode")
+    tester.backend.shutdown()
+}
+
+test "state.get names a view's states and rebuilds.reset clears the counts" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Counter())
+    tester.tap(tester.find(text: "Add"))
+    let p = authorized()
+    let tree = p.ask("tree.get").get("result")?.get("root") ?? json.Json.null
+    let id = tree.get("node")?.asInt ?? 0
+    expect(tree.get("rebuilds")?.asInt == 2, "{tree}")
+    let state = p.ask("state.get", params: "\{\"node\":{id}\}").get("result")?.get("states")?.at(0) ?? json.Json.null
+    expect(state.get("name")?.asString == "count", "{state}")
+    expect(state.get("value")?.asString == "1")
+    expect(state.get("type")?.asString == "int")
+    expect(state.get("version")?.asInt == 1)
+    p.ask("rebuilds.reset")
+    let after = p.ask("tree.get").get("result")?.get("root") ?? json.Json.null
+    expect(after.get("rebuilds") == nil, "{after}")
+    tester.backend.shutdown()
+}
+
+test "subscribed frames arrive in batches, and treeChanged only after mounts" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = ViewTester(Counter())
+    let p = authorized()
+    p.ask("subscribe", params: "\{\"streams\":[\"frames\",\"tree\"]\}")
+    let before = p.lines.len
+    tester.tap(tester.find(text: "Add"))
+    tester.tap(tester.find(text: "Add"))
+    clock.advance(treeMillis)
+    var frames: [json.Json] = []
+    var changes = 0
+    for line in p.lines.slice(before, p.lines.len) {
+        let e = try json.parse(line) catch { json.Json.null }
+        if e.get("event")?.asString == "frames" {
+            frames.push(e)
+        }
+        if e.get("event")?.asString == "treeChanged" {
+            changes += 1
+        }
+    }
+    expect(frames.len == 1, "{p.lines}")
+    let batch = frames[0].get("frames")?.asList ?? []
+    expect(batch.len == 2, "{frames[0]}")
+    expect(batch[0].get("total")?.asFloat != nil)
+    expect(batch[1].get("rebuilt")?.asInt == 1)
+    // The first tap changed a text, the second mounted the note.
+    expect(changes == 1)
+    let mark = p.lines.len
+    tester.tap(tester.find(text: "Add"))
+    clock.advance(treeMillis)
+    for line in p.lines.slice(mark, p.lines.len) {
+        expect(!line.contains("treeChanged"), line)
+    }
+    p.ask("unsubscribe", params: "\{\"streams\":[\"frames\",\"tree\"]\}")
+    expect(render.frameObserver == nil)
+    tester.backend.shutdown()
+}
+
+test "stats arrive once a second while frames run" {
+    guard os.isDebug else {
+        return
+    }
+    let clock = time.testClock()
+    let tester = ViewTester(Counter())
+    let p = authorized()
+    p.ask("subscribe", params: "\{\"streams\":[\"stats\"]\}")
+    let before = p.lines.len
+    tester.tap(tester.find(text: "Add"))
+    clock.advance(statsMillis)
+    expect(p.lines.len == before + 1)
+    let e = p.last()
+    expect(e.get("event")?.asString == "stats")
+    expect(e.get("heapBytes")?.asInt != nil)
+    clock.advance(statsMillis * 5)
+    expect(p.lines.len == before + 1)
+    tester.backend.shutdown()
+}
+
+test "a disconnect ends the subscriptions" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Counter())
+    let p = authorized()
+    p.ask("subscribe", params: "\{\"streams\":[\"frames\"]\}")
+    expect(render.frameObserver != nil)
+    p.server?.disconnect()
+    expect(render.frameObserver == nil)
+    tester.backend.shutdown()
+}

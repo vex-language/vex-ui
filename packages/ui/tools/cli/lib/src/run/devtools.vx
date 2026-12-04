@@ -1,0 +1,30 @@
+import "../protocol"
+import "vex:json"
+
+/// Fills [buf] with random bytes from the system's secure generator; returns
+/// 0 on success. It gives at most 256 bytes at a time.
+extern fn getentropy(buf: Bytes) -> int32
+
+/// The variable that gives a debug app its DevTools token.
+pub const tokenVariable = "VEXUI_DEVTOOLS_TOKEN"
+
+/// Returns a new DevTools token: 128 random bits from the system's secure
+/// generator as 32 hex digits, or nil when the system gives none.
+pub fn newToken() -> string? {
+    let bits = Bytes(count: 16)
+    if getentropy(bits) != 0 {
+        return nil
+    }
+    return bits.toHex()
+}
+
+/// Returns the `devtools` event for the host's [note], which names the port
+/// the app's DevTools server listens on, with [token]; nil when the note
+/// isn't about DevTools.
+pub fn devtoolsEvent(note: json.Json, token: string) -> protocol.Line? {
+    guard let d = note.get("devtools"), let port = d.get("port")?.asInt, port > 0, port < 65536 else {
+        return nil
+    }
+    return protocol.event("devtools").text("uri", "tcp://127.0.0.1:{port}").text("token", token)
+        .number("protocol", d.get("protocol")?.asInt ?? 1)
+}

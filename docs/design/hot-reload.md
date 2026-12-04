@@ -90,7 +90,7 @@ lib<name>.<n>.dylib (one per reload, from the app's data container)
 - **The iOS layer stays in the executable.** It holds Objective-C classes, which can't be unloaded and would be defined twice by a second library, and it owns the window and every `UIView`. It calls the core through an entry table instead of linked symbols:
 
   ```c
-  // The runtime and core calls of one build of the program (platform/ios/entry.h).
+  // The runtime and core calls of one build of the program (platform/entry.h).
   typedef struct {
       uint32_t version;                   // VXUI_ENTRY_VERSION, raised when the fields change
       uint32_t abi;                       // VXUI_ABI

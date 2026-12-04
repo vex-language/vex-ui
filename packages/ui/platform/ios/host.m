@@ -128,6 +128,25 @@ static void watch_wake(void) {
     dispatch_resume(wake);
 }
 
+#ifdef VEX_DEBUG
+// The source watching the DevTools socket of [core], while it listens.
+static dispatch_source_t devtools;
+
+// Watches the DevTools socket of [core], when its run gave it a token: a
+// readable socket is served between frames, on the main queue.
+static void watch_devtools(void) {
+    if (core->devtools_fd == NULL) return;
+    int fd = core->devtools_fd();
+    if (fd < 0) return;
+    devtools = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(devtools, ^{
+        core->devtools_poll();
+        pump();
+    });
+    dispatch_resume(devtools);
+}
+#endif
+
 // Adds the frame observer and the pump timer to the main run loop and
 // watches the wake descriptor, all in the common modes, so frames and tasks
 // keep running while a scroll view or a held control runs the loop in its
@@ -141,6 +160,9 @@ static void drive_run_loop(void) {
     pump_timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1e9, 1e9, 0, 0, timer_fired, NULL);
     CFRunLoopAddTimer(loop, pump_timer, kCFRunLoopCommonModes);
     watch_wake();
+#ifdef VEX_DEBUG
+    watch_devtools();
+#endif
     pump();
 }
 
@@ -431,6 +453,7 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
     t = CACurrentMediaTime();
     [CATransaction begin];
     if (attached) core->detach();
+    if (core->devtools_stop != NULL) core->devtools_stop();
     core->stop();
     if (library != NULL) dlclose(library);
     library = handle;
@@ -439,6 +462,7 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
     t = CACurrentMediaTime();
     core->start();
     watch_wake();
+    watch_devtools();
     double start = ms_since(t);
     t = CACurrentMediaTime();
     if (saved != NULL) core->restore_state(saved, saved_len);
@@ -468,8 +492,10 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
     check_control();
 }
 
+static void swap_after_wake(void *handle, const vxui_entry *next, int64_t request, double ms, bool keep);
+
 // Loads the library [file] for [request] and swaps to it once the old
-// wake source is cancelled, so its descriptor is closed only after that.
+// wake and DevTools sources are cancelled.
 // A library that fails to load leaves the running program as it is.
 static void load(int64_t request, NSString *file, bool keep) {
     CFTimeInterval t = CACurrentMediaTime();
@@ -489,6 +515,22 @@ static void load(int64_t request, NSString *file, bool keep) {
     }
     double ms = ms_since(t);
     swapping = true;
+    // The DevTools source is cancelled before its socket closes in the swap.
+    if (devtools != nil) {
+        dispatch_source_t watched = devtools;
+        devtools = nil;
+        dispatch_source_set_cancel_handler(watched, ^{
+            swap_after_wake(handle, next, request, ms, keep);
+        });
+        dispatch_source_cancel(watched);
+        return;
+    }
+    swap_after_wake(handle, next, request, ms, keep);
+}
+
+// Swaps to [next] once the old wake source is cancelled, so its descriptor
+// is closed only after that.
+static void swap_after_wake(void *handle, const vxui_entry *next, int64_t request, double ms, bool keep) {
     if (wake == nil) {
         swap_to(handle, next, request, ms, keep);
         return;

@@ -1,10 +1,10 @@
-// The table of calls a build of the core offers the iOS host, so the host
+// The table of calls a build of the core offers a platform host, so the host
 // can drive the core linked into the app or one loaded from a library.
 #ifndef VXUI_ENTRY_H
 #define VXUI_ENTRY_H
 
-#include "../../lib/testing/platform.h"
-#include "../../runtime/vxui.h"
+#include "../lib/testing/platform.h"
+#include "../runtime/vxui.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,7 +15,7 @@ extern "C" {
 
 // The runtime and core calls of one build of the program. A test library
 // has no [start]: its host registers a test host with [test_host] and runs
-// [test_main] in place of the app.
+// [test_main] in place of the app, which a program's build never calls.
 typedef struct {
     uint32_t version;  // VXUI_ENTRY_VERSION
     uint32_t abi;      // VXUI_ABI
@@ -32,6 +32,14 @@ typedef struct {
     uint8_t *(*save_state)(size_t *len);
     void (*restore_state)(const uint8_t *data, size_t len);
     const char *(*state_report)(void);
+    // The DevTools socket of debug builds, NULL in release builds: the
+    // descriptor to watch (-1 when nothing listens), the call to make when
+    // it is readable, and the call that closes the socket before a swap.
+    int (*devtools_fd)(void);
+    void (*devtools_poll)(void);
+    void (*devtools_stop)(void);
+    // A test library's vex_test_main, and the call that registers the
+    // host's test calls before it runs.
     int (*test_main)(int argc, char **argv);
     void (*test_host)(const vxui_test_host *host);
 } vxui_entry;

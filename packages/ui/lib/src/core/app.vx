@@ -1,4 +1,5 @@
 import "../debug"
+import "../debug/devtools"
 import "../render"
 import "../reactive"
 import "vex:os"
@@ -7,7 +8,7 @@ import "vex:os"
 var appRoot: View? = nil
 
 /// The renderer of the attached window, if any.
-var renderer: render.Renderer? = nil
+internal var renderer: render.Renderer? = nil
 
 /// The states saved by the previous build of the app, for the next attach.
 var savedStates: Bytes? = nil
@@ -38,6 +39,7 @@ pub fn app(root: View, config: AppConfig = AppConfig()) {
             }
         })
         render.vxui_set_restore_handler(fn(bytes: Bytes) { savedStates = bytes })
+        devtools.start()
     }
 }
 

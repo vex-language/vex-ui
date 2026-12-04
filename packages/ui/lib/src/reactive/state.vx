@@ -13,6 +13,24 @@ pub interface AnyState {
     fn adopt(from: AnyState)
 }
 
+/// A state that DevTools can show.
+internal interface Described {
+    /// Returns what the state holds now, without reading it.
+    fn describe() -> StateDescription
+}
+
+/// What a state holds, as DevTools shows it.
+internal struct StateDescription {
+    /// The value, printed.
+    internal value: string
+    /// The name of the value's type.
+    internal type: string
+    /// The number of changes made to the value.
+    internal version: int
+    /// Where the state was created.
+    internal origin: SourceLocation?
+}
+
 /// A value owned by a view that changes over time: reading [State.value] in the
 /// view's body makes the view a reader, and assigning [State.value] rebuilds every
 /// reader.
@@ -24,7 +42,7 @@ pub interface AnyState {
 /// The state belongs to the view's element, not to the view: when a parent
 /// rebuilds and creates the view anew, the new view's state takes over the
 /// old one's value, and [initial] is used only when the view first appears.
-pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable {
+pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
     /// The value the state starts with when its view is first mounted.
     pub let initial: T
     storage: StateBox<T>? = nil
@@ -80,6 +98,15 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable {
     }
 
     fn shape() -> int => shapeOf<T>()
+
+    fn describe() -> StateDescription {
+        let b = box
+        // The value's type is the state's type argument, as written.
+        let name = self.runtimeType.name
+        let start = name.indexOf("<") ?? -1
+        let type = if start >= 0 && name.endsWith(">") { name.substring(start + 1, name.len - 1) } else { name }
+        return StateDescription(value: "{b.value}", type: type, version: b.version, origin: origin)
+    }
 
     fn snapshot() -> Bytes? => snapshotOf(box.value)
 

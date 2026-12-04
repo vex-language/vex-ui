@@ -173,6 +173,9 @@ fn launchOnSimulator(s: Session, udid: string, appId: string, reloadDir: string?
     if let reloadDir {
         env["SIMCTL_CHILD_VEXUI_RELOAD_DIR"] = reloadDir
     }
+    if let token = s.devtoolsToken {
+        env["SIMCTL_CHILD_{tokenVariable}"] = token
+    }
     let p = try process.start(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", udid, appId],
         env: env, stdin: .discard, stdout: .pipe, stderr: .pipe)
     let pidLine = "{appId}: "
@@ -278,6 +281,9 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     try fs.makeDir("{appDir}/build/ios/vex") catch {}
     try fs.write(sim.stamp, "") catch {}
     s.out.emit(protocol.event("launching").text("appId", appId))
+    if opts.mode == "debug" {
+        s.devtoolsToken = newToken()
+    }
     s.setState("sim {booted.id} {appId}")
     let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir)
     sim.pid = await simulatorPid(booted.id, appId, first)

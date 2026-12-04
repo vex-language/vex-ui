@@ -98,6 +98,12 @@ info=$("$VEX_ROOT/bin/vex" build --print-app-info --json "$dir")
 value() {
 	echo "$info" | plutil -extract "$1" raw -o - - 2>/dev/null || true
 }
+# The Android SDK and its newest NDK, which Gradle and vex build with.
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+ndk=
+if [ -d "$sdk/ndk" ]; then
+	ndk=$(ls -1 "$sdk/ndk" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)
+fi
 cat >"$dir/android/vex.properties" <<EOF
 # Written by vex for this machine; never edit or commit it.
 vex.sdk=$VEX_ROOT
@@ -107,7 +113,16 @@ version.code=$(value buildNumber)
 sdk.min=$(value androidMin)
 sdk.target=$(value androidTarget)
 sdk.compile=$(value androidCompile)
+ndk.version=$ndk
 EOF
+if [ -d "$sdk" ]; then
+	printf '# Written for this machine; never commit it.\nsdk.dir=%s\n' "$sdk" >"$dir/android/local.properties"
+fi
+
+# The Gradle wrapper, the same for every app, which the app's .gitignore
+# keeps out of its repository.
+cp "$ui/platform/android/wrapper/gradlew" "$ui/platform/android/wrapper/gradlew.bat" "$dir/android/"
+cp "$ui/platform/android/wrapper/gradle/wrapper/gradle-wrapper.jar" "$dir/android/gradle/wrapper/"
 
 git_note=
 if command -v git >/dev/null 2>&1; then
@@ -127,6 +142,5 @@ Next steps:
   cd $dir
   $root/tools/vex.sh test
   open ios/Runner.xcodeproj        # press Run in Xcode, or build with xcodebuild (see README.md)
-
-The Android project in android/ doesn't build until Vex UI's Android layer exists.
+  (cd android && ./gradlew assembleDebug)   # once vex builds for Android (V-400)
 EOF

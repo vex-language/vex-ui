@@ -1,0 +1,51 @@
+import "../../../lib/src/protocol"
+import "vex:json"
+
+test "tokens are 32 hex digits, new each time" {
+    let a = newToken() ?? ""
+    let b = newToken() ?? ""
+    expect(a.len == 32, a)
+    expect(Bytes.fromHex(a) != nil)
+    expect(a != b)
+}
+
+test "the host's note becomes a devtools event after launched" {
+    var lines: [string] = []
+    let s = Session(out: protocol.Output(isJson: true, sink: fn(line: string) { lines.push(line) }))
+    s.devtoolsToken = "0123456789abcdef0123456789abcdef"
+    s.log("stdout", "\u{1e}vxui \{\"devtools\":\{\"port\":53122,\"protocol\":1\}\}")
+    expect(lines.isEmpty)
+    s.markLaunched("com.example.devtools", 42)
+    expect(lines.len == 2, "{lines}")
+    let e = try json.parse(lines[1]) catch { json.Json.null }
+    expect(e.get("event")?.asString == "devtools")
+    expect(e.get("uri")?.asString == "tcp://127.0.0.1:53122")
+    expect(e.get("token")?.asString == "0123456789abcdef0123456789abcdef")
+    expect(e.get("protocol")?.asInt == 1)
+    s.log("stdout", "\u{1e}vxui \{\"devtools\":\{\"port\":53200,\"protocol\":1\}\}")
+    expect(lines.last?.contains("53200") ?? false)
+}
+
+test "the token never appears in the app's log" {
+    var lines: [string] = []
+    let s = Session(out: protocol.Output(isJson: true, sink: fn(line: string) { lines.push(line) }))
+    s.devtoolsToken = "0123456789abcdef0123456789abcdef"
+    s.markLaunched("com.example.devtools", 42)
+    s.log("stdout", "hello")
+    s.log("stderr", "\u{1e}vxui \{\"devtools\":\{\"port\":1\}\}")
+    for line in lines {
+        let e = try json.parse(line) catch { json.Json.null }
+        if e.get("event")?.asString != "devtools" {
+            expect(!line.contains("0123456789abcdef"), line)
+        }
+    }
+}
+
+test "runs without a token report no devtools event" {
+    var lines: [string] = []
+    let s = Session(out: protocol.Output(isJson: true, sink: fn(line: string) { lines.push(line) }))
+    s.markLaunched("com.example.devtools", 42)
+    s.log("stdout", "\u{1e}vxui \{\"devtools\":\{\"port\":53122,\"protocol\":1\}\}")
+    expect(!lines.any { it.contains("devtools\"") && it.contains("\"event\":\"devtools\"") })
+    expect(devtoolsEvent(json.Json.object([:]), "t") == nil)
+}
