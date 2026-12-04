@@ -99,6 +99,7 @@ internal object Prop {
     const val STEP = 46
     const val PROGRESS = 47
     const val PROGRESS_STYLE = 48
+    const val BUTTON_RADIUS = 49
 }
 
 // A kind of event a backend sends.
@@ -225,10 +226,10 @@ internal object SpanBit {
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 13356, 16126, 16126, 5180, 7208, 16126, 32, 16, 16, 32, 32, 5180, 16126, 5180, 5180, 5180, 5180, 4, 4, 4, 4, 4, 16126, 16126, 16126, 16126, 16126, 16126, 16126, 15420, 512, 512, 512, 512, 512, 8, 8, 8, 8, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192)
+internal val propKinds = intArrayOf(0, 13356, 16126, 16126, 5180, 7208, 16126, 32, 16, 16, 32, 32, 5180, 16126, 5180, 5180, 5180, 5180, 4, 4, 4, 4, 4, 16126, 16126, 16126, 16126, 16126, 16126, 16126, 15420, 512, 512, 512, 512, 512, 8, 8, 8, 8, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
 internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0, 4, 7168)

@@ -179,6 +179,8 @@ internal extern enum Prop: uint16 {
     progress = 47
     /// The look of a progress indicator, of the progressStyle cases.
     progressStyle = 48
+    /// clip outline on the button takes its place.
+    buttonRadius = 49
 }
 
 /// A kind of event a backend sends.

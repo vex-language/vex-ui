@@ -222,6 +222,9 @@ VXUI_PROP(step, 46, float, SLIDER | STEPPER, 0, "0", 0x20000)
 VXUI_PROP(progress, 47, float, PROGRESS, 0, "nan", 0x20000)
 // The look of a progress indicator, of the progressStyle cases.
 VXUI_PROP(progressStyle, 48, enum, PROGRESS, 1, "automatic", 0x20000)
+// The corner radius of a button's shape, or nan for the platform's own; a
+// clip outline on the button takes its place.
+VXUI_PROP(buttonRadius, 49, float, BUTTON, 0, "nan", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
