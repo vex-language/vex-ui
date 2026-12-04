@@ -9,14 +9,29 @@ const SHOWN_MS = 4000;
 /** Reloads on save, runs the Hot Reload and Hot Restart commands, and shows how reloads go in the status bar. */
 export class Reloads implements vscode.Disposable {
   private readonly item = vscode.window.createStatusBarItem("vexui.reload", vscode.StatusBarAlignment.Right, 99);
+  private readonly reloadButton = vscode.window.createStatusBarItem("vexui.hotReload", vscode.StatusBarAlignment.Left, 50);
+  private readonly restartButton = vscode.window.createStatusBarItem("vexui.hotRestart", vscode.StatusBarAlignment.Left, 49);
   private readonly disposables: vscode.Disposable[] = [];
   private hideTimer: NodeJS.Timeout | undefined;
 
   constructor() {
     this.item.name = "Vex UI Reload";
+    this.reloadButton.name = "Vex UI Hot Reload";
+    this.reloadButton.text = "$(zap) Hot Reload";
+    this.reloadButton.tooltip = "Reload the running app with your changes";
+    this.reloadButton.command = "vexui.hotReload";
+    this.restartButton.name = "Vex UI Hot Restart";
+    this.restartButton.text = "$(debug-restart)";
+    this.restartButton.tooltip = "Hot Restart: start the running app again with your changes";
+    this.restartButton.command = "vexui.hotRestart";
     const reloadSoon = debounce(() => this.request("reload"), SAVE_WAIT_MS);
     this.disposables.push(
       this.item,
+      this.reloadButton,
+      this.restartButton,
+      vscode.debug.onDidStartDebugSession(() => this.updateButtons()),
+      vscode.debug.onDidTerminateDebugSession(() => this.updateButtons()),
+      vscode.debug.onDidChangeActiveDebugSession(() => this.updateButtons()),
       vscode.commands.registerCommand("vexui.hotReload", () => this.request("reload")),
       vscode.commands.registerCommand("vexui.hotRestart", () => this.request("restart")),
       vscode.workspace.onDidSaveTextDocument((doc) => {
@@ -25,6 +40,16 @@ export class Reloads implements vscode.Disposable {
         if (this.sessions().length > 0) reloadSoon();
       }),
     );
+    this.updateButtons();
+  }
+
+  /** Shows the Hot Reload and Hot Restart buttons while a Vex UI session runs. */
+  private updateButtons(): void {
+    const running = vscode.debug.activeDebugSession?.type === DEBUG_TYPE;
+    for (const button of [this.reloadButton, this.restartButton]) {
+      if (running) button.show();
+      else button.hide();
+    }
   }
 
   /** Shows [status] in the status bar; finished reloads hide again after a few seconds, failures stay. */

@@ -122,6 +122,32 @@ test("stopping sends SIGINT and the session ends on exited", async () => {
   assert.equal(events(sent, "terminated").length, 1);
 });
 
+test("the session ends when the device shuts down, saying so", async () => {
+  const { sent } = await withEnv({ FAKE_CLI_SCENARIO: "shutdown" }, () => drive());
+  assert.deepEqual(outputs(sent).at(-1), ["console", "Exited (device shut down)"]);
+  assert.deepEqual(events(sent, "exited").map((e) => e.body.exitCode), [0]);
+  assert.equal(events(sent, "terminated").length, 1);
+});
+
+test("a pause request is answered and said to be unsupported", async () => {
+  let paused = false;
+  const { sent } = await withEnv({ FAKE_CLI_SCENARIO: "stay" }, () =>
+    drive({
+      onEvent: (m, session) => {
+        if (!paused && m.event === "output" && m.body.output === "from the log\n") {
+          paused = true;
+          session.handle({ seq: 50, type: "request", command: "pause", arguments: { threadId: 1 } });
+        }
+      },
+      stopAfter: (m) => m.event === "output" && m.body.output.startsWith("Pausing"),
+    }),
+  );
+  const response = sent.find((m) => m.type === "response" && m.command === "pause");
+  assert.equal(response.success, true);
+  assert.ok(outputs(sent).some(([c, o]) => c === "console" && o === "Pausing isn't supported for Vex UI apps yet."));
+  assert.equal(events(sent, "stopped").length, 0);
+});
+
 test("refuses tools that speak another protocol", async () => {
   const { sent } = await withEnv({ FAKE_CLI_PROTOCOL: "3" }, () => drive());
   assert.ok(outputs(sent).some(([c, o]) => c === "stderr" && /protocol 3.*protocol 1/.test(o)));
@@ -147,7 +173,7 @@ test("reload requests go to the tools, and their events to the console, Problems
           session.handle({ seq: 10, type: "request", command: "vexui.reload", arguments: { kind: "reload" } });
           asked++;
         }
-        if (message.event === "output" && message.body.output.startsWith("Hot restart") && asked === 1) {
+        if (message.event === "output" && message.body.output.startsWith("Hot reload") && asked === 1) {
           session.handle({ seq: 11, type: "request", command: "restart", arguments: {} });
           asked++;
         }
@@ -159,13 +185,14 @@ test("reload requests go to the tools, and their events to the console, Problems
   assert.equal(initialize.body.supportsRestartRequest, true);
   const lines = outputs(sent).map(([, o]) => o);
   assert.ok(lines.includes("Reloading…"));
-  assert.ok(lines.includes("Hot restart (state not kept yet) in 1.24 s"));
+  assert.ok(lines.includes("Hot reload in 1.24 s · kept 3, reset 1"));
+  assert.ok(lines.includes("  reset Home.state 2: its type changed shape"));
   assert.ok(lines.includes("Restarting…"));
   assert.ok(lines.includes("lib/main.vx:3:9: error: unknown name `nope`"));
   assert.ok(lines.includes("Restart failed: 1 error. The app runs on unchanged."));
   assert.deepEqual(problems.at(-1), [{ file: path.join(appDir, "lib", "main.vx"), line: 2, column: 8, message: "unknown name `nope`" }]);
   assert.deepEqual(statuses.map((s) => s.state), ["reloading", "reloaded", "reloading", "failed"]);
-  assert.equal(statuses[1].message, "Hot restart (state not kept yet) in 1.24 s");
+  assert.equal(statuses[1].message, "Hot reload in 1.24 s · kept 3, reset 1");
   assert.ok(sent.some((m) => m.type === "response" && m.command === "vexui.reload"));
   assert.ok(events(sent, "process").some((e) => e.body.systemProcessId === 4243), "the restarted app's pid is reported");
 });
@@ -185,8 +212,9 @@ test("without reload on launched, a request only says it isn't available", async
 });
 
 test("reloaded events read as reloads, restarts and restarts for reloads", () => {
-  assert.equal(reloadedMessage({ kind: "reload", ms: { total: 690 } }, "reload"), "Reloaded in 0.69 s");
-  assert.equal(reloadedMessage({ kind: "restart", ms: { total: 1240 } }, "reload"), "Hot restart (state not kept yet) in 1.24 s");
+  assert.equal(reloadedMessage({ kind: "reload", kept: 3, reset: [], ms: { total: 900 } }, "reload"), "Hot reload in 0.90 s · kept 3");
+  assert.equal(reloadedMessage({ kind: "reload", kept: 1, reset: [{ view: "Home", field: "state 1", reason: "its type changed shape" }] }, "reload"), "Hot reload · kept 1, reset 1");
+  assert.equal(reloadedMessage({ kind: "restart", fallback: "main changed", ms: { total: 1240 } }, "reload"), "Hot restart in 1.24 s: main changed");
   assert.equal(reloadedMessage({ kind: "restart", fallback: "ios/Runner.xcodeproj changed", ms: { total: 20500 } }, "restart"), "Restarted in 20.5 s: ios/Runner.xcodeproj changed");
   assert.equal(reloadedMessage({ kind: "restart" }, undefined), "Restarted");
   assert.equal(seconds(1240), "1.24 s");
@@ -195,8 +223,8 @@ test("reloaded events read as reloads, restarts and restarts for reloads", () =>
 test("the status bar shows progress, results and failures", async () => {
   const { statusText, debounce } = await import("../../out/reloadStatus.js");
   assert.equal(statusText({ state: "reloading", kind: "reload" }).text, "$(sync~spin) Reloading…");
-  assert.equal(statusText({ state: "reloaded", message: "Hot restart (state not kept yet) in 1.24 s" }).text, "$(debug-restart) Hot restart (state not kept yet) in 1.24 s");
-  assert.equal(statusText({ state: "reloaded", message: "Reloaded in 0.69 s" }).text, "$(zap) Reloaded in 0.69 s");
+  assert.equal(statusText({ state: "reloaded", message: "Hot restart in 1.24 s: main changed" }).text, "$(debug-restart) Hot restart in 1.24 s: main changed");
+  assert.equal(statusText({ state: "reloaded", message: "Hot reload in 0.90 s · kept 3" }).text, "$(zap) Hot reload in 0.90 s · kept 3");
   assert.equal(statusText({ state: "failed", message: "Reload failed: 1 error" }).text, "$(error) Reload failed: 1 error");
   let calls = 0;
   const once = debounce(() => calls++, 20);

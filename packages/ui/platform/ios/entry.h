@@ -1,0 +1,41 @@
+// The table of calls a build of the core offers the iOS host, so the host
+// can drive the core linked into the app or one loaded from a library.
+#ifndef VXUI_ENTRY_H
+#define VXUI_ENTRY_H
+
+#include "../../runtime/vxui.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The version of [vxui_entry], raised whenever its fields change.
+#define VXUI_ENTRY_VERSION 2u
+
+// The runtime and core calls of one build of the program.
+typedef struct {
+    uint32_t version;  // VXUI_ENTRY_VERSION
+    uint32_t abi;      // VXUI_ABI
+    void (*start)(void);
+    int64_t (*poll)(void);
+    int (*wake_fd)(void);
+    void (*stop)(void);
+    void (*attach)(const vxui_backend *b, const vxui_environment *env, const char *locale);
+    void (*environment_changed)(const vxui_environment *env, const char *locale);
+    void (*send_event)(const vxui_event *e, const char *text, size_t len);
+    void (*frame)(double time);
+    void (*detach)(void);
+    bool (*frame_requested)(void);
+    uint8_t *(*save_state)(size_t *len);
+    void (*restore_state)(const uint8_t *data, size_t len);
+    const char *(*state_report)(void);
+} vxui_entry;
+
+// Returns the table of the build this function is linked into.
+const vxui_entry *vxui_entry_get(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

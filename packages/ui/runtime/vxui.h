@@ -399,6 +399,16 @@ void vxui_frame(double time);
 void vxui_detach(void);
 // Lets the core unmount everything, then releases the backend.
 void vxui_shutdown(void);
+// Returns the states of the mounted tree as bytes for the next build of the
+// program, in memory the caller frees, with their count in [len]; NULL when
+// there is nothing to carry. Debug builds of hot reload only.
+uint8_t *vxui_save_state(size_t *len);
+// Hands the core the [len] bytes at [data] saved by the previous build, for
+// the next attach to adopt; called after the program starts.
+void vxui_restore_state(const uint8_t *data, size_t len);
+// Returns, as JSON, what the last attach adopted of the saved states: the
+// count kept, those reset and why, or "" when none were given.
+const char *vxui_state_report(void);
 
 // Called by the core.
 
@@ -417,6 +427,14 @@ void vxui_set_environment_handler(void (*handler)(void *ctx, vxui_environment en
 void vxui_set_detach_handler(void (*handler)(void *ctx), void *ctx);
 // Registers the core's shutdown handler.
 void vxui_set_shutdown_handler(void (*handler)(void *ctx), void *ctx);
+// Registers the core's handler that saves its states through vxui_keep_state.
+void vxui_set_save_handler(void (*handler)(void *ctx), void *ctx);
+// Registers the core's handler that receives the states of the previous build.
+void vxui_set_restore_handler(void (*handler)(void *ctx, uint8_t *data, int64_t len), void *ctx);
+// Keeps a copy of the [len] bytes at [data] as the saved states.
+void vxui_keep_state(const uint8_t *data, int64_t len);
+// Keeps a copy of [json] as the report of the last adoption.
+void vxui_keep_state_report(const char *json);
 // Asks the backend for one frame; repeated requests before the frame runs are dropped.
 void vxui_request_frame(void);
 // Returns whether a frame was requested and hasn't run yet.

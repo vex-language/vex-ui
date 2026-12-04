@@ -1,34 +1,22 @@
-# Debug banner and the template's home screen
+# Debug badge and the template's home screen
 
-Status: approved (2026-12-03). U-1014, U-530, U-531, U-312. The public names below need approval.
+Status: approved (2026-12-03); the badge replaces the stats pill by the owner's decision of 2026-12-04. U-1014, U-530, U-531, U-312.
 
-Two pieces of work that share their new primitives: a banner that debug builds show over every app, giving live numbers from the framework's own frame loop instead of a plain "debug" mark, and the counter screen that a new app starts with. Frames and their stages are the [render pipeline](render-pipeline.md)'s; the overlay's place in the window follows the [layout model](layout.md); colours resolve as in the [iOS layer](ios.md).
+Two pieces of work that shared their new primitives: a badge that debug builds show over every app, and the counter screen that a new app starts with. The badge's place in the window follows the [layout model](layout.md); its drawing is the [iOS layer](ios.md)'s.
+
+## The owner's decision (2026-12-04)
+
+The first version was a pill in the top trailing corner of the safe area with live frame statistics, opening to a panel with renders, layout time and memory. On a phone the open panel spread across the top of the screen, covered the app's title bar and its rows didn't line up. The owner chose a plain corner badge instead: it says only that the build is a debug build, takes no space in the app's layout, and never blocks a control. The pill, its panel, their refresh timer and their display formats are gone.
 
 ## What it looks like
 
-A small rounded pill in the top trailing corner of the safe area, 10 points below its top and 20 in from its trailing edge, over everything the app shows:
+A diagonal ribbon across the top trailing corner of the window, reading `DEBUG`:
 
-```text
-● DEBUG  0.8ms · 60fps
-```
-
-Tapping it opens a panel in the same place:
-
-```text
-● DEBUG          vex 0.1.0
-frame     0.8 ms
-renders   2 /s
-layout    0.1 ms
-memory    12 MB
-                     hide
-```
-
-Tapping the panel closes it again. Tapping `hide` removes the banner until the process ends.
-
-- **Header.** `vex` and `runtime.version`, the version of the toolchain that built the app (vex-lang #257).
-- **Reload row.** Left out until hot reload exists (U-1005, V-500). It is then added with the reload's real state (`ready`, `reloading`, `failed`), never shown as a placeholder. Its texts are in [hot reload](hot-reload.md) (U-1020).
-- **Look.** Text in the system monospaced font at 10 points: `DEBUG` medium in near-white (`#F8FAFC`), the numbers regular in slate (`#94A3B8`), on dark slate (`#0F172A`) at 92% opacity, so it reads the same over light and dark screens. A 6-point green dot (`#34D399`) leads it.
-- **Hiding.** The design asked for a long press. The event system has a `longPress` event kind but no public modifier yet; adding one is gesture API that belongs to U-902. **Proposal:** the panel's `hide` button, a tap, until U-902 adds `onLongPress`, after which a long press on the pill hides it too.
+- **Band.** 18 points tall at 45°, its centre line passing 25 points in from the top edge and 25 from the trailing edge, clipped to a 65-point square in the corner, so it shows as a band cut off by both edges.
+- **Text.** `DEBUG` in the system font at 9 points, bold, white, with 0.9 points of letter spacing, centred on the band.
+- **Colour.** Vex red, `#EF4444` at 85% opacity, so it stands out from any app. Vex blue, `#2563EB`, is the alternative if the owner prefers it; the colour is one line in the iOS layer.
+- **Place.** The window's corner, not the safe area's: on a phone with a notch or island it lies over the corner of the status bar, where nothing of the app is. In right-to-left layouts it is in the top left corner, mirrored.
+- **Touches.** None: it ignores them, so a control under it still gets its taps.
 
 ## Turning it on and off
 
@@ -38,90 +26,41 @@ fn main() {
 }
 ```
 
-**Proposal:** a new field on [AppConfig]:
+The field on [AppConfig] stays as it was; only its doc changes:
 
 ```swift
-/// Whether debug builds show the banner with live frame statistics over
-/// the app. Release builds never show it, whatever this says.
+/// Whether debug builds show a badge reading `DEBUG` across the top
+/// trailing corner of the window. Release builds never show it, whatever
+/// this says.
 pub debugBanner: bool = true
 ```
 
-- On by default in debug builds, off and absent in release builds. Everything the banner does sits behind `if os.isDebug { ... }`, which is a constant, so a release build compiles none of it: no views, no timing calls, no stored samples ([vex-lang SYNTAX](https://github.com/vex-language/vex-lang/blob/main/docs/SYNTAX.md), `os.isDebug`).
-- `ViewTester` turns it off: tests compare printed trees, and a banner in every tree would change them all. **Proposal:** `ViewTester` takes the configuration too, `ViewTester(root, config: AppConfig(debugBanner: false))` being the default, so the banner's own tests turn it on and other tests can pass an `onError`:
-
-  ```swift
-  pub struct ViewTester {
-      pub let root: View
-      /// The configuration [root] runs with; the debug banner is off unless
-      /// it turns it on.
-      pub let config: AppConfig = AppConfig(debugBanner: false)
-      pub let backend: HeadlessBackend = HeadlessBackend()
-      ...
-  }
-  ```
-
-Alternatives for the name: `showDebugBanner` (reads as an action), `debugStats` (says what it holds but not that it is shown), `debugOverlay` (the overlay is how, not what).
+- On by default in debug builds, off and absent in release builds: `app` mounts the badge only behind `os.isDebug`, which is a constant, so a release build compiles none of it ([vex-lang SYNTAX](https://github.com/vex-language/vex-lang/blob/main/docs/SYNTAX.md), `os.isDebug`).
+- `ViewTester` turns it off, `ViewTester(root, config: AppConfig(debugBanner: false))` being the default, so printed trees don't change; the badge's own tests turn it on.
 
 ## Where it lives
 
-- **Views.** `packages/ui/lib/src/debug/`: the banner is ordinary Vex views (a `Stack`, `Row`, `Column`, `Text`, `Button`, padding, background and the new corner radius), so it runs on the headless backend and its tests read its printed tree. Nothing in it is public.
-- **Mounting.** When the banner is on, the root that `app` mounts is an internal composed view whose body is
+- **Views.** `packages/ui/lib/src/debug/badge.vx`, nothing in it public. When the badge is on, the root that `app` mounts is the internal composed view `DebugRoot`, whose body is an internal layout with two children, the app's root and the badge:
 
   ```swift
-  Stack {
-      root
-      DebugBanner().paddingEdges(top: 10, trailing: 20).fill(alignment: .topTrailing)
-  }
+  DebugCorner(insets: Environment.current().safeArea, children: [content, DebugBadge()])
   ```
 
-  The window already offers its child exactly the safe area and centres it, and a stack offers each child its own offer, so the app's root is measured and placed exactly as without the banner. The banner comes last, so its native view is inserted after the app's and drawn over it. `Stack`, padding and `fill` have no native views, so the only native view the banner adds is the pill's (a container with a label inside): touches anywhere else reach the app. Paths in runtime error notes skip the wrapper, so "while building" still starts at the app's root.
-- **`app`.** `app()` stays in `src/core`, which imports `src/debug` for the wrapper; modules of one package may import each other, as `core` and `reactive` already do.
+- **Layout.** The window offers its child exactly the safe area. `DebugCorner` takes that size and places the app's root in it as the window does, centred at its own size, so the root is measured and placed exactly as without the badge. It places the badge, a fixed 65-point square, at the window's top trailing corner: `insets.trailing` past its own trailing edge and `insets.top` above its top. It reads the insets in its body, so a change of safe area, such as a rotation, moves the badge.
+- **Native view.** `DebugBadge` is a native primitive of a new kind, `debugBadge` (ABI 1.4), with no properties. Its view comes after the app's, so it is drawn over it. The kind's view draws the ribbon itself: the rotation, text and colour are the platform's, not layout's, which knows no rotation.
+- **iOS.** A view that clips to its bounds, with a label for the band rotated 45° by its transform (−45° in right-to-left layouts), its centre 28 points in from the top and trailing edges, and `userInteractionEnabled` off, so hit testing passes through it to the app's views. Android (U-402) will draw the same band with a rotated `TextView` in a clipping, non-clickable `FrameLayout`.
+- **Headless** prints it like any kind, `debugBadge` with its frame, so tests see it.
+- **Paths.** Paths in runtime error notes skip the wrapper and its layout, so "while building" still starts at the app's root.
 
-## Where the numbers come from
+## Frame statistics
 
-All from the renderer's own frame (`Renderer.frame()` and the first frame in `mount`), timed with `time.nanos()` in debug builds only:
+The renderer still times each frame's stages in debug builds and keeps them in the internal `FrameLog` (frame and layout time as moving averages, frames and `body` runs in the last second), since they cost a few clock reads per frame and the tools to come will show them: `lastFrame()` and DevTools (U-1008, U-1010) in the [render pipeline](render-pipeline.md). Nothing reads them now. The banner's hooks into the log (its element, whose own frames didn't count, and its refresh after app frames) are gone with it.
 
-| Stage | Code it covers |
-|---|---|
-| build | `rebuildDirty`: the dirty elements' `body` runs and child matching |
-| diff | `record`: patch records for the queued element changes |
-| layout | `engine.layout()` and the `frame` records it appends |
-| commit | `vxui_commit` (the backend applying the buffer) and `vxui_ids_commit` |
-
-Effects that run after the commit are app code and not part of the frame.
-
-| Shown | Meaning |
-|---|---|
-| `frame` (pill and panel) | build + diff + layout + commit, a moving average over app frames (each new frame weighs 0.2) |
-| `fps` (pill) | app frames run in the last second. Frames run only when something changed, not at the display's rate, so a still app reads `idle`, never a made-up 60 |
-| `renders` | `body` runs in the last second |
-| `layout` | the layout stage alone, averaged as `frame` is |
-| `memory` | `runtime.stats().heapBytes`: what the main isolate's Vex heap holds from the system. Native views and UIKit's memory aren't in it; a process figure needs a platform call and is left to U-1010 |
-
-The samples live in an internal `FrameStats` record per frame (rebuilt elements, records, buffer bytes and the four stage times), which the render pipeline already names for DevTools. **Proposal:** it stays internal now and becomes public, as `lastFrame()`, with U-1008 and U-1010, so its shape is approved once, with its real users.
-
-Display formats, each a pure function with its own tests:
-
-| Value | Format |
-|---|---|
-| times | one decimal under 10 ms (`0.8ms`, `9.4ms`), whole above (`16ms`); `<0.1ms` under 0.05 ms |
-| rates | whole numbers (`60fps`, `2 /s`); `idle` when no app frame ran in the last second |
-| memory | one decimal under 10 MB (`8.4 MB`), whole above (`12 MB`), 1 MB being 1,048,576 bytes |
-
-## The banner's own frames, and an idle app
-
-The banner must not show up in its own numbers, nor wake an idle app.
-
-- **Its frames don't count.** The banner's root element is marked. A frame whose dirty elements are all inside the banner (a refresh, opening, closing) is a banner frame: it adds no sample, doesn't count towards `fps` or `renders`, and its time isn't averaged in. A frame with any app element dirty is an app frame, timed whole; the banner's share in it is the patch of one label.
-- **Refreshes follow app frames.** No timer runs on its own. After each app frame the renderer calls the banner's internal hook, and the banner arms one refresh, unless one is armed already: a task on its element that sleeps until 500 ms after the last refresh, then writes its state. So while the app animates or scrolls, the banner updates twice a second; it never runs per frame.
-- **Writes only when something changed.** A refresh compares the formatted strings with those shown and writes nothing when they are equal, so a refresh that changes nothing runs no frame (core has no equality cutoff of its own).
-- **Idle stays idle.** When app frames stop, one last refresh fires 1 second after the last app frame, when that frame leaves the one-second window, to show `idle`; nothing arms another. From then on the banner holds no timer and no task, `vex_poll` reports nothing to wait for, and the host's run loop sleeps as it does without the banner ([iOS layer](ios.md), The run loop).
-- **Memory** is read only at those refreshes and when the panel opens, so it costs one `runtime.stats()` per refresh.
-- **Hidden** removes the banner's views and its hook, so nothing is timed for it and nothing is armed. Timing of app frames continues, as it is a few clock reads per frame.
+The `reload` row the panel was to carry ([hot reload](hot-reload.md), U-1020) lost its place with the panel; where reload state shows is open, and is decided with U-1020.
 
 ## New primitives
 
-Both pieces need the same two, which are small slices of Phase 5 tasks and follow "Done for a view or modifier" on headless and iOS now; their Android part is done with the Android backend (U-402).
+Both pieces needed the same two (the badge no longer uses them), which are small slices of Phase 5 tasks and follow "Done for a view or modifier" on headless and iOS now; their Android part is done with the Android backend (U-402).
 
 ### Corner radius (U-530, part of U-505)
 
@@ -163,7 +102,6 @@ pub enum FontDesign { standard, serif, rounded, monospaced }
 - iOS: `systemFontOfSize:weight:` for the nine weights, with the system font's descriptor changed to `UIFontDescriptorSystemDesignSerif`, `Rounded` or `Monospaced` for the designs. Android (U-402) maps the weights to 100 to 900 and each design to the closest family it has (`serif`, `sans-serif` for rounded where no rounded face is installed, `monospace`), so a design can look different there. Headless metrics don't change with either, so frames in snapshots stay whole numbers.
 - Italic, custom families and text styles stay with U-501.
 
-Nothing else is new. Background colours with alpha use `Color(red:green:blue:alpha:)`, which exists, so the banner needs no opacity modifier.
 
 ## The template's home screen (U-312)
 
@@ -230,26 +168,24 @@ struct TitleBar: View {
 
 ## Tests
 
-On the headless backend, in `test/src/debug/` and `test/testing/`:
+On the headless backend, in `test/testing/debug_badge_test.vx` and `test/src/render/`:
 
-- the banner's pill is in the printed tree with `ViewTester(root, config: AppConfig(debugBanner: true))`, absent with the default and with `debugBanner: false`, and the app's own views keep their frames either way;
-- tapping the pill opens the panel, tapping the panel closes it, `hide` removes it and it stays gone across frames;
-- formatting of times, rates and memory at the boundaries above;
-- banner frames add no samples: tapping it leaves `fps` and `renders` unchanged;
-- idle, with the banner on: after `settle()`, advancing the test clock by 10 seconds runs no frame (`backend.frames` and `backend.requests` unchanged), leaves no task pending and no timer for `vex_poll` to wait on (the host would make zero `vex_poll` calls), and the frames the banner ran while settling added no sample;
-- an app frame arms exactly one refresh, and a burst of app frames refreshes at most twice a second of test clock;
+- the badge is in the printed tree with `ViewTester(root, config: AppConfig(debugBanner: true))`, as a 65-point square at the window's top trailing corner over the safe area's top inset, and absent with the default and with `debugBanner: false`; the app's own views keep their frames either way;
+- it comes last in the tree, over the app, and the app's button still works;
+- it is in the top left corner in right-to-left layouts;
+- paths start at the app's root with the badge on;
+- the frame log's moving average and rates;
 - `cornerRadius`, `weight` and `design` print and diff like other properties, fold and promote as `background` does, and change measurement requests as expected;
 - the template's tests through `tools/template-check.sh`.
 
-Then one screenshot of the template app on the simulator, with the banner closed.
+Then one screenshot of the template app on the simulator, in light mode, with the badge in the corner and the `+` button working.
 
 ## Language features used
 
 - `os.isDebug` as a constant that removes the code behind it from release builds.
-- `time.nanos()` for stage times, `time.sleep` in a task for refreshes, and the test clock (V-516) for the idle tests.
-- `runtime.stats()` from `vex:runtime` for `heapBytes`, and `runtime.version` for the header.
+- `time.nanos()` for stage times.
 - Structs with defaults, enums, extension methods on `View`, builder blocks.
 
 ## Language features missing
 
-None: `runtime.version` (vex-lang #257) gives the toolchain's version for the header.
+None.

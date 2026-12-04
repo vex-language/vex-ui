@@ -1,0 +1,61 @@
+/// The first version of an app whose states a reload carries to the
+/// second, in `../v2`.
+import "package:ui"
+
+/// A draft held in a state.
+pub struct Draft {
+    pub text: string
+}
+
+/// The root view.
+pub struct Screen: View {
+    fn body() -> View => Column {
+        Counter()
+        Note()
+        Gone()
+        Retyped()
+        Holder()
+    }
+}
+
+/// A count that the second version keeps.
+pub struct Counter: View {
+    count = State(0)
+
+    fn body() -> View => Column {
+        Text("count {count.value}")
+        Button("+") { count.value += 1 }
+    }
+}
+
+/// A draft whose type the second version changes.
+pub struct Note: View {
+    draft = State(Draft(text: "empty"))
+
+    fn body() -> View => Button("note {draft.value.text}") { draft.value = Draft(text: "edited") }
+}
+
+/// A view the second version removes.
+pub struct Gone: View {
+    n = State(5)
+
+    fn body() -> View => Button("gone {n.value}") { n.value += 1 }
+}
+
+/// A state whose type the second version changes from int to string.
+pub struct Retyped: View {
+    n = State(1)
+
+    fn body() -> View => Button("retyped {n.value}") { n.value += 1 }
+}
+
+/// A state holding a function, which can't be carried.
+pub struct Holder: View {
+    action: State<(fn() -> int)?> = State(nil)
+    taps = State(0)
+
+    fn body() -> View => Button("holder {taps.value}") {
+        taps.value += 1
+        action.value = fn() => 1
+    }
+}

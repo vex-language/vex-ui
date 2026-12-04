@@ -165,12 +165,21 @@ struct SimulatorApp {
     /// The installed app's folder, its executable's minimum iOS and its
     /// processor, found on the first restart after each install.
     installed: InstalledApp? = nil
+    /// The app's entry file as the running code was built from it.
+    main: string? = nil
+    /// What the last swap did, `reload` or `restart`, why a reload became a
+    /// restart, and the host's note on it.
+    swapKind = "restart"
+    swapFallback: string? = nil
+    swapNote: json.Json? = nil
+    /// Why the run ended, when the watch on the simulator ended it.
+    ended: string? = nil
 
     /// The file a full build leaves, older than any change since.
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
 
     /// Tells the app how the reload [id] goes: [state] is `reloading`,
-    /// `failed` or `ready`, read by the debug banner.
+    /// `failed` or `ready`, for the app to show (U-1020).
     fn tell(state: string, id: int, extra: string = "") {
         if let dir = reloadDir {
             let _ = writeWhole("{dir}/state.json", "\{\"state\":\"{state}\",\"id\":{id}{extra}\}\n")
@@ -187,7 +196,11 @@ async fn reloadFolder(udid: string, appId: string) -> string? {
     }
     let dir = "{out.stdout.trim()}/tmp/vexui-reload"
     let _ = try? await process.output(["mkdir", "-p", dir])
-    return if fs.isDir(dir) { dir } else { nil }
+    if !fs.isDir(dir) {
+        return nil
+    }
+    clearReloadFolder(dir)
+    return dir
 }
 
 /// Builds, installs and runs the app in [appDir] on the iOS simulator
@@ -213,6 +226,7 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     let exe = try await plistValue(app, "CFBundleExecutable")
     let sim = SimulatorApp(s: s, opts: opts, device: booted, appDir: appDir, appId: appId, exe: exe,
         reloadDir: await reloadFolder(booted.id, appId))
+    sim.main = mainSource(appDir)
     try fs.makeDir("{appDir}/build/ios/vex") catch {}
     try fs.write(sim.stamp, "") catch {}
     s.out.emit(protocol.event("launching").text("appId", appId))
@@ -220,15 +234,27 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir)
     sim.pid = await simulatorPid(booted.id, appId, first)
     if let pid = sim.pid {
-        s.markLaunched(appId, pid, reload: "restart")
+        s.markLaunched(appId, pid, reload: if opts.mode == "debug" && sim.reloadDir != nil { "state" } else { "restart" })
     }
     let oslog = if opts.oslog { streamOslog(s, booted.id, exe) } else { nil }
     let commands = listen(s) { r in restartSimulator(sim, r) }
+    let watcher = watchSimulator(sim)
     let _ = await s.waitForEnd(first)
     commands.cancel()
+    watcher.cancel()
     oslog?.kill()
     s.setState("")
     let stopped = s.stopSignal() != nil
+    if !stopped {
+        if let why = sim.ended {
+            s.exited(Ending(reason: why), stopped: false)
+            return
+        }
+        if !(await simulatorBooted(booted.id)) {
+            s.exited(Ending(reason: deviceShutDown), stopped: false)
+            return
+        }
+    }
     guard let launchedPid = sim.pid else {
         if stopped {
             s.exited(Ending(signal: s.stopSignal()), stopped: true)
@@ -239,12 +265,65 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     s.exited(await simulatorEnding(booted.id, launchedPid), stopped: stopped)
 }
 
+/// Returns whether the simulator [udid] is booted; true when that can't
+/// be told.
+async fn simulatorBooted(udid: string) -> bool {
+    let r = try? await process.output(["xcrun", "simctl", "list", "devices", "-j"])
+    guard let out = r, out.success, let all = try? devices.parseSimulators(out.stdout) else {
+        return true
+    }
+    guard let d = all.find(fn(d) => d.id == udid) else {
+        return false
+    }
+    return d.state == "booted"
+}
+
+/// Looks at the simulator every second while [app] runs, and ends the
+/// run when the simulator shuts down, when Simulator.app quits (stopping
+/// the app, which would otherwise run on unseen), or when the app is gone
+/// while its console stays open, which `simctl launch` doesn't notice.
+async fn watchSimulator(app: SimulatorApp) {
+    let s = app.s
+    let watch = ExitWatch()
+    while true {
+        await time.sleep(1000)
+        if s.stopSignal() != nil {
+            return
+        }
+        let gen = s.generation
+        let busy = s.restarting || s.relaunching
+        let r = try? await process.output(["xcrun", "simctl", "spawn", app.device.id, "launchctl", "list"])
+        var booted = true
+        var running = false
+        if let out = r, out.success {
+            running = appPid(out.stdout, app.appId) != nil
+        } else {
+            booted = await simulatorBooted(app.device.id)
+        }
+        let visible = (try? await process.output(["pgrep", "-x", "Simulator"]))?.success ?? true
+        // A relaunch that started during the look may have hidden the app.
+        let restarted = busy || s.restarting || s.relaunching || gen != s.generation
+        if let why = watch.observe(booted: booted, visible: visible, running: running, busy: restarted, generation: s.generation) {
+            app.ended = why
+            if why == simulatorClosed {
+                let _ = try? await process.output(["xcrun", "simctl", "terminate", app.device.id, app.appId])
+            }
+            s.current?.app?.kill()
+            return
+        }
+    }
+}
+
 /// Carries out [r] for the app on a simulator: rebuilds the Vex library,
 /// relinks the installed app and relaunches it, or builds and installs
 /// it in full when its native project, assets or manifest changed. The
 /// old app runs on when anything fails before the relaunch.
 async fn restartSimulator(app: SimulatorApp, r: Request) {
     let s = app.s
+    s.restarting = true
+    defer {
+        s.restarting = false
+    }
     let timing = Timing()
     reportReloading(s, r)
     app.tell("reloading", r.id)
@@ -259,7 +338,23 @@ async fn restartSimulator(app: SimulatorApp, r: Request) {
     }
     // Checked while the Vex code compiles, since the check starts a process.
     let changed = changedSinceFullBuild(app.appDir, app.stamp)
-    let full = try await fastRestart(app, timing, changed) { d in errors.push(d) } catch e {
+    var relaunchReason: string? = nil
+    if app.opts.mode == "debug" && app.reloadDir != nil {
+        let outcome = try await swapLibrary(app, r, timing, changed) { d in errors.push(d) } catch e {
+            fail(e)
+            return
+        }
+        if outcome == nil {
+            app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
+            reportSwapped(s, r, app.swapKind, timing, app.pid, app.swapNote, fallback: app.swapFallback)
+            return
+        }
+        relaunchReason = outcome
+        if let why = outcome {
+            s.out.say("Relaunching: {why}.")
+        }
+    }
+    let full = try await fastRestart(app, timing, if relaunchReason != nil { changedSinceFullBuild(app.appDir, app.stamp) } else { changed }) { d in errors.push(d) } catch e {
         fail(e)
         return
     }
@@ -269,12 +364,109 @@ async fn restartSimulator(app: SimulatorApp, r: Request) {
             fail(e)
             return
         }
+        app.main = mainSource(app.appDir)
         app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
         reportRestarted(s, r, timing, app.pid, reason)
         return
     }
+    app.main = mainSource(app.appDir)
     app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
-    reportRestarted(s, r, timing, app.pid, if r.kind == "reload" { reloadFallback } else { nil })
+    let fallback: string? = if r.kind == "reload" { reloadFallback } else { nil }
+    reportRestarted(s, r, timing, app.pid, relaunchReason ?? fallback)
+}
+
+/// Swaps the app's code inside its running process: builds the reloadable
+/// library, copies it into the app's reload folder under a name of its own
+/// and asks the app to load it, which keeps the process and its window.
+/// Returns why the app has to be relaunched instead, before touching it
+/// when [changed] names a native change.
+async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Future<string?>, report: fn(Diagnostic)) throws -> string? {
+    let s = app.s
+    guard let dir = app.reloadDir else {
+        return "the app has no reload folder"
+    }
+    if app.installed == nil {
+        app.installed = try? await findInstalled(app)
+    }
+    guard let found = app.installed else {
+        return "the installed app wasn't found"
+    }
+    let name = packageName(app.appDir) ?? app.exe
+    let out = "{app.appDir}/build/ios/vex/reload"
+    try fs.makeDir(out) catch {}
+    let lib = "{out}/lib{name}.dylib"
+    let source = mainSource(app.appDir)
+    app.swapKind = r.kind
+    app.swapFallback = nil
+    app.swapNote = nil
+    if r.kind == "reload" && source != app.main {
+        app.swapKind = "restart"
+        app.swapFallback = "main changed"
+    }
+    timing.mark("prepare")
+    let vex = os.env("VEX") ?? "vex"
+    let args = [vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
+    // A suspended app never reads the control file, so the running app is
+    // brought to the front while the code compiles; launching an app that
+    // runs activates it without starting it again.
+    let front = process.output(["xcrun", "simctl", "launch", app.device.id, app.appId])
+    let reader = ErrorReader(dir: app.appDir)
+    var errors = 0
+    let built = try await s.step(args, dir: app.appDir) { stream, line in
+        s.remember(line)
+        if let d = reader.feed(line) {
+            errors += 1
+            report(d)
+        }
+    }
+    let activated = try? await front
+    if let reason = await changed {
+        return "native change: {reason}"
+    }
+    if !built.success {
+        throw Error(if errors > 0 { "the Vex code has errors" } else { "vex build failed: {s.tail.last ?? ""}" })
+    }
+    timing.mark("compile")
+    // A new name each time: a loaded library can't be replaced in place.
+    let file = "lib{name}.{r.id}.{time.nanos()}.dylib"
+    let copied = try await process.output(["cp", lib, "{dir}/{file}"])
+    if !copied.success {
+        return "copying the library into the app failed: {copied.stderr.trim()}"
+    }
+    timing.mark("copy")
+    s.swapNotes = []
+    guard let launch = s.current else {
+        return "the app isn't running"
+    }
+    await writeWhole("{dir}/state.json", loadRequest(r.id, file, app.swapKind))
+    let deadline = time.nanos() + 10_000_000_000
+    var note: json.Json? = nil
+    while note == nil && !launch.app.hasExited && time.nanos() < deadline {
+        await time.sleep(2)
+        note = swapResult(s.swapNotes, r.id)
+    }
+    guard let n = note else {
+        if launch.app.hasExited {
+            return "the app ended while loading the new code"
+        }
+        guard let a = activated, a.success else {
+            return "the app didn't answer the reload in 10 s; it couldn't be brought to the front, so it may be suspended in the background"
+        }
+        return "the app didn't answer the reload in 10 s, though it was brought to the front"
+    }
+    if let message = n.get("message")?.asString {
+        return "the new code didn't load: {message}"
+    }
+    timing.mark("swap")
+    app.swapNote = n
+    app.main = source
+    // Libraries of earlier swaps are no longer loaded.
+    for old in try fs.list(dir) catch { [] } {
+        if old.endsWith(".dylib") && old != file {
+            try fs.remove("{dir}/{old}") catch {}
+        }
+    }
+    return nil
 }
 
 /// Rebuilds only the Vex library, links the app's executable again from
@@ -387,6 +579,9 @@ async fn fullRestart(app: SimulatorApp, r: Request, timing: Timing, reason: stri
 /// pid.
 async fn relaunch(app: SimulatorApp, timing: Timing) throws {
     let s = app.s
+    if let dir = app.reloadDir {
+        clearReloadFolder(dir)
+    }
     s.relaunching = true
     let launch = try launchOnSimulator(s, app.device.id, app.appId, app.reloadDir) catch e {
         s.relaunching = false

@@ -1,6 +1,7 @@
 import "../protocol"
 import "vex:datetime"
 import "vex:fs"
+import "vex:json"
 import "vex:os"
 import "vex:process"
 import "vex:time"
@@ -42,9 +43,13 @@ pub struct Session {
     /// Set while a restart may end the running app before launching the
     /// next one.
     pub relaunching = false
+    /// Set while a reload or restart request is carried out.
+    pub restarting = false
     /// When the newest launch reported its first frame, in nanoseconds;
     /// 0 until then.
     pub frameAt = 0
+    /// The host's notes about library swaps, oldest first, until taken.
+    pub swapNotes: [json.Json] = []
 
     /// Starts watching a new launch: [p] with the pumps of its output.
     pub fn adopt(p: process.Process, out: Future<void>, err: Future<void>) -> Launch {
@@ -82,6 +87,8 @@ pub struct Session {
         if text.startsWith(hostNote) {
             if text.contains("\"frame\"") {
                 frameAt = time.nanos()
+            } else if let note = try? json.parse(text.substring(hostNote.len, text.len)) {
+                swapNotes.push(note)
             }
             return
         }
@@ -116,7 +123,16 @@ pub struct Session {
     /// Reports how the app ended.
     pub fn exited(ending: Ending, stopped: bool) {
         markLaunchedLogs()
-        out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped))
+        out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped)
+                .text("reason", ending.reason))
+        if !stopped && ending.reason == deviceShutDown {
+            out.say("The device shut down.")
+            return
+        }
+        if !stopped && ending.reason == simulatorClosed {
+            out.say("Simulator closed; the app was stopped.")
+            return
+        }
         let how = if let s = ending.signal { "with {s}" } else if let c = ending.code { "with code {c}" } else { "" }
         out.say(if stopped { "Stopped." } else { "The app exited {how}.".replace("  ", " ").replace(" .", ".") })
     }
@@ -202,20 +218,26 @@ pub struct Session {
 
     /// Runs [args] in [dir] to its end, reading both of its streams line by
     /// line into [onLine], with its pid given to the entry script so a
-    /// signal stops it.
+    /// signal stops it, unless the app is running.
     pub async fn step(args: [string], dir: string? = nil, onLine: fn(string, string)) throws -> process.ExitStatus {
         tail = []
         let before = lastState
         let p = try process.start(args, dir: dir, stdin: .discard, stdout: .pipe, stderr: .pipe)
-        setState("child {p.pid}")
+        // A step run while the app runs, for a reload, leaves the app to be
+        // the thing a signal or a `stop` command stops: stopping only the
+        // step would leave the app, and the run, going.
+        let appRuns = lastState.startsWith("sim ") || lastState.startsWith("phone ")
+        if !appRuns {
+            setState("child {p.pid}")
+        }
         let a = pump(p.stdout, "stdout", onLine)
         let b = pump(p.stderr, "stderr", onLine)
         let status = await p.wait()
         await a
         await b
-        // A step run while the app runs, for a restart, leaves the app to
-        // be the thing a signal stops.
-        setState(before)
+        if !appRuns {
+            setState(before)
+        }
         if status.success {
             tail = []
         }

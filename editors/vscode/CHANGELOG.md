@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.3
+
+### Changed
+
+- Hot Reload is an orange lightning bolt, placed in the debug toolbar after Step Out and before Restart.
+- Runs start with debugging again, so the toolbar shows Pause. Pausing says in the Debug Console that it isn't supported for Vex UI apps yet, and the app runs on.
+
+## 0.1.2
+
+### Changed
+
+- The debug toolbar shows only Hot Reload (⚡) beside its own Restart, which already does a hot restart; Hot Restart (↻) stays in the status bar, the Run and Debug view and the command palette.
+- Runs start without debugging (`noDebug`), which hides the pause button: a Vex UI app can't be paused or stepped yet. Set `"noDebug": false` in `launch.json` to show it.
+- The Debug Console says why a run ended when the app didn't report it, such as `Exited (device shut down)` or `Exited (simulator closed)`.
+
+## 0.1.1
+
+### Fixed
+
+- The Hot Reload (⚡) and Hot Restart (↻) buttons now appear in the debug toolbar; the menu was contributed under a misspelt id and ignored.
+
+### Added
+
+- Hot Reload and Hot Restart buttons in the status bar and in the Run and Debug view's title while an app runs.
+- The extension also activates when a debug session starts and when a `.vx` file is opened.
+
 ## 0.1.0
 
 First release.

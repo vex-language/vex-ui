@@ -1,0 +1,104 @@
+import "../src/core"
+import "../src/reactive"
+import "test/reload/v1"
+import "test/reload/v2"
+import "vex:os"
+
+/// Runs the first version, changes its states, then swaps to the second
+/// version as a reload does, returning the second version's tester.
+fn reloaded() -> ViewTester {
+    let first = ViewTester(v1.Screen())
+    first.tap(first.find(text: "+"))
+    first.tap(first.find(text: "+"))
+    first.tap(first.find(text: "+"))
+    first.tap(first.find(text: "note empty"))
+    first.tap(first.find(text: "retyped 1"))
+    first.tap(first.find(text: "holder 0"))
+    expect(first.find(text: "count 3").exists)
+    guard let saved = core.saveStates() else {
+        panic("nothing saved")
+    }
+    first.backend.detach()
+    core.restoreStates(saved)
+    return ViewTester(v2.Screen())
+}
+
+test "a reload keeps the states whose types didn't change" {
+    guard os.isDebug else {
+        return
+    }
+    let t = reloaded()
+    expect(t.find(text: "Count: 3").exists)
+    expect(t.find(text: "holder 1").exists)
+    t.tap(t.find(text: "+"))
+    expect(t.find(text: "Count: 4").exists)
+    expect(reactive.lastTransplant?.kept == 2)
+}
+
+test "a state whose type changed shape starts again and says why" {
+    guard os.isDebug else {
+        return
+    }
+    let t = reloaded()
+    expect(t.find(text: "note empty").exists)
+    expect(t.find(text: "retyped one").exists)
+    guard let report = reactive.lastTransplant else {
+        panic("no report")
+    }
+    let reset = report.reset.map { "{it.view}.{it.field}: {it.reason}" }
+    expect(reset == [
+        "Note.state 1: its type changed shape",
+        "Retyped.state 1: its type changed shape",
+        "Holder.state 1: it holds a function, task or other value that can't be carried",
+    ])
+}
+
+test "a new view starts fresh and a removed one is dropped" {
+    guard os.isDebug else {
+        return
+    }
+    let t = reloaded()
+    expect(t.find(text: "fresh 7").exists)
+    expect(!t.find(text: "gone 5").exists)
+    expect(!t.find(text: "gone 6").exists)
+}
+
+test "the report reads as JSON for the host" {
+    guard os.isDebug else {
+        return
+    }
+    let _ = reloaded()
+    let json = reactive.lastTransplant?.json() ?? ""
+    expect(json.startsWith("\{\"kept\":2,\"reset\":[\{\"view\":\"Note\",\"field\":\"state 1\",\"reason\":\"its type changed shape\"\}"))
+}
+
+test "a new root view adopts nothing" {
+    guard os.isDebug else {
+        return
+    }
+    let first = ViewTester(v1.Screen())
+    first.tap(first.find(text: "+"))
+    guard let saved = core.saveStates() else {
+        panic("nothing saved")
+    }
+    first.backend.detach()
+    core.restoreStates(saved)
+    let t = ViewTester(v1.Counter())
+    expect(t.find(text: "count 0").exists)
+    expect(reactive.lastTransplant?.fallback == "the root view changed")
+}
+
+test "a release build saves nothing" {
+    guard !os.isDebug else {
+        return
+    }
+    let _ = ViewTester(v1.Screen())
+    expect(core.saveStates() == nil)
+}
+
+test "a mount without saved states reports nothing new" {
+    reactive.lastTransplant = nil
+    let t = ViewTester(v1.Counter())
+    expect(t.find(text: "count 0").exists)
+    expect(reactive.lastTransplant == nil)
+}
