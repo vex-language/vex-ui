@@ -88,8 +88,10 @@ find "$dir" -type f ! -name '*.png' -exec perl -pi -e '
 	s/\{\{ui\}\}/$ENV{CREATE_UI}/g;
 ' {} +
 
-# Writes ios/Vex before the first Xcode build, so it links on the first try.
-(cd "$dir/ios" && VEX_ROOT=$VEX_ROOT "$VEX_ROOT/bin/vex" build --xcode "$dir" \
+# Writes ios/Vex before the first Xcode build, so it links on the first try,
+# with the link mode the project's xcconfig sets, as Xcode's build passes it.
+link=$(sed -n 's/^VEX_LINK *= *//p' "$dir/ios/Vex/Debug.xcconfig")
+(cd "$dir/ios" && VEX_ROOT=$VEX_ROOT VEX_LINK=$link "$VEX_ROOT/bin/vex" build --xcode "$dir" \
 	--platform iphonesimulator --archs arm64 --configuration Debug >/dev/null)
 
 # Writes android/vex.properties from the version and API levels vex
