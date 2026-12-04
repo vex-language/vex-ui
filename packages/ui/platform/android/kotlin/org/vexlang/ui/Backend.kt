@@ -159,7 +159,7 @@ internal object Backend {
             }
             Kind.BUTTON -> VexButton(c).also {
                 buttonDefaults(it)
-                it.setTextColor(semantic(SemanticColor.LABEL))
+                setTextColor(it, semantic(SemanticColor.LABEL))
             }
             Kind.IMAGE -> VexImage(c).also {
                 it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -269,7 +269,7 @@ internal object Backend {
             Prop.TEXT -> (v as? TextView)?.text = string(b, at)
             Prop.BACKGROUND -> setBackground(v, color(b, at))
             Prop.HIDDEN -> v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
-            Prop.COLOR -> (v as? TextView)?.setTextColor(color(b, at))
+            Prop.COLOR -> setTextColor(v, color(b, at))
             Prop.ENABLED -> v.isEnabled = b.getLong(at + 16) != 0L
             Prop.ACCESSIBILITY_LABEL -> v.contentDescription = string(b, at).ifEmpty { null }
             Prop.ASSET -> if (v is VexImage) {
@@ -343,7 +343,8 @@ internal object Backend {
         context = themed(base)
         for (i in ids.indices) {
             val v = views[i] ?: continue
-            if (textColors[i] != 0) (v as? TextView)?.setTextColor(semantic(textColors[i]))
+            if (v is VexButton) buttonBackground(v)
+            if (textColors[i] != 0) setTextColor(v, semantic(textColors[i]))
             if (backgroundColors[i] != 0) setBackground(v, semantic(backgroundColors[i]))
         }
     }

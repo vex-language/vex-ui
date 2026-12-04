@@ -6,6 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -105,6 +107,22 @@ internal class VexButton(context: Context) :
     override var fontSize = 16.0
     override var fontWeight = 400
     override var fontDesign = 0
+    // The colour set as the button's own background, or null.
+    var fill: Int? = null
+
+    // Sizes a ripple drawn on the parent to reach the parent's farthest
+    // corner, so it fills the parent's shape.
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val ripple = background as? RippleDrawable ?: return
+        val p = parent as? View
+        if (fill != null || p == null) return
+        val cx = left + (right - left) / 2.0
+        val cy = top + (bottom - top) / 2.0
+        val dx = maxOf(cx, p.width - cx)
+        val dy = maxOf(cy, p.height - cy)
+        ripple.radius = kotlin.math.ceil(kotlin.math.hypot(dx, dy)).toInt()
+    }
 }
 
 // An image, scaled to fit its frame.
@@ -141,10 +159,40 @@ internal fun setCornerRadius(v: View, radius: Double) {
     v.clipToOutline = true
 }
 
-// Sets the background of [v] to [color]; a button keeps its shape and
-// ripple by taking it as a tint.
+// Sets the background of [v] to [color]; a button keeps its ripple over it.
 internal fun setBackground(v: View, color: Int) {
-    if (v is MaterialButton) v.backgroundTintList = ColorStateList.valueOf(color) else v.setBackgroundColor(color)
+    if (v is VexButton) {
+        v.fill = color
+        buttonBackground(v)
+    } else {
+        v.setBackgroundColor(color)
+    }
+}
+
+// Sets the text colour of [v] to [color]; a disabled button shows it at
+// 38% opacity.
+internal fun setTextColor(v: View, color: Int) {
+    if (v !is TextView) return
+    if (v is VexButton) {
+        val disabled = (color and 0xffffff) or (((color ushr 24) * 38 / 100) shl 24)
+        v.setTextColor(
+            ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(disabled, color)),
+        )
+    } else {
+        v.setTextColor(color)
+    }
+}
+
+// Gives [v] a ripple for its pressed and focused states in place of the
+// style's state layer, which has a shape of its own. Over the button's own
+// fill the ripple is bounded by it; with none it is drawn on the nearest
+// ancestor with a background, so it follows that ancestor's rounded
+// corners rather than the button's frame.
+internal fun buttonBackground(v: VexButton) {
+    val ink = Backend.semantic(SemanticColor.LABEL)
+    val ripple = ColorStateList.valueOf((ink and 0xffffff) or (0x29 shl 24))
+    v.background = RippleDrawable(ripple, v.fill?.let { ColorDrawable(it) }, null)
+    v.requestLayout()
 }
 
 // Gives a button its defaults, the same for drawn and sizing buttons.
@@ -152,7 +200,12 @@ internal fun buttonDefaults(v: VexButton) {
     v.isAllCaps = false
     v.insetTop = 0
     v.insetBottom = 0
+    v.minWidth = 0
+    v.minHeight = 0
+    v.minimumWidth = 0
+    v.minimumHeight = 0
     v.includeFontPadding = false
+    buttonBackground(v)
     styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
 }
 
