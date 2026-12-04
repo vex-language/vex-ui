@@ -1,6 +1,6 @@
 # DevTools
 
-Status: the first version (U-1022 to U-1029) is approved with conditions (2026-12-04), amended to meet them. U-1008, U-1009, U-1012, with U-1010's frame timeline. The Full feature map (U-1030 to U-1053) and Profile mode are a proposal awaiting the owner's approval, as are its additions U-1054 to U-1072: the source debugger, slow animations, oversized images, inspector options, frame analysis, tracing toggles, import and export, profiler, memory, network, log and size extras, package panels, attaching to a running app, the property editor and the on-device performance overlay.
+Status: the first version (U-1022 to U-1029) is approved with conditions (2026-12-04), amended to meet them. U-1008, U-1009, U-1012, with U-1010's frame timeline. The Full feature map (U-1030 to U-1053), Profile mode and the map's additions U-1054 to U-1072 are approved (2026-12-04), with the answers in Decisions; package panels' app API and U-1071 are **Later**, until protocol v1 is declared stable. The additions are the source debugger, slow animations, oversized images, inspector options, frame analysis, tracing toggles, import and export, profiler, memory, network, log and size extras, package panels, attaching to a running app, the property editor and the on-device performance overlay.
 
 Tools that look inside an app while it runs from the editor: its view tree with each view's properties and frame, a highlight on the device for the selected view, frame timings, the framework's log, the environment, and later each view's state, what it depends on, and the events that changed it. This doc fixes how the tools reach a running debug app, the protocol they speak, where their interface lives, the editor's button and commands, what stays out of release builds, and the order to build it in, then the Full feature map of everything DevTools should grow into, in stages. Choices open for review are marked **Proposal**; new public names are collected under New public API.
 
@@ -127,7 +127,7 @@ JSON lines with the rules of the run protocol: UTF-8, one object per line, no ra
 
 ## Interface
 
-**Proposal: a VS Code webview panel, opened by the toolbar button, beside the editor.** It needs no extra install, follows the editor's theme through its CSS variables, and its links open `.vx` files in the editor it sits in. A browser page served by the CLI, for terminal users and as a fallback, comes later if asked for (Open questions); it would need an HTTP and WebSocket server in the CLI.
+**Proposal: a VS Code webview panel, opened by the toolbar button, beside the editor.** It needs no extra install, follows the editor's theme through its CSS variables, and its links open `.vx` files in the editor it sits in. A browser page served by the CLI, for terminal users and as a fallback, comes later if asked for (Decisions); it would need an HTTP and WebSocket server in the CLI.
 
 - One panel, which follows the active `vex-ui` debug session; it shows the device and app in its title and reconnects by itself when the session's `devtools` event changes.
 - Plain TypeScript and CSS, bundled with the extension, no runtime dependencies. The panel keeps no state the extension host doesn't also hold, so it is dropped when hidden (`retainContextWhenHidden: false`) and rebuilt when shown.
@@ -262,7 +262,8 @@ What a developer reaches for first: why is this view here, this size, this colou
 - **Reconnecting.** When the socket drops while the session lives (the app was paused in the debugger, the Mac slept, a forwarded port was reset), the extension retries after 0.5, 1, 2 and 4 seconds, then every 4 seconds for a minute, sends `hello` again, restores its subscriptions and selects the same node by `path`; the panel shows `reconnecting` meanwhile. Half-open connections are found with **Proposal:** a `ping` method the extension sends after 5 idle seconds, answered with `{}`; the app closes a connection whose write fails, freeing the one client slot.
 - **Hover.** Hovering a row sends **Proposal:** `node.hover` with the node (none to clear), throttled to 20 a second; the device draws the hovered view's outline in the highlight layer of U-1023, without fill, so it stays apart from the selection.
 - **Auto-refresh** is the panel's own: after a new `devtools` event (reload or restart) or a `treeChanged` that follows a route change, it fetches the tree again and reselects by `path`. On by default, a toolbar toggle turns it off for a tree the developer is reading.
-- **Framework and package views.** Each `Node` gains `package`, the package of the view's `declaredAt` or `origin` (none for the app's own code). With the toggle off (the default), views from `package:ui` that the app never wrote (the debug wrapper, internal layout wrappers) and views from other packages fold into their nearest shown ancestor, as folded modifiers do. Path dependencies that are the developer's own code count as the project's when their folders are listed. **Proposal:** a project file `devtools.toml` beside `package.toml`, committed so a team shares it, holding `[inspector] project-dirs = ["."]`, the folders whose views always show; the panel edits it from the toggle's menu. The same file holds package panels' enablement (Stage 7).
+- **Framework and package views.** Each `Node` gains `package`, the package of the view's `declaredAt` or `origin` (none for the app's own code). With the toggle off (the default), views from `package:ui` that the app never wrote (the debug wrapper, internal layout wrappers) and views from other packages fold into their nearest shown ancestor, as folded modifiers do. Path dependencies that are the developer's own code count as the project's when their folders are listed in the app's `package.toml`, in a `[devtools]` table that `package:ui` owns through vex-lang's owned sections, as it owns `[assets]`: `project-dirs = ["."]`, the folders whose views always show, edited by the panel from the toggle's menu. The same table holds package panels' enablement (Stage 7).
+- **Project settings and preferences.** What a team shares about a project goes in the app's `[devtools]` table and is committed: `project-dirs` and `[devtools.package-panels]`. What one developer prefers (the sampling rate, the panel's layout and docking, pinned memory types, toggles such as auto-refresh) goes in the editor's settings and workspace state and is never committed.
 
 ### Stage 2: Source debugger
 
@@ -276,7 +277,7 @@ Breakpoints on `.vx` lines, stepping and Vex values, in the editor's own debugge
 
 - **One session.** The `vex-ui` debug type stays the session the developer starts: run, reload, restart and stop as today. Started with Start Debugging (no `noDebug` in the launch request), the adapter in the extension starts `vex dap` as a child once the app is launched, attached to its pid, and forwards the debugging requests to it (`setBreakpoints`, `setExceptionBreakpoints`, `threads`, `stackTrace`, `scopes`, `variables`, `evaluate`, `continue`, `next`, `stepIn`, `stepOut`, `pause`), passing its `stopped`, `continued` and `breakpoint` events back. Today the adapter answers breakpoints as unverified and `pause` with a console line; these answers go. Run Without Debugging stays as it is.
 - **Launching for the debugger.** The CLI launches the app stopped so breakpoints in startup code hit: `simctl launch --wait-for-debugger` on simulators, `devicectl device process launch --start-stopped` on iPhones, `am start -D` on Android. The adapter attaches, sets the breakpoints, and continues. **Proposal:** `vex-ui run --debugger` asks for that, and `launched` gains `waiting: true` and `debugInfo`, the path of the debug information the build wrote.
-- **Builds for the debugger.** A debugging run builds the Vex code with debug information (`-g`, the `#line` directives of V-504) and `--opt 0` (V-845), so stepping follows `.vx` lines and variables aren't optimised away; Run Without Debugging keeps today's optimised debug build. On iOS that is `vex build --xcode` under the template's Debug configuration with `VEX_OPT=0` and debug information, which `--xcode` leaves out today (item 14). Android's unstripped `.so` stays in the build folder for lldb, since Gradle strips the packaged copy.
+- **Builds for the debugger.** `vex-ui run --debugger` (Start Debugging) and the builds of attach configurations (a restart under an attached session) build the Vex code with debug information (`-g`, the `#line` directives of V-504) and `--opt 0` (V-845), so stepping follows `.vx` lines and variables aren't optimised away; plain debug runs, Run Without Debugging among them, keep today's default. On iOS that is `vex build --xcode` under the template's Debug configuration with `VEX_OPT=0` and debug information, which `--xcode` leaves out today (item 14). Android's unstripped `.so` stays in the build folder for lldb, since Gradle strips the packaged copy.
 - **Hot reload.** Each reloadable library (U-1017) is built with its own debug information, and the `reloaded` event names it (**Proposal:** `library` and `debugInfo` fields); `vex dap` loads it and resolves the breakpoints again in the new library (item 15). A reload asked for while the app is paused waits until it continues; the toolbar says so.
 - **Paused apps and DevTools.** The DevTools server runs on the main thread, so while the debugger holds it the panel shows `paused in the debugger` rather than timing out, and resumes its requests on `continued`.
 - **Pause on errors.** `vex dap`'s exception filters (item 16): "Runtime errors" (on by default) stops where the runtime raises a fatal error, before `os.onFatalError` runs; "Thrown errors" stops at a `throw`. The framework adds "Errors caught by the framework": in debug builds the reporting path of [errors](errors.md) calls `vxui_debug_error_reported`, an empty C function the filter breaks on, so an uncaught error from an action or effect, which the framework reports rather than letting it stop the app, stops in the debugger with its stack before it is reported.
@@ -383,11 +384,11 @@ Is memory growing, what holds it, what leaked.
 | **Platform conditions** from the panel: dark mode, text scale, locale, right-to-left, reduced motion, bold text | F, P | U-1053 |
 | **Logging extras**: collector events and framework events (janky frames, reloads, restarts, navigation) as entries in the log; a details view of a structured entry's fields, location and stack; search across messages and field values | F, L (collector events, item 7) | U-1069 |
 | **App size extras**: a treemap with drill-down from package to module to function and breadcrumbs back up; a table view; a "why included" dominator tree from the entry points; a call graph of the selected function | F, L (a reference graph, item 21) | U-1070 |
-| **Package panels**: a package can ship a DevTools panel that appears when an app depends on it, enabled per project in `devtools.toml`, in a sandboxed webview | F | U-1071 |
+| **Package panels** (**Later**, after protocol v1 is declared stable): a package can ship a DevTools panel that appears when an app depends on it, enabled per project in the app's `[devtools]` table, in a sandboxed webview | F | U-1071 |
 | **Property editor**: in the editor, the arguments of the view call under the cursor in a form (text, numbers, booleans, enum cases, colours); a change is written into the `.vx` source and hot reloaded | F, L (a language server request for calls, item 22) | U-1072 |
 
 - **Logs.** **Proposal:** `Log.info(message, fields:)`, with `debug`, `warning` and `error` beside it, in `package:ui`, recording the caller's location with `#callerLocation`. In debug and profile builds an entry goes to the DevTools buffer and to the console; in release, `debug` and `info` entries cost nothing and `warning` and `error` go to the platform log (`os_log`, `android.util.Log`). An error entry carries the stack where it was written (item 11).
-- **Editing state** answers Open question 4: `state.set` and `store.set` write a new value through the source's normal write path, so readers update as after any write; values are given as JSON and decoded into the field's `Codable` type, and a type that isn't `Codable` is shown read-only.
+- **Editing state** follows Decision 4: `state.set` and `store.set` write a new value through the source's normal write path, so readers update as after any write; values are given as JSON and decoded into the field's `Codable` type, and a type that isn't `Codable` is shown read-only.
 - **App size.** **Proposal:** `vex build --target ios --analyze-size` (and `android`) writes `build/<target>/size.json` beside the build: the linker's map (`-Wl,-map` on iOS, the NDK's `--Map`) for code by object file, the bundle's files for assets, and from the compiler a size per `.vx` module and function (item 12). The panel opens a report without a running app, and a second one to diff.
 - **Platform conditions.** The environment changes in the framework alone (`env.override`), but native controls draw from the platform, so each switch also sets the platform's own: iOS window `overrideUserInterfaceStyle` and trait overrides for text size and legibility weight; Android `AppCompatDelegate.setDefaultNightMode` and a configuration override for font scale; locale and direction relaunch the app with the platform's language arguments (`-AppleLanguages`, a per-app locale on Android), since native controls read them once. Overrides last for the run.
 - **Platform look** is not a switch: Vex UI shows real native views, so an iOS app looks like iOS. The panel offers instead to run the app on a device of the other platform.
@@ -397,9 +398,11 @@ Is memory growing, what holds it, what leaked.
 
 #### Package panels
 
-**Proposal, the names below need approval.** A package such as a charts or storage package can show its own tools beside the built-in panels.
+**Later.** The design is kept, but package panels, `DevTools.handle`, `DevTools.post` and the `ext.*` namespace ship only after protocol v1 is declared stable, since `ext.` methods are the one part of the protocol other packages build on. A package such as a charts or storage package can then show its own tools beside the built-in panels.
 
-- **Declared** in the package's `package.toml`:
+The `[devtools]` table of `package.toml` has two uses, told apart by their keys: in a package that provides a panel, `panel` and `title` describe it; in an app, `project-dirs` and `[devtools.package-panels]` are the project's settings. A package that is also an app may hold both.
+
+- **Declared** by the package that provides it, in its own `package.toml`:
 
   ```toml
   [devtools]
@@ -408,9 +411,20 @@ Is memory growing, what holds it, what leaked.
   ```
 
   The files under the panel's folder ship with the package as its C sources do, and are never built into an app.
-- **Enabled per project** in the app's `devtools.toml` (Stage 1): the first time the panel finds a dependency with a `[devtools]` table it asks "Package charts provides a DevTools panel. Enable it?", and writes the answer under `[panels]`: `charts = true` or `charts = false`. A package with no entry isn't shown, and nothing runs until enabled.
+- **Enabled per project** in the app's own `package.toml`: the first time the panel finds a dependency whose `[devtools]` table names a `panel`, it asks "Package charts provides a DevTools panel. Enable it?", and writes the answer into the app's table:
+
+  ```toml
+  [devtools]
+  project-dirs = ["."]
+
+  [devtools.package-panels]
+  charts = true      # shown
+  analytics = false  # asked once, declined
+  ```
+
+  A package with no entry isn't shown, and nothing runs until enabled.
 - **Sandboxed.** Each package panel is its own webview: no Node, a content security policy of `default-src 'none'` with scripts, styles and images only from its own folder (`localResourceRoots` set to it), no network, no access to the workspace. It talks only to the extension host through webview messages, which forwards only methods in its package's namespace, `ext.<package>.<method>`, plus a read-only allowlist (`hello`'s app fields, `node.get` for a node the developer selected). It never sees the token or the socket.
-- **In the app.** **Proposal:** the package registers its methods with `DevTools.handle("ext.charts.series") { params in … }`, taking and returning `json.Json`, and pushes events with `DevTools.post("ext.charts.changed", data)`, both in `package:ui`. A name outside the caller's own `ext.<package>.` prefix is refused, checked against the caller's location through an internal `#callerLocation` parameter. In release builds both calls do nothing and their closures are never called; their bodies sit behind `os.isDebug || os.isProfile`.
+- **In the app.** **Later:** the package registers its methods with `DevTools.handle("ext.charts.series") { params in … }`, taking and returning `json.Json`, and pushes events with `DevTools.post("ext.charts.changed", data)`, both in `package:ui`. A name outside the caller's own `ext.<package>.` prefix is refused, checked against the caller's location through an internal `#callerLocation` parameter. In release builds both calls do nothing and their closures are never called; their bodies sit behind `os.isDebug || os.isProfile`.
 - **Listed** in `hello`'s `capabilities` like built-in methods, so a panel greys out when the app runs an older version of its package.
 
 ### Protocol additions
@@ -441,7 +455,7 @@ Is memory growing, what holds it, what leaked.
 | `cpu.start` gains `rate` | The sampling rate | U-1065 |
 | `memory.trace`, `memory.traced` | Allocation tracing for chosen types; their live instances with allocating stacks | U-1067 |
 | `network.record`, `network.clear` | Pauses or resumes recording; empties the buffer | U-1068 |
-| `ext.<package>.<method>` and the `ext` event | Methods and events a package registers for its panel | U-1071 |
+| `ext.<package>.<method>` and the `ext` event (**Later**) | Methods and events a package registers for its panel | U-1071 |
 
 ### Order and tasks
 
@@ -455,7 +469,7 @@ Is memory growing, what holds it, what leaked.
 | 6 Network | U-1046, U-1068 | |
 | 7 Logs, state, size and the rest | U-1047, U-1026 to U-1028, U-1048 to U-1053, U-1069 to U-1072 | U-1009 |
 
-U-1022's Performance panel arrives with stage 1, since the first version ships both. The debugger comes second because it helps every developer every day and is independent of the DevTools server, so it can be built beside stage 1 once vex-lang's items 13 to 15 land. U-1035 and U-1036 open stage 3 because timings from a debug build on a simulator mislead. U-1063 waits for Phase 9's frame clock and animations; U-1064 ships with the performance data and gains the CPU and memory sections as stages 4 and 5 land.
+U-1022's Performance panel arrives with stage 1, since the first version ships both. The debugger comes second because it helps every developer every day and is independent of the DevTools server, so it can be built beside stage 1 once vex-lang's items 13 to 15 land. U-1035 and U-1036 open stage 3 because timings from a debug build on a simulator mislead. U-1063 waits for Phase 9's frame clock and animations; U-1064 ships with the performance data and gains the CPU and memory sections as stages 4 and 5 land. U-1071 is **Later**, after protocol v1 is declared stable.
 
 ### Profile mode
 
@@ -477,7 +491,7 @@ U-1022's Performance panel arrives with stage 1, since the first version ships b
 - **Gated** in Vex with `if os.isDebug || os.isProfile { … }` around the server, the hooks and the buffers, and in C with `#if defined(VEX_DEBUG) || defined(VEX_PROFILE)`. Both are constants, so a release build compiles none of it, as today.
 - **Release stays clean.** The release test of Debug-only guarantees covers profile hooks too: no server strings, no `vxui_devtools_` or sampler symbol, and size within 1 KB of a build without the DevTools sources. A profile build shows no badge, so screenshots and timings match release.
 - **Phones first.** Profile mode is meant for phones, where timings are real, so it needs U-1036. On a simulator it works but the panel says timings are the Mac's.
-- **Answers Open question 1:** profile runs keep DevTools, read-only for the inspector, rather than a frames-only flag.
+- **Decision 1:** profile runs keep DevTools, read-only for the inspector, rather than a frames-only flag.
 
 ### Zero cost when not used
 
@@ -516,18 +530,18 @@ U-1008 is done when U-1022, U-1023, U-1024 and U-1029 are; U-1009 when U-1026 to
 
 ## New public API
 
-All need the owner's approval:
+Approved (2026-12-04), except what is marked **Later**:
 
 - The DevTools protocol v1: its envelope, the methods and events above, and their fields.
 - The run protocol's `devtools` event, and the `VEXUI_DEVTOOLS_TOKEN` variable the CLI sets.
 - The command `vexui.openDevTools`, the context key `vexui.devtoolsAvailable`, the setting `vexui.devtools.openOnLaunch`, the toolbar button and status item.
 - Proposed with the Full feature map: `vex run --profile` and the profile mode it selects (U-1035); `Trace.span` and `Trace.mark` (U-1039); `Log` with `debug`, `info`, `warning` and `error` (U-1047); `vex build --analyze-size` and its `size.json` (U-1049); protocol methods `layout.override`, `layout.clear`, `native.tree`, `trace.start`, `trace.stop`, `cpu.start`, `cpu.stop`, `memory.snapshot`, `memory.leaks`, `network.get`, `stores.get`, `source.get`, `state.set`, `store.set`, `env.override`, `a11y.get`, `deeplink.check` and `deeplink.open`, and events `gc`, `network` and `overflow`.
-- Proposed with U-1054 to U-1072:
+- With U-1054 to U-1072, approved except what is marked **Later**:
   - **Debugger (U-1054 to U-1056):** `vex-ui run --debugger`; the run protocol's `launched` gaining `waiting` and `debugInfo`, and `reloaded` gaining `library` and `debugInfo`; the exception filter "Errors caught by the framework" and its C function `vxui_debug_error_reported`.
   - **Attaching (U-1057):** `vex-ui attach` and its flags; `"request": "attach"` in `vex-ui` launch configurations with `device` and `appId`; the command "Vex UI: Attach to Running App"; the per-run files under `~/Library/Caches/vex-ui/runs/`; the `ping` method.
-  - **Project file (U-1058, U-1071):** `devtools.toml` beside `package.toml`, with `[inspector] project-dirs` and `[panels] <package> = true | false`.
-  - **Package manifest (U-1071):** the `[devtools]` table in `package.toml` with `panel` and `title`.
-  - **App and package API (U-1071):** `DevTools.handle(name) { params in … }` and `DevTools.post(name, data)` in `package:ui`, and the `ext.<package>.<method>` namespace and `ext` event.
+  - **Project settings (U-1058, U-1071):** the app's `[devtools]` table in `package.toml`, owned by `package:ui` through vex-lang's owned sections, with `project-dirs` and `[devtools.package-panels] <package> = true | false`. Per-user preferences stay in editor settings.
+  - **Package manifest (U-1071):** a providing package's `[devtools]` table with `panel` and `title`.
+  - **Later, after protocol v1 is declared stable (U-1071):** `DevTools.handle(name) { params in … }` and `DevTools.post(name, data)` in `package:ui`, and the `ext.<package>.<method>` namespace and `ext` event.
   - **Recording (U-1064, U-1065, U-1068):** `vex run --record-startup <cpu,network,trace>`, the `recordStartup` launch attribute and the `VEXUI_DEVTOOLS_RECORD` variable; the `.vxdevtools` file format and the command `vexui.openDevToolsFile`.
   - **Protocol:** `node.hover`, `Node.package`, `trace.set`, `frame.analyze`, `animation.speed`, `memory.trace`, `memory.traced`, `network.record`, `network.clear`; `overlay.set` gaining `oversizedImages` and `performance`; `cpu.start` gaining `rate`; `imageLoad` gaining `decodeMs` and `mainThread` between core and backend.
 - Internal only, listed for review: the `passesTouches`, `borderWidth` and `borderColor` properties (ABI 1.4); the `perfGraph` native kind and its `samples` property (U-1060).
@@ -583,35 +597,43 @@ For the Full feature map, numbered on from the above. None is filed yet; each wa
 11. **The current stack as frames.** A call, in debug builds at least, that gives the stack where it is called as `[os.StackFrame]`, as the fatal error hook gets it, without an error, so a logged error carries its `.vx` stack (U-1047).
 12. **Code size per `.vx` module.** A map from the generated C's functions to their `.vx` module and package, or one object file per module, so a linker map can be summed by module (U-1049).
 
-For the additions U-1054 to U-1072. `vex dap` (V-506) already gives breakpoints, stepping, call stacks, Vex values and evaluation of variable paths for programs it builds and launches itself; items 13 to 18 bring it to apps. None is filed yet.
+For the additions U-1054 to U-1072. `vex dap` (V-506) already gives breakpoints, stepping, call stacks, Vex values and evaluation of variable paths for programs it builds and launches itself; items 13 to 18 bring it to apps. All ten are accepted by vex-lang (2026-12-04), scheduled as each item says:
 
-13. **Attaching in `vex dap`.** `attach` answers "attaching isn't supported" today. The debugger needs it in two forms: to a running process by pid (simulator apps are processes on the Mac), and to a remote debug server (the one `devicectl` starts on iPhones, the NDK's `lldb-server` on Android), with the program's debug information read from a file the build wrote rather than from a build `vex dap` ran itself. Stage 2 (U-1054, U-1056) is built on it.
-14. **Debug information in app builds.** `vex build --xcode` under a debug configuration builds without `-g` today (since Xcode's debugger couldn't step Vex code), and Android's NDK builds the same. A debugging run needs `-g` with V-504's `#line` directives, `VEX_OPT=0` honoured, and the debug information `vex dap` reads (its `DebugInfo`: functions, variables and the C reading each) written to a file beside the build, for the app and for each reloadable library (U-1054).
-15. **Libraries loaded and replaced while debugging.** Hot reload loads a new copy of the app library into the running process and closes the old one (U-1017). `vex dap` needs debug information per loaded library, breakpoints resolved again in the new copy, and frames of the old copy readable until it is closed (U-1054).
-16. **Pause on errors.** `setExceptionBreakpoints` answers no filters today. Filters "Runtime errors", stopping where the runtime raises a fatal error before `os.onFatalError` runs, and "Thrown errors", stopping at a `throw`, through stable runtime functions to break on (U-1055).
-17. **Each function's module and package.** In the debug information and in item 5's address map, so the debugger marks frames from packages and the runtime as library code (U-1055) and the CPU profiler filters by module and package (U-1066).
-18. **Expressions in a paused frame.** `vex dap` evaluates variables, fields and list elements. Arithmetic, comparisons, and method and function calls need the compiler to compile a Vex expression in a frame's scope to C for lldb to run, or an evaluator over the frame's values. Later; U-1055 ships without it.
-19. **Allocation stacks for chosen types.** In debug and profile builds, a hook called on each allocation of the types a framework selects at run time, with the current stack (item 11), costing one check per allocation while none is selected (U-1067).
-20. **A WebSocket client in `vex:http`,** which has none yet, covered by item 10's hook: connecting, open, each frame each way with its kind, size and a capped copy, pings, and the close code and reason (U-1068).
-21. **A reference graph for size.** For each generated function and global, the functions and globals it references, with its `.vx` module and package (item 12), written beside the size report, so DevTools can show why code is included (a dominator tree from the entry points) and a call graph (U-1070).
-22. **A language server request for calls.** For a position in a `.vx` file, the call around it: the callee, its parameters with their types, defaults and enum cases, and each argument's range and value when it is a literal, so the editor can build a form and write an edit (U-1072). Signature help and hover give parts of it, but not argument ranges or enum cases.
+- **With the debug-info and symbols work, which blocks 1.0:** 14, 17, 16.
+- **Next:** 13, 15, 22, 20.
+- **Later:** 19, 21, 18.
 
-Not needed: a WebSocket or HTTP server in `vex:net` or `vex:http` for the chosen transport. They become needed only for a browser page served by the CLI or the app (Open questions).
+13. **Attaching in `vex dap`.** *Accepted; Next.* `attach` answers "attaching isn't supported" today. The debugger needs it in two forms: to a running process by pid (simulator apps are processes on the Mac), and to a remote debug server (the one `devicectl` starts on iPhones, the NDK's `lldb-server` on Android), with the program's debug information read from a file the build wrote rather than from a build `vex dap` ran itself. Stage 2 (U-1054, U-1056) is built on it.
+14. **Debug information in app builds.** *Accepted; with the debug-info and symbols work (blocks 1.0).* `vex build --xcode` under a debug configuration builds without `-g` today (since Xcode's debugger couldn't step Vex code), and Android's NDK builds the same. A debugging run needs `-g` with V-504's `#line` directives, `VEX_OPT=0` honoured, and the debug information `vex dap` reads (its `DebugInfo`: functions, variables and the C reading each) written to a file beside the build, for the app and for each reloadable library (U-1054).
+15. **Libraries loaded and replaced while debugging.** *Accepted; Next.* Hot reload loads a new copy of the app library into the running process and closes the old one (U-1017). `vex dap` needs debug information per loaded library, breakpoints resolved again in the new copy, and frames of the old copy readable until it is closed (U-1054).
+16. **Pause on errors.** *Accepted; with the debug-info and symbols work (blocks 1.0).* `setExceptionBreakpoints` answers no filters today. Filters "Runtime errors", stopping where the runtime raises a fatal error before `os.onFatalError` runs, and "Thrown errors", stopping at a `throw`, through stable runtime functions to break on (U-1055).
+17. **Each function's module and package.** *Accepted; with the debug-info and symbols work (blocks 1.0).* In the debug information and in item 5's address map, so the debugger marks frames from packages and the runtime as library code (U-1055) and the CPU profiler filters by module and package (U-1066).
+18. **Expressions in a paused frame.** *Accepted; Later.* `vex dap` evaluates variables, fields and list elements. Arithmetic, comparisons, and method and function calls need the compiler to compile a Vex expression in a frame's scope to C for lldb to run, or an evaluator over the frame's values. Later; U-1055 ships without it.
+19. **Allocation stacks for chosen types.** *Accepted; Later.* In debug and profile builds, a hook called on each allocation of the types a framework selects at run time, with the current stack (item 11), costing one check per allocation while none is selected (U-1067).
+20. **A WebSocket client in `vex:http`.** *Accepted; Next.* `vex:http` has none yet. It is covered by item 10's hook: connecting, open, each frame each way with its kind, size and a capped copy, pings, and the close code and reason (U-1068).
+21. **A reference graph for size.** *Accepted; Later.* For each generated function and global, the functions and globals it references, with its `.vx` module and package (item 12), written beside the size report, so DevTools can show why code is included (a dominator tree from the entry points) and a call graph (U-1070).
+22. **A language server request for calls.** *Accepted; Next.* For a position in a `.vx` file, the call around it: the callee, its parameters with their types, defaults and enum cases, and each argument's range and value when it is a literal, so the editor can build a form and write an edit (U-1072). Signature help and hover give parts of it, but not argument ranges or enum cases.
 
-## Open questions for the owner
+Also needed, already listed by [images](images.md): tables of `package.toml` owned by an extension, so `package:ui` can own the app's `[devtools]` table as it owns `[assets]`.
 
-1. **Profile runs.** Profile mode now proposes that profile builds keep DevTools, with a read-only inspector, through `os.isProfile` from vex-lang, rather than a frames-only flag or no DevTools. Is that the wanted shape?
-2. **Browser page.** Is a page served by the CLI wanted for terminal users and other editors, or does the JetBrains plugin embed the same panel? Either way it needs an HTTP and WebSocket server, in the CLI (a relay) or in `vex:http`.
-3. **Phones.** Port forwarding through `devicectl` or usbmux, as Transport says: which one, and in which task? Phones are out of the first versions.
-4. **Editing from the panel.** Changing a `State` value, or the environment (dark mode, text scale, locale) from the panel, is a small addition to the protocol (`state.set`, `env.override`) and very useful. The Full feature map places them in U-1048 and U-1053; should they come earlier, in U-1024 and U-1026?
-5. **Where the panel opens.** Beside the editor, as proposed, or as a view in the bottom panel area next to the Debug Console?
-6. **The icon.** The `inspect` glyph in `#75BEFF` as proposed, or the plain theme-coloured codicon, which needs no SVG files?
-7. **The stage order.** Inspector and layout, then the source debugger, then performance, CPU, memory, network, then logs, state, size and the rest, as the Full feature map proposes, or another order? The debugger could also come first, ahead of the inspector's later tasks, since vex-lang has most of it.
-8. **Trace files.** The Trace Event Format's JSON, as proposed, or Perfetto's binary protobuf format, which is smaller and also carries Android's own tracks?
-9. **App-facing names.** `Trace.span`, `Trace.mark` and `Log.info` as proposed, or none for apps until the panels that read them ship?
-10. **Debugging builds.** Start Debugging builds with `--opt 0` and debug information, as proposed, so stepping is exact but the app runs slower than Run Without Debugging; or keep the optimised build and accept lines that jump and variables optimised away?
-11. **Project file.** `devtools.toml`, committed beside `package.toml`, for the inspector's project folders and package panels' enablement, as proposed; or a `[devtools]` table in the app's own `package.toml`, or the editor's workspace settings, which aren't shared?
-12. **Package panels.** Should package panels wait until the protocol is stable enough to promise packages, perhaps 1.0, given that `ext.` methods are the one part of the protocol third parties build on?
+Not needed: a WebSocket or HTTP server in `vex:net` or `vex:http` for the chosen transport. They become needed only for a browser page served by the CLI or the app (Decisions).
+
+## Decisions
+
+Resolved with the approval of this doc (2026-12-04). Where the owner gave no other answer, the proposal stands.
+
+1. **Profile runs** keep DevTools with a read-only inspector, through `os.isProfile` from vex-lang (Profile mode, U-1035).
+2. **No browser page** for now. One comes only if asked for, and would need an HTTP and WebSocket server in the CLI or `vex:http`.
+3. **Phones** get port forwarding in U-1036; the tunnel, `devicectl` or usbmux, is chosen there.
+4. **Editing from the panel** stays where the map puts it: `state.set` and `store.set` in U-1048, `env.override` in U-1053.
+5. **The panel opens beside the editor,** as a webview.
+6. **The icon** is the `inspect` glyph in `#75BEFF`, shipped as light and dark SVGs.
+7. **Stage order:** inspector and layout, the source debugger, performance, CPU, memory, network, then logs, state, size and the rest.
+8. **Trace files** use the Trace Event Format's JSON.
+9. **App-facing names** are `Trace.span`, `Trace.mark` and `Log` with `debug`, `info`, `warning` and `error`.
+10. **Debugging builds.** `vex-ui run --debugger` and the builds of attach configurations use `--opt 0` with debug information; plain debug runs keep today's default.
+11. **No `devtools.toml`.** Project settings (the inspector's `project-dirs`, package panels' enablement) go in a `[devtools]` table of the app's `package.toml`, owned by `package:ui` through vex-lang's owned sections as `[assets]` is. Per-user preferences (sampling rate, panel layout) go in editor settings and are never committed. A providing package's own `[devtools]` table, with `panel` and `title`, still describes its panel.
+12. **Package panels wait.** The design is kept; `DevTools.handle`, `DevTools.post`, the `ext.*` namespace and U-1071 are **Later**, shipping only after protocol v1 is declared stable.
 
 ## Alternatives
 
