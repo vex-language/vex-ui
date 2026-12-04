@@ -1,0 +1,349 @@
+import "package:ui"
+
+/// Returns the lines of [t]'s printout below the window's.
+fn lines(t: ViewTester) -> [string] {
+    let all = t.printout().split("\n")
+    return all.slice(1, all.len)
+}
+
+/// Returns the line of [t]'s printout for the view of type [type], or "".
+fn line(t: ViewTester, type: string) -> string {
+    for l in lines(t) {
+        if l.contains("({type})") {
+            return l
+        }
+    }
+    return ""
+}
+
+let orange = Color.hex(0xEA580C)
+let brand = Theme(colors: Palette(surface: .hex(0xFFFBF5), accent: orange))
+
+test "a shape draws its outline over the size it is offered" {
+    let t = ViewTester(Column(spacing: 0) {
+        Shape(.circle).filled(.accent).frame(width: 8, height: 8)
+        Shape(.roundedRectangle(12)).stroke(.separator, width: 1).frame(height: 120)
+        Shape(.rectangle).frame(width: 20)
+    })
+    let l = lines(t)
+    expect(l[0].startsWith("  shape (Shape) fill=semantic(4) outline=circle ") && l[0].endsWith(" 8x8"), l[0])
+    expect(l[1].startsWith("  shape (Shape) fill=rgba(0,0,0,0) outline=roundedRectangle outlineRadius=12 strokeColor=semantic(7) strokeWidth=1 "), l[1])
+    // The column offers the window's width; offered no height, a shape takes none.
+    expect(l[1].endsWith(" 390x120"), l[1])
+    expect(l[2].startsWith("  shape (Shape) ") && l[2].endsWith(" 20x0"), l[2])
+}
+
+test "a shape with no fill takes the foreground colour" {
+    let t = ViewTester(Shape(.capsule).foregroundColor(.error).frame(width: 30, height: 10))
+    expect(lines(t)[0].startsWith("  shape (Shape) fill=semantic(8) outline=capsule "))
+}
+
+test "a shape takes the whole size offered" {
+    let t = ViewTester(Shape(.rectangle))
+    expect(lines(t)[0] == "  shape (Shape) 0,47 390x763")
+}
+
+test "a changed outline sends only what changed" {
+    let round = State(false)
+    let t = ViewTester(OutlineSwitch(round: round))
+    let id = t.backend.window.children[0].id
+    round.value = true
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} outline roundedRectangle", "set {id} outlineRadius 6"])
+}
+
+/// A shape that is a rounded rectangle while [round].
+struct OutlineSwitch: View {
+    round: Binding<bool>
+
+    fn body() -> View => Shape(if round.value { .roundedRectangle(6) } else { .rectangle }).frame(width: 10, height: 10)
+}
+
+test "paint modifiers fold into the native view below them" {
+    let t = ViewTester(Text("a")
+            .background(.surface)
+            .border(.separator, width: 2)
+            .shadow(radius: 12, y: 4)
+            .opacity(0.5)
+            .hidden())
+    let want = "  label (Text) \"a\" alpha=0.5 background=semantic(6) borderColor=semantic(7) borderWidth=2 hidden=true shadowColor=rgba(0,0,0,0.20000000298023224) shadowOffset=0x4 shadowRadius=12 "
+    expect(lines(t)[0].startsWith(want), lines(t)[0])
+}
+
+test "a paint modifier over a layout gets a container" {
+    let t = ViewTester(Column {
+        Text("a")
+        Text("b")
+    }
+            .background(.surface)
+            .clipShape(.roundedRectangle(12))
+            .shadow(radius: 12, y: 4))
+    let l = lines(t)
+    expect(l.len == 4, "{l}")
+    expect(l[0].startsWith("  container (Shadow) shadowColor=rgba(0,0,0,0.20000000298023224) shadowOffset=0x4 shadowRadius=12 "), l[0])
+    expect(l[1].startsWith("    container (Background) background=semantic(6) clipOutline=roundedRectangle cornerRadius=12 "), l[1])
+}
+
+test "a shadow outside a clip gets a container of its own" {
+    let t = ViewTester(Text("a").background(.surface).clipShape(.circle).shadow())
+    let l = lines(t)
+    expect(l.len == 2, "{l}")
+    expect(l[0].startsWith("  container (Shadow) shadowColor=rgba(0,0,0,0.20000000298023224) shadowOffset=0x2 shadowRadius=8 "), l[0])
+    expect(l[1].startsWith("    label (Text) \"a\" background=semantic(6) clipOutline=circle 0,0 "), l[1])
+}
+
+test "a clip outside a shadow folds with it" {
+    let t = ViewTester(Text("a").shadow().clipShape(.capsule))
+    let l = lines(t)
+    expect(l.len == 1 && l[0].contains(" clipOutline=capsule ") && l[0].contains(" shadowRadius=8 "), "{l}")
+}
+
+test "each outline clips with its case" {
+    let outlines: [Outline] = [.rectangle, .roundedRectangle(4), .circle, .capsule]
+    let want = ["clipOutline=rectangle", "clipOutline=roundedRectangle cornerRadius=4", "clipOutline=circle", "clipOutline=capsule"]
+    for i in 0..outlines.len {
+        let t = ViewTester(Text("a").clipShape(outlines[i]))
+        let l = lines(t)[0]
+        t.backend.shutdown()
+        expect(l.startsWith("  label (Text) \"a\" {want[i]} "), l)
+    }
+}
+
+test "views drawn behind or in front of a view take its size" {
+    let t = ViewTester(Text("3")
+            .paddingAxes(horizontal: 6, vertical: 2)
+            .backgroundContent { Shape(.capsule).foregroundColor(.error) }
+            .overlay(alignment: .bottomTrailing) { Shape(.circle).filled(.success).frame(width: 10, height: 10) })
+    let l = lines(t)
+    expect(l.len == 3, "{l}")
+    expect(l[0].startsWith("  shape (Shape) fill=semantic(8) outline=capsule ") && l[0].endsWith(" 20x24"), l[0])
+    expect(l[1].startsWith("  label (Text) \"3\" ") && l[1].endsWith(" 8x20"), l[1])
+    expect(l[2].startsWith("  shape (Shape) fill=semantic(9) outline=circle ") && l[2].endsWith(" 10x10"), l[2])
+    // The badge sits in the bottom trailing corner of the padded text.
+    let frame = fn(s: string) -> [string] => s.split(" ")[s.split(" ").len - 2].split(",")
+    let back = frame(l[0])
+    let dot = frame(l[2])
+    expect(float(dot[0]) + 10.0 == float(back[0]) + 20.0 && float(dot[1]) + 10.0 == float(back[1]) + 24.0, "{l}")
+}
+
+/// A counter of the taps that reach a button and a tappable text, under a
+/// state that disables them.
+struct Taps: View {
+    off: Binding<bool>
+    count: Binding<int>
+
+    fn body() -> View => Column {
+        Button("Go") { count.value += 1 }
+        Text("Tap").onTap { count.value += 10 }
+        Text("Again").onTap { count.value += 100 }.disabled(false)
+    }
+        .disabled(off.value)
+}
+
+test "a disabled view turns off the controls and taps below it" {
+    let off = State(true)
+    let count = State(0)
+    let t = ViewTester(Taps(off: off, count: count))
+    let l = lines(t)
+    expect(l[0].startsWith("  button (Button) \"Go\" enabled=false on=tap "), l[0])
+    expect(!l[1].contains("on=tap") && !l[2].contains("on=tap"), "{l}")
+    t.backend.tap(t.backend.window.children[0].id)
+    t.pump()
+    expect(count.value == 0)
+    off.value = false
+    t.pump()
+    let on = lines(t)
+    expect(on[0].startsWith("  button (Button) \"Go\" enabled=true on=tap "), on[0])
+    expect(on[1].contains(" on=tap ") && on[2].contains(" on=tap "), "{on}")
+    t.tap(t.find(text: "Go"))
+    t.tap(t.find(text: "Tap"))
+    t.tap(t.find(text: "Again"))
+    expect(count.value == 111)
+}
+
+test "the environment says whether a view is enabled" {
+    var seen: [bool] = []
+    let t = ViewTester(Column {
+        EnabledReader(seen: seen)
+        EnabledReader(seen: seen).disabled()
+        EnabledReader(seen: seen).disabled(false).disabled()
+    })
+    expect(seen == [true, false, false], "{seen}")
+    t.backend.shutdown()
+}
+
+/// A view that records whether it is enabled in [seen].
+struct EnabledReader: View {
+    seen: [bool]
+
+    fn body() -> View {
+        seen.push(Environment.current().isEnabled)
+        return Text("r")
+    }
+}
+
+test "a tint reaches controls and links, not plain text" {
+    let t = ViewTester(Column {
+        Button("Delete") {}
+        Text("Plain")
+        Text.spans {
+            Span("Read the ")
+            Span("terms").link("https://example.com/terms")
+        }
+        Text("Accent").foregroundColor(.accent)
+    }
+            .tint(.error))
+    let l = lines(t)
+    expect(l[0].startsWith("  button (Button) \"Delete\" tint=semantic(8) on=tap "), l[0])
+    expect(!l[1].contains("tint="), l[1])
+    expect(l[2].contains(" tint=semantic(8) "), l[2])
+    expect(l[3].startsWith("  label (Text) \"Accent\" color=semantic(4) ") && !l[3].contains("tint="), l[3])
+}
+
+test "a theme's palette replaces the semantic colours it changes" {
+    let t = ViewTester(Column {
+        Text("Accent").foregroundColor(.accent)
+        Text("Faded").foregroundColor(Color.accent.opacity(0.5))
+        Text("Card").background(.surface)
+        Text("Error").foregroundColor(.error)
+        Button("Go") {}
+        Shape(.circle).filled(.accent).frame(width: 4, height: 4)
+    }
+            .theme(brand))
+    let l = lines(t)
+    let accent = "rgba(0.9176470637321472,0.3450980484485626,0.0470588244497776,1)"
+    expect(l[0].contains(" color={accent} "), l[0])
+    expect(l[1].contains(" color=rgba(0.9176470637321472,0.3450980484485626,0.0470588244497776,0.5) "), l[1])
+    expect(l[2].contains(" background=rgba(1,0.9843137264251709,0.9607843160629272,1) "), l[2])
+    expect(l[3].contains(" color=semantic(8) "), l[3])
+    expect(l[4].contains(" tint={accent} "), l[4])
+    expect(l[5].contains(" fill={accent} "), l[5])
+}
+
+test "the default theme sends what no theme sends" {
+    let plain = ViewTester(Text("a").background(.surface).foregroundColor(.accent))
+    let want = plain.printout()
+    plain.backend.shutdown()
+    let themed = ViewTester(Text("a").background(.surface).foregroundColor(.accent).theme(Theme()))
+    expect(themed.printout() == want)
+}
+
+test "a dynamic palette colour reaches the view as a dynamic colour" {
+    let night = Theme(colors: Palette(background: Color.dynamic(light: .hex(0xFFFFFF), dark: .hex(0x000000))))
+    let t = ViewTester(Text("a").background(.background).theme(night))
+    expect(lines(t)[0].contains(" background=dynamic(rgba(1,1,1,1),rgba(0,0,0,1)) "), lines(t)[0])
+}
+
+test "a theme's typography styles the text of its styles" {
+    let bold = Theme(typography: Typography(headline: Font(weight: .bold, design: .serif, textStyle: .headline)))
+    let t = ViewTester(Column {
+        Text("a").font(.headline)
+        Text("b").font(Font.headline.copy(weight: .light))
+        Text("c").font(.title)
+    }
+            .theme(bold))
+    let l = lines(t)
+    expect(l[0].startsWith("  label (Text) \"a\" fontDesign=1 fontSize=28 fontWeight=700 "), l[0])
+    expect(l[1].startsWith("  label (Text) \"b\" fontDesign=1 fontSize=28 fontWeight=300 "), l[1])
+    expect(l[2].startsWith("  label (Text) \"c\" fontSize=22 "), l[2])
+}
+
+/// A screen whose theme a state chooses.
+struct Branded: View {
+    on: Binding<bool>
+
+    fn body() -> View => Column {
+        Text("Card").background(.surface)
+        Text("Link").foregroundColor(.accent)
+    }
+        .theme(if on.value { brand } else { Theme() })
+}
+
+test "a changed theme updates the views that read it" {
+    let on = State(false)
+    let t = ViewTester(Branded(on: on))
+    on.value = true
+    t.pump()
+    let l = lines(t)
+    expect(l[0].contains(" background=rgba(1,0.9843137264251709,0.9607843160629272,1) "), l[0])
+    expect(l[1].contains(" color=rgba(0.9176470637321472,0.3450980484485626,0.0470588244497776,1) "), l[1])
+    on.value = false
+    t.pump()
+    let back = lines(t)
+    expect(back[0].contains(" background=semantic(6) "), back[0])
+    expect(back[1].contains(" color=semantic(4) "), back[1])
+}
+
+test "the nearest theme wins, and views read it from the environment" {
+    var radii: [float] = []
+    let t = ViewTester(Column {
+        RadiusReader(radii: radii)
+        RadiusReader(radii: radii).theme(Theme(radius: Radii(medium: 20)))
+    }
+            .theme(Theme(radius: Radii(medium: 14))))
+    expect(radii == [14.0, 20.0], "{radii}")
+    t.backend.shutdown()
+}
+
+/// A view that records the theme's medium radius in [radii].
+struct RadiusReader: View {
+    radii: [float]
+
+    fn body() -> View {
+        let theme = Environment.current().theme
+        radii.push(theme.radius.medium)
+        return Text("r").padding(theme.spacing.medium).clipShape(.roundedRectangle(theme.radius.medium))
+    }
+}
+
+/// A text whose opacity and hiding follow states.
+struct Fading: View {
+    opacity: Binding<float>
+    hide: Binding<bool>
+
+    fn body() -> View => Text("a").opacity(opacity.value).hidden(hide.value)
+}
+
+test "opacity and hiding send only what changed" {
+    let opacity = State(1.0)
+    let hide = State(false)
+    let t = ViewTester(Fading(opacity: opacity, hide: hide))
+    let id = t.backend.window.children[0].id
+    expect(lines(t)[0] == "  label (Text) \"a\" 191,419 8x20")
+    opacity.value = 0.25
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} alpha 0.25"])
+    hide.value = true
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} hidden true"])
+}
+
+test "a tint wins over the theme's accent, and the environment holds it" {
+    var seen: [Color?] = []
+    let t = ViewTester(Column {
+        Button("Go") {}
+        TintReader(seen: seen)
+    }
+            .tint(.success)
+            .theme(brand))
+    expect(lines(t)[0].startsWith("  button (Button) \"Go\" tint=semantic(9) on=tap "), lines(t)[0])
+    expect(seen.len == 1 && seen[0] == Color.success)
+}
+
+/// A view that records the tint in [seen].
+struct TintReader: View {
+    seen: [Color?]
+
+    fn body() -> View {
+        seen.push(Environment.current().tint)
+        return Text("r")
+    }
+}
+
+test "a palette colour over a dynamic colour's parts resolves each" {
+    let t = ViewTester(Text("a")
+            .background(Color.dynamic(light: .surface, dark: Color.accent.opacity(0.5)))
+            .theme(brand))
+    let want = " background=dynamic(rgba(1,0.9843137264251709,0.9607843160629272,1),rgba(0.9176470637321472,0.3450980484485626,0.0470588244497776,0.5)) "
+    expect(lines(t)[0].contains(want), lines(t)[0])
+}

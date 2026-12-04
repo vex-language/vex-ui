@@ -367,7 +367,7 @@ internal struct Renderer {
             e.node = node
         } else if let p = e.view as? Paint, foldTarget(e) == nil {
             let id = host(e, kind: .container)
-            p.paint(id, nil, buffer)
+            paint(e, p, id: id, old: nil)
             paintFolded(e)
             syncEvents(e)
             let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
@@ -400,9 +400,19 @@ internal struct Renderer {
     fn paintFolded(e: core.Element) {
         for w in foldedInto(e) {
             if let p = w.view as? Paint {
-                p.paint(e.host, nil, buffer)
+                paint(w, p, id: e.host, old: nil)
             }
         }
+    }
+
+    /// Sets the properties of [p], the paint modifier of [w], on the native
+    /// view [id]: those that differ from [old], or all of them when [old] is
+    /// nil or the palette changed since they were last set.
+    fn paint(w: core.Element, p: Paint, id: int, old: core.View?) {
+        let colors = readPalette(w)
+        let same = if let was = w.painted { was == colors } else { false }
+        p.paint(id, if same { old } else { nil }, buffer, colors)
+        w.painted = colors
     }
 
     /// Patches the properties of [e] that changed since [old], and gives its
@@ -417,10 +427,10 @@ internal struct Renderer {
             syncEvents(e)
         } else if let p = e.view as? Paint {
             if e.host != 0 {
-                p.paint(e.host, old, buffer)
+                paint(e, p, id: e.host, old: old)
                 syncEvents(e)
             } else if let t = foldTarget(e), t.host != 0 {
-                p.paint(t.host, old, buffer)
+                paint(e, p, id: t.host, old: old)
                 syncEvents(t)
             }
         } else if let node = e.node, let l = layoutOf(e.view) {
@@ -504,7 +514,7 @@ internal struct Renderer {
         }
         let anchor = anchorAfter(w, before: nil)
         let id = host(w, kind: .container)
-        p.paint(id, nil, buffer)
+        paint(w, p, id: id, old: nil)
         paintFolded(w)
         syncEvents(w)
         let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
@@ -532,7 +542,7 @@ internal struct Renderer {
             inner = id
         } else if let p = x.view as? Paint, x.node != nil, foldTarget(x) == nil {
             let id = host(x, kind: .container)
-            p.paint(id, nil, buffer)
+            paint(x, p, id: id, old: nil)
             paintFolded(x)
             syncEvents(x)
             inner = id

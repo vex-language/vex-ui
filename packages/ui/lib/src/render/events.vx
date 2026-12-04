@@ -16,6 +16,14 @@ internal interface Handler {
     fn handle(event: NativeEvent, text: string?, element: core.Element)
 }
 
+/// A handler whose events are switched off, and dropped, below a disabled
+/// view.
+internal interface Disableable {}
+
+/// Returns whether the handler of [x], the element of a [Handler], takes
+/// events now.
+fn handles(x: core.Element) -> bool => !(x.view is Disableable) || enabled(x)
+
 extension Renderer {
     /// Routes [event] to the handler of the mounted view that owns its
     /// native view, with [text] when it carries one.
@@ -33,7 +41,7 @@ extension Renderer {
             return
         }
         for x in [e, ...foldedInto(e)] {
-            if let h = x.view as? Handler, h.events().contains(kind) {
+            if let h = x.view as? Handler, h.events().contains(kind), handles(x) {
                 h.handle(event, text, x)
                 return
             }
@@ -47,7 +55,7 @@ extension Renderer {
         let id = e.host
         var wanted: [EventKind] = []
         for x in [e, ...foldedInto(e)] {
-            if let h = x.view as? Handler {
+            if let h = x.view as? Handler, handles(x) {
                 for kind in h.events() {
                     if !wanted.contains(kind) {
                         wanted.push(kind)

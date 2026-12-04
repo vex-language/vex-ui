@@ -49,6 +49,8 @@ internal struct Element {
     /// What the element keeps about its native view, for a primitive that
     /// needs it.
     internal native: NativeState? = nil
+    /// The palette a paint modifier's properties were last set with.
+    internal painted: render.Palette? = nil
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed

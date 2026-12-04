@@ -4,7 +4,7 @@ import "../reactive"
 import "../render"
 
 /// A view that shows read-only text, wrapped to the width it is offered.
-pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Handler {
+pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Handler, render.Tinted {
     /// The text shown, with lines separated by `\n`.
     pub content: string
     /// Where the text was created.
@@ -36,6 +36,10 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
     get runs -> [Span] => options?.runs ?? []
 
     get nativeKind -> render.NativeKind => .label
+
+    get showsTint -> bool => hasLinks(runs)
+
+    get takesInput -> bool => false
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.TextLayout(
         text: content,
@@ -73,6 +77,13 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         if a.canSelect != b.canSelect {
             render.vxui_set_bool(leaf.out, id, .selectable, a.canSelect)
         }
+        let links = hasLinks(a.runs)
+        let style = leaf.style
+        let sent = leaf.sentStyle ?? render.Style()
+        let had = if hasLinks(b.runs) { sent.tint } else { nil }
+        if links && style.tint != had {
+            render.setColor(leaf.out, id, .tint, style.tint ?? render.Color.accent)
+        }
         let spans = encodeSpans(a.runs, style: leaf.style, whole: false)
         let before = encodeSpans(b.runs, style: leaf.sentStyle ?? render.Style(), whole: false)
         if spans != before {
@@ -82,10 +93,7 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         return resized
     }
 
-    fn events() -> [render.EventKind] {
-        let links = runs.any { it.url != nil || it.action != nil }
-        return if links { [.link] } else { [] }
-    }
+    fn events() -> [render.EventKind] => if hasLinks(runs) { [.link] } else { [] }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         let i = event.serial
@@ -195,6 +203,9 @@ pub struct Span {
     pub fn onTap(action: async fn() throws) -> Span => self.copy(action: action)
 }
 
+/// Returns whether any of [spans] is a link.
+fn hasLinks(spans: [Span]) -> bool => spans.any { it.url != nil || it.action != nil }
+
 /// The writer spans are encoded with, made on first use.
 var spansWriterStore: render.SpansWriter? = nil
 
@@ -225,7 +236,7 @@ fn encodeSpans(spans: [Span], style: render.Style, whole: bool) -> Bytes? {
         var set = 0
         var span = render.NativeSpan(start: at, end: end)
         var family: string? = nil
-        let font: layout.Font? = if let f = s.spanFont { style.sizes.resolve(f) } else if whole { style.font } else { nil }
+        let font: layout.Font? = if let f = s.spanFont { style.resolveFont(f) } else if whole { style.font } else { nil }
         if let f = font {
             set |= bit(.size) | bit(.weight) | bit(.design)
             span.size = f.size
@@ -239,7 +250,8 @@ fn encodeSpans(spans: [Span], style: render.Style, whole: bool) -> Bytes? {
                 family = name
             }
         }
-        if let c = s.spanColor {
+        if let given = s.spanColor {
+            let c = style.resolveColor(given)
             set |= bit(.color)
             span.color = render.patchColor(c)
             if let d = c.dark {

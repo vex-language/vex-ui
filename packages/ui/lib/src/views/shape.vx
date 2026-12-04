@@ -1,0 +1,105 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// The outline of a shape or of a clip.
+pub enum Outline: Equatable {
+    /// The frame.
+    rectangle
+    /// The frame with corners of [radius] points, at most half its shorter
+    /// side.
+    roundedRectangle(radius: float)
+    /// The largest circle centred in the frame.
+    circle
+    /// A rounded rectangle whose radius is half its shorter side.
+    capsule
+
+    /// The radius of a rounded rectangle's corners, or 0.
+    internal get radius -> float => match self {
+        roundedRectangle(r) => r
+        _ => 0
+    }
+
+    /// The case of the `clipOutline` property for this outline.
+    internal get clipCase -> render.ClipOutlineCase => match self {
+        rectangle => .rectangle
+        roundedRectangle(_) => .roundedRectangle
+        circle => .circle
+        capsule => .capsule
+    }
+
+    /// The case of the `outline` property for this outline.
+    internal get shapeCase -> render.OutlineCase => match self {
+        rectangle => .rectangle
+        roundedRectangle(_) => .roundedRectangle
+        circle => .circle
+        capsule => .capsule
+    }
+}
+
+/// A view that draws [outline], filled and stroked, at the size it is offered.
+///
+/// It takes the whole size offered on each axis, and nothing on an axis
+/// offered none, so it is given a size with [View.frame], [View.fill] or a
+/// stack. Unless it is stroked, it is filled with the foreground colour, or
+/// the primary colour.
+pub struct Shape: core.Primitive, render.NativePrimitive {
+    /// The outline drawn.
+    pub outline: Outline
+    /// The colour inside the outline, set by [filled].
+    fillColor: render.Color? = nil
+    /// The colour of the stroke, set by [stroke].
+    strokeColor: render.Color? = nil
+    /// The width of the stroke, in points.
+    strokeWidth: float = 0
+
+    // The approved name, `fill`, is taken by [View.fill] on every view.
+    /// Returns this shape filled with [color].
+    internal fn filled(color: render.Color) -> Shape => self.copy(fillColor: color)
+
+    /// Returns this shape outlined in [color], [width] points wide, inside
+    /// its edges.
+    pub fn stroke(color: render.Color, width: float = 1) -> Shape => self.copy(strokeColor: color, strokeWidth: width)
+
+    get nativeKind -> render.NativeKind => .shape
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.OfferedLayout()
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? Shape } else { nil }
+        let out = leaf.out
+        let id = leaf.id
+        let was = o?.outline ?? .rectangle
+        if was.shapeCase != outline.shapeCase {
+            render.vxui_set_enum(out, id, .outline, outline.shapeCase.rawValue)
+        }
+        if was.radius != outline.radius {
+            render.vxui_set_float(out, id, .outlineRadius, outline.radius)
+        }
+        let fill = painted(leaf.style)
+        let before = if let o { o.painted(leaf.sentStyle ?? render.Style()) } else { render.Color.primary }
+        if fill != before {
+            render.setColor(out, id, .fill, fill)
+        }
+        let stroke = if let c = strokeColor { leaf.style.resolveColor(c) } else { render.Color.clear }
+        let strokeBefore = if let c = o?.strokeColor, let sent = leaf.sentStyle { sent.resolveColor(c) } else { render.Color.clear }
+        if stroke != strokeBefore {
+            render.setColor(out, id, .strokeColor, stroke)
+        }
+        if (o?.strokeWidth ?? 0.0) != strokeWidth {
+            render.vxui_set_float(out, id, .strokeWidth, strokeWidth)
+        }
+        return false
+    }
+
+    /// Returns the colour this shape is filled with in [style].
+    fn painted(style: render.Style) -> render.Color {
+        if let c = fillColor {
+            return style.resolveColor(c)
+        }
+        if strokeColor != nil {
+            return render.Color.clear
+        }
+        return style.color ?? style.resolveColor(render.Color.primary)
+    }
+}

@@ -1,0 +1,176 @@
+import "../layout"
+
+/// App-wide colours, fonts, corner radii and spacing, read by the built-in
+/// views and by any view through [reactive.Environment.theme].
+pub struct Theme: Equatable {
+    /// The colour of each semantic role.
+    pub colors: Palette = Palette()
+    /// The font of each text style.
+    pub typography: Typography = Typography()
+    /// The corner radii of shapes of each size.
+    pub radius: Radii = Radii()
+    /// The steps of space between and around views.
+    pub spacing: Spacing = Spacing()
+}
+
+/// The colour of each semantic role; each defaults to the platform's.
+pub struct Palette: Equatable {
+    /// The colour of primary text.
+    pub primary: Color = .primary
+    /// The colour of supporting text.
+    pub secondary: Color = .secondary
+    /// The colour of placeholder text and disabled content.
+    pub tertiary: Color = .tertiary
+    /// The colour of a screen's background.
+    pub background: Color = .background
+    /// The colour of cards, grouped rows and sheets over the background.
+    pub surface: Color = .surface
+    /// The colour of the background of grouped lists and forms.
+    pub groupedBackground: Color = .groupedBackground
+    /// The colour of rows and cards on the grouped background.
+    pub groupedSurface: Color = .groupedSurface
+    /// The colour of fills behind controls.
+    pub fill: Color = .fill
+    /// The colour of dividers and hairline borders.
+    pub separator: Color = .separator
+    /// The app's accent colour, of controls, links and selection.
+    pub accent: Color = .accent
+    /// The colour of text and icons on the accent colour.
+    pub onAccent: Color = .onAccent
+    /// The colour of errors and destructive actions.
+    pub error: Color = .error
+    /// The colour of confirmations and completed states.
+    pub success: Color = .success
+    /// The colour of states that need attention but aren't errors.
+    pub warning: Color = .warning
+
+    /// Returns the palette's colour for the semantic colour numbered [s], or
+    /// nil for a number it has no role for.
+    fn role(s: int) -> Color? {
+        guard let c = SemanticColor(rawValue: s) else {
+            return nil
+        }
+        return match c {
+            label => primary
+            secondaryLabel => secondary
+            tertiaryLabel => tertiary
+            background => background
+            surface => surface
+            groupedBackground => groupedBackground
+            groupedSurface => groupedSurface
+            fill => fill
+            separator => separator
+            accent => accent
+            onAccent => onAccent
+            error => error
+            success => success
+            warning => warning
+        }
+    }
+
+    /// Returns [c] with each semantic colour in it replaced by this
+    /// palette's colour for that role, its opacity kept, where the palette
+    /// changes it.
+    internal fn resolve(c: Color) -> Color {
+        if let d = c.dark {
+            let light = resolve(c.copy(dark: nil))
+            let dark = resolve(d)
+            if light == c.copy(dark: nil) && dark == d {
+                return c
+            }
+            return Color.dynamic(light: light, dark: dark)
+        }
+        if c.semantic == 0 {
+            return c
+        }
+        // A role at its default is the semantic colour itself.
+        guard let mine = role(c.semantic), mine.semantic != c.semantic || mine.alpha != 1.0 || mine.dark != nil else {
+            return c
+        }
+        return mine.opacity(c.alpha)
+    }
+}
+
+/// The font of each text style.
+pub struct Typography: Equatable {
+    /// The font of a screen's opening title.
+    pub display: layout.Font = layout.Font(textStyle: .display)
+    /// The font of a screen's headline.
+    pub headline: layout.Font = layout.Font(textStyle: .headline)
+    /// The font of a section's title.
+    pub title: layout.Font = layout.Font(textStyle: .title)
+    /// The font of subtitles and a row's emphasised line.
+    pub subtitle: layout.Font = layout.Font(weight: .semibold, textStyle: .subtitle)
+    /// The font of paragraphs and most rows.
+    pub body: layout.Font = layout.Font(textStyle: .body)
+    /// The font of callouts.
+    pub callout: layout.Font = layout.Font(textStyle: .callout)
+    /// The font of labels and controls.
+    pub label: layout.Font = layout.Font(weight: .medium, textStyle: .label)
+    /// The font of footnotes.
+    pub footnote: layout.Font = layout.Font(textStyle: .footnote)
+    /// The font of captions.
+    pub caption: layout.Font = layout.Font(textStyle: .caption)
+
+    /// Returns the font of [style].
+    internal fn font(style: layout.TextStyle) -> layout.Font => match style {
+        display => display
+        headline => headline
+        title => title
+        subtitle => subtitle
+        body => body
+        callout => callout
+        label => label
+        footnote => footnote
+        caption => caption
+    }
+}
+
+/// Corner radii for small shapes (controls), medium ones (fields, cards)
+/// and large ones (sheets, grouped sections).
+pub struct Radii: Equatable {
+    /// The radius of small shapes, such as controls.
+    pub small: float = 6
+    /// The radius of medium shapes, such as fields and cards.
+    pub medium: float = 10
+    /// The radius of large shapes, such as sheets and grouped sections.
+    pub large: float = 16
+}
+
+/// Steps of space between and around views.
+pub struct Spacing: Equatable {
+    /// The smallest step.
+    pub xsmall: float = 4
+    /// A small step, between related views.
+    pub small: float = 8
+    /// The usual step, around content.
+    pub medium: float = 16
+    /// A large step, between groups.
+    pub large: float = 24
+    /// The largest step, between sections.
+    pub xlarge: float = 32
+}
+
+/// The theme of views with no `.theme` above them.
+internal let defaultTheme = Theme()
+
+/// Returns [font] with what [typography] gives its text style under the
+/// parts it sets itself.
+internal fn themed(font: layout.Font, typography: Typography) -> layout.Font {
+    guard let style = font.textStyle else {
+        return font
+    }
+    let base = typography.font(style)
+    if base == defaultTheme.typography.font(style) {
+        return font
+    }
+    return layout.Font(
+        size: base.size,
+        weight: font.weight ?? base.weight,
+        design: font.design ?? base.design,
+        italic: font.italic || base.italic,
+        family: font.family ?? base.family,
+        textStyle: base.textStyle,
+        relativeTo: base.relativeTo
+    )
+}
