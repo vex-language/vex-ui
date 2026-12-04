@@ -137,48 +137,48 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 
 ## Phase 5: Views and styling (v0.4)
 
-Goal: the views a typical app needs. Each task follows "Done for a view or modifier" above.
+Goal: the views a typical app needs. Each task follows "Done for a view or modifier" above. The design is [views and styling](docs/design/views.md), which orders the tasks into nine build slices.
 
 ### Text and styling
-- [ ] **U-501** Fonts: system text styles, weights, custom fonts bundled with the app, scaling with the user's text size (M)
-- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (M)
-- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed colours, opacity (S)
-- [ ] **U-504** Theme: app-wide colours, fonts, corner radius and spacing, read and overridden per subtree (M)
-- [ ] **U-505** Visual modifiers: background, border, corner radius, shadow, opacity, clipping, hidden, disabled, tint (M)
-- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape (M)
+- [ ] **U-501** Fonts: text styles sized by each platform, weights, italic, custom fonts bundled with the app, scaling with the user's text size ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (`Text.spans`) ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed and dynamic colours, opacity ([design](docs/design/text-and-styling.md)) (S)
+- [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-505** Visual modifiers: background views and overlays, border, corner radius, shadow, opacity, clipping, hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
+- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
 
 ### Controls
-- [ ] **U-507** Buttons: styles, roles, custom content, disabled state (M)
-- [ ] **U-508** Toggle and checkbox (M)
-- [ ] **U-509** Slider and stepper (M)
-- [ ] **U-510** Pickers: menu, segmented and wheel styles (L)
-- [ ] **U-511** Date and time pickers (M)
-- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate (S)
-- [ ] **U-513** Menus and links (M)
+- [ ] **U-507** Buttons: styles, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
+- [ ] **U-508** Toggle and checkbox ([design](docs/design/controls.md)) (M)
+- [ ] **U-509** Slider and stepper ([design](docs/design/controls.md)) (M)
+- [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
+- [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
+- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
+- [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
 
 ### Input
-- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits (L)
-- [ ] **U-515** Secure fields and multi-line text editors (M)
-- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard (M)
-- [ ] **U-517** Forms: grouped sections and validation patterns (M)
+- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
+- [ ] **U-515** Secure fields (`TextField.secure`) and multi-line text editors ([design](docs/design/input.md)) (M)
+- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard ([design](docs/design/input.md)) (M)
+- [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
 
 ### Layout and scrolling
-- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance (L)
-- [ ] **U-519** Grids: fixed columns and adaptive columns (M)
-- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts (M)
+- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
+- [ ] **U-519** Grids: fixed columns and adaptive columns ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
 
 ### Lists
-- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, plain, inset and grouped styles (XL)
-- [ ] **U-522** Sections with headers and footers (M)
-- [ ] **U-523** Swipe actions, delete and reorder (L)
-- [ ] **U-524** Pull to refresh and loading more at the end (M)
-- [ ] **U-525** Selection and edit mode (M)
+- [ ] **U-521** Lists with recycled native cells (`UICollectionView`, `RecyclerView`), identity by key, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
+- [ ] **U-522** Sections with headers and footers ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
+- [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-525** Selection and edit mode ([design](docs/design/scrolling-and-lists.md)) (M)
 
 ### Images and icons
-- [ ] **U-526** Images from assets, with scales per screen density and content modes (M)
-- [ ] **U-527** Images from URLs: async loading, memory and disk cache, placeholders, downsampling (L)
-- [ ] **U-528** Icons: one shared icon name set mapped to the system symbols of each platform (M)
-- [ ] **U-529** Assets pipeline: the assets folder, manifest entries, reading bundled files at run time (M)
+- [ ] **U-526** Images from assets and bytes, with scales per screen density, content modes and template rendering ([design](docs/design/images.md)) (M)
+- [ ] **U-527** Images from URLs: async loading, memory and disk cache, placeholders, downsampling ([design](docs/design/images.md)) (L)
+- [ ] **U-528** Icons: one shared icon name set mapped to the system symbols of each platform, and `Label` ([design](docs/design/images.md)) (M)
+- [ ] **U-529** Assets pipeline: the assets folder, its options file, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
 ### Early slices
 Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.

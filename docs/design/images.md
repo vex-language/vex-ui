@@ -1,0 +1,290 @@
+# Images
+
+Status: proposed (2026-12-04). U-526 to U-529. The public names below need approval.
+
+Images from the app's assets and from the network, icons from one shared name set, and the pipeline that bundles assets into both apps and reads them at run time. The shared rules, the ABI changes and the build slices are in [views and styling](views.md); the app's `assets/` folder is the [tool design](tool.md)'s.
+
+## U-526 Images from assets
+
+### API
+
+`Image(name)` and `Image.url(url)` exist. The struct gains:
+
+```swift
+pub struct Image: Primitive {
+    pub name: string
+    /// What the image shows, read by assistive technologies; nil for an
+    /// image that is only decoration, which they skip.
+    pub label: string? = nil
+
+    /// Returns an image decoded from [data], such as a photo the app holds.
+    pub static fn bytes(data: Bytes, label: string? = nil) -> Image
+    // Image.url(url:) in U-527.
+
+    /// Returns this image taking the size it is offered, drawn in it by
+    /// [mode].
+    pub fn resizable(mode: ContentMode = .fit) -> Image
+    /// Returns this image drawn as a shape in the foreground colour, ignoring
+    /// its own colours, as icons are.
+    pub fn template(on: bool = true) -> Image
+}
+```
+
+```swift
+Image("logo", label: "Acme")
+Image("hero").resizable(mode: .fill).frame(height: 240).clipShape(.rectangle)
+Image("badge").template().foregroundColor(.accent)
+Image.bytes(photo.data, label: photo.caption).resizable()
+```
+
+- **Sizes.** An image takes its own size, in points: its pixel size over the density it was made for. `resizable` makes it take the size offered instead: with `.fit` the largest size with the image's aspect ratio inside the offer, so layout hugs what is drawn; with `.fill` the whole offer, drawn to cover it (clip it to keep it inside). On an axis offered nothing, a resizable image takes its own length there.
+- **Names** are paths under `assets/images/` without the extension or density suffix: `assets/images/onboarding/step1@2x.png` is `Image("onboarding/step1")` (U-529). A name with no asset is a debug-build error naming the view and the name, and an empty image in release builds, reported to the app's error handler.
+- **Labels.** Without a `label` an image is decoration and hidden from assistive technologies, so the accessible choice is explicit; U-811 can flag images in buttons or rows with no label.
+- **Bytes** decode on the platform, at the size the image is drawn (as in U-527); they cross once, when the data changes.
+
+### Platforms
+
+| Property | Kinds | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|---|
+| `asset` | image | string | yes | `""` | `[UIImage imageNamed:]` from the generated asset catalogue | the generated drawable resource, by the name the pipeline gave it |
+| `contentMode` | image | enum: fit, fill | no | fit | `UIViewContentModeScaleAspectFit`, `ScaleAspectFill` | `ScaleType.FIT_CENTER`, `CENTER_CROP` |
+| `resizable` | image | bool | yes | false | none (the frame decides) | none |
+| `template` | image | bool | no | false | `imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate` with `tintColor` the foreground colour | `setImageTintList` with the foreground colour |
+| `imageData` | image | bytes | yes | none | decoded off the main thread with `CGImageSourceCreateThumbnailAtIndex` at the drawn pixel size, then set on the main thread | `ImageDecoder` with `setTargetSize` (API 28), off the main thread |
+
+An image measures by description: the backend answers an asset's size in points, and for bytes the core reads the pixel size from the data's header (PNG, JPEG, WebP, HEIC), so measuring never decodes.
+
+### Headless
+
+`image (Image) asset=hero contentMode=fill resizable=true 0,0 390x240`. The headless backend measures assets from the files themselves: it reads each image's pixel size from its header in the project's `assets/images/` and divides by its density, so frames in tests are the ones on devices. `label` prints as `accessibilityLabel=Acme`.
+
+### Accessibility
+
+An image with a label is an image element with that label; one without is hidden. A template image's colour follows contrast settings like text.
+
+### Environment
+
+Reads the foreground colour, for template images.
+
+## U-527 Images from URLs
+
+### API
+
+```swift
+pub struct Image {
+    // ...
+
+    /// Returns an image loaded from [url], over https.
+    pub static fn url(url: string, label: string? = nil) -> Image
+
+    /// Returns this image showing [content] while it loads and if it fails.
+    pub fn placeholder(content: [View]) -> Image
+}
+
+/// Loads the bytes of images from URLs: the framework's cached loader unless
+/// a view above sets another.
+pub struct ImageLoader: Equatable {
+    pub load: async fn(string) throws -> Bytes
+}
+
+pub extension View {
+    /// Returns this view loading the images below it with [loader].
+    fn imageLoader(loader: ImageLoader) -> View
+}
+```
+
+```swift
+Image.url(user.avatarUrl, label: user.name)
+    .resizable(mode: .fill)
+    .placeholder { Shape(.circle).fill(.fill) }
+    .frame(width: 40, height: 40)
+    .clipShape(.circle)
+```
+
+- **Sizing.** An image from a URL doesn't know its size before it loads, so it takes the size offered, as today; give it a frame, an aspect ratio or `resizable`. Once loaded, a non-resizable image takes its own size, which moves the layout; that is why a frame is the usual choice.
+- **Placeholder** views are shown in the image's frame until the image is drawn, and again if loading fails. Without one, the frame is empty.
+- **Loading in Vex.** The default loader is written in Vex on `vex:http`, with two caches: encoded bytes in memory (32 MB, least recently used out first) and on disk in the platform's caches folder (200 MB, oldest read first out), keyed by the SHA-256 of the URL, honouring `Cache-Control: max-age` and `no-store`. Requests for the same URL share one download. The load is a task of the image's element, so an image that leaves the screen, or a list row that is parked, cancels its download (an in-flight shared download continues while another image waits for it).
+- **Downsampling.** The bytes go to the backend with the size the image is drawn at, and the backend decodes at that pixel size, never at the full size of the file: a 4000-pixel photo in a 100-point cell decodes to 300 pixels on a 3x screen.
+- **Only https**, as both platforms require by default; an `http` URL is a debug-build error.
+- **Tests and apps** set their own loader with `.imageLoader(...)`: tests return bytes from files, apps add authentication headers.
+
+### Platforms
+
+| | iOS | Android |
+|---|---|---|
+| decoding | `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` on a background queue | `ImageDecoder.createSource` with `setTargetSize` on a background executor |
+| decoded cache | an `NSCache` of decoded images keyed by data hash and pixel size | an `LruCache` of bitmaps keyed the same way, sized to an eighth of the app's memory class |
+
+- The core sends `imageData` (the bytes) and `decodeSize` (vector, the pixel size) when loaded; the backend decodes off the main thread and sets the image on the main thread, then sends `imageLoad` (new event) with phase `ended` and the pixel size in `dx`, `dy`, or `cancelled` when the data can't be decoded. The core hides the placeholder on `ended`.
+- **The decoded cache is the one cache a backend keeps** ([views and styling](views.md), open question 9): without it, every rebind of a list cell would decode again on scroll. It holds only decoded pixels of bytes the core sent and is cleared on memory warnings (`UIApplicationDidReceiveMemoryWarningNotification`, `onTrimMemory`).
+- The caches folder comes from the platform at start-up (`NSCachesDirectory`, `Context.getCacheDir()`) through the backend.
+- **Android needs TLS in `vex:net`** to load `https` URLs (see Language features missing).
+
+### Headless
+
+`image (Image) url=https://example.com/a.png load=loading 0,0 40x40` with the placeholder's views as its children while loading; `load=loaded 600x400` after. `ViewTester` sets a loader that fails every URL unless the test gives one: `ViewTester(root, imageLoader: ImageLoader(load: testing.imageFiles("test/images")))`.
+
+### Accessibility
+
+As for asset images. While loading, an image with a label is announced with its label; placeholders are hidden.
+
+## U-528 Icons
+
+### API
+
+```swift
+/// A symbol from the shared icon set, drawn at the size of the current font.
+pub struct Icon: Primitive {
+    pub name: IconName
+    /// What the icon means, read by assistive technologies; nil for one
+    /// that is decoration.
+    pub label: string? = nil
+}
+
+/// The name of an icon on each platform: a system symbol on iOS, a drawable
+/// on Android.
+pub struct IconName: Hashable {
+    /// The name of the system symbol on iOS.
+    pub ios: string
+    /// The name of the drawable on Android.
+    pub android: string
+
+    pub static let add: IconName
+    pub static let trash: IconName
+    // ... the shared set below ...
+}
+
+/// A title with an icon before it, read as its title.
+pub struct Label: View {
+    pub title: string
+    pub icon: IconName
+}
+```
+
+```swift
+Icon(.bell)
+Icon(.heartFill, label: "Liked").foregroundColor(.error)
+Icon(.settings).font(.title)
+Label("Due tomorrow", icon: .calendar).foregroundColor(.secondary)
+Button("Add", icon: .add) { add() }
+```
+
+- **Size and weight follow the font**, as icons do in text on both platforms: an icon in `.title` is as large as title text, and bold text gives a bolder symbol where the platform has weights (iOS symbols; Android drawables have one weight).
+- **Colour** is the foreground colour; inside a control, the control's tint.
+- **The shared set** is a struct with static members, not an enum, so apps add icons of their own (`IconName(ios: "leaf.fill", android: "vx_icon_leaf")`) with an Android drawable in `assets/icons/` (U-529).
+- `Label` is composed: a `Row` with first-baseline alignment holding an `Icon` and a `Text`, combined for assistive technologies into one element read as its title.
+
+The first shared set, about sixty names, one per role, each with a filled variant where both platforms have one (`heart`, `heartFill`):
+
+| Group | Names |
+|---|---|
+| Actions | `add`, `remove`, `close`, `check`, `edit`, `trash`, `share`, `copy`, `search`, `filter`, `sort`, `refresh`, `download`, `upload`, `send`, `pin`, `more`, `moreVertical` |
+| Navigation | `back`, `forward`, `chevronUp`, `chevronDown`, `chevronLeading`, `chevronTrailing`, `home`, `menu`, `external` |
+| Objects | `bell`, `calendar`, `clock`, `camera`, `photo`, `document`, `folder`, `mail`, `message`, `phone`, `location`, `link`, `lock`, `key`, `cart`, `tag`, `bookmark`, `flag` |
+| People and state | `person`, `people`, `heart`, `star`, `info`, `warning`, `error`, `help`, `checkCircle`, `settings`, `eye`, `eyeOff` |
+
+Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `ellipsis`, `chevronTrailing` to `chevron.forward`) and to a Material Symbols drawable (`add`, `delete`, `more_horiz`, `chevron_right`, mirrored in right-to-left layouts). The full table is part of U-528's pull request, checked by a test that every name exists on both platforms.
+
+### Platforms
+
+| | iOS | Android |
+|---|---|---|
+| drawing | `[UIImage systemImageNamed:withConfiguration:]` with a `UIImageSymbolConfiguration` of the font's point size and weight, in a `UIImageView`, `tintColor` the foreground colour | a `VectorDrawable` from the Android library's resources (Material Symbols, Apache 2.0, the shared set only) or the app's, in an `ImageView` with `setImageTintList`, sized to the font's line height |
+| mirroring | symbols with `.forward` and `.backward` names flip by themselves | drawables marked `autoMirrored` |
+
+`Icon` is an `image` with a new property `symbol` (string, affects layout, `""`): the platform's name, chosen by the core. It takes the font properties for its size and weight.
+
+### Headless
+
+`image (Icon) symbol=bell fontSize=16 0,0 20x20`, the iOS name; an icon measures as a square of the font's line height (1.25 times its size), as text does in the headless metrics.
+
+### Accessibility
+
+As images: labelled icons are image elements, unlabelled ones hidden. In a button, the button's title is the label; a `Label` is read as its title.
+
+## U-529 The assets pipeline
+
+### Layout and names
+
+```text
+assets/
+  images/          Image("name"): PNG, JPEG, WebP, HEIC with @2x and @3x variants; SVG and PDF as vectors
+  icons/           SVG drawn as IconName(android:) on Android, as image assets on iOS
+  fonts/           TTF and OTF; each family by the name inside its files
+  files/           anything else, read at run time with Asset
+  assets.toml      optional per-asset options
+  icon.png         the app icon's source (tool design), not bundled as an asset
+```
+
+```toml
+# assets/assets.toml: only where the defaults don't do
+["images/badge"]
+template = true          # same as .template() everywhere
+
+["images/map"]
+vector = "rasterize"     # PDF or SVG drawn at build time on Android
+```
+
+- **Folders decide the kind**, so most apps need no options file. A name is the path under its folder without the extension or density suffix.
+- **Densities.** `name.png` is 1x, `name@2x.png` and `name@3x.png` the others; a missing density is scaled by the platform from the nearest.
+- **Packages** bundle assets the same way from their own `assets/`; their names start with the package's: `Image("charts/legend")` from `package:charts`.
+- **Options** live in `assets/assets.toml`, not `package.toml`, whose `[app]` table holds only platform levels by the owner's decision ([tool design](tool.md)); open question 11.
+
+### Reading files at run time
+
+```swift
+/// A file bundled with the app under `assets/files/`, or a package's.
+pub struct Asset {
+    pub path: string
+
+    /// Returns the file's contents.
+    pub async fn bytes() throws(AssetError) -> Bytes
+    /// Returns the file's contents as UTF-8 text.
+    pub async fn text() throws(AssetError) -> string
+}
+
+/// Why an asset couldn't be read.
+pub enum AssetError: Error {
+    notFound(path: string)
+    unreadable(path: string, reason: string)
+}
+```
+
+```swift
+let cities: [City] = try json.decode(try await Asset("data/cities.json").text())
+```
+
+Reads run on an isolate, so a large file doesn't stall a frame. iOS reads from the app bundle's `assets/files/` with `vex:fs`; Android reads from the APK's assets through `AAssetManager` in the C half (`AAssetManager_fromJava` once at start-up), with no JNI call per read; headless reads the project's `assets/files/`.
+
+### Build
+
+| Kind | iOS (`vex build --xcode`, the "Build Vex" phase) | Android (the Gradle plugin) |
+|---|---|---|
+| images | an asset catalogue `ios/Vex/Assets.xcassets` with one image set per name, its densities as slots and vectors with Preserve Vector Data, compiled by Xcode's own asset step | `drawable-mdpi`, `-xhdpi`, `-xxhdpi` resources from 1x, 2x and 3x; SVG converted to `VectorDrawable`, or rasterised per density with `vector = "rasterize"` |
+| icons | image sets in the same catalogue, as templates | `VectorDrawable`s |
+| fonts | copied into the bundle's `assets/fonts/` and registered at start-up (U-501) | `assets/fonts/` in the APK, loaded with `Typeface.createFromAsset` |
+| files | copied into the bundle's `assets/files/` | `assets/files/` in the APK |
+
+- `ios/Vex/` is generated already; the app template's Xcode project references `Vex/Assets.xcassets` and the folder `Vex/assets` once, so new assets need no project edit. Android resources come from a generated source set the plugin adds.
+- Android resource names allow only lower-case letters, digits and underscores, so the plugin names each `vx_` and a hash of the asset's name, and writes the table the backend looks names up in.
+- `vex build` reports a missing density, an image whose densities differ in aspect ratio, two assets with one name, and a font file whose family can't be read, each naming the file.
+- Changing assets falls back from hot reload to a rebuild, as the [hot reload](hot-reload.md) design already does for `assets/`.
+
+### Headless
+
+The view tester reads the project's assets directly: images for their sizes (U-526), files for `Asset`. No build step runs for `vex test`.
+
+### Accessibility
+
+None of its own.
+
+## Language features used
+
+- Static constructors as forms (`Image.bytes`, `Image.url`), struct methods returning `self.copy(...)`, builder blocks for placeholders.
+- `throws(AssetError)` with an error enum; `async` reads on an isolate (`isolate.run`).
+- `vex:http` with a shared client, `vex:fs` for the disk cache, `vex:crypto` for SHA-256 keys, cancellation of tasks for downloads.
+- A struct holding an async function as an environment value (`ImageLoader`), compared by the function's identity; checked with the compiler at `VEX_COMMIT`.
+
+## Language features missing
+
+- **TLS on Android** ([views and styling](views.md)): `vex:http` can't load `https` images on Android until `vex:net` has TLS for `android-*` targets.

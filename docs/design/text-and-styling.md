@@ -1,0 +1,498 @@
+# Text and styling
+
+Status: proposed (2026-12-04). U-501 to U-506. The public names below need approval.
+
+Fonts, text options, colours, the theme, visual modifiers and shapes. The shared rules, the ABI changes and the build slices are in [views and styling](views.md). `Font.weight`, `Font.design` (U-531) and `cornerRadius` (U-530) are already built ([debug badge](debug-banner.md)); this doc builds on them.
+
+## U-501 Fonts
+
+### API
+
+```swift
+/// A font: a text style or a fixed size, with an optional weight, design,
+/// slant and family.
+pub struct Font: Hashable {
+    /// The size in points, for a font with no [textStyle].
+    pub size: float = 16
+    /// How thick the strokes are, or nil for the style's own weight.
+    pub weight: FontWeight? = nil
+    /// The family of the system font, or nil for the style's own.
+    pub design: FontDesign? = nil
+    /// Whether the letters slant.
+    pub italic: bool = false
+    /// The family of a font bundled with the app, or nil for the system font.
+    pub family: string? = nil
+    /// The text style whose size, weight and family this font takes, scaled
+    /// with the user's text size; nil for a fixed [size].
+    pub textStyle: TextStyle? = nil
+    /// The text style a fixed [size] scales with, or nil to keep it fixed.
+    pub relativeTo: TextStyle? = .body
+
+    /// The largest text, for a screen's opening title.
+    pub static let display = Font(textStyle: .display)
+    pub static let headline = Font(textStyle: .headline)
+    pub static let title = Font(textStyle: .title)
+    pub static let subtitle = Font(textStyle: .subtitle)
+    pub static let body = Font(textStyle: .body)
+    pub static let callout = Font(textStyle: .callout)
+    pub static let label = Font(textStyle: .label)
+    pub static let footnote = Font(textStyle: .footnote)
+    pub static let caption = Font(textStyle: .caption)
+}
+
+/// The roles text plays on a screen, each sized by the platform for the
+/// user's text size.
+pub enum TextStyle { display, headline, title, subtitle, body, callout, label, footnote, caption }
+```
+
+```swift
+Text("Inbox").font(.display)
+Text("3 unread").font(.footnote).foregroundColor(.secondary)
+Text("Total").font(Font.subtitle.copy(weight: .bold))
+Text("12:45").font(Font(size: 48, weight: .light, design: .rounded))
+Text("v1.2").font(Font(size: 11, relativeTo: nil))         // never scales
+Text("Welcome").font(Font(family: "Inter", textStyle: .headline))
+```
+
+- **Two forms in one struct.** A text style font (`Font.title`) takes its size from the platform and scales on the platform's curve; a fixed font (`Font(size: 48)`) scales in proportion to its `relativeTo` style, body by default, or not at all with `relativeTo: nil`. `size` and `relativeTo` are unused when `textStyle` is set, which each field's doc says. The static members and `.name` shorthand cover the common case, and `copy(...)` changes one part of a preset.
+- **Optional weight and design.** `weight` and `design` become optional so that `Font.subtitle` takes the theme's weight for subtitles while `Font.subtitle.copy(weight: .bold)` overrides it. A breaking change to U-531: `Font(size: 48, weight: .bold)` still compiles, reading `font.weight` now gives an optional.
+- **The default font** of the environment becomes `Font.body`, so unstyled text follows the user's text size. Headless body text stays 16, so no snapshot changes.
+- **Resolving.** A leaf resolves its font when it reads it: the fields set on the font win, then the theme's font for its text style ([U-504](#u-504-theme)), then regular weight, standard design and the system family. The size is the style's entry in the platform's `text_style_sizes`, or for a fixed font `size` times the ratio of its `relativeTo` style's scaled size to its size at the default setting.
+- **Custom families** name a font file bundled under `assets/fonts/` ([images](images.md), U-529); the family name is the one inside the file. A family the platform doesn't have falls back to the system font, with a debug-build warning naming the view.
+- Arguments follow field order, as for every struct: `Font(weight: .bold, family: "Inter", textStyle: .headline)`.
+
+### Text styles on each platform
+
+| Style | iOS (default size) | Android (default size) | Headless | Default weight |
+|---|---|---|---|---|
+| `display` | `largeTitle` (34) | `displaySmall` (36) | 34 | regular |
+| `headline` | `title1` (28) | `headlineSmall` (24) | 28 | regular |
+| `title` | `title2` (22) | `titleLarge` (22) | 22 | regular |
+| `subtitle` | `headline` (17) | `titleMedium` (16) | 17 | semibold |
+| `body` | `body` (17) | `bodyLarge` (16) | 16 | regular |
+| `callout` | `callout` (16) | `bodyMedium` (14) | 15 | regular |
+| `label` | `subheadline` (15) | `labelLarge` (14) | 14 | medium |
+| `footnote` | `footnote` (13) | `bodySmall` (12) | 13 | regular |
+| `caption` | `caption1` (12) | `labelSmall` (11) | 12 | regular |
+
+The names are this framework's, chosen for the role they play. The sizes come from the platform at run time, not from this table: iOS reports `UIFontMetrics(forTextStyle:)` scaling of each default size for the current content size category; Android reports `TypedValue.applyDimension(COMPLEX_UNIT_SP, size)` over the density, which applies Android 14's non-linear font scale. The headless backend reports its column times its `textScale`.
+
+### Platforms
+
+- **iOS.** `UIFont systemFontOfSize:weight:` with the italic and design traits added through its descriptor, or `UIFont fontWithDescriptor:` for a family with the weight trait; `adjustsFontForContentSizeCategory` stays off, since sizes arrive scaled. Bundled fonts are registered once at start-up with `CTFontManagerRegisterFontsForURL`, so `Info.plist` needs no font list.
+- **Android.** `Typeface.create(family, weight, italic)` (API 28), the family from `Typeface.createFromAsset` for bundled fonts or `sans-serif`, `serif` and `monospace` for designs; sizes are set in pixels with `setTextSize(COMPLEX_UNIT_PX, ...)`, so the system's font scale isn't applied twice.
+- **New properties**, for `label`, `button`, `textField`, `textEditor`, `toggle`, `stepper`, `picker`, `menuButton` and `listCell`'s header: `italic` (`bool`, affects layout, default `false`) and `fontFamily` (`string`, affects layout, default `""` for the system font). `vxui_text_request` already carries `family` (interned) and `italic`.
+
+### Headless
+
+`label (Text) "Inbox" fontSize=34` for a style font at text scale 1; `fontSize=68` at text scale 2. `italic=true` and `fontFamily="Inter"` print when set. Measuring uses the size; families and italic don't change headless metrics.
+
+### Environment and theme
+
+Reads `font` from the environment as today, the theme's typography for the font's text style, and `text_style_sizes` from the platform values. A change of text size marks only the readers of the sizes, which are the leaves showing text.
+
+## U-502 Text options
+
+### API
+
+```swift
+// Methods of Text
+pub struct Text {
+    // ... content and origin as today ...
+
+    /// Returns this text shown on at most [count] lines, or on as many as
+    /// it needs when nil.
+    fn lineLimit(count: int?) -> Text
+    /// Returns this text with its lines aligned by [alignment].
+    fn alignment(alignment: TextAlignment) -> Text
+    /// Returns this text cut, where it doesn't fit, at [truncation].
+    fn truncation(truncation: Truncation) -> Text
+    /// Returns this text letting the user select and copy it.
+    fn selectable(on: bool = true) -> Text
+    /// Returns text made of [spans], each with its own style.
+    static fn spans(spans: [Span]) -> Text
+}
+
+/// How the lines of a text line up, flipping in right-to-left layouts.
+pub enum TextAlignment { leading, center, trailing }
+
+/// Where a text that doesn't fit is cut, shown with an ellipsis.
+pub enum Truncation { head, middle, tail }
+
+/// A run of text with its own style, inside [Text.spans].
+pub struct Span {
+    /// The text of the run.
+    pub content: string
+
+    /// Returns this run in [font].
+    pub fn font(font: Font) -> Span
+    /// Returns this run in [color].
+    pub fn foregroundColor(color: Color) -> Span
+    /// Returns this run underlined.
+    pub fn underline(on: bool = true) -> Span
+    /// Returns this run struck through.
+    pub fn strikethrough(on: bool = true) -> Span
+    /// Returns this run as a link that opens [url] when tapped.
+    pub fn link(url: string) -> Span
+    /// Returns this run as a link that runs [action] when tapped.
+    pub fn onTap(action: async fn() throws) -> Span
+}
+```
+
+```swift
+Text("You have tapped the button this many times:").alignment(.center)
+Text(path).lineLimit(1).truncation(.middle)
+Text(code).selectable()
+
+Text.spans {
+    Span("I agree to the ")
+    Span("terms").link("https://example.com/terms")
+    Span(" and the ")
+    Span("privacy policy").onTap { showPolicy.value = true }
+}
+.font(.footnote)
+```
+
+- Spans take the text's font and colour from the environment for anything they don't set; a link span is drawn in the tint colour unless it sets a colour. A span with both `link` and `onTap` runs the action.
+- A link opens through the environment's URL opener (see [controls](controls.md), U-513), so tests see the URL and apps can intercept it.
+- Line limit, alignment and truncation are methods of `Text` because only text has them. `Text.spans` is a second form of `Text`, so every `Text` method works on it.
+
+### Platforms
+
+| Property | Kinds | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|---|
+| `lineLimit` | label | int | yes | 0 (none) | `numberOfLines` | `setMaxLines`, `MAX_VALUE` for 0 |
+| `textAlignment` | label | enum | no | leading | `NSTextAlignmentNatural`, `Center`, and the trailing side for the view's direction | `setTextAlignment(TEXT_ALIGNMENT_VIEW_START / CENTER / VIEW_END)` |
+| `truncation` | label | enum | no | tail | `lineBreakMode` head, middle, tail | `setEllipsize(START / MIDDLE / END)` |
+| `selectable` | label | bool | no | false | an `UIEditMenuInteraction` on long press offering Copy of the whole text | `setTextIsSelectable(true)`: range selection with the system's handles |
+| `spans` | label | bytes | yes | none | an `NSAttributedString`; links found under a tap with `NSTextLayoutManager` | a `SpannableString` with `ClickableSpan`s and `LinkMovementMethod` |
+
+- Each span is encoded as its UTF-8 range, then only the attributes it sets (size, weight, design, italic, family, colour, underline, strikethrough, link index). The same bytes go into `vxui_text_request.spans`, so a span in a bigger font is measured as drawn.
+- Tapping a link sends `link` (new event, `label`) with the span's index in `serial`; the core runs that span's action or opens its URL.
+- iOS can't select part of a label, so selection there copies the whole text, as iOS apps do for labels; Android selects ranges.
+
+### Headless
+
+```
+label (Text) "Very long path name" lineLimit=1 truncation=middle 0,0 160x20
+label (Text) "I agree to the terms and the privacy policy" spans=[15..20 link, 29..43 link] on=link 0,0 344x20
+```
+
+Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). `tester.tap(link: "terms", in: finder)` sends a `link` event.
+
+### Accessibility
+
+Plain text reads its content. On iOS each link of a label is exposed as an accessibility element of its own with the link trait through `accessibilityElements` built from the link ranges, and the label lists them in its rotor; on Android `ClickableSpan`s are exposed as links by the system. Selectable text offers Copy to assistive technologies.
+
+### Environment
+
+Reads the font, foreground colour and tint (for links).
+
+## U-503 Colours
+
+### API
+
+The existing `Color` keeps its fields, its semantic colours and `hex`. New:
+
+```swift
+pub extension Color {
+    /// Returns this colour with its opacity multiplied by [amount].
+    fn opacity(amount: float) -> Color
+    /// Returns a colour that is [light] in light mode and [dark] in dark mode,
+    /// resolved by the platform with no rebuild.
+    static fn dynamic(light: Color, dark: Color) -> Color
+}
+
+/// The colour of fills behind controls, such as a search field or a track.
+pub static let fill: Color
+/// The colour of the background of grouped lists and forms.
+pub static let groupedBackground: Color
+/// The colour of rows and cards on [groupedBackground].
+pub static let groupedSurface: Color
+/// The colour of text and icons on the accent colour.
+pub static let onAccent: Color
+```
+
+```swift
+Text("Draft").foregroundColor(Color.warning.opacity(0.8))
+Column { ... }.background(Color.dynamic(light: .hex(0xFFF7ED), dark: .hex(0x431407)))
+```
+
+- `opacity` works on semantic colours too: the platform resolves the colour, then multiplies its alpha.
+- Every semantic colour also follows high contrast, which both platforms resolve.
+- `Color.accent` is the theme's accent, which defaults to the platform's (`AccentColor` in the app's asset catalogue on iOS, `colorPrimary` of the app's theme on Android).
+
+### Platforms
+
+- **New semantic colours** in `ops.def`, numbered 11 to 14: `fill` (iOS `systemFillColor`, Android `colorSurfaceContainerHighest`), `groupedBackground` (`systemGroupedBackgroundColor`, `colorSurfaceContainerLow`), `groupedSurface` (`secondarySystemGroupedBackgroundColor`, `colorSurfaceContainer`), `onAccent` (white, `colorOnPrimary`). The existing ones map as the [iOS layer](ios.md) lists; on Android to the Material 3 roles of the app's theme (`colorOnSurface`, `colorOnSurfaceVariant`, `colorOutline`, `colorSurface`, `colorOutlineVariant`, `colorPrimary`, `colorError`).
+- **`dynamicColor`** (new value kind): two colours. iOS makes one `UIColor` with `colorWithDynamicProvider:`. Android has no dynamic colour objects, so the backend keeps the views that hold a semantic or dynamic colour and sets them again when the configuration's `uiMode` changes: the one change a backend makes outside `apply`, since the platform changed the appearance, not the app.
+- **Alpha on semantic colours.** The `color` payload's alpha, which semantic colours sent as 1 until now, multiplies the resolved colour's alpha: a meaning added in a minor version, compatible with every buffer sent before.
+
+### Headless
+
+`color=semantic(2)` as today, `color=semantic(2)@0.5` with an opacity, `background=dynamic(rgba(1,0.97,0.93,1),rgba(0.26,0.08,0.03,1))`. The headless backend resolves nothing, so tests check what was asked for.
+
+### Environment and theme
+
+Colours are values; they read nothing. Primitives that send a semantic colour resolve it through the theme's palette first ([U-504](#u-504-theme)).
+
+## U-504 Theme
+
+### API
+
+```swift
+/// App-wide colours, fonts, corner radii and spacing, read by the built-in
+/// views and by any view through [Environment.theme].
+pub struct Theme: Equatable {
+    pub colors: Palette = Palette()
+    pub typography: Typography = Typography()
+    pub radius: Radii = Radii()
+    pub spacing: Spacing = Spacing()
+}
+
+/// The colour of each semantic role; each defaults to the platform's.
+pub struct Palette: Equatable {
+    pub primary: Color = .primary
+    pub secondary: Color = .secondary
+    pub tertiary: Color = .tertiary
+    pub background: Color = .background
+    pub surface: Color = .surface
+    pub groupedBackground: Color = .groupedBackground
+    pub groupedSurface: Color = .groupedSurface
+    pub fill: Color = .fill
+    pub separator: Color = .separator
+    pub accent: Color = .accent
+    pub onAccent: Color = .onAccent
+    pub error: Color = .error
+    pub success: Color = .success
+    pub warning: Color = .warning
+}
+
+/// The font of each text style.
+pub struct Typography: Equatable {
+    pub display: Font = Font(textStyle: .display)
+    // ... one field per TextStyle, with the default weights of U-501 ...
+    pub caption: Font = Font(textStyle: .caption)
+}
+
+/// Corner radii for small shapes (controls), medium ones (fields, cards)
+/// and large ones (sheets, grouped sections).
+pub struct Radii: Equatable {
+    pub small: float = 6
+    pub medium: float = 10
+    pub large: float = 16
+}
+
+/// Steps of space between and around views.
+pub struct Spacing: Equatable {
+    pub xsmall: float = 4
+    pub small: float = 8
+    pub medium: float = 16
+    pub large: float = 24
+    pub xlarge: float = 32
+}
+
+pub extension View {
+    /// Returns this view with [theme] for itself and everything below it.
+    fn theme(theme: Theme) -> View
+}
+
+// Environment
+pub get theme -> Theme
+```
+
+```swift
+let brand = Theme(
+    colors: Palette(background: Color.dynamic(light: .hex(0xFFFBF5), dark: .hex(0x1C1917)),
+                    accent: .hex(0xEA580C)),
+    typography: Typography(headline: Font(weight: .bold, family: "Inter", textStyle: .headline))
+)
+
+fn main() {
+    app(TodoApp().theme(brand))
+}
+
+struct Card: View {
+    content: View
+    fn body() -> View {
+        let theme = Environment.current().theme
+        return content.padding(theme.spacing.medium).background(.surface).cornerRadius(theme.radius.medium)
+    }
+}
+```
+
+- **Semantic colours go through the palette.** `Color.accent` means the theme's accent everywhere: a primitive that sends a semantic colour looks it up in the palette and sends the palette's colour when it differs from the default. So `.foregroundColor(.accent)`, a button's tint and a link all follow `Palette.accent`. A palette entry may be fixed, dynamic or another semantic colour.
+- **Fonts go through the typography.** A font with a text style takes the typography's font for that style, then its own fields on top (U-501).
+- **Radii and spacing** are read by the built-in views that have chrome or insets (filled, tinted and outlined buttons, and form sections) and by app views through `Environment.current().theme`. `.padding()` keeps its fixed default of 16; spacing from the theme is passed explicitly.
+- **Per subtree.** `.theme(...)` nests; the nearest wins, as for any environment value. Changing one field means passing a changed copy: `.theme(theme.copy(colors: theme.colors.copy(accent: .success)))`, or `.tint(...)` for controls only (U-505).
+- **Not in the theme:** button, toggle and list styles (each view's own method), and app-specific colours, which an app keeps in its own `EnvironmentKey` as the [environment](environment.md) shows.
+
+### Platforms
+
+Nothing new crosses: the theme is resolved in the core into the colours and fonts each primitive already sends. A default theme sends exactly what today's views send.
+
+### Headless
+
+Nothing of its own: the resolved values print on the views (`color=rgba(0.92,0.35,0.05,1)` for a themed accent instead of `semantic(4)`).
+
+### Accessibility
+
+A palette of fixed colours doesn't follow high contrast; dynamic colours do in light and dark only. U-811 checks contrast.
+
+## U-505 Visual modifiers
+
+### API
+
+```swift
+pub extension View {
+    /// Returns this view over [content], which is proposed exactly this
+    /// view's size and placed in it by [alignment].
+    fn backgroundContent(alignment: Alignment = .center, content: [View]) -> View
+    /// Returns this view under [content], proposed exactly this view's size.
+    fn overlay(alignment: Alignment = .center, content: [View]) -> View
+    /// Returns this view with a border of [color] and [width] points inside
+    /// its edges, following its corner radius.
+    fn border(color: Color, width: float = 1) -> View
+    /// Returns this view casting a shadow of [color], blurred by [radius]
+    /// points and moved by [x] and [y].
+    fn shadow(radius: float = 8, x: float = 0, y: float = 2, color: Color = Color.black.opacity(0.2)) -> View
+    /// Returns this view drawn at [opacity], from 0 (invisible) to 1.
+    fn opacity(opacity: float) -> View
+    /// Returns this view with its content clipped to [outline].
+    fn clipShape(outline: Outline) -> View
+    /// Returns this view hidden, still taking its space, when [on].
+    fn hidden(on: bool = true) -> View
+    /// Returns this view with its controls and tap handlers turned off when [on].
+    fn disabled(on: bool = true) -> View
+    /// Returns this view with its controls, links and selection drawn in [color].
+    fn tint(color: Color) -> View
+}
+
+// Environment
+pub get isEnabled -> bool
+pub get tint -> Color?
+```
+
+```swift
+Text("3").font(.caption).foregroundColor(.onAccent)
+    .paddingAxes(horizontal: 6, vertical: 2)
+    .backgroundContent { Shape(.capsule).fill(.error) }
+
+Image("avatar").resizable(mode: .fill).frame(width: 40, height: 40).clipShape(.circle)
+    .overlay(alignment: .bottomTrailing) { Shape(.circle).fill(.success).frame(width: 10, height: 10) }
+
+Column { ... }.padding().background(.surface).cornerRadius(12).shadow(radius: 12, y: 4)
+Form { ... }.disabled(isSaving.value)
+Section("Danger zone") { Button("Delete account") { } }.tint(.error)
+```
+
+- `background(color:)` and `cornerRadius(radius:)` exist. `backgroundContent` and `overlay` are separate methods because a colour and views can't share a parameter; the [layout model](layout.md) called the first `.background { }` until this doc.
+- **Paint modifiers** (`border`, `shadow`, `opacity`, `clipShape`, `hidden`) fold into the native view below them and are promoted to a container by the existing rules ([render pipeline](render-pipeline.md), Modifier wrappers). `backgroundContent` and `overlay` are layouts with extra children: a container holding the content's views and the decoration's, the decoration's first (behind) or last (in front).
+- **`disabled` and `tint` are environment values**, so they reach every control below: each control primitive reads `isEnabled` and sends `enabled`; `onTap` handlers below a disabled view don't run, and their tap event is switched off. A disabled control is dimmed by the platform; a plain view isn't dimmed (use `.opacity`).
+- `tint` overrides the theme's accent for controls, links and selection in the subtree only; `.foregroundColor(.accent)` texts keep the theme's accent.
+- **Shadows and clipping on one view.** A shadow drawn outside a view that also clips its content (a corner radius or `clipShape`) would be clipped away, so a shadow modifier wrapping a clipped view is promoted to a container of its own: the outer container casts the shadow along the same outline, with no clipping, and the inner view clips. Decided at mount, as for other promotions.
+
+### Platforms
+
+| Property | Kinds | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|---|
+| `borderColor`, `borderWidth` | all but `debugBadge` | color, float | no | clear, 0 | `layer.borderColor`, `borderWidth` | the stroke of the view's `MaterialShapeDrawable` background, which also draws its fill and corner radius |
+| `shadowColor`, `shadowRadius`, `shadowOffset` | all but `debugBadge` | color, float, vector | no | clear, 0, 0x0 | `layer.shadowColor`, `shadowRadius` (half the blur), `shadowOffset`, `shadowOpacity` 1, `shadowPath` from the outline | `elevation` equal to the radius, `outlineSpotShadowColor` and `outlineAmbientShadowColor` (API 28); offsets ignored, since Android places its light itself |
+| `alpha` | all | float | no | 1 | `alpha` | `setAlpha` |
+| `clipOutline` | all | enum: none, rectangle, circle, capsule | no | none | `clipsToBounds` plus a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, oval, round rect of half the shorter side) |
+| `tint` | button, toggle, slider, stepper, picker, datePicker, progress, menuButton, textField, textEditor, label (links), image (template images), list | color | no | accent | `tintColor` on the view itself | each widget's tint list: `setBackgroundTintList`, `thumbTintList`, `setIndicatorColor`, `highlightColor`, … |
+| `hidden`, `enabled`, `background`, `cornerRadius` | | | | | as today; `enabled` is added for every control kind | |
+
+Each control is sent its tint explicitly rather than relying on UIKit's inherited `tintColor`, since Android has no inheritance and both must look the same from one stream.
+
+### Headless
+
+```
+label (Text) "3" background=... 0,0 18x16
+container (Shape) clipOutline=capsule fill=semantic(8) ...
+container (Column) alpha=0.5 background=semantic(6) cornerRadius=12 shadowColor=rgba(0,0,0,0.2) shadowOffset=0x4 shadowRadius=12 ...
+button (Button) "Delete account" enabled=false tint=semantic(8) on=tap ...
+```
+
+A disabled `onTap` view prints without `on=tap`.
+
+### Accessibility
+
+Hidden views (`hidden` or `opacity(0)`) are left out by both platforms. Disabled controls are announced as dimmed or disabled. Borders, shadows and clipping change nothing for assistive technologies.
+
+### Environment
+
+`disabled` and `tint` set `isEnabled` and `tint`; the rest read nothing.
+
+## U-506 Shapes
+
+### API
+
+```swift
+/// A view that draws [outline], filled and stroked, at the size it is offered.
+pub struct Shape: Primitive {
+    /// The outline drawn.
+    pub outline: Outline
+
+    /// Returns this shape filled with [color].
+    pub fn fill(color: Color) -> Shape
+    /// Returns this shape outlined in [color], [width] points wide, inside its edges.
+    pub fn stroke(color: Color, width: float = 1) -> Shape
+}
+
+/// The outline of a shape or of a clip.
+pub enum Outline {
+    rectangle
+    roundedRectangle(radius: float)
+    /// The largest circle centred in the frame.
+    circle
+    /// A rounded rectangle whose radius is half its shorter side.
+    capsule
+}
+```
+
+```swift
+Shape(.circle).fill(.accent).frame(width: 8, height: 8)
+Shape(.roundedRectangle(radius: 12)).stroke(.separator, width: 1).frame(height: 120)
+Shape(.capsule).fill(.fill).stroke(.separator)
+```
+
+- One view with an outline enum, not one type per shape, so `fill`, `stroke` and every modifier are written once, and the outline is data an app can store. The same enum is `clipShape`'s parameter (U-505).
+- A shape with neither `fill` nor `stroke` is filled with the environment's foreground colour, or the primary colour.
+- **Layout.** A shape takes the whole size it is offered on each axis, and 0 on an axis offered none; it has no size of its own, so it is given one with `frame`, `fill` or a stack.
+
+### Platforms
+
+New native kind `shape`, which takes no children:
+
+| Property | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|
+| `outline` | enum: rectangle, roundedRectangle, circle, capsule | no | rectangle | `VXUIShapeView` with a `CAShapeLayer` whose path is rebuilt from the bounds on each frame | a `View` whose background is a `MaterialShapeDrawable` (rectangles and rounded rectangles with `setCornerSize`, capsules with a relative corner size of 50%) or a `GradientDrawable` with `OVAL` for circles |
+| `outlineRadius` | float | no | 0 | the rounded rectangle's radius, continuous corners | `setCornerSize` |
+| `fill` | color | no | primary | `fillColor` | `setFillColor` |
+| `strokeColor`, `strokeWidth` | color, float | no | clear, 0 | `strokeColor`, `lineWidth`, the path inset by half the width | `setStroke` |
+
+### Headless
+
+`shape (Shape) fill=semantic(4) outline=circle 0,0 8x8`; `outline=roundedRectangle outlineRadius=12 strokeColor=semantic(7) strokeWidth=1`.
+
+### Accessibility
+
+Hidden: a shape is decoration. A shape that means something is given a label with U-810's modifiers.
+
+### Environment
+
+Reads the foreground colour, for its default fill, and the theme's palette for semantic colours.
+
+## Language features used
+
+- Optional enum fields (`FontWeight?`), static `let` presets found by `.name`, `copy(...)` on presets, struct methods returning `self.copy(...)`.
+- Builder blocks of `Span` (a list of a struct type) and of views for `backgroundContent` and `overlay`.
+- Enums with values (`Outline.roundedRectangle(radius:)`) used both as view subjects and as modifier parameters.
+- `Equatable` structs of structs (`Theme`) as environment values, compared to mark readers only when the theme changes.
+
+## Language features missing
+
+- **Enums that can grow** ([views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete now.
+
+`Font` grows past the 64 bytes that keep a struct inline (an optional `string` family and two optional text styles), so fonts are allocated like other structs. That costs an allocation per font made, not per frame, since leaves compare fonts and keep the one sent; it needs nothing from the language.
