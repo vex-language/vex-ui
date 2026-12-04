@@ -296,10 +296,9 @@ ios/
   .gitignore
 
 android/
-  settings.gradle.kts      includes app; finds the framework's Gradle plugin through vex.properties
+  settings.gradle.kts      includes app; builds the framework's Gradle plugin, found through vex.properties, under build/android
   build.gradle.kts
   gradle.properties        VEX_TEMPLATE_VERSION, AndroidX, JVM arguments
-  gradle/libs.versions.toml
   gradle/wrapper/          the pinned Gradle wrapper
   app/
     build.gradle.kts       namespace, applicationId, minSdk; applies the framework's plugin

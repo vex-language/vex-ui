@@ -99,5 +99,10 @@ internal struct FrameLog {
 /// The statistics of the app's frames in this process.
 internal var frameLog = FrameLog()
 
+/// Called in debug builds after each app frame with its statistics, when it
+/// ended, and whether it mounted, removed or moved elements; set by DevTools
+/// while a client may want them.
+internal var frameObserver: fn(FrameStats, int, bool)? = nil
+
 /// Returns the time of the monotonic clock, in nanoseconds.
 internal fn clock() -> int => time.nanos()

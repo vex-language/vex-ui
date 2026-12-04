@@ -59,9 +59,15 @@ pub fn header(command: string) -> Line =>
 pub struct Output {
     /// Whether lines are JSON rather than text.
     pub let isJson: bool
+    /// Where JSON lines go instead of stdout, for tests.
+    pub let sink: fn(string)? = nil
 
     /// Prints [line] on stdout when the output is JSON.
     pub fn emit(line: Line) {
+        if let sink {
+            sink(line.toString())
+            return
+        }
         if isJson {
             os.stdout.writeln(line.toString())
             os.stdout.flush()

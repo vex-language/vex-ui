@@ -28,6 +28,9 @@ internal struct Element {
     internal dirty = false
     /// The number of times [view]'s body has run.
     internal rebuilds = 0
+    /// The element's number in this process, unique for its lifetime; given
+    /// in debug builds only, and 0 in others.
+    internal serial = 0
     /// The number of times the element has read its values, which tells the
     /// values it read last from older reads.
     internal runs = 0
@@ -116,6 +119,9 @@ internal struct Element {
 
 /// The number of `body` runs in this process.
 internal var bodyRuns = 0
+
+/// The number of elements made in this process, in debug builds.
+var elementsMade = 0
 
 /// What a primitive's element keeps about its native view between frames,
 /// such as the text a field shows.
@@ -244,6 +250,8 @@ extension Reconciler {
         let depth = if let parent { parent.depth + 1 } else { 0 }
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
         if os.isDebug {
+            elementsMade += 1
+            element.serial = elementsMade
             reactive.enterTransplant(element, parent?.children?.len ?? 0)
         }
         reactive.enterScope(element)

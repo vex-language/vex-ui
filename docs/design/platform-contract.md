@@ -212,7 +212,7 @@ The contract tests replay a stream with a `listUpdate` and check, on each backen
 ## What a backend must not do
 
 - **Hold state.** No copies of app values beyond what the native views themselves show, no caching of measurements, no reading of Vex values.
-- **Decide layout.** No Auto Layout constraints, autoresizing, `sizeToFit`, or Android layout passes that move children; no mirroring of frames for right-to-left. Native containers place children exactly at the frames received (on Android a container `ViewGroup` whose `onLayout` uses the stored frames and which absorbs its children's `requestLayout`). The backend sets each view's own direction, for text alignment and the insides of native controls only.
+- **Decide layout.** No Auto Layout constraints, autoresizing, `sizeToFit`, or Android layout passes that move children; no mirroring of frames for right-to-left. Native containers place children exactly at the frames received (on Android a container `ViewGroup` whose `onMeasure` and `onLayout` use the stored frames; a child's `requestLayout` goes through, and the traversal applies the same frames again). The backend sets each view's own direction, for text alignment and the insides of native controls only.
 - **Change the stream.** No dropping, merging, reordering or deduplicating of records; the core sends only changes.
 - **Act on its own.** No animations nobody asked for, no frames for content, no timers or clocks for UI decisions, no events for changes it applied.
 - **Change properties outside `apply`**, except native state the user changes (typed text, scroll position, a switch flipped), which it reports as events.

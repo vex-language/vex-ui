@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of every module in debug and release builds, and the C runtime's
-# tests with sanitizers.
+# tests of every module in debug and release builds, a release build's lack
+# of DevTools, and the C runtime's tests with sanitizers.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the debug build's Vex tests with the address and
@@ -26,10 +26,15 @@ if [ -n "$files" ]; then
 	"$vex" fmt --check $files || failed="$failed format"
 fi
 
-step "ops.vx up to date"
+step "ops.vx and Ops.kt up to date"
 if [ -f "$pkg/runtime/ops.def" ]; then
 	tools/opsgen.sh | cmp -s - "$pkg/lib/src/render/ops.vx" || {
 		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
+		failed="$failed opsgen"
+	}
+	kt="$pkg/platform/android/kotlin/org/vexlang/ui/Ops.kt"
+	tools/opsgen.sh --kotlin | cmp -s - "$kt" || {
+		echo "$kt differs from $pkg/runtime/ops.def: run tools/opsgen.sh --kotlin > $kt" >&2
 		failed="$failed opsgen"
 	}
 fi
@@ -51,6 +56,9 @@ if [ -n "$sanitize" ]; then
 fi
 step "test (release)"
 "$vex" test ./... --release || failed="$failed release"
+
+step "release has no DevTools"
+tools/release-size-check.sh || failed="$failed release-size"
 
 # C tests: each runtime/tests/*_test.c is a program built with the runtime's
 # sources and run under the sanitizers.
