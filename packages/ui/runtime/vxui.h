@@ -247,6 +247,9 @@ void vxui_intern(vxui_buffer *b, uint32_t number, const char *name);
 // Appends a command record running [command] on [id], or on the window for
 // id 0, with the NUL-terminated UTF-8 [s].
 void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const char *s);
+// Appends a command record running [command] on [id], or on the window for
+// id 0, with no payload.
+void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command);
 
 // A record read by the decoder, its payload decoded in place.
 typedef struct {

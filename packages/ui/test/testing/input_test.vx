@@ -1,0 +1,394 @@
+import "package:ui"
+import "../src/render"
+
+/// The fields of [SignIn].
+enum Field {
+    email
+    password
+}
+
+/// A sign-in screen: an email field that moves the focus to the password on
+/// submit, and a password field that signs in.
+struct SignIn: View {
+    email: State<string>
+    password: State<string>
+    focus: State<Field?>
+    signedIn: fn()
+
+    fn body() -> View => Column(spacing: 12) {
+        TextField("Email", text: email)
+            .keyboard(.email)
+            .contentType(.email)
+            .capitalization(.none)
+            .autocorrection(false)
+            .focused(focus, equals: .email)
+            .submitLabel(.next)
+            .onSubmit { focus.value = .password }
+        TextField.secure("Password", text: password)
+            .focused(focus, equals: .password)
+            .submitLabel(.go)
+            .onSubmit { signedIn() }
+    }
+}
+
+/// A [SignIn] with its state, mounted on a tester.
+struct SignInScreen {
+    email: State<string> = State("")
+    password: State<string> = State("")
+    focus: State<Field?> = State<Field?>(nil)
+    signIns = 0
+    tester: ViewTester? = nil
+
+    /// Returns a mounted sign-in screen, on [backend] when given.
+    static fn mount(backend: TestBackend? = nil) -> SignInScreen {
+        let s = SignInScreen()
+        let view = SignIn(email: s.email, password: s.password, focus: s.focus, signedIn: fn() { s.signIns += 1 })
+        s.tester = if let b = backend { ViewTester(view, backend: b) } else { ViewTester(view) }
+        return s
+    }
+
+    get t -> ViewTester => tester ?? ViewTester(Text(""))
+}
+
+/// Returns the ids of the native views of [t] whose view type is [type], in
+/// order.
+fn idsOf(t: ViewTester, type: string) -> [int] {
+    var out: [int] = []
+    collectIds(t, t.backend.node(0), type: type, out: out)
+    return out
+}
+
+/// Adds to [out] the ids of the views under [n] whose view type is [type].
+fn collectIds(t: ViewTester, n: NativeNode?, type: string, out: [int]) {
+    guard let node = n else {
+        return
+    }
+    for c in node.children {
+        if viewTypeName(c.id) == type {
+            out.push(c.id)
+        }
+        collectIds(t, c, type: type, out: out)
+    }
+}
+
+/// Runs a frame if [t]'s views asked for one and returns its records, or
+/// none when no buffer was sent.
+fn pumped(t: ViewTester) -> [string] {
+    let before = t.backend.frames
+    t.pump()
+    return if t.backend.frames == before { [] } else { t.backend.lastFrame }
+}
+
+/// Returns the records of [t]'s last frame naming the view [id], or the
+/// window for 0.
+fn recordsOf(t: ViewTester, id: int) -> [string] => t.backend.lastFrame.filter { it.split(" ").len > 1 && it.split(" ")[1] == "{id}" }
+
+test "a text field shows the keyboard and entry settings around it" {
+    let s = SignInScreen.mount()
+    let l = lines(s.t)
+    expect(props(l[0]) == "autocorrection=false capitalization=none contentType=\"email\" keyboardType=email placeholder=\"Email\" submitLabel=next on=composition,focus,selectionChange,submit,textChange", l[0])
+}
+
+test "a secure field hides its text and offers a password's autofill" {
+    let s = SignInScreen.mount()
+    let l = lines(s.t)
+    // Correction and capitalisation are the platform's to turn off.
+    expect(props(l[1]) == "contentType=\"password\" placeholder=\"Password\" secure=true submitLabel=go on=composition,focus,selectionChange,submit,textChange", l[1])
+    s.t.enterText("hunter2", into: s.t.find(label: "Password"))
+    expect(s.password.value == "hunter2")
+    expect(s.t.text(of: s.t.find(label: "Password")) == "\u{2022}".repeat(7))
+    expect(!s.t.printout().contains("hunter2"))
+}
+
+test "a secure field's text set by the core is never printed" {
+    let password = State("s3cret")
+    let t = ViewTester(TextField.secure("Password", text: password), backend: HeadlessBackend())
+    expect(!t.printout().contains("s3cret") && t.printout().contains("\"\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\""), t.printout())
+    password.value = "other"
+    t.pump()
+    expect(!t.backend.lastFrame.any { it.contains("other") }, "{t.backend.lastFrame}")
+}
+
+test "a nearer content type replaces a secure field's" {
+    let p = State("")
+    let t = ViewTester(TextField.secure("New password", text: p).contentType(.newPassword))
+    expect(lines(t)[0].contains(" contentType=\"new-password\" "), lines(t)[0])
+}
+
+test "settings set on a container reach every text input below it" {
+    let a = State("")
+    let b = State("")
+    let t = ViewTester(Column {
+        TextField("Name", text: a)
+        TextEditor("Notes", text: b)
+    }.autocorrection(false).keyboard(.url))
+    for l in lines(t) {
+        expect(l.contains(" autocorrection=false ") && l.contains(" keyboardType=url "), l)
+    }
+    expect(!lines(t)[1].contains("submitLabel"))
+}
+
+test "a changed setting sends only that setting" {
+    let kind = State(true)
+    let text = State("")
+    let t = ViewTester(KeyboardSwitch(email: kind, text: text), backend: HeadlessBackend())
+    let id = topId(t)
+    kind.value = false
+    t.pump()
+    expect(recordsOf(t, id: id) == ["set {id} keyboardType number"], "{t.backend.lastFrame}")
+}
+
+/// A field showing the email keyboard while [email] holds, else the number
+/// pad.
+struct KeyboardSwitch: View {
+    email: Binding<bool>
+    text: Binding<string>
+
+    fn body() -> View => TextField("Value", text: text).keyboard(if email.value { .email } else { .number })
+}
+
+test "a length limit cuts an edit to the characters the user sees" {
+    let code = State("")
+    let t = ViewTester(TextField("Code", text: code).maxLength(4), backend: HeadlessBackend())
+    let id = topId(t)
+    t.enterText("12345", into: t.find(label: "Code"))
+    expect(code.value == "1234")
+    expect(t.text(of: t.find(label: "Code")) == "1234")
+    expect(recordsOf(t, id: id) == ["set {id} textSerial 1", "set {id} text \"1234\"", "set {id} selection 4..4"], "{t.backend.lastFrame}")
+    // A thumb with a skin tone is one character of two scalars.
+    t.enterText("ab\u{1F44D}\u{1F3FD}c", into: t.find(label: "Code"))
+    expect(code.value == "ab\u{1F44D}\u{1F3FD}c")
+}
+
+test "a length limit waits for a composition to end" {
+    let name = State("")
+    let t = ViewTester(TextField("Name", text: name).maxLength(2), backend: HeadlessBackend())
+    let id = topId(t)
+    let composition = render.EventKind.composition.rawValue
+    vxui_headless_send_event(NativeEvent(id: id, kind: composition, phase: render.Phase.began.rawValue), nil, 0)
+    let typed = NativeEvent(id: id, kind: render.EventKind.textChange.rawValue, flags: 1, start: 3, end: 3, serial: 1)
+    vxui_headless_send_event(typed, "abc", 3)
+    expect(name.value == "abc", "the binding sees the composed text")
+    expect(pumped(t).isEmpty, "nothing replaces composed text")
+    vxui_headless_send_event(NativeEvent(id: id, kind: composition, phase: render.Phase.ended.rawValue), nil, 0)
+    expect(name.value == "ab")
+    t.pump()
+    expect(recordsOf(t, id: id).contains("set {id} text \"ab\""), "{t.backend.lastFrame}")
+}
+
+test "typing rebuilds nothing but the field" {
+    let name = State("")
+    var builds = 0
+    let t = ViewTester(Counted(builds: fn() { builds += 1 }, content: fn() => TextField("Name", text: name)))
+    let before = builds
+    t.typeText("Ada", into: t.find(label: "Name"))
+    expect(name.value == "Ada" && builds == before)
+}
+
+test "a field's look is set with style" {
+    let a = State("")
+    let t = ViewTester(Column {
+        TextField("Plain", text: a).style(.borderless)
+        TextField("Boxed", text: a).style(.bordered)
+        TextField("Native", text: a)
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l[0].contains(" fieldStyle=borderless ") && l[0].endsWith(" 390x20"), l[0])
+    expect(l[1].contains(" fieldStyle=bordered ") && l[1].endsWith(" 390x36"), l[1])
+    expect(!l[2].contains("fieldStyle"), l[2])
+}
+
+test "a text editor grows with its lines and stops at its limit" {
+    let notes = State("")
+    let t = ViewTester(TextEditor("Notes", text: notes).frameLimits(maxHeight: 60), backend: HeadlessBackend())
+    expect(lines(t)[0] == "  textEditor (TextEditor) placeholder=\"Notes\" on=composition,selectionChange,textChange 0,419 390x20", lines(t)[0])
+    t.enterText("One\nTwo", into: t.find(label: "Notes"))
+    expect(notes.value == "One\nTwo")
+    t.pump()
+    expect(lines(t)[0].endsWith(" 0,409 390x40"), lines(t)[0])
+    t.enterText("1\n2\n3\n4\n5", into: t.find(label: "Notes"))
+    t.pump()
+    expect(lines(t)[0].endsWith(" 0,399 390x60"), lines(t)[0])
+}
+
+test "a text editor's binding changes reach it with the cursor kept" {
+    let notes = State("")
+    let upper = notes.field(get: fn(s) => s, set: fn(_, s) => s.upper())
+    let t = ViewTester(TextEditor("Notes", text: upper), backend: HeadlessBackend())
+    let id = topId(t)
+    t.enterText("hi\nthere", into: t.find(label: "Notes"))
+    expect(notes.value == "HI\nTHERE")
+    expect(recordsOf(t, id: id).slice(0, 3) == ["set {id} textSerial 1", "set {id} text \"HI\\nTHERE\"", "set {id} selection 8..8"], "{t.backend.lastFrame}")
+}
+
+test "submit moves the focus to the next field and runs the last field's action" {
+    let s = SignInScreen.mount(backend: HeadlessBackend())
+    let t = s.t
+    let ids = idsOf(t, type: "TextField")
+    s.focus.value = .email
+    t.pump()
+    expect(recordsOf(t, id: ids[0]) == ["command {ids[0]} focus"], "{t.backend.lastFrame}")
+    expect(t.isFocused(t.find(label: "Email")) && !t.isFocused(t.find(label: "Password")))
+    expect(lines(t)[0].contains(" focused=true ") && !lines(t)[1].contains("focused"), "the printout shows the focus: {lines(t)}")
+    t.enterText("ada@example.com", into: t.find(label: "Email"))
+    t.submit(t.find(label: "Email"))
+    expect(s.focus.value == .password)
+    expect(t.backend.lastFrame.contains("command {ids[1]} focus"), "{t.backend.lastFrame}")
+    expect(t.isFocused(t.find(label: "Password")) && !t.isFocused(t.find(label: "Email")), t.printout())
+    t.enterText("hunter2", into: t.find(label: "Password"))
+    t.submit(t.find(label: "Password"))
+    expect(s.signIns == 1)
+}
+
+test "focusing a field by a tap writes the binding, and leaving it writes nil" {
+    let s = SignInScreen.mount()
+    let t = s.t
+    t.focus(t.find(label: "Password"))
+    expect(s.focus.value == .password && t.isFocused(t.find(label: "Password")))
+    expect(t.backend.lastFrame.filter { it.startsWith("command") }.isEmpty, "the field has the focus already: {t.backend.lastFrame}")
+    t.focus(t.find(label: "Email"))
+    expect(s.focus.value == .email && t.isFocused(t.find(label: "Email")) && !t.isFocused(t.find(label: "Password")))
+}
+
+test "a nil binding hides the keyboard" {
+    let s = SignInScreen.mount(backend: HeadlessBackend())
+    let t = s.t
+    let ids = idsOf(t, type: "TextField")
+    t.focus(t.find(label: "Email"))
+    s.focus.value = nil
+    t.pump()
+    expect(recordsOf(t, id: ids[0]) == ["command {ids[0]} blur"], "{t.backend.lastFrame}")
+    expect(!t.isFocused(t.find(label: "Email")))
+}
+
+test "dismissing the keyboard takes the focus and writes nil" {
+    let s = SignInScreen.mount(backend: HeadlessBackend())
+    let t = s.t
+    t.focus(t.find(label: "Email"))
+    ui.dismissKeyboard()
+    t.pump()
+    expect(recordsOf(t, id: 0) == ["command 0 blur"], "{t.backend.lastFrame}")
+    expect(s.focus.value == nil && !t.isFocused(t.find(label: "Email")))
+    expect(!pumped(t).any { it.startsWith("command") }, "{t.backend.lastFrame}")
+}
+
+test "the return key without an action hides the keyboard" {
+    let name = State("")
+    let focused = State<bool?>(nil)
+    let t = ViewTester(TextField("Name", text: name).focused(focused, equals: true))
+    t.focus(t.find(label: "Name"))
+    expect(focused.value == true && t.isFocused(t.find(label: "Name")))
+    expect(!lines(t)[0].contains("submit"), lines(t)[0])
+    t.submit(t.find(label: "Name"))
+    expect(focused.value == nil && !t.isFocused(t.find(label: "Name")), t.printout())
+}
+
+test "a return in a text editor inserts a line and keeps the focus" {
+    let notes = State("")
+    let focused = State<bool?>(nil)
+    var submits = 0
+    let t = ViewTester(Column {
+        TextEditor("Notes", text: notes).focused(focused, equals: true)
+    }
+            .onSubmit { submits += 1 })
+    expect(!lines(t)[0].contains("submit"), "an editor takes no return key action: {lines(t)[0]}")
+    t.focus(t.find(label: "Notes"))
+    t.typeText("a\nb", into: t.find(label: "Notes"))
+    expect(notes.value == "a\nb" && submits == 0)
+    expect(focused.value == true && t.isFocused(t.find(label: "Notes")))
+}
+
+test "a field that appears while the binding holds its value takes the focus" {
+    let shown = State(false)
+    let focus = State<Field?>(.password)
+    let t = ViewTester(Later(shown: shown, focus: focus), backend: HeadlessBackend())
+    expect(!t.backend.lastFrame.any { it.startsWith("command") })
+    shown.value = true
+    t.pump()
+    let id = idsOf(t, type: "TextField")[0]
+    expect(t.backend.lastFrame.last == "command {id} focus", "{t.backend.lastFrame}")
+}
+
+/// A password field shown once [shown] holds.
+struct Later: View {
+    shown: Binding<bool>
+    focus: State<Field?>
+
+    fn body() -> View => Column {
+        if shown.value {
+            TextField.secure("Password", text: constant("")).focused(focus, equals: .password)
+        }
+    }
+}
+
+test "focus moved by one binding clears another's" {
+    let a = State<bool?>(true)
+    let b = State<bool?>(nil)
+    let t = ViewTester(Column {
+        TextField("First", text: constant("")).focused(a, equals: true)
+        TextField("Second", text: constant("")).focused(b, equals: true)
+    })
+    expect(a.value == true)
+    b.value = true
+    t.pump()
+    expect(a.value == nil, "the first field lost the focus")
+    t.pump()
+    expect(t.isFocused(t.find(label: "Second")) && !t.isFocused(t.find(label: "First")), t.printout())
+}
+
+test "the keyboard's overlap is in the environment and the window line" {
+    let t = ViewTester(KeyboardReader(), backend: HeadlessBackend())
+    expect(t.find(text: "keyboard 0").exists)
+    t.showKeyboard(336)
+    expect(t.find(text: "keyboard 336").exists)
+    expect(t.printout().split("\n")[0].endsWith(" keyboard=336"), t.printout())
+    t.showKeyboard(0)
+    expect(t.find(text: "keyboard 0").exists && !t.printout().contains("keyboard="))
+}
+
+/// A text showing the keyboard's overlap.
+struct KeyboardReader: View {
+    fn body() -> View => Text("keyboard {int(Environment.current().keyboardHeight)}")
+}
+
+test "a text input is labelled by its placeholder" {
+    let a = State("")
+    let t = ViewTester(Column {
+        TextField("Email", text: a)
+        TextEditor("Notes", text: a)
+    })
+    expect(t.find(label: "Email").exists && t.find(label: "Notes").exists)
+}
+
+test "a keystroke allocates the same bounded amount each time" {
+    // Measured in debug builds: 54, the event's text, the binding's write,
+    // the field read again and the headless backend printing the frame,
+    // the same however long the text grows. The bound leaves about 15%.
+    let name = State("")
+    let t = ViewTester(TextField("Name", text: name), backend: HeadlessBackend())
+    let id = topId(t)
+    var typed = "a"
+    let key = fn() {
+        typed += "a"
+        t.backend.enterText(typed, into: id)
+    }
+    let first = allocations(t, change: key)
+    expect(first <= 62, "{first}")
+    expect(allocations(t, change: key) == first)
+}
+
+test "a keystroke in a text editor allocates the same bounded amount each time" {
+    // Measured in debug builds: 97, a field's 54 and the editor measured
+    // again, since its height follows its text. The bound leaves about 15%.
+    let notes = State("")
+    let t = ViewTester(TextEditor("Notes", text: notes), backend: HeadlessBackend())
+    let id = topId(t)
+    var typed = "a"
+    let key = fn() {
+        typed += "a"
+        t.backend.enterText(typed, into: id)
+    }
+    let first = allocations(t, change: key)
+    expect(first <= 112, "{first}")
+    expect(allocations(t, change: key) == first)
+}

@@ -1,0 +1,268 @@
+import "../core"
+import "../reactive"
+import "../render"
+
+/// The keyboard a text input shows.
+pub enum KeyboardType {
+    /// The platform's keyboard for text.
+    text
+    /// Digits only.
+    number
+    /// Digits and the decimal separator.
+    decimal
+    /// A phone dial pad.
+    phone
+    /// Text with the at sign and the dot at hand.
+    email
+    /// Text with the slash and the dot at hand.
+    url
+}
+
+/// What the return key of a text input says it does.
+pub enum SubmitLabel {
+    /// Done.
+    done
+    /// Go.
+    go
+    /// Next.
+    next
+    /// Search.
+    search
+    /// Send.
+    send
+}
+
+/// How a text input capitalises what is typed.
+pub enum Capitalization {
+    /// Nothing is capitalised.
+    none
+    /// The first letter of each word.
+    words
+    /// The first letter of each sentence.
+    sentences
+    /// Every letter.
+    characters
+}
+
+/// The kind of value a text input holds, for the platform's autofill.
+///
+/// The shared set below covers the common kinds; an app adds one the
+/// platforms know with their names for it:
+/// `ContentType(ios: "bday", android: "birthDateFull")`.
+pub struct ContentType: Equatable {
+    /// The platform's name for it on iOS (a `UITextContentType`).
+    pub let ios: string
+    /// The platform's name for it on Android (an autofill hint).
+    pub let android: string
+
+    /// The name a user signs in with.
+    pub static let username = ContentType(ios: "username", android: "username")
+    /// A password the user already has.
+    pub static let password = ContentType(ios: "password", android: "password")
+    /// A password the user is choosing, which the platform can suggest.
+    pub static let newPassword = ContentType(ios: "new-password", android: "newPassword")
+    /// A code sent to the user, such as by a text message.
+    pub static let oneTimeCode = ContentType(ios: "one-time-code", android: "smsOTPCode")
+    /// An email address.
+    pub static let email = ContentType(ios: "email", android: "emailAddress")
+    /// A phone number.
+    pub static let phone = ContentType(ios: "tel", android: "phone")
+    /// A person's full name.
+    pub static let name = ContentType(ios: "name", android: "personName")
+    /// A person's given name.
+    pub static let givenName = ContentType(ios: "given-name", android: "personGivenName")
+    /// A person's family name.
+    pub static let familyName = ContentType(ios: "family-name", android: "personFamilyName")
+    /// A street address.
+    pub static let streetAddress = ContentType(ios: "street-address", android: "streetAddress")
+    /// A postal code.
+    pub static let postalCode = ContentType(ios: "postal-code", android: "postalCode")
+    /// A city.
+    pub static let city = ContentType(ios: "address-level2", android: "addressLocality")
+    /// A country.
+    pub static let country = ContentType(ios: "country-name", android: "addressCountry")
+    /// The number of a payment card.
+    pub static let creditCardNumber = ContentType(ios: "cc-number", android: "creditCardNumber")
+    /// A web address.
+    pub static let url = ContentType(ios: "url", android: "url")
+}
+
+/// An action run when the return key is pressed, compared by identity.
+internal struct SubmitAction: Equatable {
+    internal let run: async fn() throws
+}
+
+/// The keyboard of text inputs, as a case of the keyboardType property.
+internal let keyboardKey = reactive.EnvironmentKey(0)
+/// The return key of text inputs, as a case of the submitLabel property.
+internal let submitLabelKey = reactive.EnvironmentKey(0)
+/// The kind of value of text inputs, or nil for none set.
+internal let contentTypeKey = reactive.EnvironmentKey<ContentType?>(nil)
+/// How text inputs capitalise, as a case of the capitalization property.
+internal let capitalizationKey = reactive.EnvironmentKey(0)
+/// Whether text inputs correct spelling.
+internal let autocorrectionKey = reactive.EnvironmentKey(true)
+/// The most characters text inputs hold, or nil for no limit.
+internal let maxLengthKey = reactive.EnvironmentKey<int?>(nil)
+/// The action of the return key of single-line text inputs.
+internal let submitKey = reactive.EnvironmentKey<SubmitAction?>(nil)
+
+/// The settings of the keyboard and of text entry a text input reads.
+internal struct InputSettings: Equatable {
+    /// The case of the keyboardType property.
+    internal let keyboard = 0
+    /// The case of the submitLabel property.
+    internal let submitLabel = 0
+    /// The case of the capitalization property.
+    internal let capitalization = 0
+    /// The platform's name of the kind of value held, or "".
+    internal let contentType = ""
+    /// The most characters held, or -1 for no limit.
+    internal let maxLength = -1
+    /// Whether spelling is corrected.
+    internal let autocorrection = true
+    /// Whether a return key action is set.
+    internal let submits = false
+}
+
+/// Returns the input settings of the view being read, as the environment
+/// sets them; a secure input, when [secure], is a password unless a kind of
+/// value is set.
+internal fn readInput(secure: bool) -> InputSettings {
+    let env = reactive.Environment.current()
+    var type = env.value(contentTypeKey)
+    if secure && type == nil {
+        type = ContentType.password
+    }
+    let name = if let t = type { if render.vxui_backend_name() == "android" { t.android } else { t.ios } } else { "" }
+    return InputSettings(
+        keyboard: env.value(keyboardKey),
+        submitLabel: env.value(submitLabelKey),
+        capitalization: env.value(capitalizationKey),
+        contentType: name,
+        maxLength: env.value(maxLengthKey) ?? -1,
+        autocorrection: env.value(autocorrectionKey),
+        submits: env.value(submitKey) != nil
+    )
+}
+
+/// Returns the return key action of the view being read, or nil.
+internal fn readSubmit() -> (async fn() throws)? => reactive.Environment.current().value(submitKey)?.run
+
+/// A text input's view focused while [binding] holds [equals], writing it
+/// when the user focuses the input and nil when the input loses focus.
+struct Focused<T: Hashable>: core.Primitive, core.Parent, core.Reading, render.Paint, render.Handler {
+    /// The view holding the text input.
+    content: core.View
+    binding: reactive.Binding<T?>
+    equals: T
+    /// Whether [binding] held [equals] when read.
+    on: bool = false
+
+    fn read() {
+        on = if let v = binding.value { v == equals } else { false }
+    }
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => kind == .textField || kind == .textEditor
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        render.showFocus(id, on: on)
+    }
+
+    fn events() -> [render.EventKind] => [.focus]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let began = event.phase == render.Phase.began.rawValue
+        render.focusChanged(event.id, began: began)
+        if began {
+            binding.value = equals
+        } else if let v = binding.value, v == equals {
+            binding.value = nil
+        }
+    }
+}
+
+pub extension core.View {
+    /// Returns this view with its text inputs showing the [keyboard].
+    fn keyboard(keyboard: KeyboardType) -> core.View {
+        let c = match keyboard {
+            text => render.KeyboardTypeCase.text
+            number => render.KeyboardTypeCase.number
+            decimal => render.KeyboardTypeCase.decimal
+            phone => render.KeyboardTypeCase.phone
+            email => render.KeyboardTypeCase.email
+            url => render.KeyboardTypeCase.url
+        }
+        return reactive.EnvironmentSetter(content: self, key: keyboardKey, value: c.rawValue)
+    }
+
+    /// Returns this view with the return key of its text inputs reading
+    /// [label].
+    fn submitLabel(label: SubmitLabel) -> core.View {
+        let c = match label {
+            done => render.SubmitLabelCase.done
+            go => render.SubmitLabelCase.go
+            next => render.SubmitLabelCase.next
+            search => render.SubmitLabelCase.search
+            send => render.SubmitLabelCase.send
+        }
+        return reactive.EnvironmentSetter(content: self, key: submitLabelKey, value: c.rawValue)
+    }
+
+    /// Returns this view with its text inputs offering autofill for [type].
+    fn contentType(type: ContentType) -> core.View => reactive.EnvironmentSetter<ContentType?>(content: self, key: contentTypeKey, value: type)
+
+    /// Returns this view with its text inputs capitalising by [rule].
+    ///
+    /// Secure fields capitalise nothing, whatever is set.
+    fn capitalization(rule: Capitalization) -> core.View {
+        let c = match rule {
+            none => render.CapitalizationCase.none
+            words => render.CapitalizationCase.words
+            sentences => render.CapitalizationCase.sentences
+            characters => render.CapitalizationCase.characters
+        }
+        return reactive.EnvironmentSetter(content: self, key: capitalizationKey, value: c.rawValue)
+    }
+
+    /// Returns this view with spelling correction in its text inputs on or
+    /// off.
+    ///
+    /// Secure fields correct nothing, whatever is set.
+    fn autocorrection(on: bool) -> core.View => reactive.EnvironmentSetter(content: self, key: autocorrectionKey, value: on)
+
+    /// Returns this view with its text inputs holding at most [count]
+    /// characters, counted as the user sees them.
+    ///
+    /// An edit that makes the text longer is cut to [count] before the
+    /// binding is written; while an input method composes text, the cut
+    /// waits for the composition to end.
+    fn maxLength(count: int) -> core.View => reactive.EnvironmentSetter<int?>(content: self, key: maxLengthKey, value: count)
+
+    /// Returns this view running [action] when the return key is pressed in
+    /// one of its single-line text inputs.
+    ///
+    /// Without one, the return key hides the keyboard.
+    fn onSubmit(action: async fn() throws) -> core.View =>
+        reactive.EnvironmentSetter<SubmitAction?>(content: self, key: submitKey, value: SubmitAction(run: action))
+
+    /// Returns this view's text input focused while [binding] holds [equals],
+    /// and writing [equals] to it when the user focuses the input, and nil
+    /// when the input loses focus.
+    ///
+    /// One binding serves a group of inputs: setting it to a value moves the
+    /// focus to the input with that value, and setting it to nil hides the
+    /// keyboard. An input that appears while the binding holds its value
+    /// takes the focus.
+    fn focused<T: Hashable>(binding: reactive.Binding<T?>, equals: T) -> core.View => Focused(content: self, binding: binding, equals: equals)
+}
+
+/// Hides the keyboard, taking focus away from any text input.
+///
+/// For actions with no focus binding at hand, such as a tap on a
+/// background; the binding of the input that had the focus is set to nil.
+pub fn dismissKeyboard() {
+    render.dismissKeyboard()
+}

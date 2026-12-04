@@ -87,6 +87,59 @@ internal fn openUrl(url: string) {
     reactive.requestFrame()
 }
 
+/// A command without a payload for the native view [id], or the window
+/// for 0.
+struct QueuedCommand {
+    let id: int
+    let command: Command
+}
+
+/// The focus and blur commands to send after the next frame's records.
+var queuedCommands: [QueuedCommand] = []
+/// The id of the text input that has the keyboard focus, as the core last
+/// learned or asked for it, or 0.
+var focusedInput = 0
+/// The text inputs whose focus a command took away, which the platform
+/// reports no event for; each is told after the frame.
+var unfocused: [int] = []
+
+/// Asks for the focus of the text input [id] to be [on], with the next
+/// frame, unless it is already.
+internal fn showFocus(id: int, on: bool) {
+    if on && focusedInput != id {
+        if focusedInput != 0 {
+            unfocused.push(focusedInput)
+        }
+        focusedInput = id
+        queuedCommands.push(QueuedCommand(id: id, command: .focus))
+        reactive.requestFrame()
+    } else if !on && focusedInput == id {
+        focusedInput = 0
+        queuedCommands.push(QueuedCommand(id: id, command: .blur))
+        reactive.requestFrame()
+    }
+}
+
+/// Notes that the text input [id] gained the focus, when [began], or lost
+/// it, as the platform reported.
+internal fn focusChanged(id: int, began: bool) {
+    if began {
+        focusedInput = id
+    } else if focusedInput == id {
+        focusedInput = 0
+    }
+}
+
+/// Takes the focus from any text input, with the next frame.
+internal fn dismissKeyboard() {
+    if focusedInput != 0 {
+        unfocused.push(focusedInput)
+        focusedInput = 0
+    }
+    queuedCommands.push(QueuedCommand(id: 0, command: .blur))
+    reactive.requestFrame()
+}
+
 /// Measures text and native controls through the attached backend.
 struct BackendMeasurer: layout.Measurer {
     /// The buffer the properties of a measured control are written to.
@@ -259,6 +312,9 @@ internal struct Renderer {
         switchedOn = [:]
         styles = [:]
         spoken = [:]
+        queuedCommands = []
+        unfocused = []
+        focusedInput = 0
     }
 
     /// Runs a frame whose element changes [build] makes: records them, lays
@@ -273,6 +329,7 @@ internal struct Renderer {
             sendCommands()
             vxui_commit(buffer)
             vxui_ids_commit(ids)
+            tellUnfocused()
             core.runEffects()
             return
         }
@@ -287,6 +344,7 @@ internal struct Renderer {
         let laid = clock()
         vxui_commit(buffer)
         vxui_ids_commit(ids)
+        tellUnfocused()
         let end = clock()
         let stats = FrameStats(
             rebuilt: core.bodyRuns - runs,
@@ -303,8 +361,17 @@ internal struct Renderer {
         structureChanged = false
     }
 
-    /// Appends the commands queued since the last frame.
+    /// Appends the commands queued since the last frame; those for views
+    /// gone since are dropped.
     fn sendCommands() {
+        if !queuedCommands.isEmpty {
+            for c in queuedCommands {
+                if c.id == 0 || vxui_id_live(ids, c.id) {
+                    vxui_command_none(buffer, c.id, c.command)
+                }
+            }
+            queuedCommands = []
+        }
         if queuedUrls.isEmpty {
             return
         }
@@ -312,6 +379,21 @@ internal struct Renderer {
             vxui_command_string(buffer, 0, .openUrl, url)
         }
         queuedUrls = []
+    }
+
+    /// Delivers the end of focus to the text inputs a command took it from,
+    /// as the platform would for a user's change.
+    fn tellUnfocused() {
+        if unfocused.isEmpty {
+            return
+        }
+        let ids = unfocused
+        unfocused = []
+        for id in ids {
+            if id != focusedInput && (switchedOn[id] ?? []).contains(.focus) {
+                dispatch(NativeEvent(id: id, kind: EventKind.focus.rawValue, phase: Phase.ended.rawValue), text: nil)
+            }
+        }
     }
 
     /// Records the element changes queued since the last frame, lays out,
@@ -659,6 +741,9 @@ internal struct Renderer {
     /// Frees the ids of [e] and its descendants.
     fn release(e: core.Element) {
         if e.host != 0 {
+            if e.host == focusedInput {
+                focusedInput = 0
+            }
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)
             switchedOn.remove(e.host)

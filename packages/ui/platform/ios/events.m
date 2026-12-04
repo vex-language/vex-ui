@@ -10,7 +10,7 @@ static NSString *const long_press_name = @"vxui.longPress";
 static NSString *const link_name = @"vxui.link";
 
 // Receives the callbacks of every view.
-@interface VXUIEventTarget : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
+@interface VXUIEventTarget : NSObject <UITextFieldDelegate, UITextViewDelegate, UIGestureRecognizerDelegate>
 @end
 
 static VXUIEventTarget *target(void) {
@@ -55,11 +55,11 @@ bool vxui_ios_take_delivered(void) {
     return d;
 }
 
-// Fills the selection of [f] into [e] as UTF-8 offsets.
-static void selection(UITextField *f, vxui_event *e) {
+// Fills the selection of the text input [f] into [e] as UTF-8 offsets.
+static void selection(UIView<UITextInput> *f, vxui_event *e) {
     UITextRange *r = f.selectedTextRange;
     if (r == nil) return;
-    NSString *t = f.text ?: @"";
+    NSString *t = vxui_ios_input_text(f);
     NSInteger start = [f offsetFromPosition:f.beginningOfDocument toPosition:r.start];
     NSInteger end = [f offsetFromPosition:f.beginningOfDocument toPosition:r.end];
     e->start = vxui_ios_utf8_offset(t, (NSUInteger)start);
@@ -110,16 +110,17 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
     return [(VXUILabel *)g.view linkAtPoint:[g locationInView:g.view]] >= 0;
 }
 
-- (void)edited:(VXUITextField *)f {
+- (void)edited:(UIView<VXUITextInput> *)f {
     if (vxui_ios_applying()) return;
     f.serial++;
     bool composing = f.markedTextRange != nil;
+    NSString *text = vxui_ios_input_text(f);
     if (wanted(f, VXUI_EVENT_textChange)) {
         vxui_event e = event_for(f, VXUI_EVENT_textChange);
         e.flags = composing ? VXUI_EVENT_COMPOSING : 0;
         e.serial = f.serial;
         selection(f, &e);
-        send(&e, f.text ?: @"");
+        send(&e, text);
     }
     if ((composing || f.composing) && wanted(f, VXUI_EVENT_composition)) {
         vxui_event e = event_for(f, VXUI_EVENT_composition);
@@ -127,10 +128,9 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
         e.serial = f.serial;
         UITextRange *m = f.markedTextRange;
         if (m != nil) {
-            NSString *t = f.text ?: @"";
             UITextPosition *begin = f.beginningOfDocument;
-            e.start = vxui_ios_utf8_offset(t, (NSUInteger)[f offsetFromPosition:begin toPosition:m.start]);
-            e.end = vxui_ios_utf8_offset(t, (NSUInteger)[f offsetFromPosition:begin toPosition:m.end]);
+            e.start = vxui_ios_utf8_offset(text, (NSUInteger)[f offsetFromPosition:begin toPosition:m.start]);
+            e.end = vxui_ios_utf8_offset(text, (NSUInteger)[f offsetFromPosition:begin toPosition:m.end]);
         }
         send(&e, nil);
     }
@@ -138,26 +138,61 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
 }
 
 - (void)focused:(UITextField *)f {
-    if (!wanted(f, VXUI_EVENT_focus)) return;
-    vxui_event e = event_for(f, VXUI_EVENT_focus);
-    e.phase = f.isEditing ? VXUI_PHASE_began : VXUI_PHASE_ended;
+    [self input:f focused:f.isEditing];
+}
+
+// Reports the text input [v] gaining or losing the focus. A test's edit
+// focuses the input as a user's tap does, so it is reported too.
+- (void)input:(UIView *)v focused:(BOOL)on {
+    bool was = preparing;
+    preparing = false;
+    bool want = wanted(v, VXUI_EVENT_focus);
+    preparing = was;
+    if (!want) return;
+    vxui_event e = event_for(v, VXUI_EVENT_focus);
+    e.phase = on ? VXUI_PHASE_began : VXUI_PHASE_ended;
     send(&e, nil);
 }
 
-- (void)textFieldDidChangeSelection:(UITextField *)f {
+- (void)selected:(UIView<VXUITextInput> *)f {
     if (!wanted(f, VXUI_EVENT_selectionChange)) return;
     vxui_event e = event_for(f, VXUI_EVENT_selectionChange);
-    e.serial = ((VXUITextField *)f).serial;
+    e.serial = f.serial;
     selection(f, &e);
     send(&e, nil);
 }
 
+- (void)textFieldDidChangeSelection:(UITextField *)f {
+    [self selected:(VXUITextField *)f];
+}
+
+// The return key runs the action, or without one hides the keyboard, as it
+// does on Android.
 - (BOOL)textFieldShouldReturn:(UITextField *)f {
     if (wanted(f, VXUI_EVENT_submit)) {
         vxui_event e = event_for(f, VXUI_EVENT_submit);
         send(&e, f.text ?: @"");
+    } else if (!vxui_ios_applying()) {
+        [f resignFirstResponder];
     }
     return YES;
+}
+
+- (void)textViewDidChange:(UITextView *)t {
+    [(VXUITextView *)t refreshPlaceholder];
+    [self edited:(VXUITextView *)t];
+}
+
+- (void)textViewDidChangeSelection:(UITextView *)t {
+    [self selected:(VXUITextView *)t];
+}
+
+- (void)textViewDidBeginEditing:(UITextView *)t {
+    [self input:t focused:YES];
+}
+
+- (void)textViewDidEndEditing:(UITextView *)t {
+    [self input:t focused:NO];
 }
 @end
 
@@ -189,6 +224,10 @@ void vxui_ios_watch_field(UITextField *f) {
     [f addTarget:t
                   action:@selector(focused:)
         forControlEvents:UIControlEventEditingDidBegin | UIControlEventEditingDidEnd];
+}
+
+void vxui_ios_watch_text_view(UITextView *t) {
+    t.delegate = target();
 }
 
 static UIGestureRecognizer *recognizer(UIView *v, NSString *name) {
@@ -250,17 +289,36 @@ bool vxui_ios_tap(UIView *v) {
 
 bool vxui_ios_enter_text(UIView *v, NSString *text) {
     uint32_t id = (uint32_t)v.tag;
-    if (vxui_ios_kind(id) != VXUI_KIND_textField || !(vxui_ios_events_on(id) & (1u << VXUI_EVENT_textChange))) {
-        return false;
-    }
-    UITextField *f = (UITextField *)v;
+    if (!vxui_ios_is_input(v) || !(vxui_ios_events_on(id) & (1u << VXUI_EVENT_textChange))) return false;
+    UIView<UITextInput> *f = (UIView<UITextInput> *)v;
     preparing = true;
-    // The cursor is read back only from the field being edited.
+    // The cursor is read back only from the input being edited.
     if (!f.isFirstResponder) [f becomeFirstResponder];
-    f.text = text;
+    if ([v isKindOfClass:[UITextView class]]) {
+        ((UITextView *)v).text = text;
+    } else {
+        ((UITextField *)v).text = text;
+    }
     UITextPosition *end = f.endOfDocument;
     f.selectedTextRange = [f textRangeFromPosition:end toPosition:end];
     preparing = false;
-    [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    if ([v isKindOfClass:[UITextView class]]) {
+        [target() textViewDidChange:(UITextView *)v];
+    } else {
+        [(UITextField *)v sendActionsForControlEvents:UIControlEventEditingChanged];
+    }
+    return true;
+}
+
+bool vxui_ios_focus(UIView *v) {
+    if (!vxui_ios_is_input(v)) return false;
+    [v becomeFirstResponder];
+    return true;
+}
+
+bool vxui_ios_submit(UIView *v) {
+    if (![v isKindOfClass:[VXUITextField class]]) return false;
+    UITextField *f = (UITextField *)v;
+    [f.delegate textFieldShouldReturn:f];
     return true;
 }

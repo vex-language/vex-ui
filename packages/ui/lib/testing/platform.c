@@ -64,6 +64,23 @@ bool vxui_test_host_change_value(int64_t id, double value, int64_t phase) {
     return host->change_value((uint32_t)id, value, (uint8_t)phase);
 }
 
+// Gives the text input [id] the keyboard focus; returns false when it takes
+// none.
+bool vxui_test_host_focus(int64_t id) {
+    return host->focus((uint32_t)id);
+}
+
+// Presses the return key of the text field [id]; returns false when it has
+// none.
+bool vxui_test_host_submit(int64_t id) {
+    return host->submit((uint32_t)id);
+}
+
+// Reports the keyboard overlapping the window by [height], or hidden for 0.
+void vxui_test_host_show_keyboard(double height) {
+    host->show_keyboard(height);
+}
+
 // Returns the views read back, each line after the view's id and a tab.
 const char *vxui_test_host_read_back(void) {
     return host->read_back();

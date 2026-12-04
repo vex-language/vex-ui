@@ -79,7 +79,8 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 - **Why environment modifiers.** The settings apply to three views, and a form often wants them for every field at once (`Form { ... }.autocorrection(false)`). As methods they would be written three times. The nearest modifier wins, as for every environment value ([views and styling](views.md), decision 3).
 - **`ContentType` is a struct** with the platform names in it, since the platforms add autofill types every year and apps can add one before the framework does: `ContentType(ios: "birthdate", android: "birthDateFull")`.
 - **`maxLength`** is enforced by the core, not the platform: an edit that makes the text longer is cut to `count` grapheme clusters before the binding is written, and the field shows the cut text with the cursor rule of the event model. While an input method composes text the cut waits for the composition to end, as every binding change does. This counts what the user sees on both platforms, where each platform's own limit counts UTF-16 units.
-- **Submit.** The `submit` event runs the nearest `onSubmit` action. Without one, the return key dismisses the keyboard (`done`) as the platforms do.
+- **Submit.** In a single-line field the `submit` event runs the nearest `onSubmit` action and the field keeps the focus, so the action decides where it goes. Without an action, the return key inserts nothing and the field gives up the focus, which hides the keyboard, on both platforms; its focus binding is set to nil. A text editor never submits: return always inserts a line, an `onSubmit` above it is ignored, and it keeps the focus.
+- **Return key label.** With no `submitLabel` the return key shows the platform's default label. The ABI sends that as the `automatic` case, which has no public spelling: `SubmitLabel` lists only the labels an app chooses.
 - **Defaults** are the platform's: text keyboard, the return key, sentence capitalisation, correction on, no limit.
 - **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and a Material 3 filled-box field on Android.
 
@@ -88,7 +89,7 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 | Property | Kinds | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|---|
 | `keyboardType` | textField, textEditor | enum | no | text | `UIKeyboardTypeDefault`, `NumberPad`, `DecimalPad`, `PhonePad`, `EmailAddress`, `URL` | `inputType` `TYPE_CLASS_TEXT`, `NUMBER`, `NUMBER` with `FLAG_DECIMAL`, `PHONE`, `TEXT_VARIATION_EMAIL_ADDRESS`, `TEXT_VARIATION_URI` |
-| `submitLabel` | textField | enum | no | none (return) | `returnKeyType` `Done`, `Go`, `Next`, `Search`, `Send` | `imeOptions` `IME_ACTION_DONE`, `GO`, `NEXT`, `SEARCH`, `SEND` |
+| `submitLabel` | textField | enum | no | automatic, the platform's default label | `returnKeyType` `Done`, `Go`, `Next`, `Search`, `Send` | `imeOptions` `IME_ACTION_DONE`, `GO`, `NEXT`, `SEARCH`, `SEND` |
 | `contentType` | textField, textEditor | string | no | `""` | `textContentType` | `setAutofillHints` |
 | `capitalization` | textField, textEditor | enum | no | sentences | `autocapitalizationType` | `TYPE_TEXT_FLAG_CAP_WORDS`, `CAP_SENTENCES`, `CAP_CHARACTERS` |
 | `autocorrection` | textField, textEditor | bool | no | true | `autocorrectionType`, `spellCheckingType` | `TYPE_TEXT_FLAG_AUTO_CORRECT`, or `NO_SUGGESTIONS` when off |
@@ -98,7 +99,7 @@ The core sends `contentType` as the name for the platform it runs on, so the bac
 
 ### Headless
 
-`textField (TextField) "ada@" autocorrection=false capitalization=none contentType=email keyboardType=email placeholder=Email submitLabel=next on=composition,selectionChange,submit,textChange 0,0 390x36`. `contentType` prints the iOS name. `tester.submit(finder)` sends the return key.
+`textField (TextField) "ada@" autocorrection=false capitalization=none contentType="email" keyboardType=email placeholder="Email" selection=4..4 submitLabel=next on=composition,focus,selectionChange,submit,textChange 0,387 390x36`. `contentType` prints the iOS name; settings at their defaults print nothing. `tester.submit(finder)` presses the return key of a single-line field; in a text editor a return is a `"\n"` typed with `enterText` or `typeText`.
 
 ### Accessibility
 
@@ -145,7 +146,7 @@ TextEditor("Notes", text: notes).frameLimits(minHeight: 120, maxHeight: 320)
 
 ### Headless
 
-`textField (TextField) placeholder=Password secure=true on=... 0,0 390x36`, the text printed as `•` for each character, so snapshots never hold a password. `textEditor (TextEditor) "First line\nSecond" placeholder=Notes on=composition,focus,selectionChange,textChange 0,0 390x120`; height is the lines' height (20 each at body size) plus nothing, at least one line.
+`textField (TextField) "••••" contentType="password" placeholder="Password" secure=true on=... 0,435 390x36`, the text printed as `•` for each character, so snapshots never hold a password; a secure field with no kind of value set is a password. `textEditor (TextEditor) "First line\nSecond" placeholder="Notes" on=composition,selectionChange,textChange 0,409 390x40`, with `focus` among its events only under `.focused`; height is the lines' height (20 each at body size) plus nothing, at least one line, and no more than a frame limit allows.
 
 ### Accessibility
 

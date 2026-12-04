@@ -180,27 +180,77 @@ pub struct ViewTester {
     /// the opener used when no view sets one.
     pub get openedUrls -> [string] => backend.openedUrls
 
-    /// Replaces the text of the text field [into] finds with [text], with the
-    /// cursor at its end, as one edit by the user.
+    /// Replaces the text of the text input [into] finds with [text], with the
+    /// cursor at its end, as one edit by the user; an input without the
+    /// focus takes it first, as a user's tap gives it.
     ///
     /// Stops the program, printing the tree, unless [into] finds one text
-    /// field that takes edits.
+    /// input that takes edits.
     pub fn enterText(text: string, into: Finder) {
         let n = only(into, op: "enterText", event: "textChange")
         backend.enterText(text, into: n.id)
         backend.pump()
     }
 
-    /// Adds [text] to the end of the text field [into] finds one character
-    /// at a time, each an edit of its own followed by its frame, for fields
+    /// Adds [text] to the end of the text input [into] finds one character
+    /// at a time, each an edit of its own followed by its frame, for inputs
     /// whose binding changes what is typed.
     pub fn typeText(text: string, into: Finder) {
         let n = only(into, op: "typeText", event: "textChange")
         for c in text.chars() {
-            let shown = unquoted((backend.node(n.id) ?? n).props["text"] ?? "\"\"")
+            let shown = (backend.node(n.id) ?? n).plainText
             backend.enterText(shown + c, into: n.id)
             backend.pump()
         }
+    }
+
+    /// Gives the text input [finder] finds the keyboard focus, as a user's
+    /// tap does, and runs the frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// input.
+    pub fn focus(finder: Finder) {
+        let n = only(finder, op: "focus")
+        if !n.isTextInput {
+            panic("focus: {title(n)} isn't a text input\n{printout()}")
+        }
+        backend.focus(n.id)
+        backend.pump()
+    }
+
+    /// Presses the return key of the text field [finder] finds, which runs
+    /// the nearest [ui.View.onSubmit] action or, without one, hides the
+    /// keyboard, and runs the frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// field.
+    pub fn submit(finder: Finder) {
+        let n = only(finder, op: "submit")
+        if n.kind != "textField" {
+            panic("submit: {title(n)} isn't a text field\n{printout()}")
+        }
+        backend.submit(n.id)
+        backend.pump()
+    }
+
+    /// Returns whether the text input [finder] finds has the keyboard focus.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// input.
+    pub fn isFocused(finder: Finder) -> bool {
+        let n = only(finder, op: "isFocused")
+        if !n.isTextInput {
+            panic("isFocused: {title(n)} isn't a text input\n{printout()}")
+        }
+        return (backend.node(n.id) ?? n).props["focused"] == "true"
+    }
+
+    /// Shows the keyboard overlapping the window by [height] from its
+    /// bottom edge, or hides it for 0, as the platform reports it, and runs
+    /// the frame it asks for.
+    pub fn showKeyboard(height: float) {
+        backend.showKeyboard(height)
+        backend.pump()
     }
 
     /// Returns the text the view [of] finds shows, or nil when it shows none.
@@ -373,12 +423,12 @@ pub struct Finder {
 }
 
 /// Returns the accessibility label of [n] in its printed form: its own, or
-/// the placeholder of a text field without one.
+/// the placeholder of a text input without one.
 fn labelOf(n: NativeNode) -> string? {
     if let l = n.props["accessibilityLabel"] {
         return l
     }
-    if n.kind == "textField" {
+    if n.isTextInput {
         return n.props["placeholder"]
     }
     return nil
