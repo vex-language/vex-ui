@@ -11,7 +11,7 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | Path | Task | Holds |
 |---|---|---|
 | `jni/vxui_android.h` | | What the JNI files share; not seen by apps |
-| `jni/host.c` | U-401 | `JNI_OnLoad`, the native methods, `vex_start`, the pump `timerfd` and the wake descriptor on the main `ALooper`, standard output and error to logcat |
+| `jni/host.c` | U-401 | `JNI_OnLoad`, the native methods, `vex_start`, the pump `timerfd` and the wake descriptor on the main `ALooper` |
 | `jni/backend.c` | U-402, U-403 | The `vxui_backend`: `apply` checking each buffer and keeping it for Kotlin, `measure_text` and `measure_control` calling into Kotlin, `request_frame`, the shared buffers |
 | `kotlin/org/vexlang/ui/VexActivity.kt` | U-401, U-405 | The host activity apps subclass: start-up, the root view, attach and detach, the `Choreographer` frame callback, the environment, back |
 | `kotlin/org/vexlang/ui/Native.kt` | U-401 | The `external` functions `host.c` registers, the methods it calls back, and the shared buffers |
@@ -56,7 +56,7 @@ class MainActivity : VexActivity()
 `onCreate`:
 
 1. `enableEdgeToEdge()`, so the window draws behind the system bars on every API level, as API 35 and later do anyway for apps targeting them. Layout places content inside the safe area itself, as on iOS.
-2. `Native.start(Ops.ABI, config)` once per process. The C half checks that the Kotlin half's generated `Ops.ABI` equals its own `VXUI_ABI` and stops with both versions otherwise, the platform contract's check against a stale build; then it records the main thread's `JNIEnv` and `ALooper`, points standard output and error at logcat, calls `vex_start()` (which runs the program's `main`, where `app(root)` registers the core's handlers and returns), registers the pump `timerfd` and the wake descriptor on the `ALooper` and pumps once. It returns whether the library is a debug build (`VEX_DEBUG`), which the backend's checks follow.
+2. `Native.start(Ops.ABI, config)` once per process. The C half checks that the Kotlin half's generated `Ops.ABI` equals its own `VXUI_ABI` and stops with both versions otherwise, the platform contract's check against a stale build; then it records the main thread's `JNIEnv` and `ALooper`, calls `vex_start()` (which points standard output and error at logcat, tagged with the package's name, and runs the program's `main`, where `app(root)` registers the core's handlers and returns), registers the pump `timerfd` and the wake descriptor on the `ALooper` and pumps once. It returns whether the library is a debug build (`VEX_DEBUG`), which the backend's checks follow.
 3. `setContentView(root)`, where `root` is the backend's view of id 0, a `VexRootView` filling the window, safe area included.
 
 **The first frame.** The core attaches once the window has a size and insets. A one-shot `OnPreDrawListener` on the root does it: by the first draw the first traversal has measured the root and dispatched the window insets, so the host builds the environment, calls `nativeAttach`, applies the buffer the attach committed and returns `false`, which cancels that draw and runs the traversal again with the new views. The first frame shown is complete, and the window's background (the theme's, or the splash screen's) stays until then, as the launch screen does on iOS.
@@ -83,7 +83,7 @@ static void pump(void) {
 
 - **Pump timer.** A `timerfd` on `CLOCK_MONOTONIC`, registered with `ALooper_addFd(looper, fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, ...)`. Its callback reads the expiry count and pumps; `pump` re-arms it with the delay `vex_poll` returns (a zero delay is armed as one nanosecond, since zero disarms it), and disarms it when nothing is pending.
 - **Wake descriptor.** `vex_wake_fd()` (V-617), an epoll descriptor on Linux and Android, registered on the same `ALooper` the same way; its callback pumps, and `vex_poll` drains it. Isolate results, channel messages and `async fn` callbacks from C threads wake the loop with no polling.
-- **Frames.** `request_frame` calls `VexActivity.requestFrame()`, which posts one `Choreographer.FrameCallback` unless one is posted. The callback calls `Native.frame(frameTimeNanos)`, in which the C half pumps, calls `vxui_frame` with the time in seconds and pumps again, and returns the bytes the commit left in the patch buffer, which Kotlin then applies. `Choreographer` runs frame callbacks before the traversal of the same vsync, so the views the frame changed are measured, laid out and drawn in that vsync.
+- **Frames.** `request_frame` only records the request, since it is often called from an action, which runs on a Vex task's stack, where the Java runtime takes any call into Java for a stack overflow. At the end of every native call and pump, back on the main thread's own stack, the C half passes a recorded request to `Native.requestFrame()`, which posts one `Choreographer.FrameCallback` unless one is posted. The callback calls `Native.frame(frameTimeNanos)`, in which the C half pumps, calls `vxui_frame` with the time in seconds and pumps again, and returns the bytes the commit left in the patch buffer, which Kotlin then applies. `Choreographer` runs frame callbacks before the traversal of the same vsync, so the views the frame changed are measured, laid out and drawn in that vsync.
 - **Events** cross in `Native.event(...)`, which calls `vxui_send_event` and pumps before it returns, so a handler's tasks run in the same turn; the frame it requests runs at the next vsync.
 - **Times** are all `CLOCK_MONOTONIC` seconds: `frameTimeNanos`, `System.nanoTime()` and `MotionEvent.getEventTime()` (in milliseconds) share that clock.
 
@@ -105,7 +105,7 @@ The native methods:
 
 | Method | Called by | Does |
 |---|---|---|
-| `start(abi: Int, config: Int): Int` | `onCreate`, once per process | the version check, logcat, `vex_start`, the loop sources; returns flags |
+| `start(abi: Int, config: Int): Int` | `onCreate`, once per process | the version check, `vex_start`, the loop sources; returns flags |
 | `attach(): Int` | the first pre-draw of a root | `vxui_attach` with the environment in scratch; returns the patch bytes |
 | `environment()` | each change notice | `vxui_environment_changed` with the environment in scratch, and a pump |
 | `frame(timeNanos: Long): Int` | the `Choreographer` callback, resizing | pump, `vxui_frame`, pump; returns the patch bytes |
@@ -183,7 +183,7 @@ Every view gets the defaults `ops.def` lists in `create`. Text sizes are set in 
 | `enabled` | `isEnabled` |
 | `accessibilityLabel` | `contentDescription`, null when empty |
 | `placeholder` | `hint` |
-| `asset` | the drawable resource of that name in the app's `android/` project, as iOS reads the asset catalogue of `ios/`; the assets pipeline replaces both (U-529) |
+| `asset` | the drawable resource of that name in the app's `android/` project, else of the name lowercased with characters a resource name can't hold as underscores (`VexMark` finds `vexmark`), as iOS reads the asset catalogue of `ios/`; the assets pipeline replaces both (U-529) |
 | `url` | stored; loading images from the network is U-527's |
 | `textSerial` | stored on the field, for the `text` check |
 | `selection` | `setSelection`, UTF-8 offsets turned into UTF-16 indexes and moved back to a character boundary |
@@ -251,7 +251,7 @@ What V-400 has to do for this, which the language backlog holds:
 - finding the NDK: `$ANDROID_NDK_HOME`, else the newest `ndk/<version>` in the Android SDK (`$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, the default SDK folder), with an error naming where it looked;
 - `[c.android]` and per-target sections such as `[c.android-arm64]`, with `libs`, `flags` and `exports`, and `os.target == .android`;
 - libraries left unstripped, with debug information in debug builds, so Gradle strips them and keeps `native-debug-symbols.zip` for crash reports;
-- print, panics and the program's stop messages written to logcat on Android, since a process started by Android has nowhere to send standard output. Until then the host points standard output and error at a pipe read by a thread that writes each line to logcat; a message written just before the process stops can be lost that way, which is why the runtime should write to logcat itself.
+- print, panics and the program's stop messages written to logcat on Android, since a process started by Android has nowhere to send standard output. `vex_start` does this, a line at a time under the library's name, so the host sets up nothing for it.
 
 The library is built for only the ABI of the device being built for when Android Studio or `vex run` says which (`android.injected.build.abi`, which Studio passes), and for all three otherwise.
 
@@ -356,15 +356,11 @@ The same runner design as iOS: `vex test --device <emulator>` builds the project
 
 ## Language features missing
 
-For `../VEX/BACKLOG.md`. At `VEX_COMMIT` (vex-lang 65ebaad) and at vex-lang's main (3932e46), `vex build` knows no Android target: `--target android-arm64` gives `unknown target "android-arm64"; use linux-x64, ..., ios-sim-x64`, and `[c.android]` gives "unknown target 'android' ... use [c.macos], [c.linux], [c.windows], [c.ios]". `vex doctor` already finds the SDK, the NDK and a JDK.
+For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets through NDK r30, `--shared` with its soname, 16 KB pages and only the entry points and `[c]` exports, `[c.android]` and per-target sections, `os.target == .android`, the general TLS model, standard output and error to logcat, and unstripped debug builds. The template's app built with it runs on a phone (API 37, arm64). Still to come:
 
-- **V-400, Android targets.** `android-arm64`, `android-armv7` and `android-x64`; the NDK's clang and sysroot for `<cpu>-linux-android<api>`, the API level from `--min-os` with a default when it's left out; `--shared` writing a `.so` with its soname and 16 KB page alignment; finding the NDK as above. A program or `--archive` build for Android is an error pointing to `--shared`, as an iOS program build points to `--archive`.
-- **V-400, `[c.android]`.** The section and per-target ones such as `[c.android-arm64]`, with `sources`, `libs`, `flags` and `exports`, and `os.target == .android` in Vex.
-- **V-400, thread-local storage.** The runtime declares `vx_top` with `tls_model("initial-exec")` on every system but Apple's, and Android's loader refuses a library loaded with `dlopen` that uses it: `System.loadLibrary("app")` fails with `dlopen failed: TLS symbol "(null)" ... using IE access model`. Android needs the default model there, as Apple systems have. Found by building the library by hand with the NDK and running it on the emulator; with the attribute removed it loads and runs.
-- **V-400, output to logcat.** On Android the runtime writes print, panics and stop messages with `__android_log_write`, tagged with the package name, since standard output and error go nowhere.
-- **V-400, debug symbols.** Libraries left unstripped with debug information in debug builds, so the Android Gradle plugin strips them and writes `native-debug-symbols.zip`.
-- **`vex build --gradle` (confirmed in tool.md, not yet built).** Writes `android/vex.properties` with the keys above, `local.properties` when missing, and the wrapper files from `package:ui`.
-- **`vex test --target android-<abi> --shared`** with `vex_test_main`, as for iOS, for U-408.
+- **TLS and cryptography on Android (V-406).** `vex:net` TLS fails and `vex:crypto` doesn't build for Android, so `https` images (U-527) wait for it.
+- **`vex build --gradle` (V-408, confirmed in tool.md, not yet built).** Writes `android/vex.properties` with the keys above, `local.properties` when missing, and the wrapper files from `package:ui`.
+- **`vex test --target android-<abi> --shared` (V-407)** with `vex_test_main`, as for iOS, for U-408.
 - **Hot reload on Android (later, U-1005).** A reloadable build for Android that keeps the JNI half in its own library and swaps `libapp.so` from the app's files folder.
 
 ## Open questions

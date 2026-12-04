@@ -121,7 +121,7 @@ Goal: the same app running on the Android Emulator and a phone with real Android
 
 Needs from the language repo: V-400 (Android NDK cross-compilation).
 
-- [ ] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
+- [x] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
 - [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `MaterialButton`, `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
 - [ ] **U-403** Text measurement with Android's text layout, matching what `TextView` draws (M)
 - [ ] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
@@ -130,7 +130,7 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 - [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
 - [ ] **U-408** View tests on the emulator, the same suite as headless and iOS (M)
 - [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
-- [ ] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
+- [x] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
 
 **Phase 4 done when:** one codebase runs the todo app on iOS and Android, and one test suite passes on headless, iOS and Android.
 
