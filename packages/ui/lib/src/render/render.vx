@@ -288,6 +288,24 @@ internal struct Renderer {
         reactive.requestFrame()
     }
 
+    /// Makes every native view of the mounted tree again, with the ids it
+    /// has, for a new window described by [env], whose values the
+    /// environment has taken already, and commits them with their frames.
+    ///
+    /// The backend's table is empty: the window that held the views was
+    /// detached. Elements, state and tasks stay as they are.
+    internal fn replay(env: NativeEnvironment) {
+        switchedOn = [:]
+        styles = [:]
+        spoken = [:]
+        resize(env)
+        run {
+            if let r = root {
+                replayNatives(r, into: 0)
+            }
+        }
+    }
+
     /// Mounts [view] as the root and commits the first frame.
     internal fn mount(view: core.View) {
         run { root = reconciler.mountRoot(view) }
@@ -732,6 +750,36 @@ internal struct Renderer {
         }
         for c in x.children {
             remake(c, into: inner)
+        }
+        if inner != into {
+            vxui_insert(buffer, inner, into, 0)
+        }
+    }
+
+    /// Makes the native views of [x]'s subtree again with the ids they
+    /// have, and appends the top-most ones to [into].
+    fn replayNatives(x: core.Element, into: int) {
+        var inner = into
+        if x.host != 0 {
+            inner = x.host
+            if let n = x.view as? NativePrimitive {
+                vxui_create(buffer, inner, n.nativeKind)
+                point(x, sent: nil)
+                n.patch(leaf, nil)
+                styles[inner] = leaf.style
+                if readsContent(x) {
+                    respoken.push(inner)
+                }
+            } else if let p = x.view as? Paint {
+                vxui_create(buffer, inner, .container)
+                paint(x, p, id: inner, old: nil)
+            }
+            paintFolded(x)
+            syncEvents(x)
+            x.node?.resendFrame()
+        }
+        for c in x.children {
+            replayNatives(c, into: inner)
         }
         if inner != into {
             vxui_insert(buffer, inner, into, 0)

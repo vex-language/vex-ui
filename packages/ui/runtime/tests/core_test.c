@@ -7,6 +7,8 @@
 // What the test backend and the core's handlers saw.
 static struct {
     int applies, requests, releases, frames, attaches, environments, detaches, shutdowns, events;
+    // The releases of either backend when the core was last told of a detach.
+    int releases_at_detach;
     size_t applied_len;
     uint32_t applied_count;
     double frame_time;
@@ -55,6 +57,14 @@ static void release(void *ctx) {
     seen.releases++;
 }
 
+// The releases of the second backend of the takeover test.
+static int other_releases;
+
+static void release_other(void *ctx) {
+    (void)ctx;
+    other_releases++;
+}
+
 static void sink(void *ctx, vxui_event e, const char *text) {
     CHECK(ctx == &seen);
     if (seen.events < 8) seen.event_ids[seen.events] = e.id;
@@ -100,7 +110,7 @@ static void on_environment(void *ctx, vxui_environment env, const char *locale) 
 static void on_detach(void *ctx) {
     (void)ctx;
     seen.detaches++;
-    CHECK(seen.releases == 0); // the core is told before the backend goes
+    seen.releases_at_detach = seen.releases + other_releases;
 }
 
 static void on_shutdown(void *ctx) {
@@ -201,6 +211,7 @@ static void test_attach_frames_events_detach(void) {
 
     vxui_detach();
     CHECK(seen.detaches == 1 && seen.releases == 1);
+    CHECK(seen.releases_at_detach == 0); // the core is told before the backend goes
     CHECK(strcmp(vxui_backend_name(), "none") == 0 && !vxui_frame_requested());
     vxui_request_frame();
     CHECK(seen.requests == 2);
@@ -248,10 +259,45 @@ static void test_replacing_releases_previous(void) {
     CHECK(contexts_released == before + 7 && last_released == &seen);
 }
 
+// Checks that a new backend takes over from the one attached, which the core
+// detaches first, and that a detach with no backend attached does nothing.
+static void test_takeover_and_stale_detach(void) {
+    frame_buffer = vxui_buffer_new();
+    vxui_set_frame_handler(on_frame, &seen);
+    vxui_set_attach_handler(on_attach, &seen);
+    vxui_set_detach_handler(on_detach, &seen);
+    memset(&seen, 0, sizeof seen);
+    vxui_backend a = test_backend();
+    vxui_backend b = test_backend();
+    b.name = "other";
+    b.release = release_other;
+    vxui_environment env = {.width = 390, .height = 844, .scale = 3};
+
+    vxui_detach();
+    CHECK(seen.detaches == 0 && seen.releases == 0);
+
+    vxui_attach(&a, &env, "en");
+    CHECK(seen.attaches == 1 && seen.applies == 1);
+    env.width = 400;
+    vxui_attach(&b, &env, "en");
+    CHECK(strcmp(vxui_backend_name(), "other") == 0);
+    CHECK(seen.detaches == 1 && seen.releases_at_detach == 0);
+    CHECK(seen.releases == 1 && other_releases == 0);
+    CHECK(seen.attaches == 2 && seen.width == 400 && seen.applies == 2);
+
+    vxui_detach();
+    CHECK(seen.detaches == 2 && seen.releases == 1 && other_releases == 1);
+    vxui_detach(); // the old window's late detach
+    CHECK(seen.detaches == 2 && seen.releases == 1 && other_releases == 1);
+    CHECK(strcmp(vxui_backend_name(), "none") == 0);
+    vxui_buffer_free(frame_buffer);
+}
+
 int main(void) {
     RUN(test_noop_before_attach);
     RUN(test_abi_compatible);
     RUN(test_attach_frames_events_detach);
     RUN(test_replacing_releases_previous);
+    RUN(test_takeover_and_stale_detach);
     return finish();
 }
