@@ -1,14 +1,20 @@
 package org.vexlang.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
 
 // A backend view, which holds its full native id.
 internal interface VexView {
@@ -77,12 +83,90 @@ internal class VexRootView(context: Context) : VexContainer(context) {
     }
 }
 
+// A backend view that draws text in a font of its own.
+internal interface VexFont {
+    var fontSize: Double
+    var fontWeight: Int
+    var fontDesign: Int
+}
+
 // A label.
-internal class VexText(context: Context) : TextView(context), VexView {
+internal class VexText(context: Context) : TextView(context), VexView, VexFont {
     override var vexId = 0
-    var fontSize = 16.0
-    var fontWeight = 400
-    var fontDesign = 0
+    override var fontSize = 16.0
+    override var fontWeight = 400
+    override var fontDesign = 0
+}
+
+// A button, in the text button style, its title centred in its frame.
+internal class VexButton(context: Context) :
+    MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle), VexView, VexFont {
+    override var vexId = 0
+    override var fontSize = 16.0
+    override var fontWeight = 400
+    override var fontDesign = 0
+}
+
+// An image, scaled to fit its frame.
+internal class VexImage(context: Context) : ImageView(context), VexView {
+    override var vexId = 0
+    var url = ""
+}
+
+// The outline of a view with rounded corners, the radius kept to half the
+// shorter side.
+internal class RoundedOutline(var radius: Float) : ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: Outline) {
+        val r = minOf(radius, minOf(view.width, view.height) / 2f)
+        outline.setRoundRect(0, 0, view.width, view.height, r)
+    }
+}
+
+// Rounds the corners of [v] by [radius] dp, clipping its drawing, or stops
+// rounding them when [radius] is 0.
+internal fun setCornerRadius(v: View, radius: Double) {
+    val px = (radius * v.resources.displayMetrics.density).toFloat()
+    if (px <= 0f) {
+        v.outlineProvider = ViewOutlineProvider.BACKGROUND
+        v.clipToOutline = false
+        return
+    }
+    val o = v.outlineProvider as? RoundedOutline
+    if (o != null) {
+        o.radius = px
+        v.invalidateOutline()
+    } else {
+        v.outlineProvider = RoundedOutline(px)
+    }
+    v.clipToOutline = true
+}
+
+// Sets the background of [v] to [color]; a button keeps its shape and
+// ripple by taking it as a tint.
+internal fun setBackground(v: View, color: Int) {
+    if (v is MaterialButton) v.backgroundTintList = ColorStateList.valueOf(color) else v.setBackgroundColor(color)
+}
+
+// Gives a button its defaults, the same for drawn and sizing buttons.
+internal fun buttonDefaults(v: VexButton) {
+    v.isAllCaps = false
+    v.insetTop = 0
+    v.insetBottom = 0
+    v.includeFontPadding = false
+    styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
+}
+
+// Returns the drawable resource of the app named [name], or 0: the name
+// as it is, else lowercased with characters a resource name can't hold as
+// underscores, so VexMark finds vexmark.
+@SuppressLint("DiscouragedApi")
+internal fun drawableId(context: Context, name: String): Int {
+    if (name.isEmpty()) return 0
+    val res = context.resources
+    val id = res.getIdentifier(name, "drawable", context.packageName)
+    if (id != 0) return id
+    val normal = name.lowercase().replace(Regex("[^a-z0-9_]"), "_")
+    return res.getIdentifier(normal, "drawable", context.packageName)
 }
 
 // The band reading DEBUG across the top trailing corner of its bounds,

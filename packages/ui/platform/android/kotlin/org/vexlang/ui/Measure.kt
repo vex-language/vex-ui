@@ -53,13 +53,52 @@ internal object Measure {
 
     // Measures a control of [kind] described by the [length] bytes of set
     // records in the scratch buffer, and writes its width and height back.
+    // A negative proposal leaves that axis unconstrained.
     fun control(kind: Int, length: Int, width: Double, height: Double) {
-        if (Backend.debug) {
-            throw IllegalStateException(
-                "vxui android: measuring native kind $kind ($length bytes, proposal $width x $height) isn't on Android yet",
-            )
+        val s = Native.scratch
+        val v = Backend.sizing(kind)
+        if (v == null) {
+            if (Backend.debug) throw IllegalStateException("vxui android: measuring native kind $kind isn't on Android yet")
+            s.putDouble(0, 0.0)
+            s.putDouble(8, 0.0)
+            return
         }
-        Native.scratch.putDouble(0, 0.0)
-        Native.scratch.putDouble(8, 0.0)
+        if (length >= 16) {
+            val count = s.getInt(8)
+            var at = 16
+            repeat(count) {
+                val op = s.getShort(at).toInt() and 0xffff
+                val value = s.get(at + 2).toInt() and 0xff
+                val prop = s.getInt(at + 12)
+                if (op == Op.SET && prop > 0 && prop < propKinds.size && propKinds[prop] and (1 shl kind) != 0 &&
+                    propValues[prop] == value
+                ) {
+                    Backend.setProperty(v, prop, s, at)
+                }
+                at += s.getInt(at + 4)
+            }
+        }
+        val d = v.resources.displayMetrics.density.toDouble()
+        if (v is VexImage) {
+            if (v.url.isNotEmpty()) {
+                s.putDouble(0, width.coerceAtLeast(0.0))
+                s.putDouble(8, height.coerceAtLeast(0.0))
+            } else {
+                val image = v.drawable
+                s.putDouble(0, (image?.intrinsicWidth ?: 0).coerceAtLeast(0) / d)
+                s.putDouble(8, (image?.intrinsicHeight ?: 0).coerceAtLeast(0) / d)
+            }
+            return
+        }
+        v.measure(spec(width, d), spec(height, d))
+        s.putDouble(0, v.measuredWidth / d)
+        s.putDouble(8, v.measuredHeight / d)
     }
+
+    private fun spec(length: Double, density: Double): Int =
+        if (length < 0 || !length.isFinite()) {
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        } else {
+            MeasureSpec.makeMeasureSpec(ceil(length * density).toInt(), MeasureSpec.AT_MOST)
+        }
 }

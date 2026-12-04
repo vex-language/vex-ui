@@ -23,6 +23,8 @@ internal object Backend {
     // is fixed, applied again when light and dark switch.
     private var textColors = IntArray(64)
     private var backgroundColors = IntArray(64)
+    // The event kinds switched on for each view, one bit each.
+    private var events = IntArray(64)
     private val interned = HashMap<Int, String>()
     private var framePosted = false
     var debug = false
@@ -112,6 +114,13 @@ internal object Backend {
         kinds = kinds.copyOf(n)
         textColors = textColors.copyOf(n)
         backgroundColors = backgroundColors.copyOf(n)
+        events = events.copyOf(n)
+    }
+
+    // Returns whether the event [kind] is switched on for [id].
+    fun wants(id: Int, kind: Int): Boolean {
+        val i = index(id)
+        return i < ids.size && ids[i] == id && events[i] and (1 shl kind) != 0
     }
 
     private fun string(b: ByteBuffer, at: Int): String {
@@ -148,9 +157,23 @@ internal object Backend {
                 labelDefaults(it)
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
+            Kind.BUTTON -> VexButton(c).also {
+                buttonDefaults(it)
+                it.setTextColor(semantic(SemanticColor.LABEL))
+            }
+            Kind.IMAGE -> VexImage(c).also {
+                it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                it.isClickable = false
+            }
             Kind.DEBUG_BADGE -> VexBadge(c)
             else -> null
         }
+    }
+
+    // Returns a new view of [kind] with its defaults, off the id table, for
+    // measuring, or null for a kind this backend can't make.
+    fun sizing(kind: Int): View? = make(kind)?.also {
+        it.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun create(b: ByteBuffer, at: Int, id: Int, kind: Int) {
@@ -170,8 +193,9 @@ internal object Backend {
         views[i] = v
         ids[i] = id
         kinds[i] = k
-        textColors[i] = if (k == Kind.LABEL) SemanticColor.LABEL else 0
+        textColors[i] = if (k == Kind.LABEL || k == Kind.BUTTON) SemanticColor.LABEL else 0
         backgroundColors[i] = 0
+        events[i] = 0
     }
 
     private fun forget(v: View) {
@@ -184,6 +208,7 @@ internal object Backend {
             views[i] = null
             ids[i] = 0
             kinds[i] = 0
+            events[i] = 0
         }
     }
 
@@ -231,19 +256,29 @@ internal object Backend {
         if (propValues[prop] != value) fail(b, at, "the value is of another kind than the property's")
         val i = index(id)
         when (prop) {
+            Prop.BACKGROUND -> backgroundColors[i] = b.getInt(at + 32)
+            Prop.COLOR -> textColors[i] = b.getInt(at + 32)
+        }
+        if (!setProperty(v, prop, b, at) && debug) fail(b, at, "property $prop isn't on Android yet")
+    }
+
+    // Applies the set record at [at] of property [prop] to [v]; returns
+    // false when this backend doesn't apply the property yet.
+    fun setProperty(v: View, prop: Int, b: ByteBuffer, at: Int): Boolean {
+        when (prop) {
             Prop.TEXT -> (v as? TextView)?.text = string(b, at)
-            Prop.BACKGROUND -> {
-                val semantic = b.getInt(at + 32)
-                backgroundColors[i] = semantic
-                v.setBackgroundColor(color(b, at))
-            }
+            Prop.BACKGROUND -> setBackground(v, color(b, at))
             Prop.HIDDEN -> v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
-            Prop.COLOR -> {
-                textColors[i] = b.getInt(at + 32)
-                (v as? TextView)?.setTextColor(color(b, at))
-            }
+            Prop.COLOR -> (v as? TextView)?.setTextColor(color(b, at))
+            Prop.ENABLED -> v.isEnabled = b.getLong(at + 16) != 0L
             Prop.ACCESSIBILITY_LABEL -> v.contentDescription = string(b, at).ifEmpty { null }
-            Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN -> if (v is VexText) {
+            Prop.ASSET -> if (v is VexImage) {
+                val res = drawableId(v.context, string(b, at))
+                if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
+            }
+            Prop.URL -> if (v is VexImage) v.url = string(b, at)
+            Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
+            Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN -> if (v is VexFont && v is TextView) {
                 when (prop) {
                     Prop.FONT_SIZE -> v.fontSize = b.getDouble(at + 16)
                     Prop.FONT_WEIGHT -> v.fontWeight = b.getLong(at + 16).toInt()
@@ -251,15 +286,22 @@ internal object Backend {
                 }
                 styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
             }
-            else -> if (debug) fail(b, at, "property $prop isn't on Android yet")
+            else -> return false
         }
+        return true
     }
 
     private fun event(b: ByteBuffer, at: Int, id: Int) {
-        live(b, at, id)
+        val v = live(b, at, id)
         val kind = b.getInt(at + 12)
         if (kind <= 0 || kind >= eventKinds.size) return unknown(b, at, "unknown event kind")
-        if (id != 0 && eventKinds[kind] and (1 shl kindOf(id)) == 0) fail(b, at, "the view's kind doesn't send the event")
+        if (id == 0) return
+        val viewKind = kindOf(id)
+        if (eventKinds[kind] and (1 shl viewKind) == 0) fail(b, at, "the view's kind doesn't send the event")
+        val on = b.get(at + 3).toInt() and 1 != 0
+        val i = index(id)
+        events[i] = if (on) events[i] or (1 shl kind) else events[i] and (1 shl kind).inv()
+        Events.switch(v, viewKind, kind, on)
     }
 
     // Returns the colour of the colour payload at [at].
@@ -302,7 +344,7 @@ internal object Backend {
         for (i in ids.indices) {
             val v = views[i] ?: continue
             if (textColors[i] != 0) (v as? TextView)?.setTextColor(semantic(textColors[i]))
-            if (backgroundColors[i] != 0) v.setBackgroundColor(semantic(backgroundColors[i]))
+            if (backgroundColors[i] != 0) setBackground(v, semantic(backgroundColors[i]))
         }
     }
 
@@ -319,6 +361,7 @@ internal object Backend {
         kinds = IntArray(64)
         textColors = IntArray(64)
         backgroundColors = IntArray(64)
+        events = IntArray(64)
         interned.clear()
         root = null
         framePosted = false
