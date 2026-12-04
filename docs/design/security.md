@@ -1,6 +1,6 @@
 # Security
 
-Status: proposed (2026-12-04); the outline was approved by the owner on 2026-12-04. U-532, U-533, U-610, U-813 to U-816, U-1119, U-1120, U-1211 to U-1217, U-1307.
+Status: approved (2026-12-04), with its public API. U-532, U-533, U-610, U-813 to U-816, U-1119, U-1120, U-1211 to U-1217, U-1307.
 
 What Vex UI does to make a shipped app hard to misuse, hard to read and hard to tamper with, and what it leaves to the app. It covers release builds, obfuscation, data at rest and on the network, device integrity, privacy and screen protection, the boundaries where untrusted input enters, and the supply chain. For each part it says what ships, where it lives, whether it is on by default, how it is tested and what it costs. Choices open for review are marked **Proposal**; new public names are collected under New public API, and the compiler and toolchain work under Language features missing.
 
@@ -455,12 +455,12 @@ For `../VEX/BACKLOG.md`; the vex-lang owner assigns IDs. Items marked **1.0** bl
 
 The fix already queued in vex-lang for modules imported only under `os.isDebug` (DevTools, Release size) keeps their C out of release builds and is needed by U-1214's size check.
 
-## Open questions for the owner
+## Decisions
 
-- **Obfuscation's default.** Off, as proposed, or on for store builds (`--export app-store` and `.aab`) once it has shipped for a release?
-- **Release standard output on Android.** Silenced by default with `[app] release-logs` to keep it, as proposed, or forwarded as today?
-- **`verifyCertificate: false` in release.** Refuse to start, as proposed, or only warn?
-- **`.sensitive()` on Android.** Accept the window-wide protection, or also offer a covering fallback that protects only the view's area and leaves screenshots of the rest?
+- **Obfuscation's default.** Opt-in with `--obfuscate`, not on by default. Release builds already strip symbols and hide them, so default renaming would complicate every crash report for little gain.
+- **Release standard output on Android.** Silenced by default, as on iOS; `[app] release-logs = true` keeps it.
+- **`verifyCertificate: false` in release.** Refused: the connection throws a TLS error saying verification can't be turned off in release and pointing to pinning, which is the tool for self-signed devices on a local network. The compiler also warns where the literal `false` is written.
+- **`.sensitive()` on Android.** The window is protected while any sensitive view is on screen, documented as window-wide.
 
 ## Alternatives
 
