@@ -203,10 +203,10 @@ test "spans print their ranges and switch on link taps" {
 test "a link span opens its URL and an onTap span runs its action" {
     let shown = State(false)
     let t = ViewTester(Terms(shown: shown))
-    t.tapLink("terms", finder: t.find(type: "Terms"))
+    t.tapLink("terms", within: t.find(type: "Terms"))
     expect(t.openedUrls == ["https://example.com/terms"])
     expect(t.backend.lastFrame == ["command 0 openUrl \"https://example.com/terms\""])
-    t.tapLink("privacy policy", finder: t.find(type: "Terms"))
+    t.tapLink("privacy policy", within: t.find(type: "Terms"))
     expect(shown.value)
     expect(t.openedUrls.len == 1)
 }
@@ -214,7 +214,7 @@ test "a link span opens its URL and an onTap span runs its action" {
 test "an opener set above a link receives its URL" {
     var opened: [string] = []
     let t = ViewTester(Terms(shown: State(false)).urlOpener(UrlOpener(open: fn(url: string) { opened.push(url) })))
-    t.tapLink("terms", finder: t.find(type: "Terms"))
+    t.tapLink("terms", within: t.find(type: "Terms"))
     expect(opened == ["https://example.com/terms"])
     expect(t.openedUrls.isEmpty)
 }
