@@ -33,6 +33,10 @@ bool vxui_devtools_connected(void);
 int64_t vxui_devtools_pending(void);
 // Queues [line] and a newline for the client and writes what it can.
 void vxui_devtools_send(const char *line);
+// Marks the client as having said hello with the run's token. Until then
+// its lines may be at most 4 KB, and it is closed when it hasn't within two
+// seconds of connecting.
+void vxui_devtools_authorize(void);
 // Closes the client's connection after writing what it can.
 void vxui_devtools_drop_client(void);
 // Registers the handler of connections, lines and disconnections; [line] is

@@ -23,6 +23,7 @@ struct Counter: View {
 struct Probe {
     lines: [string] = []
     hungUp = 0
+    authorizes = 0
     server: Server? = nil
 
     /// Returns a server for the token `t0k3n` that writes to this probe.
@@ -30,6 +31,7 @@ struct Probe {
         let s = Server(token: "t0k3n", link: Link(
             send: fn(line: string) { lines.push(line) },
             hangUp: fn() { hungUp += 1 },
+            authorize: fn() { authorizes += 1 },
             backlog: fn() -> int { return 0 }
         ))
         server = s
@@ -99,7 +101,7 @@ test "a wrong token, a request before hello and bad JSON are refused" {
         s.receive(first)
         expect(p.last().get("error")?.get("code")?.asString != nil, p.lines.last ?? "")
         expect(p.hungUp == 1)
-        expect(!s.authorized)
+        expect(!s.authorized && p.authorizes == 0)
     }
 }
 
@@ -110,6 +112,7 @@ test "hello answers with the protocol and the methods offered" {
     let p = authorized()
     let r = p.last().get("result")
     expect(p.last().get("id")?.asInt == 1)
+    expect(p.authorizes == 1)
     expect(r?.get("protocol")?.asInt == protocolVersion)
     let caps = r?.get("capabilities")?.asList ?? []
     expect(caps.contains(.text("tree.get")) && caps.contains(.text("node.get")) && caps.contains(.text("subscribe")))

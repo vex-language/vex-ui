@@ -15,6 +15,8 @@ extern fn vxui_devtools_pending() -> int
 extern fn vxui_devtools_send(line: string)
 /// Closes the client's connection after writing what it can.
 extern fn vxui_devtools_drop_client()
+/// Lifts the limits on a client that hasn't said hello.
+extern fn vxui_devtools_authorize()
 /// Registers the handler of connections (0), lines (1) and disconnections (2).
 extern fn vxui_devtools_set_handler(handler: fn(int, string))
 /// Returns the process id.
@@ -28,6 +30,8 @@ internal struct Link {
     internal send: fn(string)
     /// Closes the client's connection.
     internal hangUp: fn()
+    /// Tells the socket the client said hello with the run's token.
+    internal authorize: fn()
     /// Returns the bytes sent but not yet taken by the client.
     internal backlog: fn() -> int
 
@@ -35,6 +39,7 @@ internal struct Link {
     internal static fn socket() -> Link => Link(
         send: fn(line: string) { vxui_devtools_send(line) },
         hangUp: fn() { vxui_devtools_drop_client() },
+        authorize: fn() { vxui_devtools_authorize() },
         backlog: fn() -> int { return vxui_devtools_pending() }
     )
 }

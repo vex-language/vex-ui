@@ -160,6 +160,7 @@ internal struct Server {
                 return
             }
             authorized = true
+            link.authorize()
             link.send(resultLine(id, helloResult()))
             return
         }

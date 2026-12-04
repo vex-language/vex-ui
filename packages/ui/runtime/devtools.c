@@ -4,7 +4,8 @@
 //
 // The host watches one descriptor, a kqueue holding the listening and the
 // connected sockets, and calls vxui_devtools_poll on the main thread when it
-// is readable, between frames. Nothing here keeps a timer or a thread.
+// is readable, between frames. The queue also holds the one timer, which
+// closes a client that hasn't said hello in time; there is no thread.
 #ifdef VEX_DEBUG
 
 #include "devtools.h"
@@ -18,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -30,8 +32,12 @@
 #define CALLS_VEX
 #endif
 
-// The longest line a client may send, as the protocol allows.
+// The longest line an authorized client may send, as the protocol allows.
 #define MAX_LINE (16u << 20)
+// The longest line a client may send before its hello is accepted.
+#define HELLO_LINE 4096u
+// The kqueue identifier of the hello timer.
+#define HELLO_TIMER 1
 
 void vex_release(void *ctx);
 
@@ -46,8 +52,20 @@ static size_t in_len, in_cap;
 static char *out;
 static size_t out_len, out_off, out_cap;
 static bool writable_watched;
+static bool authorized;
+// How long a client has to say hello, in milliseconds; tests shorten it.
+static int64_t hello_ms = 2000;
+static int64_t hello_deadline;
 
 static const char busy[] = "{\"error\":{\"code\":\"busy\",\"message\":\"another client is connected\"}}\n";
+static const char late[] = "{\"error\":{\"code\":\"timeout\",\"message\":\"no hello within 2 seconds\"}}";
+static const char too_long[] = "{\"error\":{\"code\":\"tooLong\",\"message\":\"the line is too long\"}}";
+
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 
 static bool grow(char **buf, size_t *cap, size_t need) {
     if (need <= *cap) return true;
@@ -84,6 +102,20 @@ static void watch(int fd, int filter, bool on) {
 #endif
 }
 
+// Starts the hello timer for what is left until the deadline, or stops it.
+// It makes the queue readable when it fires.
+static void hello_timer(bool on) {
+#ifdef __APPLE__
+    if (queue < 0) return;
+    int64_t left = hello_deadline - now_ms();
+    struct kevent ev;
+    EV_SET(&ev, HELLO_TIMER, EVFILT_TIMER, on ? EV_ADD | EV_ONESHOT : EV_DELETE, 0, on ? (left > 0 ? left : 1) : 0, NULL);
+    kevent(queue, &ev, 1, NULL, 0, NULL);
+#else
+    (void)on;
+#endif
+}
+
 #ifdef __APPLE__
 #define WRITE_FILTER EVFILT_WRITE
 #define READ_FILTER EVFILT_READ
@@ -101,6 +133,8 @@ static void drop(bool report) {
     watch(client, READ_FILTER, false);
     if (writable_watched) watch(client, WRITE_FILTER, false);
     writable_watched = false;
+    if (!authorized) hello_timer(false);
+    authorized = false;
     close(client);
     client = -1;
     in_len = 0;
@@ -133,6 +167,13 @@ static void flush(void) {
         watch(client, WRITE_FILTER, pending);
         writable_watched = pending;
     }
+}
+
+// Sends [error] to the client, then closes its connection.
+static void refuse(const char *error) {
+    vxui_devtools_send(error);
+    flush();
+    drop(true);
 }
 
 int64_t vxui_devtools_listen(void) {
@@ -206,6 +247,9 @@ static void accept_all(void) {
             continue;
         }
         client = fd;
+        authorized = false;
+        hello_deadline = now_ms() + hello_ms;
+        hello_timer(true);
         watch(client, READ_FILTER, true);
         tell(VXUI_DEVTOOLS_CONNECTED, "");
     }
@@ -215,6 +259,8 @@ static void accept_all(void) {
 static void read_client(void) {
     char chunk[16384];
     while (client >= 0) {
+        // Until hello is accepted, reads stop once a line's worth is waiting.
+        if (!authorized && in_len > HELLO_LINE) break;
         ssize_t n = recv(client, chunk, sizeof chunk, 0);
         if (n == 0) {
             drop(true);
@@ -239,6 +285,10 @@ static void read_client(void) {
         size_t end = (size_t)(nl - in);
         size_t stop = end > start && in[end - 1] == '\r' ? end - 1 : end;
         in[stop] = '\0';
+        if (!authorized && stop - start > HELLO_LINE) {
+            refuse(too_long);
+            return;
+        }
         // The handler may drop the client, which empties the buffer.
         int before = client;
         tell(VXUI_DEVTOOLS_LINE, in + start);
@@ -248,7 +298,15 @@ static void read_client(void) {
     if (client < 0) return;
     memmove(in, in + start, in_len - start);
     in_len -= start;
-    if (in_len > MAX_LINE) drop(true);
+    if (in_len > (authorized ? MAX_LINE : HELLO_LINE)) refuse(too_long);
+}
+
+// Closes a client that hasn't said hello in time, or sets the timer again
+// for what is left when it fired early.
+static void expire(void) {
+    if (client < 0 || authorized) return;
+    if (now_ms() >= hello_deadline) refuse(late);
+    else hello_timer(true);
 }
 
 void vxui_devtools_poll(void) {
@@ -262,7 +320,11 @@ void vxui_devtools_poll(void) {
     }
 #endif
     accept_all();
+    bool was = authorized;
     read_client();
+    // Lines held back before hello are read now that the longer limit holds.
+    if (client >= 0 && authorized && !was) read_client();
+    expire();
     flush();
 }
 
@@ -277,6 +339,12 @@ void vxui_devtools_send(const char *line) {
     out_len += n;
     out[out_len++] = '\n';
     flush();
+}
+
+void vxui_devtools_authorize(void) {
+    if (client < 0 || authorized) return;
+    authorized = true;
+    hello_timer(false);
 }
 
 void vxui_devtools_drop_client(void) {

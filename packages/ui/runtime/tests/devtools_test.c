@@ -1,5 +1,5 @@
 // Tests of the DevTools transport: listening on loopback, lines in and out,
-// one client at a time.
+// one client at a time, and the limits on a client that hasn't said hello.
 #define VEX_DEBUG 1
 #include "../devtools.c"
 #include "check.h"
@@ -19,6 +19,7 @@ static void on_call(void *ctx, int64_t kind, const char *line) {
     if (kind == VXUI_DEVTOOLS_LINE) {
         seen.lines++;
         snprintf(seen.last, sizeof seen.last, "%s", line);
+        if (strcmp(line, "hello") == 0) vxui_devtools_authorize();
         if (seen.drop_on_line) vxui_devtools_drop_client();
     }
 }
@@ -138,11 +139,95 @@ static void test_handler_may_drop_the_client(void) {
     vxui_devtools_stop();
 }
 
+// Returns whether the queue becomes readable within [ms], as the host
+// would see it.
+static bool queue_wakes(int ms) {
+    struct pollfd p = {vxui_devtools_fd(), POLLIN, 0};
+    return poll(&p, 1, ms) > 0;
+}
+
+static void test_silent_client_is_dropped(void) {
+    memset(&seen, 0, sizeof seen);
+    vxui_devtools_set_handler(on_call, NULL);
+    hello_ms = 100;
+    int64_t port = vxui_devtools_listen();
+    int silent = connect_to(port);
+    POLL_UNTIL(seen.connects == 1);
+    CHECK(seen.connects == 1);
+#ifdef __APPLE__
+    // Nothing arrives, so only the timer wakes the host.
+    CHECK(queue_wakes(2000));
+    POLL_UNTIL(seen.disconnects == 1);
+#else
+    usleep(150000);
+    vxui_devtools_poll();
+#endif
+    CHECK(seen.disconnects == 1);
+    CHECK(!vxui_devtools_connected());
+    char buf[256];
+    read_some(silent, buf, sizeof buf);
+    CHECK(strstr(buf, "\"timeout\"") != NULL);
+    close(silent);
+
+    // A client that says hello in time stays past the deadline.
+    int good = connect_to(port);
+    POLL_UNTIL(seen.connects == 2);
+    CHECK(send(good, "hello\n", 6, 0) == 6);
+    POLL_UNTIL(seen.lines == 1);
+    usleep(200000);
+    vxui_devtools_poll();
+    CHECK(vxui_devtools_connected());
+    CHECK(seen.disconnects == 1);
+    close(good);
+    vxui_devtools_stop();
+    hello_ms = 2000;
+}
+
+static void test_long_lines_before_hello_are_refused(void) {
+    static char big[HELLO_LINE * 4];
+    memset(&seen, 0, sizeof seen);
+    vxui_devtools_set_handler(on_call, NULL);
+    int64_t port = vxui_devtools_listen();
+
+    // A long line, complete or not, closes a client that hasn't said hello.
+    for (int complete = 0; complete < 2; complete++) {
+        int c = connect_to(port);
+        POLL_UNTIL(vxui_devtools_connected());
+        size_t n = HELLO_LINE + 10;
+        memset(big, 'x', n);
+        if (complete) big[n++] = '\n';
+        CHECK(send(c, big, n, 0) == (ssize_t)n);
+        POLL_UNTIL(!vxui_devtools_connected());
+        CHECK(!vxui_devtools_connected());
+        CHECK(seen.lines == 0);
+        char buf[256];
+        read_some(c, buf, sizeof buf);
+        CHECK(strstr(buf, "\"tooLong\"") != NULL);
+        close(c);
+    }
+
+    // After hello, the same line is read, even sent with the hello.
+    int c = connect_to(port);
+    POLL_UNTIL(vxui_devtools_connected());
+    memcpy(big, "hello\n", 6);
+    size_t n = 6 + sizeof big / 2;
+    memset(big + 6, 'y', n - 7);
+    big[n - 1] = '\n';
+    CHECK(send(c, big, n, 0) == (ssize_t)n);
+    POLL_UNTIL(seen.lines == 2);
+    CHECK(seen.lines == 2);
+    CHECK(vxui_devtools_connected());
+    close(c);
+    vxui_devtools_stop();
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     RUN(test_lines_in_and_out);
     RUN(test_second_client_is_busy);
     RUN(test_handler_may_drop_the_client);
+    RUN(test_silent_client_is_dropped);
+    RUN(test_long_lines_before_hello_are_refused);
     vxui_devtools_set_handler(NULL, NULL);
     return finish();
 }
