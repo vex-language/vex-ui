@@ -1,6 +1,8 @@
 # Hot reload
 
-Status: proposed (2026-12-03). U-1005, U-1012, U-1015 to U-1021.
+Status: proposed (2026-12-03); U-1015, U-1016 and U-1017 built. U-1005, U-1012, U-1015 to U-1021.
+
+**Owner decision (2026-12-03): neither a reload nor a restart closes the app.** On simulators both swap the code inside the running process, so the window stays and the pid doesn't change; a restart runs `main` again with fresh state, a reload will keep state with U-1018. The app is relaunched only when there is no other way: a native change (`ios/`, assets, `package.toml`), a first install, a failed swap, release and profile runs, and phones.
 
 When an app runs from the editor, saving a `.vx` file puts the change on screen. This doc fixes the levels of reload and what each keeps, the order to build them in, the `run` command channel that [devices and run](devices-cli.md) reserved, the editor's side, the debug banner's `reload` row, and what the framework needs from the language. Choices open for review are marked **Proposal**; new public names are collected under New public API.
 
@@ -45,12 +47,14 @@ The fast restart was checked on screen: the edited text showed after the relaunc
 | Level | What changes | What it keeps | Where |
 |---|---|---|---|
 | **Full rebuild** | Anything, `ios/`, assets and `package.toml` included | Nothing; the app is reinstalled | Every device |
-| **Hot restart** | Vex code | The install, the simulator and the run session; app state is lost | Every device; fast on simulators |
+| **Hot restart** | Vex code | The process, the native window, the install and the run session; app state is lost | Simulators in-process (U-1017); a relaunch on phones and as a fallback |
 | **Hot reload** | Vex code | `State` values whose type kept its shape, the native window, the run session | Simulators and the headless device; phones later |
 
-The run decides the level from what changed, so the editor only says "reload" or "restart": a reload asked for when only a restart is possible becomes a restart with its reason, and a change to `ios/`, `assets/` or `package.toml` makes either a full rebuild.
+The run decides the level from what changed, so the editor only says "reload" or "restart": a reload asked for when only a restart is possible becomes a restart with its reason, and a change to `ios/`, `assets/` or `package.toml` makes either a full rebuild, reported as `native change: ...`.
 
 ### Hot restart (U-1015)
+
+On simulators in debug runs a restart is now the library swap of U-1017 below, with `main` run again and nothing carried over. What follows, the relink and relaunch, is the fallback for a swap that can't be done (a failed load, an app that doesn't answer in 10 s, release and profile runs) and the path for phones.
 
 The Vex library is built again, the app is relinked and relaunched. On a simulator the CLI skips `xcodebuild` and `simctl install`, which cost about 4 s of the 5.5:
 
@@ -67,7 +71,9 @@ Expected: about 1.2 s from the command to the first frame on an idle machine for
 
 ### Hot reload (U-1017, U-1018)
 
-In debug builds on simulators the app's Vex code runs from a dynamic library that the host loads, and a reload loads a new one into the same process. The UIKit side stays, the old library stops, the new one starts and adopts the old state.
+In debug builds on simulators a reload or a restart loads a new build of the app's Vex code, as a dynamic library, into the same process. The UIKit side stays, the old build stops, the new one starts (and, with U-1018, adopts the old state).
+
+**As built (U-1017).** The app still links the whole static library that the Xcode phase writes, the iOS layer and the core together, so app projects need no change and the first launch loads nothing. The iOS layer reaches the core only through the entry table of the build it drives; at launch that is the linked build's own table. The first reload stops the linked build with `vex_stop` and moves to a library; later reloads replace one library with the next and `dlclose` the old one. The library comes from `vex build --reloadable`, which leaves out the files `[c.ios]` lists under `host` (the iOS layer) and exports `vxui_entry_get`, listed under `exports`. The loader exists only when `VEX_DEBUG` is defined on a simulator, so release builds carry none of it.
 
 #### What is reloadable and what is the host
 
@@ -84,40 +90,41 @@ lib<name>.<n>.dylib (one per reload, from the app's data container)
 - **The iOS layer stays in the executable.** It holds Objective-C classes, which can't be unloaded and would be defined twice by a second library, and it owns the window and every `UIView`. It calls the core through an entry table instead of linked symbols:
 
   ```c
-  // The calls a reloadable library offers its host, in place of linked symbols.
+  // The runtime and core calls of one build of the program (platform/ios/entry.h).
   typedef struct {
+      uint32_t version;                   // VXUI_ENTRY_VERSION, raised when the fields change
       uint32_t abi;                       // VXUI_ABI
       void (*start)(void);                // vex_start
       int64_t (*poll)(void);              // vex_poll
       int (*wake_fd)(void);               // vex_wake_fd
+      void (*stop)(void);                 // vex_stop
       void (*attach)(const vxui_backend *b, const vxui_environment *env, const char *locale);
       void (*environment_changed)(const vxui_environment *env, const char *locale);
       void (*send_event)(const vxui_event *e, const char *text, size_t len);
       void (*frame)(double time);
       void (*detach)(void);
-      int (*frame_requested)(void);
-      size_t (*save_state)(uint8_t **out);              // the state snapshot, owned by the library
-      void (*restore_state)(const uint8_t *buf, size_t len);
-      void (*stop)(void);                 // vex_stop
+      bool (*frame_requested)(void);
   } vxui_entry;
 
   const vxui_entry *vxui_entry_get(void);
   ```
 
-  In release builds and on phones the executable links the static archive as today and the table points at the linked functions, so the iOS layer has one code path.
+  U-1018 adds `save_state` and `restore_state` and raises the version. In release builds and on phones the table is the linked build's, so the iOS layer has one code path.
 - **Native views are made again.** On a reload the host calls the old core's `detach`, which releases the backend's table and every native view, then the new core's `attach`, which mounts and commits its first frame inside one `CATransaction`, as at launch: the screen goes from the old frame to the new with nothing between. The template's screen has a few dozen views, a millisecond of work. Native-only state, such as a scroll offset, the focused field and a selection, is lost in the first version; U-1018 carries scroll offsets and focus by element path in the state snapshot.
 
 #### One reload, step by step
 
+As built, steps 5 and the restore in 7 wait for U-1018, and the CLI brings the app to the front with `simctl launch <udid> <appId>` (which activates a running app without starting it again) while the library compiles, since a suspended app never reads the control file; the host also reads the control file when its scene becomes active.
+
 1. The CLI writes `{"state":"reloading","id":7}` to the control file in the app's data container (`simctl get_app_container <udid> <appId> data`, then `tmp/vexui-reload/`) and starts the build. The old app shows `reloading` in the banner.
 2. The CLI builds `lib<name>.dylib` with the reloadable build (Language and toolchain needs, item 1) and the fast compile. On a compile error it writes `{"state":"failed","id":7,"errors":2}`, reports the errors, and stops here: the old app runs on.
-3. It copies the library into the control folder as `lib<name>.7.dylib` (a new name each time, since a loaded file can't be replaced in place and a new name is never confused with a cached one), then writes `{"state":"load","id":7,"path":"lib<name>.7.dylib"}`. Each control write goes to a temporary name and is renamed, so the app never reads half a file.
+3. It copies the library into the control folder as `lib<name>.7.<nanoseconds>.dylib` (a new name each time, since a loaded file can't be replaced in place and a new name is never confused with a cached one), then writes `{"state":"load","id":7,"path":"lib<name>.7.dylib"}`. Each control write goes to a temporary name and is renamed, so the app never reads half a file.
 4. The loader in the app watches the folder with a `DISPATCH_SOURCE_TYPE_VNODE` source on the main queue and reads the control file. It runs between frames, on the main thread, never inside a frame or an event.
 5. **Save.** The old core's `save_state` walks the element tree and writes, for each element with state, its path and, for each `State` field, its position, the shape fingerprint of its type and the snapshot of its value (State transplant, below).
 6. **Load.** `dlopen` the new library with `RTLD_NOW | RTLD_LOCAL`, read its entry table, check `abi`. A failure here (a missing symbol, another ABI) leaves the old library running and is reported as a failed reload with the loader's message.
 7. **Swap.** Old `detach`; old `stop` (Language and toolchain needs, item 3); the host's wake source moves to the new `wake_fd`; new `start`, which runs `main`, where `app(root)` registers the root; new `restore_state`; new `attach`, which mounts with the restored state and commits.
-8. The host prints one line on its console, which the CLI reads from the log stream it already has and doesn't pass on as a log line: `\x1evxui {"reloaded":7,"kept":12,"reset":1,"ms":{"save":0.3,"load":1.1,"mount":2.4}}`, or `{"restart":7,"reason":"..."}` when it gave up (below). The CLI adds its own build and copy times and reports `reloaded`.
-9. Until `stop` exists the old library stays loaded, its heap and threads with it, and the host counts what it keeps; after 20 reloads, or 256 MB kept, the next reload is a restart, reported as such.
+8. The host prints one line on its console, which the CLI reads from the log stream it already has and doesn't pass on as a log line: `\x1evxui {"reloaded":7,"kept":12,"reset":1,"ms":{"save":0.3,"load":1.1,"mount":2.4}}`, or `{"reloadFailed":7,"message":"..."}` when the library didn't load, which the CLI turns into a relaunch with the message as its reason. As built the note carries `pid`, `footprintMB` and `ms` with `load`, `stop`, `start` and `mount`; `kept` and `reset` come with U-1018. The CLI adds its own build and copy times and reports `reloaded`.
+9. `vex_stop` frees the old build's heap and joins its threads before `dlclose`, so nothing of it stays but what the system keeps of its code. There is no limit on the number of swaps, and a swap never turns into a relaunch for memory: the host reports the process's footprint in each note, so growth shows in the run's events.
 
 #### What Vex's compilation means for each kind of thing
 
@@ -148,10 +155,9 @@ lib<name>.<n>.dylib (one per reload, from the app's data container)
 | A field added, removed, reordered or retyped in a struct held by a state | Reload; states of that type reset, reported |
 | A `State` field added, removed or reordered in a view | Reload; that view's states reset by position mismatch, reported |
 | A view type renamed | Reload; its subtree's state reset (new type id) |
-| `main` changed, an `AppConfig` field changed, the root view's type changed | Restart, with the reason |
-| The program started a worker isolate (until `vex_stop`) | Restart, with the reason |
-| A reload loaded more than 20 libraries or 256 MB of old heaps | Restart, with the reason |
-| Load failed: missing symbol, ABI mismatch, the library crashed in `start` | Restart, with the loader's message |
+| `main` changed, an `AppConfig` field changed, the root view's type changed | In-process restart, with the reason |
+| Load failed: missing symbol, ABI mismatch | Relaunch, with the loader's message |
+| `ios/`, assets or `package.toml` changed | Full build and relaunch, `native change: ...` |
 
 A crash during `start` or the first frame of the new library is a crash of the app, as in any run: the CLI reports it, and the next save does a restart.
 
@@ -165,7 +171,7 @@ A crash during `start` or the first frame of the new library is a crash of the a
 
 1. **Hot restart, fast path, with the command channel and the editor (U-1015, U-1016).** No language change. Save to the new screen in about 1.2 s on a simulator, against 5.5 s for a full run today, with compile errors shown in Problems and the old app left running. `reload` behaves as `restart` and says so, so the editor's save action and buttons are the final ones from day one.
 2. **The headless reload host (U-1019).** The whole loop, editor, CLI, protocol, library swap and state transplant, tested on the Mac with printed trees before any simulator.
-3. **Reloadable library on simulators (U-1017),** once the reloadable build, exported entry symbols and `vex_stop` exist (items 1 to 3). Every reload keeps nothing yet but the window and the run, and is already faster than a restart (no relaunch, about 0.8 s).
+3. **Reloadable library on simulators (U-1017),** built on items 1 to 4. Reload and restart both keep the process and the window; neither keeps state yet.
 4. **State transplant (U-1018),** once shapes and snapshots exist (item 5): the reload that keeps state.
 5. **The banner's row (U-1020)** with 1, and **phones (U-1021)** after 4.
 
@@ -197,14 +203,14 @@ On the `run` command's stdin, one JSON object per line, as reserved in [devices 
 
 | Event | Fields |
 |---|---|
-| `launched` | adds `reload`: `state` (reload keeps state), `code` (reload swaps code without state, U-1017 before U-1018), `restart` (reload requests restart), `none` (release and profile runs, where both are refused) |
+| `launched` | adds `reload`: `state` (reload keeps state), `code` (reload swaps code without state, U-1017 before U-1018; simulator debug runs now), `restart` (reload requests restart), `none` (release and profile runs, where both are refused) |
 | `reloading` | `id`; `kind`, `reload` or `restart`, what was asked |
 | `diagnostic` | `id`; `severity` (`error`, `warning`); `message`; `file` (absolute), `line`, `column`: a compile error of a reload, which unlike `error` doesn't end the run |
 | `reloadFailed` | `id`; `reason`: `compile` (with `errors`, the count), `load` (with `message`), `busy` (with `message`); the old app runs on |
 | `reloaded` | `id`; `kind`: what was done, `reload` or `restart`; `fallback`: the reason when a reload became a restart or a full rebuild (`ios/Runner.xcodeproj changed`, `main changed`, `the program uses isolates`, `20 reloads in one process`); `kept`, the states carried, and `reset`, those started again with `view`, `field` and `reason` (reloads only); `ms`, the steps and `total`, from the request to the first frame committed |
 
 - **Timing.** `total` runs from the moment the CLI read the command to the first frame the new code committed, which the host reports on the console with the frame's commit time. The editor adds the time from the save to the command: the 100 ms wait for further saves, then a few milliseconds.
-- **Ordering.** `reloading` is always followed by `reloadFailed` or `reloaded` with the same id; `log` lines may come between. A restart's relaunch prints no `launching` or `launched` again; the pid is in `reloaded` as `pid` when it changed.
+- **Ordering.** `reloading` is always followed by `reloadFailed` or `reloaded` with the same id; `log` lines may come between. A restart's relaunch prints no `launching` or `launched` again. `reloaded` carries `pid`: unchanged after an in-process swap (as built, its `ms` has `prepare`, `compile`, `copy` and `swap`), new after a relaunch.
 - **The existing `error` event** still ends the run, as now; reload compile errors use `diagnostic` so the run goes on. **Proposal:** the protocol version stays 1, since every addition is a new event or field that old readers skip.
 - In the terminal, without `--json`, `r` and `R` send the same requests, and results print as `Reloaded in 690 ms (12 states kept, 1 reset: Home.draft, Draft changed shape)`.
 
@@ -247,7 +253,7 @@ reload    restart only
 
 | Device | Restart | Reload |
 |---|---|---|
-| iOS simulator | Fast path (relink in place), about 1.2 s | Library swap, U-1017 and U-1018 |
+| iOS simulator | Library swap in the running app (U-1017), about 1.3 s; relink and relaunch as the fallback | Library swap, U-1017, then state with U-1018 |
 | Headless | The program runs again | Library swap in the headless host, U-1019 |
 | iPhone | Incremental `xcodebuild` and `devicectl`, about 6 s to 10 s | Not in the first versions. iOS loads only code signed for the device, and an app can't load a library written into its container unless it is signed with the developer's own certificate and allowed by the app's entitlements. U-1021 tries a library signed on the Mac with the developer's identity and copied with `devicectl device copy to`; if iOS refuses it, phones keep restart, and say so in `launched` |
 | Android emulator and phone | Phase 4 | Expected to work: an app may `dlopen` a library from its own files folder, which `adb push` and `run-as` reach in debug builds. Designed with Phase 4 on the same entry table |
@@ -298,6 +304,8 @@ All need the owner's approval:
 ## Language and toolchain needs
 
 For `../VEX/BACKLOG.md`, as parts of V-500 (hot reload runtime) unless marked otherwise, in the order the framework needs them.
+
+Items 1 to 4 shipped in vex-lang (`ea1719d`): `--reloadable` with `host` files, `[c] exports`, `vex_stop()` and `--opt`. Items 5 and 7 are still open.
 
 1. **A reloadable build of an app.** `vex build --target ios-sim-arm64 --reloadable` (or `--shared` with a host split) writes two outputs: `lib<name>.dylib` with the program, the Vex runtime and the packages' C sources, linked with the frameworks and libraries those sources declare; and `lib<name>-host.a` with the C sources a package marks as host-side, which the executable links. Marking: `[c.ios] host = ["platform/ios/host.m", "platform/ios/backend.m", ...]`. Today `vex build --shared --target ios-sim-arm64` of the template app fails to link: `[c.ios]` frameworks (UIKit, QuartzCore, CoreGraphics) and Foundation and the Objective-C runtime aren't passed to the dylib link (`Undefined symbols ... _OBJC_CLASS_$_NSObject, _CFRunLoopGetMain`), and the Objective-C classes would be inside the reloadable library. The missing frameworks are a bug on their own.
 2. **Exported C symbols of packages.** A `--shared` library exports only `vex_start`, `vex_poll`, `vex_wake_fd`, `vex_release`, the task switch and `export fn`s (8 symbols for the test program). A package needs to export a C function of its own, here `vxui_entry_get`: `[c] exports = ["vxui_entry_get"]`, kept visible in `--shared` and `--reloadable` builds.

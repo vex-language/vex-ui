@@ -39,7 +39,7 @@ static bool delivered;
 
 static void send(const vxui_event *e, NSString *text) {
     const char *s = text != nil ? text.UTF8String : NULL;
-    vxui_send_event(e, s, s != NULL ? strlen(s) : 0);
+    vxui_ios_core()->send_event(e, s, s != NULL ? strlen(s) : 0);
     delivered = true;
 }
 
