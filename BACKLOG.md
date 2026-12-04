@@ -8,6 +8,7 @@ The compiler knows nothing about UI ([architecture](../VEX/docs/design/architect
 
 **Status:** `[ ]` todo · `[~]` in progress · `[x]` done
 **Size:** S (≤ ½ day) · M (1–2 days) · L (3–5 days) · XL (1–2 weeks)
+**Blocks 1.0:** security tasks that must be done before the 1.0 release are marked (blocks 1.0); U-1307 checks them.
 **IDs:** `U-<phase><nn>`. Tasks that replace a language-repo task name it, such as (was V-201).
 
 Every public API is designed and approved by the owner before it is built. The site at ui.vexlang.org is a sketch to borrow ideas from, not a specification; where they differ, this backlog and the approved design docs win, and the site is updated afterwards.
@@ -180,6 +181,10 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-528** Icons: one shared icon name set mapped to the system symbols on iOS and to drawables generated for the names used on Android, and `Label` ([design](docs/design/images.md)) (M)
 - [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
+### Privacy
+- [ ] **U-532** Secure field protection, after U-515: copy and cut off, `FLAG_SECURE` on Android while a secure field has focus, the text redacted in DevTools, the headless print, error messages and crash context (blocks 1.0) ([design](docs/design/security.md)) (S)
+- [ ] **U-533** `.sensitive()`: a subtree left out of screen captures (the secure text layer on iOS, `FLAG_SECURE` window-wide on Android) and covered in the app switcher, its text redacted in DevTools; new public API, needs approval ([design](docs/design/security.md)) (M)
+
 ### Early slices
 Parts of the tasks above that U-312 and U-1014 need first, done on headless and iOS; their Android part comes with U-402.
 
@@ -203,6 +208,7 @@ Goal: multi-screen apps that behave natively on each platform. (was V-600)
 - [ ] **U-607** Android back handling and predictive back; iOS swipe-back (M)
 - [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications (L)
 - [ ] **U-609** State restoration after the system ends the app in the background (L)
+- [ ] **U-610** Incoming link validation, with U-608: only declared routes, typed and length-limited parameters, unknown links to `onUnknownLink`, no action on open, verified links in the docs, a fuzz target for the matcher (blocks 1.0) ([design](docs/design/security.md)) (M)
 
 **Phase 6 done when:** a tabbed app with stacks, sheets and deep links passes integration tests on both platforms.
 
@@ -235,10 +241,10 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 Goal: what apps need from the device, built on the language's standard library where it already exists (`vex:storage`, `vex:http`, `vex:datetime`).
 
 - [ ] **U-801** Device and app information, platform checks, orientation (S)
-- [ ] **U-802** Haptics, clipboard, share sheet (M)
+- [ ] **U-802** Haptics, clipboard (with `sensitive:` copies, local and expiring, per the [security design](docs/design/security.md)), share sheet (M)
 - [ ] **U-803** Opening URLs and other apps (S)
 - [ ] **U-804** Permissions: request and status for camera, microphone, photos, location, notifications, contacts and more, with usage text from the manifest (L)
-- [ ] **U-805** Preferences (`UserDefaults`, `SharedPreferences`) and secure storage (Keychain, Android Keystore) (M)
+- [ ] **U-805** Preferences (`UserDefaults`, `SharedPreferences`); secure storage is U-813 (M)
 - [ ] **U-806** Lifecycle: foreground, background, memory warnings, saving work before suspension (M)
 - [ ] **U-807** Localisation: translation files, lookup, placeholders, plurals, previewing another locale (L)
 - [ ] **U-808** Formatting numbers, currencies, dates and relative times with the platform's formatters (M)
@@ -246,6 +252,10 @@ Goal: what apps need from the device, built on the language's standard library w
 - [ ] **U-810** Accessibility modifiers: labels, hints, values, roles, custom actions, grouping, announcements (L)
 - [ ] **U-811** Accessibility checks in view tests and the debug build: missing labels, small tap targets, contrast (was V-606) (L)
 - [ ] **U-812** Force update: remote minimum and latest versions, blocking and optional prompts (M)
+- [ ] **U-813** Secure storage (split from U-805): `SecureStorage` on the Keychain and an Android Keystore key, access levels, optional user authentication (U-1114), no backup, cleared after a reinstall, an in-memory headless store; the rule against secrets built into apps in its docs; new public API, needs approval (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-814** Network security defaults: the template's network security config (no cleartext, system trust anchors, a debug-only exception for the Mac's dev server), ATS left on, both hosts installing the platform's cleartext policy into `vex:http` and `vex:net` (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-815** Safe logging: no app data in release messages and reports, release standard output kept out of logcat unless `[app] release-logs`, a test that a token reaches no log or report (blocks 1.0) ([design](docs/design/security.md)) (S)
+- [ ] **U-816** Privacy declarations: `App.framework`'s privacy manifest merged from the packages' `[privacy.ios]` tables, packages naming the usage strings they need and the build failing without them, the prompt rules in U-804's docs (blocks 1.0) ([design](docs/design/security.md)) (M)
 
 **Phase 8 done when:** a sample app uses every service on both platforms with passing integration tests.
 
@@ -335,6 +345,8 @@ Each one is designed and approved before it is built; versioned and released wit
 - [ ] **U-1116** Payments: Apple Pay and Google Pay (L)
 - [ ] **U-1117** Web view (M)
 - [ ] **U-1118** Analytics with pluggable providers (M)
+- [ ] **U-1119** Attestation (`attest`): App Attest with a DeviceCheck fallback and Play Integrity standard requests, a token bound to the server's challenge for the app's server to verify; the server's side documented ([design](docs/design/security.md)) (L)
+- [ ] **U-1120** Device integrity (`integrity`): debugger, jailbreak and root, hooking, signature and emulator signals for a server to weigh, with their limits in the first doc comment ([design](docs/design/security.md)) (M)
 
 **Phase 11 done when:** each first-party package has a sample app and integration tests passing on both platforms.
 
@@ -350,10 +362,17 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1204** Android release: signed App Bundle and APK, upload key handling (M)
 - [ ] **U-1205** Signing on CI for both platforms; a reference GitHub Actions workflow (M)
 - [ ] **U-1206** Integration tests on device CI (simulators, emulators, a device farm) (L)
-- [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow (M)
+- [ ] **U-1207** Code push design: signed patches of Vex code, channels, rollout, rollback, what store rules allow; meets the requirements of the [security design](docs/design/security.md) (a key never in the app, forward-only versions, off by default) (M)
 - [ ] **U-1208** Code push: release baselines, building and verifying patches, the in-app updater (XL)
 - [ ] **U-1209** Framework SDK archives for macOS, Linux and Windows embedding the pinned Vex SDK, signed and checksummed; self-update (L)
 - [ ] **U-1210** Version enforcement: the `[platforms]` table of `package:ui`, toolchain checks in every building command, minimums below the floor as build errors (M)
+- [ ] **U-1211** Release hardening: stripped `App.framework` and `libapp.so`, hidden symbols with named exports, dead stripping and ThinLTO, stack protector, fortify, PIE and RELRO from vex-lang's flags; the template's and Gradle plugin's release settings (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-1212** Crash symbols, with U-1011: `App.framework.dSYM` archived with the app, `native-debug-symbols.zip` in the bundle, and `build/<target>/symbols/` holding them with the `.vxsym`, R8's mapping, the obfuscation map and a manifest of build ids for `vex symbolize` (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-1213** Kotlin shrinking: R8 with the Gradle plugin's consumer rules for what JNI names (`UsedFromNative`), resource shrinking in the template, the release APK passing the emulator smoke test (blocks 1.0) ([design](docs/design/security.md)) (S)
+- [ ] **U-1214** Release check: `tools/release-check.sh` builds the template in release for both platforms and checks exports, stripping, symbol file ids, hardening, 16 KB alignment, no debug machinery, no machine paths and size (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-1215** Obfuscation in app builds: `--obfuscate` through `vex build --target ios|android`, string encryption, its map in `symbols/`, and tests that no framework key depends on `Type.name` or `fieldNames()` ([design](docs/design/security.md)) (M)
+- [ ] **U-1216** Native boundary checks: the event sink checked in every build as the decoder is, UTF-16 JNI text, no unbounded copies (a grep in `tools/check.sh`), libFuzzer targets for the decoder, the event sink and measurement requests under sanitizers, `tools/check.sh --fuzz` (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-1217** Supply chain for apps: `build/<target>/sbom.spdx.json` from vex-lang's SBOM plus the native components the framework pins, a test that the app library builds identically in two folders, a checksum for the template's Gradle wrapper ([design](docs/design/security.md)) (M)
 
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 
@@ -369,7 +388,7 @@ Goal: an API that doesn't break within 1.x.
 - [ ] **U-1304** Sample apps: todo, shop, chat, news reader, each on both platforms (L)
 - [ ] **U-1305** Performance targets met: launch time, frame rate, memory and app size, against published baselines (L)
 - [ ] **U-1306** Accessibility audit with VoiceOver and TalkBack on every view (M)
-- [ ] **U-1307** Security review: storage, deep links, code push, native boundaries (M)
+- [ ] **U-1307** Security review against the checklist of the [security design](docs/design/security.md): release hardening and symbols, R8, secrets, storage, network, logging, screen protection, privacy manifests, deep links, native boundaries, code push, integrity packages and the supply chain, by someone who didn't build the part, recorded in the decisions log (blocks 1.0) (M)
 - [ ] **U-1308** Release: semantic versioning, changelog, migration guide from the last preview (S)
 
 **1.0 done when:** U-1301 to U-1308 are done and the owner signs off.
@@ -421,9 +440,23 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
 | Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
 | Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
-| Next: TLS on Android in `vex:net` | U-527 on Android (https images) |
+| Before 1.0: TLS on Android in `vex:net` | U-527 on Android (https images), U-814 |
 | With V-515: tables of `package.toml` owned by an extension | U-529 (`[assets]`) |
 | V-622 Tests that expect a fatal error | U-521 (the re-entry guard's debug stop) |
+| Before 1.0: release hardening flags (hidden visibility everywhere, sections and dead stripping, stack protector, fortify, RELRO and `now`, 16 KB pages on Android), written explicitly | U-1211, U-1214 |
+| Before 1.0: split debug information in release (line tables without `VEX_DEBUG`, `App.framework.dSYM` from `--xcode-embed`, unstripped Android libraries, no machine paths) | U-1212 |
+| Before 1.0: V-518 release symbols and `vex symbolize` | U-1011, U-1212 |
+| Before 1.0: a process-wide cleartext policy in `vex:http` and `vex:net` | U-814 |
+| Before 1.0: the public checksum log running, `vex get`'s check on by default | U-1307 |
+| Before 1.0: signed and notarized toolchain releases, verified by the installer and self-update | U-1209, U-1307 |
+| Next: ThinLTO for release libraries | U-1211 |
+| Next: certificate and public-key pinning in `vex:net` and `vex:http` | U-814 (pinning in the docs), U-1307 |
+| Next: TLS 1.3 on Apple systems (Network.framework in `vex:net`) | U-814 |
+| Later: `vex build --obfuscate` with a map, stable ids and `vex symbolize` reading it | U-1215 |
+| Later: string literal encryption, per string (syntax pending) and per module | U-1215 |
+| Later: reproducible builds | U-1217 |
+| Later: `vex build --sbom` | U-1217 |
+| Later: wiping `Bytes` that held key material | U-813 |
 | Later: value structs implementing interfaces, or escape analysis | Zero allocations per `Live` update (U-712, B3) |
 | Later: typed errors generic over the error type | `Loadable<T, E>` (U-708) |
 | Later: fixed-size inline arrays | Reader lists without a list object (U-701) |
@@ -447,3 +480,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | An app's version is `[package] version = "1.0.0+N"`, N the build number; platform levels come from the SDK's `[platforms]` table, with an optional `[app]` table only for overrides; an app project is marked by its `ios/` or `android/` folders; name, id, icon, splash and permissions live in the native projects (owner's decision) |
 | 2026-12-04 | The keyed collection store is `Rows`, keeping `Table` free for a table view |
 | 2026-12-04 | The Phase 5 views design is approved: one ABI 2.0 for the phase, styles through one `.style(...)` environment modifier, `clipShape` replacing `cornerRadius`, synchronous cell binding under the re-entry guard, URL images loaded in Vex, asset options in `package.toml` ([views and styling](docs/design/views.md), Decisions) |
+| 2026-12-04 | The outline of the security plan is approved by the owner; its design is proposed in [security](docs/design/security.md), with the release-blocking tasks marked (blocks 1.0) |
