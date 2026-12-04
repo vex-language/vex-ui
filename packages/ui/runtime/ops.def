@@ -43,7 +43,7 @@
 #define VXUI_COLOR(name, number, since)
 #endif
 
-VXUI_VERSION(1, 3)
+VXUI_VERSION(1, 4)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -95,6 +95,8 @@ VXUI_KIND(textField, TEXT_FIELD, 5, 0x10000)
 VXUI_KIND(scroll, SCROLL, 6, 0x10000)
 // A view made by a registered platform view factory.
 VXUI_KIND(platform, PLATFORM, 7, 0x10000)
+// The ribbon reading DEBUG that debug builds draw across the top trailing corner of its frame, over everything, letting touches through.
+VXUI_KIND(debugBadge, DEBUG_BADGE, 8, 0x10004)
 
 // The text a label, button or text field shows.
 VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD, 1, "", 0x10000)
