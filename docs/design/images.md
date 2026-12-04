@@ -174,7 +174,8 @@ Button("Add", icon: .add) { add() }
 - **Size and weight follow the font**, as icons do in text on both platforms: an icon in `.title` is as large as title text, and bold text gives a bolder symbol where the platform has weights (iOS symbols; Android drawables have one weight).
 - **Colour** is the foreground colour; inside a control, the control's tint.
 - **The shared set** is a struct with static members, not an enum, so apps add icons of their own (`IconName(ios: "leaf.fill", android: "vx_icon_leaf")`) with an SVG in `assets/icons/` that becomes its Android drawable (U-529).
-- `Label` is composed: a `Row` with first-baseline alignment holding an `Icon` and a `Text`, combined for assistive technologies into one element read as its title.
+- `Label` is a container holding a `Row` with first-baseline alignment of an `Icon` and a `Text`, its title sent as the container's `accessibilityLabel`, so assistive technologies read it as one element of static text: `container (Label) accessibilityLabel="Due tomorrow" traits=staticText`, the icon and text inside. On iOS a container with a label is an accessibility element, which hides the views it holds.
+- **The icon's baseline** sits 0.8 of its height down from its top (`iconBaseline`), about where text of the icon's font has its baseline in a line as tall. It is a chosen ratio, not a measure of the symbol, so an icon beside text of its font lines up with it.
 
 The first shared set, about sixty names, one per role, each with a filled variant where both platforms have one (`heart`, `heartFill`):
 
@@ -185,7 +186,7 @@ The first shared set, about sixty names, one per role, each with a filled varian
 | Objects | `bell`, `calendar`, `clock`, `camera`, `photo`, `document`, `folder`, `mail`, `message`, `phone`, `location`, `link`, `lock`, `key`, `cart`, `tag`, `bookmark`, `flag` |
 | People and state | `person`, `people`, `heart`, `star`, `info`, `warning`, `error`, `help`, `checkCircle`, `settings`, `eye`, `eyeOff` |
 
-Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `ellipsis`, `chevronTrailing` to `chevron.forward`) and to a Material Symbols drawable (`add`, `delete`, `more_horiz`, `chevron_right`, mirrored in right-to-left layouts); a filled variant takes the symbol's `.fill` name and the drawable's `_fill` one. The full table is `IconName`'s static members in `lib/src/views/icon.vx`. A view test that runs on iOS checks that every name draws a symbol; the drawable names are checked when the Gradle plugin generates them, with the Android backend. iOS has no vertical ellipsis, so `moreVertical` draws `ellipsis` there.
+Each name maps to an SF Symbol (`add` to `plus`, `trash` to `trash`, `more` to `ellipsis`, `chevronTrailing` to `chevron.forward`) and to a Material Symbols drawable (`add`, `delete`, `more_horiz`, `chevron_right`, mirrored in right-to-left layouts); a filled variant takes the symbol's `.fill` name and the drawable's `_fill` one. The full table is `IconName`'s static members in `lib/src/views/icon.vx`. A view test that runs on iOS checks that every name draws a symbol; the drawable names are checked when the Gradle plugin generates them, with the Android backend. A shared name means the same intent on each platform, not the same shape; iOS's 'more' glyph is the horizontal ellipsis, so `moreVertical` draws `ellipsis` there, and it stays so.
 
 ### Platforms
 

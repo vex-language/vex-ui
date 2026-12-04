@@ -51,7 +51,7 @@ Button.content(action: openProfile) {
 - **Button looks** are the `Style` cases `text` (the title in the tint colour, no shape), `tinted` (a tinted shape, lighter than filled), `filled` (a shape in the tint colour, the title in the colour on it), `outlined` (a tint-coloured outline) and `plain` (the title or content as given, in the foreground colour, no tint and no shape, for buttons whose look comes from modifiers). `.style(...)` on a button styles it; on a container, every button below.
 - **The default**, with no style set, is the platform's: tinted text on iOS (`text`), and the Material 3 filled button on Android (`filled`). Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` with `.clipShape(.circle)` to keep its look.
 - `destructive` draws the title (or fill) in the palette's error colour; `cancel` changes nothing on its own and is read by dialogs and menus (U-605, U-513).
-- `filled`, `tinted` and `outlined` take their corner radius from the theme's `radius.small`; `clipShape` on the button overrides it.
+- **Corners.** `filled`, `tinted` and `outlined` keep the platform's own corner by default. A theme that sets `radius.small` to anything but the default theme's (6) gives those looks that radius, sent as the `buttonRadius` property (float, no, NaN for the platform's corner). A `clipShape` on the button wins over both: the clip outline is the shape, and the background's own corner is dropped. The default theme's value can't be told apart from no value, so a theme that sets 6 keeps the platform's corner.
 - `disabled()` and `tint()` come from the environment (U-505).
 
 ### Platforms
@@ -64,17 +64,21 @@ Button.content(action: openProfile) {
 | `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | `Widget.Material3.Button.OutlinedButton` |
 | `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | `MaterialButton` with no background, ripple only |
 
+- **Icon baseline.** An `Icon`, alone or in a `Label`, has its baseline 0.8 of its height down (`iconBaseline`), a chosen ratio about where text of the icon's font sits, so baseline alignment lines it up with text beside it ([images](images.md)).
 - **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android `setIcon` with `ICON_GRAVITY_TEXT_START`. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
-- **Content buttons.** iOS: the `UIButton` holds the content's views as today, with the style's background drawn behind them. Android's `MaterialButton` can't hold views, so a content button is a container instead: a `FrameLayout` whose foreground is `?attr/selectableItemBackground` and whose background is the style's `MaterialShapeDrawable`.
+- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `MaterialButton` can't hold views, so a content button is a container instead: a `FrameLayout` whose foreground is `?attr/selectableItemBackground` and whose background is the style's `MaterialShapeDrawable`.
+- **Touch area.** A button or control whose frame is less than 44 points on a side takes touches in an area grown evenly around it to 44 points; its frame and drawing stay as laid out, so layout reserves no extra space. On iOS a toggle, slider or stepper hands the touches of that area to its switch, box, track or buttons. The area reaches only as far as the parent's bounds, where touches go, and a later sibling over it takes them first.
 - **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
 
 ### Headless
 
-`button (Button) "Delete" icon="trash" role=destructive on=tap 0,0 96x36`. Sizes: title width plus 24 by 36, plus 24 for an icon; `iconOnly` 44 by 44.
+`button (Button) "Delete" icon="trash" role=destructive traits=button on=tap 0,0 96x36`. Sizes: title width plus 24 by 36, plus 24 for an icon; `iconOnly` 44 by 44.
 
 ### Accessibility
 
-Button role; label from the title, from the icon-only title, or for a content button the texts of its content in order, which the core joins and sends as `accessibilityLabel`. Disabled buttons are announced as dimmed.
+Button role; label from the title, from the icon-only title, or for a content button the texts of its content in order, which the core joins with ", " and sends as `accessibilityLabel` again whenever one of them changes. A text counts its text, an icon or image its label, and a `Label` its title; views read as nothing are left out. Disabled buttons are announced as dimmed.
+
+Every printed line of a control carries `traits=`, the traits the platform reads it with, comma-separated and sorted: `button`; `switch`; `button,toggleButton` for a checkbox; `adjustable` for a slider or stepper; `updatesFrequently` for progress; `staticText` for a container read as one element. It is printed among the properties, by name, though no property sets it: the headless backend gives each kind its platform's traits, and on a platform the read-back prints those the views give, so a test on the platform checks them. Being disabled shows as `enabled=false`, not as a trait.
 
 ## U-508 Toggle and checkbox
 
@@ -109,11 +113,11 @@ Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affec
 
 ### Headless
 
-`toggle (Toggle) "Wi-Fi" isOn=true on=valueChange 0,0 390x31`. A switch fills the width offered (or the title's width plus 59 with none) and is 31 tall; a checkbox is the title's width plus 32 by 24. `tester.toggle(finder)` sends the flip.
+`toggle (Toggle) "Wi-Fi" isOn=true traits=switch on=valueChange 0,0 390x31`. A switch fills the width offered (or the title's width plus 59 with none) and is 31 tall; a checkbox is the title's width plus 32 by 24. `tester.toggle(finder)` sends the flip.
 
 ### Accessibility
 
-A switch is read as "Wi-Fi, switch, on" (iOS: the view is one element with the switch's traits and value, its label the title, flipped by a double tap; Android: the `MaterialSwitch` node). A checkbox is a toggle button on iOS (`UIAccessibilityTraitToggleButton`, iOS 17) and a checkbox on Android, each with its checked state.
+A switch is read as "Wi-Fi, switch, on" (iOS: the view is one element with the switch's traits and value, its label the title, flipped by a double tap; Android: the `MaterialSwitch` node). A checkbox is a toggle button on iOS (`UIAccessibilityTraitToggleButton`, iOS 17) and a checkbox on Android, each with its checked state. Its value is "1" or "0" on iOS, as the system's switch gives, and a double tap flips it.
 
 ## U-509 Slider and stepper
 
@@ -164,11 +168,11 @@ Properties: `value` (float), `minValue`, `maxValue` (float), `step` (float; 0 fo
 
 ### Headless
 
-`slider (Slider) accessibilityLabel="Volume" maxValue=1 minValue=0 value=0.5 on=valueChange 0,0 390x31`: a slider fills the width offered (200 with none) and is 31 tall. `stepper (Stepper) "Guests: 2" maxValue=12 minValue=1 step=1 value=2 on=valueChange 0,0 390x32`: the title's width plus 102 with none, 32 tall. `tester.slide(finder, to: 0.8)` and `tester.increment(finder)` send the events.
+`slider (Slider) accessibilityLabel="Volume" maxValue=1 minValue=0 traits=adjustable value=0.5 on=valueChange 0,0 390x31`: a slider fills the width offered (200 with none) and is 31 tall. `stepper (Stepper) "Guests: 2" maxValue=12 minValue=1 step=1 traits=adjustable value=2 on=valueChange 0,0 390x32`: the title's width plus 102 with none, 32 tall. `tester.slide(finder, to: 0.8)`, `tester.increment(finder)` and `tester.decrement(finder)` send the events; the last two do nothing at the end of the range.
 
 ### Accessibility
 
-Both are adjustable: swiping up and down (iOS) or the volume keys and scroll actions (Android) move them by one step, or by a tenth of the range for a slider without steps, and announce the value. On iOS the stepper view is one adjustable element; on Android its two buttons are labelled "Decrease Guests: 2" and "Increase Guests: 2" from the title.
+A slider's value is read as a percentage of its range, a stepper's as its number. Both are adjustable: swiping up and down (iOS) or the volume keys and scroll actions (Android) move them by one step, or by a tenth of the range for a slider without steps, and announce the value. On iOS the stepper view is one adjustable element; on Android its two buttons are labelled "Decrease Guests: 2" and "Increase Guests: 2" from the title.
 
 ## U-510 Pickers
 
@@ -310,7 +314,7 @@ Properties: `progress` (float, no, NaN for none), `progressStyle` (enum, affects
 
 ### Headless
 
-`progress (Progress) "Uploading" progress=0.4 0,0 390x4`. A spinner is 20 by 20; a bar fills the width offered (200 with none) and is 4 tall.
+`progress (Progress) "Uploading" progress=0.4 traits=updatesFrequently 0,0 390x4`. A spinner is 20 by 20; a bar fills the width offered (200 with none) and is 4 tall.
 
 ### Accessibility
 
