@@ -30,7 +30,7 @@ The C half is compiled into the app's library by `vex build`, from the package's
 
 ```toml
 [c.android]
-sources = ["runtime/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c"]
+sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c"]
 libs = ["android", "log"]
 exports = ["JNI_OnLoad"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
@@ -39,7 +39,7 @@ flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
 
 The Kotlin half isn't compiled by `vex`: the Gradle plugin adds `platform/android/kotlin` to the app's sources, so Gradle compiles it with the app's Kotlin, against the app's `compileSdk`, and shrinks it with the app's code.
 
-**Proposal:** `entry.h` and `entry.c` move from `platform/ios/` to `runtime/`, since both hosts drive the core through the same `vxui_entry` table. iOS lists `runtime/entry.c` in `[c.ios]` as it lists `platform/ios/entry.c` today; nothing else changes.
+**Proposal:** `entry.h` and `entry.c` move from `platform/ios/` to `platform/`, since both hosts drive the core through the same `vxui_entry` table. They stay out of `runtime/`, whose files every C runtime test links, since the table names `vex_start` and the other entry points only a program build has. iOS lists `platform/entry.c` in `[c.ios]` as it lists `platform/ios/entry.c` today; the move is made with `[c.android]`, once vex accepts that section.
 
 ## The host (U-401)
 
