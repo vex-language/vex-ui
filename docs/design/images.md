@@ -96,7 +96,7 @@ pub extension View {
 ```swift
 Image.url(user.avatarUrl, label: user.name)
     .resizable(mode: .fill)
-    .placeholder { Shape(.circle).fill(.fill) }
+    .placeholder { Shape(.circle, fill: .fill) }
     .frame(width: 40, height: 40)
     .clipShape(.circle)
 ```

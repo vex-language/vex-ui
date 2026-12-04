@@ -41,21 +41,17 @@ pub enum Outline: Equatable {
 ///
 /// It takes the whole size offered on each axis, and nothing on an axis
 /// offered none, so it is given a size with [View.frame], [View.fill] or a
-/// stack. Unless it is stroked, it is filled with the foreground colour, or
-/// the primary colour.
+/// stack. With no [fill] it is filled with the foreground colour, or the
+/// primary colour, unless it is stroked.
 pub struct Shape: core.Primitive, render.NativePrimitive {
     /// The outline drawn.
     pub outline: Outline
-    /// The colour inside the outline, set by [filled].
-    fillColor: render.Color? = nil
+    /// The colour inside the outline, or nil for the foreground colour.
+    pub fill: render.Color? = nil
     /// The colour of the stroke, set by [stroke].
     strokeColor: render.Color? = nil
     /// The width of the stroke, in points.
     strokeWidth: float = 0
-
-    // The approved name, `fill`, is taken by [View.fill] on every view.
-    /// Returns this shape filled with [color].
-    internal fn filled(color: render.Color) -> Shape => self.copy(fillColor: color)
 
     /// Returns this shape outlined in [color], [width] points wide, inside
     /// its edges.
@@ -94,7 +90,7 @@ pub struct Shape: core.Primitive, render.NativePrimitive {
 
     /// Returns the colour this shape is filled with in [style].
     fn painted(style: render.Style) -> render.Color {
-        if let c = fillColor {
+        if let c = fill {
             return style.resolveColor(c)
         }
         if strokeColor != nil {

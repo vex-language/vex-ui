@@ -159,7 +159,6 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [ ] Android (waits on U-402)
 - [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS
-  - [ ] `Shape.fill(_:)`: the name is taken by `View.fill(axes:alignment:)`, so a shape is filled through `.foregroundColor` until a name is chosen
   - [ ] Android (waits on U-402)
 
 ### Controls
@@ -519,4 +518,5 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-04 | The keyed collection store is `Rows`, keeping `Table` free for a table view |
 | 2026-12-04 | The Android Gradle plugin is 9.3.3, pinned only in `package:ui`'s Gradle plugin, which apps load: AGP 9.4 and 9.5 need Gradle 9.6, so 9.3.x is the newest stable line Gradle 9.5 supports, and Android Studio Rabbit 2 (2026.2.2, stable) supports AGP up to 9.5. 9.3.3 over 9.3.1 for its fixes, among them a lint crash on JDK 17 ([Android layer](docs/design/android.md), The Gradle plugin) |
 | 2026-12-04 | The Phase 5 views design is approved: one ABI 2.0 for the phase, styles through one `.style(...)` environment modifier, `clipShape` replacing `cornerRadius`, synchronous cell binding under the re-entry guard, URL images loaded in Vex, asset options in `package.toml` ([views and styling](docs/design/views.md), Decisions) |
+| 2026-12-04 | Shape's fill is a constructor parameter; View.fill keeps its layout meaning |
 | 2026-12-04 | The outline of the security plan is approved by the owner; its design is proposed in [security](docs/design/security.md), with the release-blocking tasks marked (blocks 1.0) |

@@ -21,7 +21,7 @@ let brand = Theme(colors: Palette(surface: .hex(0xFFFBF5), accent: orange))
 
 test "a shape draws its outline over the size it is offered" {
     let t = ViewTester(Column(spacing: 0) {
-        Shape(.circle).filled(.accent).frame(width: 8, height: 8)
+        Shape(.circle, fill: .accent).frame(width: 8, height: 8)
         Shape(.roundedRectangle(12)).stroke(.separator, width: 1).frame(height: 120)
         Shape(.rectangle).frame(width: 20)
     })
@@ -113,7 +113,7 @@ test "views drawn behind or in front of a view take its size" {
     let t = ViewTester(Text("3")
             .paddingAxes(horizontal: 6, vertical: 2)
             .backgroundContent { Shape(.capsule).foregroundColor(.error) }
-            .overlay(alignment: .bottomTrailing) { Shape(.circle).filled(.success).frame(width: 10, height: 10) })
+            .overlay(alignment: .bottomTrailing) { Shape(.circle, fill: .success).frame(width: 10, height: 10) })
     let l = lines(t)
     expect(l.len == 3, "{l}")
     expect(l[0].startsWith("  shape (Shape) fill=semantic(8) outline=capsule ") && l[0].endsWith(" 20x24"), l[0])
@@ -207,7 +207,7 @@ test "a theme's palette replaces the semantic colours it changes" {
         Text("Card").background(.surface)
         Text("Error").foregroundColor(.error)
         Button("Go") {}
-        Shape(.circle).filled(.accent).frame(width: 4, height: 4)
+        Shape(.circle, fill: .accent).frame(width: 4, height: 4)
     }
             .theme(brand))
     let l = lines(t)
@@ -346,4 +346,9 @@ test "a palette colour over a dynamic colour's parts resolves each" {
             .theme(brand))
     let want = " background=dynamic(rgba(1,0.9843137264251709,0.9607843160629272,1),rgba(0.9176470637321472,0.3450980484485626,0.0470588244497776,0.5)) "
     expect(lines(t)[0].contains(want), lines(t)[0])
+}
+
+test "a shape can be filled and stroked" {
+    let t = ViewTester(Shape(.capsule, fill: .fill).stroke(.separator).frame(width: 40, height: 20))
+    expect(lines(t)[0].startsWith("  shape (Shape) fill=semantic(11) outline=capsule strokeColor=semantic(7) strokeWidth=1 "), lines(t)[0])
 }
