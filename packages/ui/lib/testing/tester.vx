@@ -158,6 +158,24 @@ pub struct ViewTester {
         backend.pump()
     }
 
+    /// Moves the stepper [finder] finds down by its step, as a tap on its
+    /// decrement button does, and runs the frame it asks for; at the low end
+    /// of its range it does nothing, as the button does.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// stepper taking changes.
+    pub fn decrement(finder: Finder) {
+        let n = control(finder, op: "decrement", kind: "stepper")
+        let value = float.parse(n.props["value"] ?? "0") ?? 0.0
+        let step = float.parse(n.props["step"] ?? "1") ?? 1.0
+        let next = math.max(value - step, float.parse(n.props["minValue"] ?? "0") ?? 0.0)
+        if next == value {
+            return
+        }
+        backend.changeValue(n.id, value: next, phase: 0)
+        backend.pump()
+    }
+
     /// The URLs the views asked the platform to open, oldest first, through
     /// the opener used when no view sets one.
     pub get openedUrls -> [string] => backend.openedUrls
