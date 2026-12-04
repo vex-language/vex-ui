@@ -189,14 +189,13 @@ internal struct Renderer {
 
     /// Mounts [view] as the root and commits the first frame.
     internal fn mount(view: core.View) {
-        run(banner: false) { root = reconciler.mountRoot(view) }
+        run { root = reconciler.mountRoot(view) }
     }
 
     /// Runs one frame: rebuilds the dirty elements, then records and commits
     /// what changed.
     internal fn frame() {
-        let banner = os.isDebug && frameLog.onlyBanner(reactive.dirtyElements)
-        run(banner: banner) { reconciler.rebuildDirty() }
+        run { reconciler.rebuildDirty() }
     }
 
     /// Unmounts the whole tree and runs the effects of its disappearance; the
@@ -217,9 +216,8 @@ internal struct Renderer {
     /// out, hands the buffer to the backend, then runs the effects of the
     /// changes.
     ///
-    /// Debug builds time each stage and log the frame, unless [banner] says
-    /// it rebuilt only the debug banner.
-    fn run(banner: bool, build: fn()) {
+    /// Debug builds time each stage and log the frame.
+    fn run(build: fn()) {
         guard os.isDebug else {
             build()
             prepare()
@@ -247,9 +245,7 @@ internal struct Renderer {
             commitNanos: end - laid
         )
         core.runEffects()
-        if !banner {
-            frameLog.record(stats, now: end)
-        }
+        frameLog.record(stats, now: end)
     }
 
     /// Records the element changes queued since the last frame, lays out,

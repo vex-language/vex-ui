@@ -170,7 +170,7 @@ struct SimulatorApp {
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
 
     /// Tells the app how the reload [id] goes: [state] is `reloading`,
-    /// `failed` or `ready`, read by the debug banner.
+    /// `failed` or `ready`, for the app to show (U-1020).
     fn tell(state: string, id: int, extra: string = "") {
         if let dir = reloadDir {
             let _ = writeWhole("{dir}/state.json", "\{\"state\":\"{state}\",\"id\":{id}{extra}\}\n")
