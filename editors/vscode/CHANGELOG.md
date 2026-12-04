@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- DevTools for debug runs: a blue inspect button after Stop in the debug toolbar, **Vex UI: Open DevTools** in the Command Palette and a status bar item open a panel beside the editor with the Inspector (live view tree, search, a view's value, native properties, modifiers, frame and states, links to source), Performance (live frame numbers, a stacked bar per frame against the frame budget, a frame table), State (named `State` fields and rebuild counts with a reset) and Logs (the run's output, filterable, with links to `.vx` lines).
+- **Vex UI: Reveal in DevTools** selects the view made at the cursor's line.
+- `vexui.devtools.openOnLaunch` opens the panel when a debug run's app starts.
+
 ## 0.1.3
 
 ### Changed
