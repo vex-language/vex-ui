@@ -129,6 +129,10 @@ pub struct Session {
             out.say("The device shut down.")
             return
         }
+        if !stopped && ending.reason == simulatorClosed {
+            out.say("Simulator closed; the app was stopped.")
+            return
+        }
         let how = if let s = ending.signal { "with {s}" } else if let c = ending.code { "with code {c}" } else { "" }
         out.say(if stopped { "Stopped." } else { "The app exited {how}.".replace("  ", " ").replace(" .", ".") })
     }

@@ -271,8 +271,9 @@ async fn simulatorBooted(udid: string) -> bool {
 }
 
 /// Looks at the simulator every second while [app] runs, and ends the
-/// run when the simulator shuts down or the app is gone while its console
-/// stays open, which `simctl launch` doesn't notice.
+/// run when the simulator shuts down, when Simulator.app quits (stopping
+/// the app, which would otherwise run on unseen), or when the app is gone
+/// while its console stays open, which `simctl launch` doesn't notice.
 async fn watchSimulator(app: SimulatorApp) {
     let s = app.s
     let watch = ExitWatch()
@@ -291,10 +292,14 @@ async fn watchSimulator(app: SimulatorApp) {
         } else {
             booted = await simulatorBooted(app.device.id)
         }
+        let visible = (try? await process.output(["pgrep", "-x", "Simulator"]))?.success ?? true
         // A relaunch that started during the look may have hidden the app.
         let restarted = busy || s.restarting || s.relaunching || gen != s.generation
-        if let why = watch.observe(booted: booted, running: running, busy: restarted, generation: s.generation) {
+        if let why = watch.observe(booted: booted, visible: visible, running: running, busy: restarted, generation: s.generation) {
             app.ended = why
+            if why == simulatorClosed {
+                let _ = try? await process.output(["xcrun", "simctl", "terminate", app.device.id, app.appId])
+            }
             s.current?.app?.kill()
             return
         }

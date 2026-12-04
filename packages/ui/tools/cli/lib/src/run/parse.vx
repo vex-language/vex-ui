@@ -85,28 +85,40 @@ pub struct Ending {
 /// Why a run ends when its simulator shuts down.
 pub const deviceShutDown = "device shut down"
 
+/// Why a run ends when Simulator.app quits, which can leave the simulator
+/// and the app running unseen.
+pub const simulatorClosed = "simulator closed"
+
 /// Why a run ends when its app is gone but its console stays open.
 pub const appGone = "app exited"
 
-/// Decides from regular looks at a simulator whether the app has ended
-/// though its console hasn't closed.
+/// Decides from regular looks at a simulator whether the run has ended
+/// though the app's console hasn't closed.
 ///
 /// The app counts as ended once it is missing from [misses] looks in a
 /// row of one launch while no reload or restart is under way, since a
-/// relaunch replaces its process.
+/// relaunch replaces its process. Simulator.app counts as closed once a
+/// look finds it gone after an earlier one found it, so a run that never
+/// showed it, as in a check without a screen, goes on.
 pub struct ExitWatch {
     /// How many looks in a row the app must be missing from.
     pub let misses = 3
     missing = 0
     launch = -1
+    shown = false
 
     /// Returns why the run ended, or nil while it runs: [booted] tells
-    /// whether the simulator runs, [running] whether the app is listed,
-    /// [busy] whether a reload or restart is under way and [generation]
-    /// which launch is current.
-    pub fn observe(booted: bool, running: bool, busy: bool, generation: int) -> string? {
+    /// whether the simulator runs, [visible] whether Simulator.app runs,
+    /// [running] whether the app is listed, [busy] whether a reload or
+    /// restart is under way and [generation] which launch is current.
+    pub fn observe(booted: bool, visible: bool, running: bool, busy: bool, generation: int) -> string? {
         if !booted {
             return deviceShutDown
+        }
+        if visible {
+            shown = true
+        } else if shown {
+            return simulatorClosed
         }
         if busy || running || generation != launch {
             launch = generation
