@@ -121,7 +121,7 @@ Goal: the same app running on the Android Emulator and a phone with real Android
 
 Needs from the language repo: V-400 (Android NDK cross-compilation).
 
-- [ ] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
+- [x] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
 - [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `MaterialButton`, `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
 - [ ] **U-403** Text measurement with Android's text layout, matching what `TextView` draws (M)
 - [ ] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
@@ -130,7 +130,7 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 - [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
 - [ ] **U-408** View tests on the emulator, the same suite as headless and iOS (M)
 - [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
-- [ ] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
+- [x] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
 
 **Phase 4 done when:** one codebase runs the todo app on iOS and Android, and one test suite passes on headless, iOS and Android.
 
@@ -210,18 +210,18 @@ Parts of the tasks above that U-312 and U-1014 need first, done on headless and 
 
 ## Phase 6: Navigation (v0.5)
 
-Goal: multi-screen apps that behave natively on each platform. (was V-600)
+Goal: multi-screen apps that behave natively on each platform. (was V-600) The design is [navigation](docs/design/navigation.md), which orders the tasks into nine build slices.
 
-- [ ] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration (M)
-- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) (XL)
-- [ ] **U-603** Tabs with badges, each tab keeping its own stack (L)
-- [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks (L)
-- [ ] **U-605** Alerts, confirmation dialogs and toasts (M)
-- [ ] **U-606** Toolbars and bar buttons (M)
-- [ ] **U-607** Android back handling and predictive back; iOS swipe-back (M)
-- [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications (L)
-- [ ] **U-609** State restoration after the system ends the app in the background (L)
-- [ ] **U-610** Incoming link validation, with U-608: only declared routes, typed and length-limited parameters, unknown links to `onUnknownLink`, no action on open, verified links in the docs, a fuzz target for the matcher (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [x] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration ([design](docs/design/navigation.md)) (M)
+- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
+- [ ] **U-603** Tabs with badges, each tab keeping its own stack ([design](docs/design/navigation.md)) (L)
+- [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks ([design](docs/design/navigation.md)) (L)
+- [ ] **U-605** Alerts, confirmation dialogs and toasts ([design](docs/design/navigation.md)) (M)
+- [ ] **U-606** Toolbars and bar buttons ([design](docs/design/navigation.md)) (M)
+- [ ] **U-607** Android back handling and predictive back; iOS swipe-back ([design](docs/design/navigation.md)) (M)
+- [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications ([design](docs/design/navigation.md)) (L)
+- [ ] **U-609** State restoration after the system ends the app in the background ([design](docs/design/navigation.md)) (L)
+- [ ] **U-610** Incoming link validation, with U-608: only declared routes, typed and length-limited parameters, unknown links to `onUnknownLink`, no action on open, verified links in the docs, a fuzz target for the matcher (blocks 1.0) ([design](docs/design/security.md), [navigation](docs/design/navigation.md)) (M)
 
 **Phase 6 done when:** a tabbed app with stacks, sheets and deep links passes integration tests on both platforms.
 

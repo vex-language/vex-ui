@@ -99,7 +99,7 @@ Alternatives:
 - Durations are `datetime.Duration` from `vex:datetime`. Moments are `datetime.DateTime`.
 - Angles are `float` radians, named `radians` or `angle`; a modifier that takes degrees says so in its parameter name: `.rotation(degrees: 90)`.
 - Colours are `Color`. Alignment, edges and axes are enums.
-- Absence is `nil` with an optional type, never a sentinel such as `-1` or `""`, except where an optional would push a value struct past 64 bytes: `Font.family` is `""` for the system font.
+- Absence is `nil` with an optional type, never a sentinel such as `-1` or `""`, with one temporary exception until optional strings pack into 16 bytes: `Font.family` is `""` for the system font, since `string?` would push `Font` past 64 bytes.
 - Public value-like types are all-`let` value structs (64 bytes or less, numbers, bools, strings, payload-less enums and nested value structs), changed through `copy(...)`, as in `font.copy(weight: .bold)`. Mutable state lives in `State` or the state package's tracked values, never in shared structs, since copies of any other struct share one object. A type that can't fit, such as one holding a closure or a list, is still all-`let`.
 
 ## Choices

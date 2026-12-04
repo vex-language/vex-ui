@@ -142,5 +142,5 @@ Next steps:
   cd $dir
   $root/tools/vex.sh test
   open ios/Runner.xcodeproj        # press Run in Xcode, or build with xcodebuild (see README.md)
-  (cd android && ./gradlew assembleDebug)   # once vex builds for Android (V-400)
+  (cd android && ./gradlew assembleDebug)   # the debug APK, in build/android/app/outputs/apk/debug
 EOF

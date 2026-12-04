@@ -17,6 +17,9 @@ pub struct Font: Hashable {
     /// Whether the letters slant.
     pub let italic: bool = false
     /// The family of a font bundled with the app, or "" for the system font.
+    ///
+    /// Not optional until optional strings pack into 16 bytes, so the font
+    /// stays a 64-byte value struct.
     pub let family: string = ""
     /// The text style whose size, weight and family this font takes, scaled
     /// with the user's text size; nil for a fixed [size].

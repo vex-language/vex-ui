@@ -21,7 +21,7 @@ pub struct Font: Hashable {
     /// Whether the letters slant.
     pub let italic: bool = false
     /// The family of a font bundled with the app, or "" for the system font;
-    /// not optional, so the font stays a 64-byte value struct.
+    /// `string?` again once optional strings pack into 16 bytes.
     pub let family: string = ""
     /// The text style whose size, weight and family this font takes, scaled
     /// with the user's text size; nil for a fixed [size].
@@ -500,4 +500,4 @@ Reads the foreground colour, for its default fill, and the theme's palette for s
 
 - **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete until it lands.
 
-`Font` is an all-`let` value struct of exactly 64 bytes: a float size, an italic flag, a `string` family (`""` for the system font, since an optional string would take 8 more bytes) and four optional enums. It is stored inline and changed through `copy(...)`, so making or changing one allocates nothing. `Color` stays inline too: a dynamic colour refers to its dark side by a number into a table of the dark colours made, each kept once.
+`Font` is an all-`let` value struct of exactly 64 bytes: a float size, an italic flag, a `string` family (`""` for the system font, a temporary exception until optional strings pack into 16 bytes, when it goes back to `string?`) and four optional enums. It is stored inline and changed through `copy(...)`, so making or changing one allocates nothing. `Color` stays inline too: a dynamic colour refers to its dark side by a number into a table of the dark colours made, each kept once.

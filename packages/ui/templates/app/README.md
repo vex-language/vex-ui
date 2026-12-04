@@ -60,7 +60,9 @@ Signing, the team, capabilities, entitlements and schemes are set in Xcode like 
 
 `android/` is the app's Gradle project. Build it with `./gradlew assembleDebug` in `android/`, or open the folder in Android Studio and press Run; the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`. The `org.vexlang.ui` plugin, which `app/build.gradle.kts` applies, compiles the Vex code into `libapp.so` for each processor and adds Vex UI's host activity, which `MainActivity` subclasses.
 
-The plugin finds the toolchain and Vex UI through `android/vex.properties`, which is written for this machine and never committed, like `local.properties` and the Gradle wrapper scripts; any `vex` app command writes them again. Building for Android needs the Android SDK with its NDK, and a vex that compiles for Android, which is still to come.
+The plugin finds the toolchain and Vex UI through `android/vex.properties`, which is written for this machine and never committed, like `local.properties` and the Gradle wrapper scripts; any `vex` app command writes them again. Building for Android needs the Android SDK with its NDK and JDK 17 or later.
+
+An `Image("Name")` reads the image set `Name` in `ios/Runner/Assets.xcassets` on iOS and the drawable `name` (lowercased) in `android/app/src/main/res/drawable-*` on Android, such as the template's `VexMark`.
 
 ## Changing the app
 

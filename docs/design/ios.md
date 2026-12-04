@@ -243,28 +243,30 @@ The counter and todo examples are the demos: each has the template's committed `
 - **Launch:** the Release configuration on a simulator, launched cold several times with `VEXUI_LAUNCH_REPORT` set. With that variable set, the host prints how long the process took to reach the host's `main` and to apply the first frame, from the process's start time the kernel records, and the memory footprint at that point. The first frame's views are on screen at the Core Animation commit that ends that run loop turn. The first launch after installing is left out of the medians.
 - **Memory:** the footprint at the first frame, from the host, and after a second of idling, from `vmmap --summary`.
 
-Measured on 2026-12-04 at VEX_COMMIT 65ebaad, Xcode 26.4, an iPhone 16 simulator on iOS 26.4, on an Apple M3 Mac, medians of 10 launches:
+Measured on 2026-12-04 at VEX_COMMIT 2ace86f, Xcode 26.4, an iPhone 16 simulator on iOS 26.4, on an Apple M3 Mac, medians of 10 launches (the plain app's column is from the first measurement, at 65ebaad):
 
 | | Counter | Todo | Plain UIKit app |
 |---|---|---|---|
-| App bundle | 592 KB | 612 KB | |
-| `Runner` | 128 KB | 128 KB | 72 KB |
-| `App.framework/App` | 336 KB | 356 KB | |
+| App bundle | 612 KB | 636 KB | |
+| `Runner` | 148 KB | 148 KB | 72 KB |
+| `App.framework/App` | 336 KB | 360 KB | |
 | `Assets.car` (icon, the template's mark) | 84 KB | 84 KB | |
-| Zipped bundle | 192 KB | 204 KB | |
-| Process start to `main` | 532 ms | 475 ms | 470 ms |
-| Process start to first frame | 655 ms | 606 ms | 577 ms |
-| `main` to first frame | 116 ms | 131 ms | 105 ms |
-| Footprint at the first frame | 14.3 MB | 14.9 MB | 13.3 MB |
-| Footprint idle | 15.2 MB | 16.3 MB | 14.7 MB |
+| Zipped bundle | 200 KB | 208 KB | |
+| Process start to `main` | 508 ms | 459 ms | 470 ms |
+| Process start to first frame | 626 ms | 598 ms | 577 ms |
+| `main` to first frame | 123 ms | 140 ms | 105 ms |
+| Footprint at the first frame | 14.5 MB | 14.9 MB | 13.3 MB |
+| Footprint idle | 15.2 MB | 16.1 MB | 14.7 MB |
 
 The plain UIKit app is a reference, not kept in the repository: one Objective-C file with the same scene setup, a label and a button, built with `clang -O2` and measured the same way. It shows what the simulator costs before any Vex code runs.
 
-- The Vex code adds about 400 KB of executable code to an app: `App.framework` plus the host and backend in `Runner`. The todo app's extra views and state add 20 KB.
+- The Vex code adds about 400 KB of executable code to an app: `App.framework` plus the host and backend in `Runner`. The todo app's extra views and state add 24 KB.
 - Launch time before `main` is the simulator loading its system frameworks. It varied between 350 and 780 ms from one launch to the next and is the same for the plain app. From `main` to the first frame, starting the Vex runtime, running the app's `main`, building, laying out and applying the first frame takes 10 to 30 ms more than UIKit takes to show a plain window.
 - Memory is 1 to 1.5 MB above the plain app.
 
-These are simulator numbers on an Apple M3 Mac. They aren't comparable with the Mac baselines elsewhere in the design docs, which were measured on an M1. Measure them again once the toolchain links only reachable code, which may cut the code size.
+These are simulator numbers on an Apple M3 Mac. They aren't comparable with the Mac baselines elsewhere in the design docs, which were measured on an M1.
+
+Against the first measurement, at 65ebaad (counter 592 KB bundle, 128 KB `Runner`, 336 KB `App.framework`; todo 612, 128 and 356 KB): linking only the C of the modules the program calls (vex-lang f411282) left `App.framework` the same size. That linking leaves out a whole module's C when the program calls none of it, such as a heavy standard library module imported only for code under `if os.isDebug` in a release build. These apps call into the runtime of `package:ui`, so its C stays, and dead stripping already drops the runtime's functions nothing calls. The todo app's framework grew 4 KB with its own code. `Runner` grew 20 KB with the host and backend changes merged since, such as the hooks the view tests drive the views through and the entry table shared between hosts. Launch times and memory moved within the launch-to-launch noise.
 
 Device numbers (launch on an iPhone, App Store thinning) come with device builds (U-308), and stored baselines with U-1305.
 

@@ -185,6 +185,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Input](input.md) | U-514 to U-517 | Text input settings, secure fields, text editors, focus and the keyboard, forms |
 | [Scrolling and lists](scrolling-and-lists.md) | U-518 to U-525 | Scroll positions, grids, dividers, lists with recycled cells, sections, swipe actions, refresh, selection |
 | [Images](images.md) | U-526 to U-529 | Images from assets, bytes and URLs, icons, the assets pipeline |
+| [Navigation](navigation.md) | U-601 to U-610 | Route values in stores, stacks, tabs, sheets, dialogs, toasts and toolbars, back handling, links and their validation, restoration, ABI 2.0 additions, build slices |
 
 ## Decisions of Phase 1
 
