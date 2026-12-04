@@ -24,10 +24,10 @@ fn builtApp(dir: string) throws -> string {
     return "{dir}/{apps[0]}"
 }
 
-/// Builds the app in [appDir] for [device] with xcodebuild, reporting
-/// compile errors to [report], or as errors when it is nil, and returns
-/// the built app, or nil when the run was stopped.
-async fn build(s: Session, opts: Options, device: devices.Device, appDir: string, report: fn(Diagnostic)? = nil) throws -> string? {
+/// Builds the app in [appDir] for [device] with xcodebuild into [derived],
+/// reporting compile errors to [report], or as errors when it is nil, and
+/// returns the built app, or nil when the run was stopped.
+async fn build(s: Session, opts: Options, device: devices.Device, appDir: string, report: fn(Diagnostic)? = nil, derived: string = "build/ios") throws -> string? {
     if !fs.exists("{appDir}/ios/Runner.xcodeproj") {
         throw Error("{appDir}/ios/Runner.xcodeproj not found: run from an app's folder, or name it")
     }
@@ -38,7 +38,7 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
         return nil
     }
     var args = ["xcodebuild", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner", "-configuration", config,
-        "-destination", "id={device.id}", "-derivedDataPath", "build/ios"]
+        "-destination", "id={device.id}", "-derivedDataPath", derived]
     if device.kind == "simulator" {
         args.push("CODE_SIGNING_ALLOWED=NO")
     } else {
@@ -87,7 +87,7 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
         throw Error("xcodebuild failed with exit code {status.code}")
     }
     let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
-    return try builtApp("{appDir}/build/ios/Build/Products/{config}-{sdk}")
+    return try builtApp("{appDir}/{derived}/Build/Products/{config}-{sdk}")
 }
 
 /// Writes the app's `ios/Vex` again with the session's toolchain when

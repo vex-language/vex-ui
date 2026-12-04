@@ -1,6 +1,7 @@
 # Build output
 /build/
 /examples/*/build/
+/packages/*/build/
 /dist/
 *.o
 *.a

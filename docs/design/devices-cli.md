@@ -12,7 +12,10 @@ vex-ui devices [--json] [--watch]
 vex-ui devices boot <id> [--json]
 vex-ui emulators launch <avd> [--json]
 vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
+vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
 ```
+
+`test` runs a project's view tests on an iOS simulator, as [testing](testing.md), On the iOS Simulator, describes; `program` may also be one module of the project, such as `packages/ui/lib/testing`.
 
 - `program` is the app's project folder, the current folder by default. A path inside a project, such as `lib/main.vx`, means the project that holds it: the nearest folder at or above it with a `package.toml`. For `headless` a `.vx` file outside any project is run on its own (Headless, below).
 - Without `--json` every command prints for people: a table, progress lines, the app's log as plain text and errors in the compiler's own format. With `--json` it prints JSON lines on stdout and nothing else there; anything for people goes to stderr.

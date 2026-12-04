@@ -13,6 +13,7 @@ const usage = """
       vex-ui devices boot <id> [--json]
       vex-ui emulators launch <avd> [--json]
       vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
+      vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
     """
 
 /// Prints [message] and the usage, and exits with status 2.
@@ -30,6 +31,9 @@ struct Flags {
     verbose = false
     device: string? = nil
     mode = "debug"
+    filter: string? = nil
+    timeout: int? = nil
+    updateSnapshots = false
 }
 
 /// Returns the words and flags of [args], exiting on a usage error.
@@ -39,16 +43,25 @@ fn parse(args: [string]) -> Flags {
     while i < args.len {
         let a = args[i]
         i += 1
-        if a == "--device" || a == "--mode" {
+        let valued = ["--device", "--mode", "-filter", "--filter", "-timeout", "--timeout"]
+        if valued.contains(a) {
             if i >= args.len {
                 usageError("{a} needs a value")
             }
-            if a == "--device" {
-                f.device = args[i]
-            } else {
-                f.mode = args[i]
-            }
+            let v = args[i]
             i += 1
+            match a.replace("--", "-") {
+                "-device" => f.device = v
+                "-mode" => f.mode = v
+                "-filter" => f.filter = v
+                _ => {
+                    guard let t = int.parse(v), t > 0 else {
+                        usageError("{a} needs a whole number of seconds, not {v}")
+                        return f
+                    }
+                    f.timeout = t
+                }
+            }
             continue
         }
         match a {
@@ -57,6 +70,7 @@ fn parse(args: [string]) -> Flags {
             "--oslog" => f.oslog = true
             "--verbose" => f.verbose = true
             "--release" => f.mode = "release"
+            "--update-snapshots" => f.updateSnapshots = true
             "-h" => f.words = ["help"]
             "--help" => f.words = ["help"]
             _ => {
@@ -108,6 +122,16 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
         if !await run.run(out, opts) {
             os.exit(1)
         }
+    } else if words[0] == "test" && words.len <= 2 {
+        guard let device = f.device else {
+            usageError("test needs --device <id>; vex-ui devices lists them")
+            return
+        }
+        if f.updateSnapshots {
+            usageError("--update-snapshots can't be used with --device: snapshots record the headless layout; run vex test --update-snapshots")
+        }
+        let opts = run.TestOptions(device: device, program: if words.len == 2 { words[1] } else { "." }, filter: f.filter, timeout: f.timeout)
+        os.exit(await run.test(out, opts))
     } else {
         usageError("unknown command {command}")
     }
