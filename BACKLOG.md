@@ -141,8 +141,15 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 ### Text and styling
 - [ ] **U-501** Fonts: text styles sized by each platform, weights, italic, custom fonts bundled with the app, scaling with the user's text size ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS: text styles, weights, designs, italic, installed families, scaling with the user's text size
+  - [ ] Android (waits on U-402)
+  - [ ] Fonts bundled with the app
 - [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (`Text.spans`) ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-503** Colours: semantic colours that follow light and dark, fixed and dynamic colours, opacity ([design](docs/design/text-and-styling.md)) (S)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
 - [ ] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
 - [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)

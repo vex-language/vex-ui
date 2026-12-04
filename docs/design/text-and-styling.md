@@ -81,7 +81,7 @@ The names are this framework's, chosen for the role they play. The sizes come fr
 
 - **iOS.** `UIFont systemFontOfSize:weight:` with the italic and design traits added through its descriptor, or `UIFont fontWithDescriptor:` for a family with the weight trait; `adjustsFontForContentSizeCategory` stays off, since sizes arrive scaled. Bundled fonts are registered once at start-up with `CTFontManagerRegisterFontsForURL`, so `Info.plist` needs no font list.
 - **Android.** `Typeface.create(family, weight, italic)` (API 28), the family from `Typeface.createFromAsset` for bundled fonts or `sans-serif`, `serif` and `monospace` for designs; sizes are set in pixels with `setTextSize(COMPLEX_UNIT_PX, ...)`, so the system's font scale isn't applied twice.
-- **New properties**, for `label`, `button`, `textField`, `textEditor`, `toggle`, `stepper`, `picker`, `menuButton` and `listCell`'s header: `italic` (`bool`, affects layout, default `false`) and `fontFamily` (`string`, affects layout, default `""` for the system font). `vxui_text_request` already carries `family` (interned) and `italic`.
+- **New properties**, for `label`, `button`, `textField`, `textEditor`, `toggle`, `stepper`, `picker`, `menuButton` and `listCell`'s header: `italic` (`bool`, affects layout, default `false`) and `fontFamily` (`string`, affects layout, default `""` for the system font). `vxui_text_request` already carries `family` (interned) and `italic`; the core leaves `family` at 0 and sends a family as a span over the whole text instead, since it measures before the frame that interns the name is applied.
 
 ### Headless
 
@@ -178,7 +178,7 @@ label (Text) "Very long path name" lineLimit=1 truncation=middle 0,0 160x20
 label (Text) "I agree to the terms and the privacy policy" spans=[15..20 link, 29..43 link] on=link 0,0 344x20
 ```
 
-Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). `tester.tap(link: "terms", in: finder)` sends a `link` event.
+Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). A tester sends a `link` event for the span with a given text. `tester.tap(link: "terms", in: finder)` can't be declared, since `in` is a keyword and not an argument label; until a name is approved the package's own tests use an internal `tapLink("terms", finder:)`.
 
 ### Accessibility
 
