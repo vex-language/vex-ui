@@ -314,6 +314,14 @@ static __weak VXUIViewController *controller;
 // environment holding the new overlap, so the layout that follows can move
 // with the keyboard.
 - (void)keyboardWillChange:(NSNotification *)note {
+    // A focus change the core asked for moves the keyboard while its buffer
+    // is applied, when the core takes no events; it hears of it after.
+    if (vxui_ios_applying()) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self keyboardWillChange:note];
+        });
+        return;
+    }
     UIView *v = self.view;
     CGRect end = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     UIScreen *screen = v.window.windowScene.screen;
@@ -652,6 +660,35 @@ static bool test_change_value(uint32_t id, double value, uint8_t phase) {
     return v != nil && id != 0 && vxui_ios_change_value(v, value, phase);
 }
 
+static bool test_focus(uint32_t id) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_focus(v);
+}
+
+static bool test_submit(uint32_t id) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_submit(v);
+}
+
+// Reports a keyboard of [height] as its notification does, with the
+// system's usual duration and curve.
+static void test_show_keyboard(double height) {
+    if (height == keyboard) return;
+    vxui_event e;
+    memset(&e, 0, sizeof e);
+    e.kind = VXUI_EVENT_keyboard;
+    e.phase = keyboard == 0 ? VXUI_PHASE_began : height == 0 ? VXUI_PHASE_ended : VXUI_PHASE_changed;
+    e.value = height;
+    e.dx = 0.25;
+    e.flags = UIViewAnimationCurveEaseInOut;
+    e.time = CACurrentMediaTime();
+    keyboard = height;
+    core->send_event(&e, NULL, 0);
+    UIView *root = controller.view;
+    reported = environment_of(root, root.bounds.size);
+    core->environment_changed(&reported, reported_locale.UTF8String);
+}
+
 static const char *test_opened_urls(void) {
     free(opened_text);
     opened_text = strdup([opened_urls ?: @[] componentsJoinedByString:@"\n"].UTF8String);
@@ -664,8 +701,9 @@ static const char *test_read_back(void) {
     return read_back;
 }
 
-static const vxui_test_host test_host = {test_attach,    test_tap,          test_enter_text,   test_tap_link,
-                                         test_change_value, test_read_back, test_opened_urls};
+static const vxui_test_host test_host = {
+    test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
+    test_focus,  test_submit,        test_show_keyboard, test_read_back, test_opened_urls};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit
