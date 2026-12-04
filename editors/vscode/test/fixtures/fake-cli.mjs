@@ -71,6 +71,10 @@ function run() {
     out({ event: "exited", code: 0, stopped: false });
     return;
   }
+  if (scenario === "shutdown") {
+    out({ event: "exited", stopped: false, reason: "device shut down" });
+    return;
+  }
   if (scenario === "reload") answerRequests();
   // "stay" and "reload": run until stopped, as an app does.
   setInterval(() => {}, 1000);

@@ -262,7 +262,14 @@ export class RunSession {
         this.exited = true;
         this.endProgress();
         const how = event.stopped ? "Stopped" : "Exited";
-        const detail = event.code !== undefined ? `exit code ${event.code}` : event.signal !== undefined ? event.signal : undefined;
+        const detail =
+          event.code !== undefined
+            ? `exit code ${event.code}`
+            : event.signal !== undefined
+              ? event.signal
+              : typeof event.reason === "string"
+                ? event.reason
+                : undefined;
         this.output("console", `${how}${detail ? ` (${detail})` : ""}\n`);
         this.event("exited", { exitCode: event.code ?? 0 });
         this.finish();

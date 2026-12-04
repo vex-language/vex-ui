@@ -47,7 +47,7 @@ export type RunEvent =
   | { event: "reloadFailed"; id?: number; reason?: string; errors?: number; message?: string }
   | { event: "reloaded"; id?: number; kind?: "reload" | "restart"; fallback?: string; pid?: number; ms?: Record<string, number> }
   | { event: "log"; stream: "stdout" | "stderr" | "oslog"; text: string; timestamp?: string }
-  | { event: "exited"; code?: number; signal?: string; stopped?: boolean }
+  | { event: "exited"; code?: number; signal?: string; stopped?: boolean; reason?: string }
   | { event: "error"; message: string; file?: string; line?: number; column?: number; details?: string };
 
 /** Returns why a first JSON line can't be read by this extension, or undefined when it can. */

@@ -122,6 +122,13 @@ test("stopping sends SIGINT and the session ends on exited", async () => {
   assert.equal(events(sent, "terminated").length, 1);
 });
 
+test("the session ends when the device shuts down, saying so", async () => {
+  const { sent } = await withEnv({ FAKE_CLI_SCENARIO: "shutdown" }, () => drive());
+  assert.deepEqual(outputs(sent).at(-1), ["console", "Exited (device shut down)"]);
+  assert.deepEqual(events(sent, "exited").map((e) => e.body.exitCode), [0]);
+  assert.equal(events(sent, "terminated").length, 1);
+});
+
 test("refuses tools that speak another protocol", async () => {
   const { sent } = await withEnv({ FAKE_CLI_PROTOCOL: "3" }, () => drive());
   assert.ok(outputs(sent).some(([c, o]) => c === "stderr" && /protocol 3.*protocol 1/.test(o)));
