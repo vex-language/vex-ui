@@ -246,7 +246,7 @@ On the headless backend, beside the view tests above:
 - rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
 - a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
 - `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
-- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@fatal(...)` once tests that expect a fatal error exist (V-622), and until then a script runs it and checks the exit status and message;
+- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@expectFatal("...")` (V-622, merged at vex-lang 67ab7ec), which needs a way to expect the error in debug builds only, since the release pass runs the same test;
 - binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
 
 On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `notifyItem…` only after the core call returns, and that no cell callback reaches the core while the guard is set.
@@ -457,4 +457,4 @@ Selected rows are announced as selected (iOS `UIAccessibilityTraitSelected`, And
 ## Language features missing
 
 - **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `KeyboardDismissMode` and `HorizontalEdge` must be complete until it lands.
-- **Tests that expect a fatal error (V-622, filed):** for the debug-build stop of the re-entry guard.
+- **A fatal error expected in debug builds only (new):** `@expectFatal` (V-622, merged at vex-lang 67ab7ec) fails a test that ends without one, so a test of a debug-build stop, such as the re-entry guard's, fails in `vex test --release`, where the same misuse is reported and the app goes on. Needed: a form of the attribute, or an argument, that applies it only when `os.isDebug` is true and runs the test as a plain one otherwise.
