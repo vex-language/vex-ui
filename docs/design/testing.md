@@ -67,6 +67,73 @@ View tests don't know which backend they run on. The same files run:
 
 A test that passes headless and fails on a platform is a backend bug by definition. The comparison covers the properties the contract defines (text, colours, frames, enabled, hidden, accessibility); platform-only details are compared by platform tests.
 
+### On the iOS Simulator (U-309)
+
+Status: approved (2026-12-04). It adds public API to `package:ui/testing` and a command, marked **Approved** below; nothing of it is built yet. Check scripts pass the device explicitly and never rely on a default device.
+
+What U-309 asks: the view tests that pass on the headless backend run against UIKit on the simulator, unchanged, and a test that passes headless and fails there points at the iOS layer.
+
+#### The command
+
+```sh
+vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
+```
+
+**Approved:** a `test` command in the CLI ([devices and run](devices-cli.md)), the command [app commands](tool.md) already names `vex test --device`, which it becomes with V-515. `program` is a project folder, as for `run`. It runs the project's test modules on the device and prints what `vex test ./...` prints for them, each module's own output followed by an `ok` or `FAIL` line and the count, and exits as `vex test` does: 0 when every test passed, 1 when one failed, 2 for a usage error. `-filter` and `-timeout` are handed to the tests. `--update-snapshots` is refused with `--device`, since snapshots record headless layout (Snapshots, below). With `--json` it prints the `run` command's `building`, `installing`, `launching` and `log` events, then `{"event":"tested","module":"test/src","code":0}` per module and `exited` with the overall status.
+
+For each module with tests, in turn:
+
+1. `vex test --target ios-sim-arm64 --archive -o build/ios-test/vex <module>` builds the module's tests into a library with `vex_test_main` (vex-lang a925cd8). The library holds the tests, the core, the C runtime and the iOS layer, host files included.
+2. A host app is made from it (below), signed ad hoc with the bundle id `<app id>.tests`, so the user's installed app and its data are never touched, and installed.
+3. `simctl launch --console-pty` runs it. The host runs the tests and prints their output, then the line `\x1evxui {"testExit":1}` with `vex_test_main`'s status, and exits; the CLI reads the line as it reads the other host notes and keeps it out of the output, since `simctl` doesn't return an app's exit status. A crash or a host that stops printing for longer than the timeout fails the module.
+4. The host app is uninstalled when the command ends.
+
+#### The host app
+
+- **An app project** (`ios/Runner.xcodeproj` present) is built once with `xcodebuild` into `build/ios-test`, as `run` builds it, so the test host has the app's asset catalog, Info.plist and native packages. Its `Runner` executable is then linked again with the test library in place of `lib<name>.a` and the host library, from Xcode's objects and link list, the way hot restart relinks it ([hot reload](hot-reload.md), Link), once per module.
+- **A project without `ios/`**, such as a package or a test module of the framework, gets a plain host: a one-line `main` compiled with `xcrun --sdk iphonesimulator clang` and linked with the library, an Info.plist, ad hoc signing, as `tools/ios-check.sh` builds its test apps. It has no assets.
+- **The user's `main.m` stays as it is.** `vxui_ios_main` declares `vex_test_main` weak: in a test library it is defined and the program library's `vex_start` is not, so the host knows it runs tests. It then starts UIKit as always, but the root view controller doesn't attach the app; once the scene is active it calls `vex_test_main` on the main thread with the arguments the CLI passed, prints the exit line and exits. `entry.c` declares `vex_start` weak for the same reason, since a test library has none and the host calls `vex_test_main` in its place.
+- The tests run on the main thread while the run loop waits, so frames run only when a tester pumps them, as on headless, and nothing UIKit schedules runs between a test's steps. The launch has finished by then, so the system's launch watchdog doesn't apply.
+- Because the run loop stays parked, work UIKit schedules for itself never finishes inside a test: animations don't complete, and nothing the backend queues to the main thread runs, such as setting an image after decoding it off the main thread. Image tests use the decode path's synchronous test hook, so the image is set within the same pump. `pump()` doesn't turn the run loop, which keeps frames under the tester's control alone.
+
+#### The tester on UIKit
+
+**Approved:** `ViewTester.backend` changes type from `HeadlessBackend` to a new interface, `TestBackend`, with what the tester and the tests use: `attach()`, `pump() -> bool`, `tap(id)`, `enterText(text, into:)`, `node(id) -> HeadlessNode?`, `printout() -> string`, `lastFrame`, `frames`, `detach()` and `shutdown()`. `HeadlessBackend` implements it, unchanged. The default is the platform's backend inside a test host and `HeadlessBackend()` everywhere else, so:
+
+- `ViewTester(Counter())` runs on UIKit on the simulator and headless under `vex test`, with the same test.
+- A test that passes its own `HeadlessBackend` runs headless on every device, inside the host too, since the headless backend is portable C and Vex. That is how a test that depends on fixed text metrics, the headless window's size, or the exact records of a frame says so: no marker and no skip is needed. Today's `ViewTester(Count(), config: AppConfig(debugBanner: true), backend: HeadlessBackend(direction: .rightToLeft))` keeps working as written. The tests that read `tester.backend.lastFrame` keep compiling, since `lastFrame` is in the interface.
+
+The UIKit side is internal:
+
+- A table of test calls (attach a fresh root in the test window, tap, enter text, read a view back) is registered by the iOS host before it calls `vex_test_main`, through a small portable C file in `[c]`, so the Vex code that reaches it builds for every target. The platform backend in `package:ui/testing` uses it when it is registered.
+- `attach()` detaches the previous tester's tree, empties the window's root view and attaches the core with the UIKit backend and the window's real environment (size, safe area, scale, text scale, locale), so each tester starts from an empty window.
+- `tap` acts as UIKit does: `sendActionsForControlEvents:` with the primary action for a button, and the tap recogniser's action for a container, label or image. `enterText` sets the field's text and sends the editing-changed action. Both go through `events.m` and its edit serials, so the iOS event path is what the test exercises.
+- `node(id)` and `printout()` read the views back with `dump.m`: text, colours, frame, enabled, hidden, accessibility label, placeholder and the events switched on, in the headless printed form, with the view types added from the element tree as on headless. Finders, `text(of:)` and the messages naming views therefore see what UIKit shows.
+- `lastFrame` and `frames` are the records of each buffer, decoded and printed by the same code as headless, before UIKit applies them.
+- **Every frame is checked.** After applying a buffer the backend compares the views read back with the tree the records describe, kept by a headless tree fed the same buffers (with UIKit's measurements, so the frames match), and fails the test at the first line that differs, naming the record. Any view test is then also a check that UIKit applied every record faithfully.
+
+**Approved:** `HeadlessNode` becomes what `node(id)` returns on every backend: one native view in the printed form. It is renamed `NativeNode` now, while only the framework's own tests name it (about 30 mentions in five files).
+
+#### Snapshots
+
+`expectSnapshot` on a backend other than headless compares the printed tree with the stored snapshot with every frame left out of both, so a snapshot checks the kinds, view types, properties, order and events on UIKit too, and its frames on headless. Frames on UIKit come from UIKit's measurements and are checked by every frame's comparison above, not by the file.
+
+#### Which tests run
+
+- `tools/ios-check.sh` runs `vex-ui test --device` on `examples/counter`, `examples/todo` and the framework's `packages/ui/test/testing` module. Tests there that depend on headless metrics pass a `HeadlessBackend` (in the examples: the counter's "a tap changes only the count's text", whose frame records depend on text widths).
+- `tools/template-check.sh` runs the template's tests the same way once it installs on a simulator; today it installs nothing.
+- `integration_test/` modules run on the device the same way; the app tester's device actions are U-1206's.
+
+#### Alternatives
+
+| Option | Why not chosen |
+|---|---|
+| Comparing the headless printout with the UIKit read-back as two separate runs | The trees differ in every frame wherever UIKit measures differently, so the comparison would need a list of tolerated differences. Feeding UIKit's measurements to the headless tree in the same run removes the difference. |
+| A `headlessOnly` marker or a skip in `vex:testing` | New API in the tester or the language, where passing a `HeadlessBackend` already says the same with what exists. |
+| XCTest | See [iOS layer](ios.md), Alternatives. |
+| Switching the host entry with a build setting in the user's project | Changes the user's Xcode project; the weak `vex_test_main` needs no change there. |
+| A `VEX_TEST` mode in `vex build --xcode` that builds the test library inside Xcode's build | A vex-lang change for something the relink already does with Xcode's own objects. |
+
 ### Contract tests
 
 The platform contract (U-108) is checked by a suite of patch sequences, independent of views: create, update, insert, move, remove, set frames, attach handlers, destroy. Each backend applies them and reports its resulting tree in the headless printed form, without view types, since patch sequences have no views. Every backend must produce identical output. This suite gates every change to a platform layer.
@@ -121,7 +188,7 @@ Time is too noisy for `vex test`, but allocation counts are exact, so tests guar
 ## Running the tests
 
 - `tools/check.sh --sanitize` runs formatting, the unit and view tests in a debug build, a sanitized debug build and a release build (`vex test --release`, where the tests of release-only paths run), and the C tests, before every pull request (CI is off during the beta; see CONTRIBUTING.md).
-- Platform runs (simulator, emulator) are added to the check script when Phases 3 and 4 add the backends, and to the manual CI run on macOS. Until then the iOS backend's simulator tests run with `tools/ios-check.sh` ([iOS layer](ios.md), Testing on the simulator).
+- Platform runs (simulator, emulator) are added to the check script when Phases 3 and 4 add the backends, and to the manual CI run on macOS. Until then the iOS backend's simulator tests and the view tests on UIKit (U-309) run with `tools/ios-check.sh` ([iOS layer](ios.md), Testing on the simulator).
 - Device runs happen before each preview release, on a list of devices kept in `tests/devices.md` with that phase.
 
 ## Language features used
@@ -129,6 +196,7 @@ Time is too noisy for `vex test`, but allocation counts are exact, so tests guar
 - `test` blocks, `expect`, `vex test` with filters, sanitizer and release builds and timeouts.
 - Async functions and the event loop, and the test clock (V-516: `time.testClock()` and `advance(ms)`, read by `now()`, sleeps, timeouts and `datetime.now()`), for `settle()`.
 - Path dependencies (V-611) and `vex test ./...` (V-612), for example apps and test host projects.
+- `vex test --target ios-sim-arm64 --archive` and `vex_test_main` (vex-lang a925cd8), for U-309.
 
 ## Language features missing
 

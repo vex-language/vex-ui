@@ -6,13 +6,15 @@
 
 #import <QuartzCore/QuartzCore.h>
 #import <TargetConditionals.h>
+#include <mach/mach.h>
 #include <stdio.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #if defined(VEX_DEBUG) && TARGET_OS_SIMULATOR
 #define VXUI_RELOAD 1
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <mach/mach.h>
 #include <unistd.h>
 #endif
 
@@ -36,6 +38,41 @@ static uint8_t phase = 1;
 
 const vxui_entry *vxui_ios_core(void) {
     return core;
+}
+
+// Returns the megabytes of memory the process uses.
+static double footprint_mb(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return round((double)info.phys_footprint / 1048576 * 10) / 10;
+}
+
+// Returns the wall clock time in seconds.
+static double wall_seconds(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
+}
+
+// When the host's main started, by the wall clock.
+static double main_started;
+
+// Prints the times from the process's start to the host's main and to the
+// first frame, and the memory used then, when VEXUI_LAUNCH_REPORT is set,
+// for launch measurements; the first frame's views are drawn at the commit
+// that ends the current turn of the run loop.
+static void report_launch(void) {
+    if (getenv("VEXUI_LAUNCH_REPORT") == NULL) return;
+    double now = wall_seconds();
+    struct kinfo_proc kp;
+    size_t len = sizeof kp;
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    if (sysctl(mib, 4, &kp, &len, NULL, 0) != 0) return;
+    double start = (double)kp.kp_proc.p_starttime.tv_sec + (double)kp.kp_proc.p_starttime.tv_usec / 1e6;
+    printf("\x1evxui {\"launch\":{\"mainMs\":%.1f,\"frameMs\":%.1f,\"footprintMB\":%.1f}}\n",
+           (main_started - start) * 1000, (now - start) * 1000, footprint_mb());
+    fflush(stdout);
 }
 
 // Runs the Vex tasks and timers that are ready and arms the pump timer for
@@ -197,6 +234,7 @@ static __weak VXUIViewController *controller;
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();
     core->attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
+    report_launch();
 #ifdef VEX_DEBUG
     // Tells a run that the first frame is committed, which ends its restart
     // timing; the run keeps the line out of the app's log.
@@ -351,14 +389,6 @@ static void reload_failed(int64_t request, NSString *message) {
     tell_run(@{@"reloadFailed" : @(request), @"message" : message});
 }
 
-// Returns the megabytes of memory the process uses.
-static double footprint_mb(void) {
-    task_vm_info_data_t info;
-    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
-    return round((double)info.phys_footprint / 1048576 * 10) / 10;
-}
-
 // Returns the id of the request in the control file, with the library's file
 // name when it asks for a load and whether the load keeps the app's state.
 static int64_t read_control(NSString **path, bool *keep) {
@@ -500,6 +530,7 @@ uint64_t vxui_ios_pump_count(void) {
 
 int vxui_ios_main(int argc, char *argv[]) {
     @autoreleasepool {
+        main_started = wall_seconds();
         core = vxui_entry_get();
         core->start();
         drive_run_loop();
