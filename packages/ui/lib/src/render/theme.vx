@@ -4,45 +4,45 @@ import "../layout"
 /// views and by any view through [reactive.Environment.theme].
 pub struct Theme: Equatable {
     /// The colour of each semantic role.
-    pub colors: Palette = Palette()
+    pub let colors: Palette = Palette()
     /// The font of each text style.
-    pub typography: Typography = Typography()
+    pub let typography: Typography = Typography()
     /// The corner radii of shapes of each size.
-    pub radius: Radii = Radii()
+    pub let radius: Radii = Radii()
     /// The steps of space between and around views.
-    pub spacing: Spacing = Spacing()
+    pub let spacing: Spacing = Spacing()
 }
 
 /// The colour of each semantic role; each defaults to the platform's.
 pub struct Palette: Equatable {
     /// The colour of primary text.
-    pub primary: Color = .primary
+    pub let primary: Color = .primary
     /// The colour of supporting text.
-    pub secondary: Color = .secondary
+    pub let secondary: Color = .secondary
     /// The colour of placeholder text and disabled content.
-    pub tertiary: Color = .tertiary
+    pub let tertiary: Color = .tertiary
     /// The colour of a screen's background.
-    pub background: Color = .background
+    pub let background: Color = .background
     /// The colour of cards, grouped rows and sheets over the background.
-    pub surface: Color = .surface
+    pub let surface: Color = .surface
     /// The colour of the background of grouped lists and forms.
-    pub groupedBackground: Color = .groupedBackground
+    pub let groupedBackground: Color = .groupedBackground
     /// The colour of rows and cards on the grouped background.
-    pub groupedSurface: Color = .groupedSurface
+    pub let groupedSurface: Color = .groupedSurface
     /// The colour of fills behind controls.
-    pub fill: Color = .fill
+    pub let fill: Color = .fill
     /// The colour of dividers and hairline borders.
-    pub separator: Color = .separator
+    pub let separator: Color = .separator
     /// The app's accent colour, of controls, links and selection.
-    pub accent: Color = .accent
+    pub let accent: Color = .accent
     /// The colour of text and icons on the accent colour.
-    pub onAccent: Color = .onAccent
+    pub let onAccent: Color = .onAccent
     /// The colour of errors and destructive actions.
-    pub error: Color = .error
+    pub let error: Color = .error
     /// The colour of confirmations and completed states.
-    pub success: Color = .success
+    pub let success: Color = .success
     /// The colour of states that need attention but aren't errors.
-    pub warning: Color = .warning
+    pub let warning: Color = .warning
 
     /// Returns the palette's colour for the semantic colour numbered [s], or
     /// nil for a number it has no role for.
@@ -94,23 +94,23 @@ pub struct Palette: Equatable {
 /// The font of each text style.
 pub struct Typography: Equatable {
     /// The font of a screen's opening title.
-    pub display: layout.Font = layout.Font(textStyle: .display)
+    pub let display: layout.Font = layout.Font(textStyle: .display)
     /// The font of a screen's headline.
-    pub headline: layout.Font = layout.Font(textStyle: .headline)
+    pub let headline: layout.Font = layout.Font(textStyle: .headline)
     /// The font of a section's title.
-    pub title: layout.Font = layout.Font(textStyle: .title)
+    pub let title: layout.Font = layout.Font(textStyle: .title)
     /// The font of subtitles and a row's emphasised line.
-    pub subtitle: layout.Font = layout.Font(weight: .semibold, textStyle: .subtitle)
+    pub let subtitle: layout.Font = layout.Font(weight: .semibold, textStyle: .subtitle)
     /// The font of paragraphs and most rows.
-    pub body: layout.Font = layout.Font(textStyle: .body)
+    pub let body: layout.Font = layout.Font(textStyle: .body)
     /// The font of callouts.
-    pub callout: layout.Font = layout.Font(textStyle: .callout)
+    pub let callout: layout.Font = layout.Font(textStyle: .callout)
     /// The font of labels and controls.
-    pub label: layout.Font = layout.Font(weight: .medium, textStyle: .label)
+    pub let label: layout.Font = layout.Font(weight: .medium, textStyle: .label)
     /// The font of footnotes.
-    pub footnote: layout.Font = layout.Font(textStyle: .footnote)
+    pub let footnote: layout.Font = layout.Font(textStyle: .footnote)
     /// The font of captions.
-    pub caption: layout.Font = layout.Font(textStyle: .caption)
+    pub let caption: layout.Font = layout.Font(textStyle: .caption)
 
     /// Returns the font of [style].
     internal fn font(style: layout.TextStyle) -> layout.Font => match style {
@@ -130,25 +130,25 @@ pub struct Typography: Equatable {
 /// and large ones (sheets, grouped sections).
 pub struct Radii: Equatable {
     /// The radius of small shapes, such as controls.
-    pub small: float = 6
+    pub let small: float = 6
     /// The radius of medium shapes, such as fields and cards.
-    pub medium: float = 10
+    pub let medium: float = 10
     /// The radius of large shapes, such as sheets and grouped sections.
-    pub large: float = 16
+    pub let large: float = 16
 }
 
 /// Steps of space between and around views.
 pub struct Spacing: Equatable {
     /// The smallest step.
-    pub xsmall: float = 4
+    pub let xsmall: float = 4
     /// A small step, between related views.
-    pub small: float = 8
+    pub let small: float = 8
     /// The usual step, around content.
-    pub medium: float = 16
+    pub let medium: float = 16
     /// A large step, between groups.
-    pub large: float = 24
+    pub let large: float = 24
     /// The largest step, between sections.
-    pub xlarge: float = 32
+    pub let xlarge: float = 32
 }
 
 /// The theme of views with no `.theme` above them.
