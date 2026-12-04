@@ -14,6 +14,7 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `jni/host.c` | U-401 | `JNI_OnLoad`, the native methods, `vex_start`, the pump `timerfd` and the wake descriptor on the main `ALooper` |
 | `jni/backend.c` | U-402, U-403 | The `vxui_backend`: `apply` checking each buffer and keeping it for Kotlin, `measure_text` and `measure_control` calling into Kotlin, `request_frame`, the shared buffers |
 | `kotlin/org/vexlang/ui/VexActivity.kt` | U-401, U-405 | The host activity apps subclass: start-up, the root view, attach and detach, the `Choreographer` frame callback, the environment, back |
+| `kotlin/org/vexlang/ui/Attachment.kt` | U-401 | Which activity holds the core's one window; plain Kotlin, tested on the JVM by `tests/AttachmentTest.kt` in `tools/check.sh` |
 | `kotlin/org/vexlang/ui/Native.kt` | U-401 | The `external` functions `host.c` registers, the methods it calls back, and the shared buffers |
 | `kotlin/org/vexlang/ui/Backend.kt` | U-402 | The id table, reading the patch buffer, `create` to `intern`, properties, frames, frame requests |
 | `kotlin/org/vexlang/ui/Views.kt` | U-402 | The view classes of each native kind and their container |
@@ -108,12 +109,12 @@ The native methods:
 | Method | Called by | Does |
 |---|---|---|
 | `start(abi: Int, config: Int): Int` | `onCreate`, once per process | the version check, `vex_start`, the loop sources; returns flags |
-| `attach(): Int` | the first pre-draw of a root | `vxui_attach` with the environment in scratch; returns the patch bytes |
+| `attach(): Int` | the first pre-draw of a root, and `onResume` of an activity taking the window back | `vxui_attach` with the environment in scratch; returns the patch bytes |
 | `environment()` | each change notice | `vxui_environment_changed` with the environment in scratch, and a pump |
 | `frame(timeNanos: Long): Int` | the `Choreographer` callback, resizing | pump, `vxui_frame`, pump; returns the patch bytes |
 | `event(id, kind, phase, flags, x, y, dx, dy, value, start, end, serial, timeNanos, textLength): Int` | the backend's listeners | `vxui_send_event` and a pump; returns the patch bytes, normally 0 |
 | `reserve(size: Int)` | Kotlin, before writing a long text | grows scratch |
-| `detach()` | `onDestroy` of a finishing activity | `vxui_detach` |
+| `detach()` | `onDestroy` of the activity holding the window, and a newer activity's attach | `vxui_detach` |
 
 The environment travels as doubles and bytes in scratch, in `vxui_environment`'s field order, with the locale after it.
 
@@ -125,11 +126,12 @@ Everything runs on the main thread, the one that called `vex_start` and the main
 
 ### The activity's lifecycle
 
-- **One process, one program.** The program starts once per process. Leaving the app with back finishes the activity but often keeps the process; the next launch creates a new activity, which attaches again, and the core replays the tree into its empty table (U-108, Detach, attach and teardown).
-- **Configuration changes** don't recreate the activity: the template's manifest declares `configChanges` for orientation, screen size, smallest screen size, layout, keyboard, UI mode, density, font scale, locale and layout direction, so each change reaches `onConfigurationChanged` and becomes an environment change.
-- **Detach.** `onDestroy` calls `Native.detach` when the activity is finishing or destroyed for any reason other than a configuration change; the backend then drops its table and views.
-- **Process death.** When Android ends a process in the background and later restores the activity, the program starts again from `main`; the state Android saves for views is ignored, since views hold no state of their own. Restoring app state is navigation's design (U-601).
-- **Several windows.** **Proposal:** the core has one window, so a second `VexActivity` that starts while one is attached (a second instance in multi-window mode) detaches the first and attaches itself. The template doesn't set a launch mode; apps that want one instance set `singleTask` themselves.
+- **One process, one program, one window.** The program and its element tree belong to the process, which starts the program once. Activities come and go around it: each attaches its root to the core while it holds the window, and only the native views are made for it. The app's state (`State`, stores, tasks) is the process's and outlives every activity.
+- **The newest activity holds the window.** Android creates a new activity before it destroys the old one: a launch with `NEW_TASK | CLEAR_TASK`, a shortcut or a notification, a second instance in multi-window mode, or a configuration change the manifest doesn't declare. `Attachment` keeps the activity holding the window, compared by identity. An activity attaches at its first pre-draw: if another one holds the window, it detaches that one first (`Native.detach`, which drops the old root's views), then attaches its own root, and the core replays the tree into it (U-108, Detach, attach and teardown). The screen comes back as it was, with the same state.
+- **Detach.** `onDestroy` detaches only when its activity still holds the window. The old activity's `onDestroy`, which comes after the new one attached, finds another owner and leaves the new attachment alone. An activity that loses the window and is shown again later (the newer one finished) takes the window back in `onResume`.
+- **Configuration changes** don't recreate the activity: the template's manifest declares `configChanges` for orientation, screen size, smallest screen size, layout, keyboard, UI mode, density, font scale, locale and layout direction, so each change reaches `onConfigurationChanged` and becomes an environment change. A change it doesn't declare recreates the activity, which is the handover above.
+- **Process death.** When Android ends a process in the background and later restores the activity, the program starts again from `main` and mounts a new tree; the state Android saves for views is ignored, since views hold no state of their own. Restoring app state is navigation's design (U-601).
+- **Launch mode.** The template doesn't set one; apps that want one instance set `singleTask` themselves.
 
 ### The environment (U-405)
 
