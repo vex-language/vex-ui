@@ -1,0 +1,80 @@
+import "../core"
+import "../reactive"
+import "../render"
+
+/// A look of a control, for the controls that have it.
+///
+/// Each case belongs to the families of controls that have that look, and
+/// [core.View.style] sets it for those families only, so a container can set
+/// a button look and a toggle look without one replacing the other.
+pub enum Style {
+    /// A button showing its title in the tint colour, with no shape.
+    text
+    /// A button with a lightly tinted shape, its title in the tint colour.
+    tinted
+    /// A button with a shape in the tint colour, its title in the colour on
+    /// it.
+    filled
+    /// A button with an outline in the tint colour.
+    outlined
+    /// A button showing its title or content as given, in the foreground
+    /// colour, with no tint and no shape; for lists, rows with no inset or
+    /// grouping.
+    plain
+    /// A toggle drawn as a sliding switch after its title.
+    switch
+    /// A toggle drawn as a box with a check mark before its title.
+    checkbox
+    /// A picker drawn as a button that opens a menu of its options.
+    menu
+    /// A picker drawn as its options side by side, the selected one marked.
+    segmented
+    /// A picker or date picker drawn as spinning wheels.
+    wheel
+    /// A date picker drawn as a button that opens a calendar or clock.
+    compact
+    /// A date picker drawn as a calendar or clock in place.
+    inline
+    /// A progress indicator drawn as a spinner, or a ring filling up.
+    spinner
+    /// A progress indicator drawn as a bar.
+    bar
+    /// A text field with a border.
+    bordered
+    /// A text field with no border.
+    borderless
+    /// A list whose rows are inset from its edges.
+    inset
+    /// A list whose sections are set apart as groups.
+    grouped
+}
+
+/// The look of buttons, as a case of the buttonStyle property.
+internal let buttonLookKey = reactive.EnvironmentKey(0)
+/// The look of toggles, as a case of the toggleStyle property.
+internal let toggleLookKey = reactive.EnvironmentKey(0)
+/// The look of progress indicators, as a case of the progressStyle
+/// property.
+internal let progressLookKey = reactive.EnvironmentKey(0)
+
+pub extension core.View {
+    /// Returns this view with [style] for itself and every view below it
+    /// that has that look, unless a nearer `.style` sets another.
+    fn style(style: Style) -> core.View => match style {
+        text => look(self, buttonLookKey, render.ButtonStyleCase.text.rawValue)
+        tinted => look(self, buttonLookKey, render.ButtonStyleCase.tinted.rawValue)
+        filled => look(self, buttonLookKey, render.ButtonStyleCase.filled.rawValue)
+        outlined => look(self, buttonLookKey, render.ButtonStyleCase.outlined.rawValue)
+        plain => look(self, buttonLookKey, render.ButtonStyleCase.plain.rawValue)
+        switch => look(self, toggleLookKey, render.ToggleStyleCase.switch.rawValue)
+        checkbox => look(self, toggleLookKey, render.ToggleStyleCase.checkbox.rawValue)
+        spinner => look(self, progressLookKey, render.ProgressStyleCase.spinner.rawValue)
+        bar => look(self, progressLookKey, render.ProgressStyleCase.bar.rawValue)
+        // The families of the other looks come with their views.
+        _ => self
+    }
+}
+
+/// Returns [content] with [look] for the family whose looks [key] holds.
+fn look(content: core.View, key: reactive.EnvironmentKey<int>, look: int) -> core.View =>
+    reactive.EnvironmentSetter(content: content, key: key, value: look)

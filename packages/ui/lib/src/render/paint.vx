@@ -19,6 +19,9 @@ internal struct Style: Equatable {
     internal let tint: Color? = nil
     /// Whether the leaf takes input.
     internal let enabled = true
+    /// The case of the leaf's style property for the look set by the nearest
+    /// `.style` of its family, or 0 for the platform's own.
+    internal let look = 0
 
     /// Returns [font] resolved with this style's theme and sizes.
     internal fn resolveFont(font: layout.Font) -> layout.Font => sizes.resolve(themed(font, typography: theme.typography))
@@ -109,11 +112,20 @@ internal interface Tinted {
     get takesInput -> bool
 }
 
+/// A native primitive with looks set by `.style`, whose style reads the
+/// look of its family.
+internal interface Styled {
+    /// The environment value that holds the look of the primitive's family,
+    /// as a case of its style property.
+    get lookKey -> reactive.EnvironmentKey<int>
+}
+
 /// Returns the style [e], a native primitive's element, shows now, reading
 /// it with [e] as the reader.
 fn readStyle(e: core.Element) -> Style {
     var style: Style? = nil
     let tinted = e.view as? Tinted
+    let styled = e.view as? Styled
     let tints = tinted?.showsTint ?? false
     let control = tinted?.takesInput ?? false
     reactive.reading(e) {
@@ -128,7 +140,8 @@ fn readStyle(e: core.Element) -> Style {
             sizes: sizes,
             theme: theme,
             tint: if tint == Color.accent { nil } else { tint },
-            enabled: if control { env.isEnabled } else { true }
+            enabled: if control { env.isEnabled } else { true },
+            look: if let s = styled { env.value(s.lookKey) } else { 0 }
         )
     }
     return style ?? Style()
