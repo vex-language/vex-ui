@@ -258,7 +258,9 @@ The plain UIKit app is a reference, not kept in the repository: one Objective-C 
 - Launch time before `main` is the simulator loading its system frameworks. It varied between 350 and 780 ms from one launch to the next and is the same for the plain app. From `main` to the first frame, starting the Vex runtime, running the app's `main`, building, laying out and applying the first frame takes 10 to 30 ms more than UIKit takes to show a plain window.
 - Memory is 1 to 1.5 MB above the plain app.
 
-These are simulator numbers on a Mac. Device numbers (launch on an iPhone, App Store thinning) come with device builds (U-308), and stored baselines with U-1305.
+These are simulator numbers on an Apple M3 Mac. They aren't comparable with the Mac baselines elsewhere in the design docs, which were measured on an M1. Measure them again once the toolchain links only reachable code, which may cut the code size.
+
+Device numbers (launch on an iPhone, App Store thinning) come with device builds (U-308), and stored baselines with U-1305.
 
 ## Alternatives
 
