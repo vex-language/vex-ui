@@ -65,6 +65,13 @@ void vxui_ios_watch_field(UITextField *f);
 bool vxui_ios_take_delivered(void);
 // Attaches or removes what reports the event [event] of [v] of [kind].
 void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
+// Taps [v] through its action or tap recogniser, as a test does; returns
+// false when it has no tap handler.
+bool vxui_ios_tap(UIView *v);
+// Replaces the text of the field [v] with [text], cursor at the end, and
+// sends its editing-changed action, as a test does; returns false when it
+// isn't a text field taking edits.
+bool vxui_ios_enter_text(UIView *v, NSString *text);
 
 // Returns a new view of [kind] showing every property's default, or nil
 // when the kind is unknown.
@@ -96,5 +103,8 @@ vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *prop
 // Returns the native tree read back from the views, in the headless
 // backend's printed form without view types.
 NSString *vxui_ios_dump(void);
+// Returns the same tree with each line after the view's id and a tab, the
+// window's id being 0.
+NSString *vxui_ios_dump_ids(void);
 
 #endif

@@ -6,6 +6,11 @@ extension ViewTester {
     /// the running test, and stops the test, showing where they differ,
     /// when they don't match.
     ///
+    /// On a backend other than [HeadlessBackend], frames come from the
+    /// platform's measurements, so the tree and the snapshot are compared
+    /// without frames or the window's size; snapshots are written only on
+    /// the headless backend.
+    ///
     /// Snapshots are kept beside the test file, in a file of the same name
     /// ending in `.snap` (`counter_test.snap` for `counter_test.vx`), one
     /// section per snapshot under a `=== ` line naming the test, followed by
@@ -17,13 +22,17 @@ extension ViewTester {
             panic("expectSnapshot: a snapshot's test name and name can't hold a line break: {run.testName.replace("\n", "\\n")}")
         }
         let path = snapshotPath(run.testFile)
-        let actual = lf(printout())
+        let headless = backend is HeadlessBackend
+        let actual = if headless { lf(printout()) } else { frameless(lf(printout())) }
         var text = ""
         if fs.exists(path) {
             text = (try? fs.read(path)) ?? ""
         }
         let file = SnapshotFile.parse(text)
         if run.updateSnapshots {
+            if !headless {
+                panic("expectSnapshot: snapshots are written on the headless backend; run vex test --update-snapshots")
+            }
             if file.get(key) != actual {
                 file.put(key, actual)
                 try fs.write(path, file.text()) catch e {
@@ -32,9 +41,10 @@ extension ViewTester {
             }
             return
         }
-        guard let expected = file.get(key) else {
+        guard let stored = file.get(key) else {
             panic("expectSnapshot: no snapshot \"{key}\" in {path}; run vex test --update-snapshots to write it\nThe tree is:\n{actual}")
         }
+        let expected = if headless { stored } else { frameless(stored) }
         if let message = snapshotDiff(key, path: path, expected: expected, actual: actual) {
             panic(message)
         }
@@ -114,6 +124,23 @@ fn snapshotKey(test: string, name: string?) -> string? {
         return nil
     }
     return key
+}
+
+/// Returns the printed [tree] without frames: each view's line without its
+/// last two words, and the window's line as `window`.
+fn frameless(tree: string) -> string {
+    var out: [string] = []
+    for line in tree.lines() {
+        if line.startsWith("window") {
+            out.push("window")
+            continue
+        }
+        let words = line.split(" ")
+        let last = words.len - 1
+        let framed = words.len >= 3 && words[last].contains("x") && words[last - 1].contains(",")
+        out.push(if framed { words.slice(0, last - 1).join(" ") } else { line })
+    }
+    return out.join("\n")
 }
 
 /// Returns [s] with its line endings as `\n`, so files checked out with

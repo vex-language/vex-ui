@@ -26,11 +26,12 @@ test "the badge shows in debug builds and leaves the app's layout alone" {
     guard os.isDebug else {
         return
     }
-    let plain = ViewTester(Count())
+    // The badge's place depends on the headless window's width.
+    let plain = ViewTester(Count(), backend: HeadlessBackend())
     let label = lineOf(plain, "\"Count: 0\"")
     expect(lineOf(plain, "debugBadge") == "")
     plain.backend.shutdown()
-    let tester = ViewTester(Count(), config: AppConfig(debugBanner: true))
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: true), backend: HeadlessBackend())
     expect(lineOf(tester, "\"Count: 0\"") == label)
     let badge = lineOf(tester, "debugBadge")
     expect(badge != "")

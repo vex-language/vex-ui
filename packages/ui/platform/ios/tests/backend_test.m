@@ -283,7 +283,9 @@ static void test_text_serial(void) {
     vxui_set_string(buf, 1, VXUI_PROP_text, "AB");
     vxui_commit(buf);
     CHECK([f.text isEqualToString:@"AB"]);
-    CHECK([tree() isEqualToString:@"  textField \"AB\" textSerial=2 0,0 0x0"]);
+    // A field the user edited shows its text and cursor in the tree.
+    NSString *t = tree();
+    CHECK([t hasPrefix:@"  textField \"AB\" selection="] && [t hasSuffix:@" textSerial=2 0,0 0x0"]);
     detach();
 }
 

@@ -1,0 +1,47 @@
+test "each library vex test --archive built is read with its module and link flags" {
+    let output = """
+        === lib/src/core
+        Built /p/build/ios-test/vex/libui_lib_src_core_test.a and its header /p/build/ios-test/vex/ui_lib_src_core_test.h
+        Link it with: -framework UIKit -lm
+        === lib/testing
+        Built /p/build/ios-test/vex/libui_lib_testing_test.a and its header /p/build/ios-test/vex/ui_lib_testing_test.h
+        Link it with: -framework UIKit -framework Foundation -lobjc -lm
+        """
+    let archives = parseArchives(output)
+    expect(archives.len == 2)
+    expect(archives[0].module == "lib/src/core")
+    expect(archives[0].library == "/p/build/ios-test/vex/libui_lib_src_core_test.a")
+    expect(archives[0].flags == ["-framework", "UIKit", "-lm"])
+    expect(archives[1].module == "lib/testing")
+    expect(archives[1].flags == ["-framework", "UIKit", "-framework", "Foundation", "-lobjc", "-lm"])
+}
+
+test "a build of one module names no module" {
+    let output = """
+        Built /p/libcounter_test.a and its header /p/counter_test.h
+        Link it with: -lm
+        """
+    let archives = parseArchives(output)
+    expect(archives.len == 1)
+    expect(archives[0].module == nil)
+    expect(archives[0].library == "/p/libcounter_test.a")
+}
+
+test "the host's exit note gives the tests' status and stays out of the output" {
+    expect(testExit("\u{1e}vxui \{\"testExit\":1\}") == 1)
+    expect(testExit("\u{1e}vxui \{\"testExit\":0\}") == 0)
+    expect(testExit("\u{1e}vxui \{\"frame\":1\}") == nil)
+    expect(testExit("\{\"testExit\":1\}") == nil, "a line the tests print is no note")
+}
+
+test "the filter and timeout reach the tests as vex test passes them" {
+    expect(testArguments(TestOptions(device: "d")) == [])
+    expect(testArguments(TestOptions(device: "d", filter: "tap", timeout: 60)) == ["-filter", "tap", "-timeout", "60"])
+}
+
+test "a plain host's Info.plist names its executable, bundle id and minimum iOS" {
+    let plist = hostInfoPlist("Tests", id: "org.vexlang.ui.tests", minOs: "18.0")
+    expect(plist.contains("<key>CFBundleExecutable</key>\n\t<string>Tests</string>"))
+    expect(plist.contains("<string>org.vexlang.ui.tests</string>"))
+    expect(plist.contains("<key>MinimumOSVersion</key>\n\t<string>18.0</string>"))
+}

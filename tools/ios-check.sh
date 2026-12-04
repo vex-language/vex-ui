@@ -7,7 +7,9 @@
 # and feed them patch buffers, and three Vex programs built by vex build as
 # simulator archives and run by the host: the counter example, the ticker
 # test app, whose texts change from a timer and a worker isolate, and the
-# environment test app, which shows what the platform reports.
+# environment test app, which shows what the platform reports. Then the
+# view tests (ViewTests) of the examples and of package:ui/testing run on
+# UIKit with vex-ui test.
 #
 # Usage: tools/ios-check.sh [app...]
 #   app              only build and run these apps, such as EnvironmentTests
@@ -124,6 +126,16 @@ run BackendTests
 run CounterTests
 run TickerTests
 run EnvironmentTests -AppleLanguages '(fr)'
+
+# The view tests, run on UIKit in a test host by vex-ui test, which builds
+# and uninstalls its own hosts.
+if wanted ViewTests; then
+	for program in examples/counter examples/todo packages/ui/lib/testing; do
+		printf '\n== vex-ui test %s on %s\n' "$program" "$device"
+		(cd "$root" && VEX="$root/tools/vex.sh" "$pkg/tools/vex-ui" test --device "$device" "$program") ||
+			failed="$failed ViewTests:$program"
+	done
+fi
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2

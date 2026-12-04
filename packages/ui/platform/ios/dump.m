@@ -94,13 +94,19 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     }
 }
 
-static void describe(UIView *v, int depth, NSMutableArray<NSString *> *lines) {
+static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> *lines) {
     uint32_t id = (uint32_t)v.tag;
     uint16_t kind = vxui_ios_kind(id);
     NSMutableString *line = [NSMutableString string];
+    if (ids) [line appendFormat:@"%u\t", id];
     for (int i = 0; i < depth; i++) [line appendString:@"  "];
     [line appendString:@(vxui_kind_name(kind))];
     uint64_t props = vxui_ios_props_set(id);
+    // A field the user edited shows its text and cursor, as the headless
+    // backend's does, though the core never set them.
+    if (kind == VXUI_KIND_textField && ((VXUITextField *)v).serial > 0) {
+        props |= (1ull << VXUI_PROP_text) | (1ull << VXUI_PROP_selection);
+    }
     if (props & (1ull << VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
     NSMutableArray<NSString *> *rest = [NSMutableArray array];
     for (uint16_t p = 0; p < 64; p++) {
@@ -124,24 +130,33 @@ static void describe(UIView *v, int depth, NSMutableArray<NSString *> *lines) {
     [lines addObject:line];
     for (UIView *child in v.subviews) {
         uint32_t cid = (uint32_t)child.tag;
-        if (cid != 0 && vxui_ios_view(cid) == child) describe(child, depth + 1, lines);
+        if (cid != 0 && vxui_ios_view(cid) == child) describe(child, depth + 1, ids, lines);
     }
 }
 
-NSString *vxui_ios_dump(void) {
+static NSString *dump(bool ids) {
     UIView *root = vxui_ios_view(0);
     if (root == nil) return @"";
     UIEdgeInsets safe = root.safeAreaInsets;
     bool rtl = root.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     CGSize size = root.bounds.size;
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    [lines addObject:[NSString stringWithFormat:@"window %@x%@ scale %@ %@ safe %@,%@,%@,%@", number(size.width),
-                                                number(size.height), number(root.traitCollection.displayScale),
-                                                rtl ? @"rtl" : @"ltr", number(safe.top), number(safe.left),
-                                                number(safe.bottom), number(safe.right)]];
+    [lines addObject:[NSString stringWithFormat:@"%@window %@x%@ scale %@ %@ safe %@,%@,%@,%@", ids ? @"0\t" : @"",
+                                                number(size.width), number(size.height),
+                                                number(root.traitCollection.displayScale), rtl ? @"rtl" : @"ltr",
+                                                number(safe.top), number(safe.left), number(safe.bottom),
+                                                number(safe.right)]];
     for (UIView *child in root.subviews) {
         uint32_t id = (uint32_t)child.tag;
-        if (id != 0 && vxui_ios_view(id) == child) describe(child, 1, lines);
+        if (id != 0 && vxui_ios_view(id) == child) describe(child, 1, ids, lines);
     }
     return [lines componentsJoinedByString:@"\n"];
+}
+
+NSString *vxui_ios_dump(void) {
+    return dump(false);
+}
+
+NSString *vxui_ios_dump_ids(void) {
+    return dump(true);
 }
