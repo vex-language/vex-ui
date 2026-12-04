@@ -67,6 +67,11 @@ function run() {
   out({ event: "log", stream: "stdout", text: "hello", timestamp: "2026-12-03T15:12:42.118Z" });
   out({ event: "log", stream: "stderr", text: "warning", timestamp: "2026-12-03T15:12:42.119Z" });
   out({ event: "log", stream: "oslog", text: "from the log", timestamp: "2026-12-03T15:12:42.120Z" });
+  if (scenario === "devtools") {
+    out({ event: "devtools", uri: "tcp://127.0.0.1:53122", token: "0123456789abcdef0123456789abcdef", protocol: 1 });
+    out({ event: "exited", code: 0, stopped: false });
+    return;
+  }
   if (scenario === "ok") {
     out({ event: "exited", code: 0, stopped: false });
     return;

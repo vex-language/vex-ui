@@ -13,9 +13,18 @@ The extension is active only in app projects: a folder whose `package.toml` has 
   - **Vex UI: New App…** asks for a folder, a name and an app id, creates the app, runs `git init` in it and opens it.
   - **Vex UI: Show Logs** shows what the extension ran and what the tools printed.
   - **Vex UI: Hot Reload** and **Vex UI: Hot Restart**, while an app runs.
+  - **Vex UI: Open DevTools** and **Vex UI: Reveal in DevTools**, while a debug run's app runs.
 
 - **Run and debug apps** with the `vex-ui` debug type. **Run > Start Debugging** (F5) builds the app, installs it on the chosen device and launches it. The Debug Console shows the app's output, with progress while it builds, installs and launches. Compile errors go to the Problems view and link to their line. **Stop** ends the app.
 - **Hot reload and restart.** Saving a `.vx` file while the app runs reloads it (`vexui.hotReloadOnSave`). **Hot Reload** (lightning) sits in the debug toolbar; **Hot Reload** and **Hot Restart** sit in the status bar, the Run and Debug view's title and the editor title of `.vx` files while an app runs, and both are in the Command Palette. The toolbar's own **Restart** and ⇧⌘F5 (Ctrl+Shift+F5) do a hot restart. On a simulator both build only the Vex code and swap it into the running app in a second or two, so the app never closes; a change to `ios/`, `assets/` or `package.toml` builds the app in full and relaunches it. A reload keeps the app's state: the status bar says how many states it kept, as in "Hot reload in 0.9 s · kept 3", and the Debug Console lists any that started again and why. The status bar shows the progress and how long it took; a compile error leaves the running app as it was and goes to Problems.
+
+- **DevTools.** In a debug run, the blue inspect button after **Stop** in the debug toolbar (also **Vex UI: Open DevTools** and the `$(inspect)` status bar item) opens a panel beside the editor on the running app:
+  - **Inspector**: the live view tree, searchable, with each view's kind, rebuild count and frame; modifiers are hidden behind a toggle. Selecting a view shows its value, the native properties last sent, its modifiers, its frame and its states, and a link to the line that made it (or the view's declaration). **Reveal in DevTools** in a `.vx` file's context menu selects the view made at the cursor.
+  - **Performance**: frame time, fps, renders per second, layout time and heap; a bar per app frame stacked by build, diff, layout and commit against the 16.7 ms budget; a table of frames, sortable by total.
+  - **State**: the selected view's `State` fields by name, with values, types and versions, and its rebuild count with a reset.
+  - **Logs**: the run's output, filterable, with `.vx` locations as links.
+
+  The app serves DevTools only in debug builds, on `127.0.0.1`, to one client at a time, with a token the run makes for each launch; the panel reconnects by itself after a reload or restart. Simulators only for now.
 
 All device work is done by the framework's own command line tools (`packages/ui/tools/vex-ui`); the extension only shows what they report.
 
@@ -56,6 +65,7 @@ Breakpoints and stepping aren't supported yet: a session runs the app and shows 
 |---|---|---|
 | `vexui.cli` | empty | The Vex UI tools: a path to `vex-ui`, or a command line such as `vex ui`. When empty, `tools/vex-ui` inside the `ui` dependency in `package.toml` is used. |
 | `vexui.hotReloadOnSave` | `true` | Reload the running app when a `.vx` file is saved. |
+| `vexui.devtools.openOnLaunch` | `false` | Open DevTools when a debug run's app starts. |
 | `vexui.createApp` | empty | The `create-app.sh` script for **New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency, is used. |
 
 ## License
