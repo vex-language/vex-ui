@@ -390,7 +390,7 @@ Needs from the language repo: V-500 (hot reload runtime, with the parts listed i
 
 ### Performance program
 
-The [performance design](docs/design/performance.md) makes "smoother than a comparable framework in every complex case" a contract: scenarios P1 to P13 with absolute gates, measured on the reference phones.
+The [performance design](docs/design/performance.md) makes "smoother than a comparable framework in every complex case" a contract: scenarios P1 to P13 with absolute gates, at 120 Hz and 60 Hz, measured on the reference phones; every performance pull request carries before and after numbers from the reference phone.
 
 - [ ] **U-1074** Trace markers in profile builds: frame stages, list binds, image decodes and `vxui_frame` as `ATrace` sections on Android and `os_signpost` intervals on iOS, named as in DevTools, one check per stage when tracing is off ([design](docs/design/performance.md)) (M)
 - [ ] **U-1075** Performance app `examples/perf`: scenarios P1 to P13 chosen by a launch argument, seeded data and bundled images, each scenario also a headless view test of its records, `body` runs, allocations and binds ([design](docs/design/performance.md)) (L)
@@ -474,7 +474,7 @@ Goal: an API that doesn't break within 1.x.
 - [ ] **U-1302** Deprecation support: warnings that name the replacement, and a policy of one minor release before removal (M)
 - [ ] **U-1303** Reference docs from doc comments; the public site brought in line with the shipped API (L)
 - [ ] **U-1304** Sample apps: todo, shop, chat, news reader, each on both platforms (L)
-- [ ] **U-1305** Performance targets met: the release gates of the [performance design](docs/design/performance.md) (0 frames over budget in P1, P2 and P5 on the reference phones), launch time, memory and app size against published baselines (L)
+- [ ] **U-1305** Performance targets met: the release gates of the [performance design](docs/design/performance.md) (0 frames over budget in P1, P2 with its thermal run and P5, at 120 Hz and 60 Hz on the reference phones), launch time, memory and app size against published baselines (L)
 - [ ] **U-1306** Accessibility audit with VoiceOver and TalkBack on every view (M)
 - [ ] **U-1307** Security review against the checklist of the [security design](docs/design/security.md): release hardening and symbols, R8, secrets, storage, network, logging, screen protection, privacy manifests, deep links, native boundaries, code push, integrity packages and the supply chain, by someone who didn't build the part, recorded in the decisions log (blocks 1.0) (M)
 - [ ] **U-1308** Release: semantic versioning, changelog, migration guide from the last preview (S)
@@ -554,8 +554,8 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Planned, design doc first: large strings and `Bytes` crossing isolates in O(1) | Image bytes and payloads between isolates |
 | In progress: `for`-in over lists, ranges and maps with no allocation, iterators specialised where the type is known | 0 pipeline allocations with idiomatic loops ([performance](docs/design/performance.md)) |
 | Planned after those: profile builds with frame pointers, `os.isProfile`, a PC-to-line map (V-518) and stack capture | U-1041, U-1042, U-1074 |
-| To be filed: small `AnyHashable` values (an `int`, a short string) held inline | List key snapshots without a box per row (U-521) |
-| To be filed: `vex_poll` with a deadline, reporting that work remains | Task continuations kept out of the next frame's time ([performance](docs/design/performance.md)) |
+| Accepted, queued after the zero-allocation audit: inline `AnyHashable` (`int`s and strings up to 15 bytes in the interface value) | List key snapshots without a box per row (U-521) |
+| In progress: `vex_poll_until(deadline_ns)`, running ready tasks until the deadline without preempting a task's slice | Task continuations kept out of the next frame's time ([performance](docs/design/performance.md)) |
 
 ## Open decisions
 
