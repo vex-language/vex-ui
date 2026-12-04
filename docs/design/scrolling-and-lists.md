@@ -221,7 +221,7 @@ New native kinds `list` (holding `listCell`s, which the platform creates) and `l
 |---|---|---|
 | list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `RecyclerView` with `LinearLayoutManager`, or `GridLayoutManager` with columns; an adapter of the counts the core sent, applying `listUpdate` with `notifyItemRange…` and `notifyItemMoved` |
 | cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `ViewHolder` whose `ViewGroup` measures to the height the core gave and places children at their frames |
-| separators, insets, card corners | the list configuration's, inset to the row's leading text | `MaterialDividerItemDecoration` for `plain`; a decoration drawing the rounded card behind each section for `inset` and `grouped` |
+| separators, insets, card corners | the list configuration's, inset to the row's leading text | a divider decoration drawing `separator` lines for `plain`; a decoration drawing the rounded card behind each section for `inset` and `grouped` |
 | scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `LinearSmoothScroller` to the index |
 
 Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
@@ -433,7 +433,7 @@ struct Inbox: View {
 | | iOS | Android |
 |---|---|---|
 | selection | `allowsSelection`, `selectItemAtIndexPath:animated:scrollPosition:` from the binding; `didSelectItemAtIndexPath:` sends `cellSelect` | the cell's activated state (`setActivated`) drawn by the row background; a click sends `cellSelect` |
-| multiple selection | `allowsMultipleSelectionDuringEditing`, the `multiselect` cell accessory | a `MaterialCheckBox` accessory the backend adds to each cell in edit mode |
+| multiple selection | `allowsMultipleSelectionDuringEditing`, the `multiselect` cell accessory | an `android.widget.CheckBox` accessory the backend adds to each cell in edit mode |
 | edit mode | `editing` on the collection view and cells, with `delete` and `reorder` accessories | the backend adds the delete and drag handle accessories to each cell |
 
 Properties: `selectionMode` (enum: none, single, multiple), `editing` (bool) on `list`; `selected` (bool) on `listCell`. `cellSelect` (new event) carries the cell; the core maps it to the key and writes the binding, then sends `selected` for the cells whose state changed.

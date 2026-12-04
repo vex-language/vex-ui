@@ -81,7 +81,7 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 - **`maxLength`** is enforced by the core, not the platform: an edit that makes the text longer is cut to `count` grapheme clusters before the binding is written, and the field shows the cut text with the cursor rule of the event model. While an input method composes text the cut waits for the composition to end, as every binding change does. This counts what the user sees on both platforms, where each platform's own limit counts UTF-16 units.
 - **Submit.** The `submit` event runs the nearest `onSubmit` action. Without one, the return key dismisses the keyboard (`done`) as the platforms do.
 - **Defaults** are the platform's: text keyboard, the return key, sentence capitalisation, correction on, no limit.
-- **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and a Material 3 filled-box field on Android.
+- **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and the platform's `EditText` look on Android.
 
 ### Platforms
 

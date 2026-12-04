@@ -223,21 +223,21 @@ void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 
 ### Android
 
-**A stack of views inside the one activity, not fragments.** `VexStack`, a `ViewGroup`, holds a `VexScreen` view per entry and shows the top one; each `VexScreen` holds a `MaterialToolbar` (the top app bar) above a `VexContainer` for its content.
+**A stack of views inside the one activity, not fragments.** `VexStack`, a `ViewGroup`, holds a `VexScreen` view per entry and shows the top one; each `VexScreen` holds an `android.widget.Toolbar` (the top app bar) above a `VexContainer` for its content.
 
 | Option | Verdict |
 |---|---|
 | Fragments on the activity's `FragmentManager` | Rejected. Transactions are asynchronous unless committed with `commitNow`, which can't take part in the back stack, so a frame's changes wouldn't land in its vsync. After process death the `FragmentManager` restores its own back stack by recreating fragments through reflection before Vex runs, a second owner of the stack beside the store, and every fragment class needs a no-argument constructor kept from the shrinker. Each screen pays the fragment lifecycle and its saved-state machinery, which this design ignores anyway. |
 | One activity per screen | Rejected. One core per window (the [Android layer](android.md)'s rule), activity transitions between processes' worth of state, and a back stack the system owns. |
-| **A view stack in the activity** | **Chosen.** Changes apply synchronously in the frame's buffer, the store is the only owner of the stack, nothing is recreated behind the core's back, and predictive back animates plain views through `BackEventCompat` progress. The cost is code the platform would otherwise give: the transitions, the toolbar's up button and the predictive back preview, all written to Material's motion specifications and tested on the emulator. |
+| **A view stack in the activity** | **Chosen.** Changes apply synchronously in the frame's buffer, the store is the only owner of the stack, nothing is recreated behind the core's back, and predictive back animates plain views through `BackEventCompat` progress. The cost is code the platform would otherwise give: the transitions, the toolbar's up button and the predictive back preview, all written by the backend and tested on the emulator. |
 
 | Vex | Android |
 |---|---|
 | `navStack` | `VexStack`; covered screens stay attached and are `INVISIBLE`, so their views keep their state |
-| `screen` | `VexScreen`: `MaterialToolbar` (small top app bar, 64 dp) and the content `VexContainer`; reports its geometry from its own layout |
-| entries | one transition per buffer after `apply`: Material shared axis X, 300 ms, forward for a push, backward for a pop |
+| `screen` | `VexScreen`: `android.widget.Toolbar` (small top app bar, 64 dp) and the content `VexContainer`; reports its geometry from its own layout |
+| entries | one transition per buffer after `apply`: a horizontal slide with a fade, 300 ms, forward for a push, backward for a pop |
 | `title` | `toolbar.title` |
-| `titleDisplay` | ignored: Android shows the small top app bar for now; Material's collapsing medium and large bars come later |
+| `titleDisplay` | ignored: Android shows the small top app bar for now; collapsing medium and large bars come later |
 | `barHidden` | toolbar `GONE`, the screen's top inset drops to the status bar |
 | up button | `toolbar.navigationIcon` on screens above the root, `contentDescription` "Navigate up"; a tap pops and sends `pop` |
 | system back | the activity's back callback (Back, section 6) |
@@ -353,7 +353,7 @@ TaskDetailScreen(...)
 
 | Vex | iOS | Android |
 |---|---|---|
-| `leading`, `trailing` | `navigationItem.leftBarButtonItems`, `rightBarButtonItems`, each a `UIBarButtonItem` with its title or symbol image | `MaterialToolbar` menu items, `SHOW_AS_ACTION_IF_ROOM` with their icons, the rest in the overflow menu; leading items come first. A leading `cancel` item on a sheet's root screen becomes the navigation icon, a close mark |
+| `leading`, `trailing` | `navigationItem.leftBarButtonItems`, `rightBarButtonItems`, each a `UIBarButtonItem` with its title or symbol image | `Toolbar` menu items, `SHOW_AS_ACTION_IF_ROOM` with their icons, the rest in the overflow menu; leading items come first. A leading `cancel` item on a sheet's root screen becomes the navigation icon, a close mark |
 | `bottom` | the controller's `toolbarItems`, the stack's toolbar shown while the top screen has any | a `BottomAppBar` in the screen, its menu items |
 | `Spacer` | `UIBarButtonItem.flexibleSpaceItem` | an empty weighted item |
 | `Menu` | a bar button item with `menu` | an item with a sub-menu |
@@ -424,7 +424,7 @@ The model's `App` above shows the usage: each tab holds its own `NavigationStack
 
 | Vex | iOS | Android |
 |---|---|---|
-| `tabs` | `UITabBarController` with `UITab`s (iOS 18), `tabBarController:didSelectTab:previousTab:` sends `select` | `VexTabs`: content above a Material 3 `BottomNavigationView`; `setOnItemSelectedListener` sends `select`, `setOnItemReselectedListener` pops the tab's stack |
+| `tabs` | `UITabBarController` with `UITab`s (iOS 18), `tabBarController:didSelectTab:previousTab:` sends `select` | `VexTabs`: content above `VexTabBar`, a bar of `VexButton`s each showing its icon over its title, the selected one in the tint, since the platform has no bottom bar; a tap on another tab sends `select`, a tap on the selected one pops the tab's stack |
 | `tab` | a `UITab` with title, symbol image and a `VXUIScreenController` built on first selection | a menu item with title and icon, its content `VexContainer` |
 | `badge` | `badgeValue`: the number, an empty string for `dot`, nil for none or 0 | `getOrCreateBadge(id)`: `number` for `count`, no number for `dot`, removed for none or 0 |
 | re-select | UIKit pops to root itself; the stack sends `pop` | the backend pops the tab's stack natively and the stack sends `pop` |
@@ -500,13 +500,13 @@ pub enum SheetDetent: Hashable {
 
 | Vex | iOS | Android |
 |---|---|---|
-| `sheet` | a `VXUIScreenController` presented with `UIModalPresentationPageSheet` from the top-most presented controller | a layer of `VexRootView`: a `CoordinatorLayout` with a scrim and the sheet's `VexContainer` under a `BottomSheetBehavior` |
-| detents | `sheetPresentationController.detents`: `medium`, `large`, and custom detents for `height` and `fraction`; `prefersGrabberVisible` with more than one | `halfExpandedRatio` for `medium`, `peekHeight` for one `height` or `fraction`, expanded for `large`, `skipCollapsed` without a small one; a `BottomSheetDragHandleView` with more than one; more than three is a debug error |
-| pulled down | `presentationControllerDidDismiss:` sends `dismiss` | `STATE_HIDDEN` reached by a drag sends `dismiss` |
-| cover | `UIModalPresentationFullScreen` | a full-height `VexContainer` layer sliding up, Material's full-screen dialog motion |
-| content size | the sheet's view at its detent, reported when it settles | the full expanded height; the behaviour moves it, as Material sheets do |
+| `sheet` | a `VXUIScreenController` presented with `UIModalPresentationPageSheet` from the top-most presented controller | a layer of `VexRootView`: `VexSheet`, a scrim and the sheet's `VexContainer`, dragged between its detents by its own touch handling (`VelocityTracker`) and settled with a `ValueAnimator`, since the platform has no bottom sheet |
+| detents | `sheetPresentationController.detents`: `medium`, `large`, and custom detents for `height` and `fraction`; `prefersGrabberVisible` with more than one | half the window for `medium`, the height for one `height` or `fraction`, full for `large`; a drawn drag handle with more than one; more than three is a debug error |
+| pulled down | `presentationControllerDidDismiss:` sends `dismiss` | a drag past the lowest detent sends `dismiss` |
+| cover | `UIModalPresentationFullScreen` | a full-height `VexContainer` layer sliding up |
+| content size | the sheet's view at its detent, reported when it settles | the full expanded height; the drag moves it |
 
-Android keeps sheets in the activity's window rather than in a `BottomSheetDialog`, because a dialog is a second window: it doesn't get `FLAG_SECURE` that `.sensitive()` sets on the activity's window ([security](security.md), Sensitive content), its insets and keyboard arrive separately, and the core has one window ([Android layer](android.md)). While a sheet or cover is shown, the views below it get `importantForAccessibility` `noHideDescendants`.
+Android keeps sheets in the activity's window rather than in a dialog, because a dialog is a second window: it doesn't get `FLAG_SECURE` that `.sensitive()` sets on the activity's window ([security](security.md), Sensitive content), its insets and keyboard arrive separately, and the core has one window ([Android layer](android.md)). While a sheet or cover is shown, the views below it get `importantForAccessibility` `noHideDescendants`.
 
 ### Headless
 
@@ -601,9 +601,9 @@ pub enum ToastDuration {
 
 | Vex | iOS | Android |
 |---|---|---|
-| alert | `UIAlertController`, `UIAlertControllerStyleAlert`, presented from the top-most controller; each `UIAlertAction`'s style from its role | `MaterialAlertDialogBuilder`: the `cancel` button as the negative button, the first other as positive, a second as neutral; more than three is a debug error that points to `confirmationDialog`. A destructive button's text is `colorError` |
-| confirmation dialog | `UIAlertControllerStyleActionSheet`; on iPad a popover anchored to the view that declared it | a `BottomSheetDialog` listing the actions as Material list items, the destructive ones in `colorError`; the `cancel` button isn't listed, since back and a tap outside cancel |
-| toast | `VXUIToastView`, a capsule `UIVisualEffectView` with a label and an optional button, placed at the frame Vex gives; `UIAccessibilityAnnouncementNotification` with the message | `VexToast`, styled as Material 3's snackbar (`colorInverseSurface`, `colorOnInverseSurface`, an action in `colorInversePrimary`); `accessibilityLiveRegion` polite |
+| alert | `UIAlertController`, `UIAlertControllerStyleAlert`, presented from the top-most controller; each `UIAlertAction`'s style from its role | `android.app.AlertDialog.Builder` with the views' platform theme: the `cancel` button as the negative button, the first other as positive, a second as neutral; more than three is a debug error that points to `confirmationDialog`. A destructive button's text is `error` |
+| confirmation dialog | `UIAlertControllerStyleActionSheet`; on iPad a popover anchored to the view that declared it | a `VexSheet` listing the actions as rows, the destructive ones in `error`; the `cancel` button isn't listed, since back and a tap outside cancel |
+| toast | `VXUIToastView`, a capsule `UIVisualEffectView` with a label and an optional button, placed at the frame Vex gives; `UIAccessibilityAnnouncementNotification` with the message | `VexToast`, a capsule in `label` with its text in `background` and its action in `accent`; `accessibilityLiveRegion` polite |
 | choice | `dialogAction` with `serial` the button's index, -1 for none | the same |
 
 - Alerts and dialogs hold only the platform's own text, so they may use dialog windows on Android; the backend copies the activity window's `FLAG_SECURE` onto them.
@@ -669,10 +669,10 @@ One `OnBackPressedCallback` on the activity's dispatcher, enabled while `back` i
 
 | Callback | Intercepted | A stack target | A sheet target |
 |---|---|---|---|
-| `handleOnBackStarted` | `back` began | sends `reveal`, then starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `BottomSheetBehavior.startBackProgress` |
-| `handleOnBackProgressed` | `back` changed, `value` the progress | moves the preview | `updateBackProgress` |
-| `handleOnBackCancelled` | `back` cancelled | animates back | `cancelBackProgress` |
-| `handleOnBackPressed` | `back` ended: the handler runs | pops natively, sends `pop` | `handleBackInvoked`, sends `dismiss` |
+| `handleOnBackStarted` | `back` began | sends `reveal`, then starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `VexSheet` follows the progress toward its lowest detent |
+| `handleOnBackProgressed` | `back` changed, `value` the progress | moves the preview | moves the sheet with the progress |
+| `handleOnBackCancelled` | `back` cancelled | animates back | settles the sheet back at its detent |
+| `handleOnBackPressed` | `back` ended: the handler runs | pops natively, sends `pop` | slides the sheet out, sends `dismiss` |
 
 API 29 to 33, which have no back progress for apps, and three-button navigation call only `handleOnBackPressed`. The handler's action runs only on `ended`; the progress phases are for Phase 9's custom animations.
 
@@ -1029,7 +1029,7 @@ Each needs the owner's approval before it is built:
 The questions put with the proposal, as answered at approval:
 
 1. **Android stack.** A stack of plain views in the one activity, not fragments.
-2. **Large titles on Android.** Small top app bars now; Material's collapsing medium and large bars come later.
+2. **Large titles on Android.** Small top app bars now; collapsing medium and large bars come later.
 3. **Covered screens.** They don't run `body` while covered: their scopes are held and flushed just before they show again, on pop, on tab switch and at the start of a swipe or predictive back gesture (Navigation stack, Covered screens wait; Back, Revealing a covered screen). Tasks and stores keep running.
 4. **Detent binding.** Phase 9.
 5. **Badges.** `badge: .count(n)` or `.dot`.
@@ -1048,7 +1048,7 @@ The questions put with the proposal, as answered at approval:
 | Links holding screen closures (`"/tasks/:id"` → `TaskDetail(...)`) | A link would build views from strings, the parameters would arrive untyped, and opening a link would bypass the stores that tabs and stacks are made from |
 | A framework `Router` store type with push and pop | Every app's router has its own shape: tabs, sheets, several stacks. The ten lines an app writes are clearer than a generic type with type parameters for each |
 | `isPresented: Binding<bool>` for sheets and alerts | Vex has no overloading, so there can be one form; an optional item covers yes-or-no (`enum Sheet { add }`) and content that depends on a value, and restores as data |
-| Sheets as Android `BottomSheetDialog`s | A second window: no `FLAG_SECURE` from `.sensitive()`, separate insets and keyboard, and a second root for the core |
+| Sheets as Android dialog windows | A second window: no `FLAG_SECURE` from `.sensitive()`, separate insets and keyboard, and a second root for the core |
 | Arbitrary views as bar items | They would lose the platforms' bar button looks, spacing, overflow and accessibility; a `Button` or `Menu` description maps to each platform's own |
 | Re-running every destination when the path changes | Pushing would rebuild every screen below; the stack reading its own path calls `destination` only for new entries |
 | Restoring every `State` by element path, as hot reload does | Element paths and state shapes change between app versions, and a restored screen would show data captured hours ago; routes and chosen cells are small, typed and validated by decoding |
@@ -1079,12 +1079,12 @@ The site's [navigation](https://ui.vexlang.org/docs/ui/navigation) and [deep lin
 - **Destinations.** The site's `NavigationLink(destination: fn() => Screen(...))` builds screens from closures; here screens come from route values in a store and a tap calls a store method (`router.push(.detail(id:))`). There is no `NavigationLink`.
 - **Navigating from code.** `navigate(to:)`, `back()` and `Navigator.current` with `push`, `pop`, `popToRoot` and `replace` don't exist; they are writes to the path.
 - **Titles.** `NavigationStack(title:)` is gone: the root screen sets `.navigationTitle`. `.titleDisplayMode` is `.titleDisplay`.
-- **Android stack.** The site says a fragment back stack; this design uses a view stack in the activity, with the Material toolbar as the site says.
+- **Android stack.** The site says a fragment back stack; this design uses a view stack in the activity, with a platform toolbar.
 - **Tabs.** `TabView(selection:)` takes a required binding of the app's tab enum, and each `Tab` has a `value:`; `icon` is an `IconName`, not a string; `badge` is `.count(n)` or `.dot`, not optional text.
 - **Toolbars.** No `ToolbarItem(placement:) { view }` wrapper: `.toolbar(.leading) { Button(...) }` takes `Button`s and `Menu`s, not views.
-- **Sheets.** `.sheet(isPresented:)` is `.sheet(item:)`; `back()` doesn't dismiss, nil does. On Android a sheet is a bottom sheet layer in the activity's window, not a `BottomSheetDialog`.
+- **Sheets.** `.sheet(isPresented:)` is `.sheet(item:)`; `back()` doesn't dismiss, nil does. On Android a sheet is a bottom sheet layer in the activity's window, not a dialog window.
 - **Alerts.** `.alert(title, isPresented:, message:) { AlertAction(...) }` is `.alert(item:) { Dialog(title, message:) { Button(...).role(...) } }`; `confirmationDialog` takes the same `Dialog`.
-- **Toasts.** `showToast("...")` is `.toast(item:)` driven by a store value; on Android it is a Material snackbar-style view in the app's window, not the system `Toast`.
+- **Toasts.** `showToast("...")` is `.toast(item:)` driven by a store value; on Android it is a view of the backend's own in the app's window, not the system `Toast`.
 - **Deep links.** `Router(routes: [Route("/tasks/:id") { params in Screen }])` with `params.get` strings and `.onOpenUrl` becomes `Links<D>` in `AppConfig.links`, with typed and bounded parameters, destination values and `onUnknownLink`; there is no `router.open(url)` returning a bool. The launch link shows its screens in the first frame rather than being pushed after the first screen appears. The site's tab example (`url.contains("/settings")`) is replaced by a destination that names the tab.
 - **Loader example.** The site's `TaskDetailLoader` keeps a `Loadable` in `State` with `failed(message)`; the state package's `Loadable.failed` holds an `Error`, and details load through a `Keyed` `AsyncCell` in a store.
 - **List disclosure indicators** for rows that push are not covered here; they belong to lists (U-521).

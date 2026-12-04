@@ -122,7 +122,7 @@ Goal: the same app running on the Android Emulator and a phone with real Android
 Needs from the language repo: V-400 (Android NDK cross-compilation).
 
 - [x] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
-- [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `MaterialButton`, `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
+- [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `Button` (looks drawn by the backend, no Material Components), `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
 - [ ] **U-403** Text measurement with Android's text layout, matching what `TextView` draws (M)
 - [ ] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
 - [ ] **U-405** Insets, keyboard, dark mode, font scale, back button and app phases into `Environment` (M)
