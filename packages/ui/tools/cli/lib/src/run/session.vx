@@ -52,6 +52,9 @@ pub struct Session {
     pub toolchain = Toolchain(vex: os.env("VEX") ?? "vex")
     /// The host's notes about library swaps, oldest first, until taken.
     pub swapNotes: [json.Json] = []
+    /// The DevTools token of this run, given to debug apps; never printed
+    /// except in `devtools` events.
+    pub devtoolsToken: string? = nil
 
     /// Starts watching a new launch: [p] with the pumps of its output.
     pub fn adopt(p: process.Process, out: Future<void>, err: Future<void>) -> Launch {
@@ -90,7 +93,11 @@ pub struct Session {
             if text.contains("\"frame\"") {
                 frameAt = time.nanos()
             } else if let note = try? json.parse(text.substring(hostNote.len, text.len)) {
-                swapNotes.push(note)
+                if note.get("devtools") != nil {
+                    devtoolsNote(note)
+                } else {
+                    swapNotes.push(note)
+                }
             }
             return
         }
@@ -107,6 +114,18 @@ pub struct Session {
             } else {
                 out.show(text)
             }
+        }
+    }
+
+    /// Reports the DevTools server the app's [note] names, after `launched`.
+    fn devtoolsNote(note: json.Json) {
+        guard let token = devtoolsToken, let line = devtoolsEvent(note, token) else {
+            return
+        }
+        if launched {
+            out.emit(line)
+        } else {
+            pending.push(line)
         }
     }
 

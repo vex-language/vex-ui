@@ -154,6 +154,8 @@ internal struct Renderer {
     /// The number of events dropped because their view was gone or no longer
     /// handled them.
     internal private(set) droppedEvents = 0
+    /// Whether the frame being recorded mounted, removed or moved elements.
+    structureChanged = false
 
     /// Returns a renderer for a window described by [env] and [locale], whose
     /// values the environment takes.
@@ -246,6 +248,10 @@ internal struct Renderer {
         )
         core.runEffects()
         frameLog.record(stats, now: end)
+        if let observe = frameObserver {
+            observe(stats, end, structureChanged)
+        }
+        structureChanged = false
     }
 
     /// Records the element changes queued since the last frame, lays out,
@@ -292,6 +298,10 @@ internal struct Renderer {
                 move(e, p, before) => place(e, parent: p, before: before, moving: true)
                 remove(e, p) => remove(e, parent: p)
             }
+            if op case update(_, _) {
+                continue
+            }
+            structureChanged = true
         }
         for e in restructured {
             e.node?.replaceChildren(layoutNodes(e.children))

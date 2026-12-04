@@ -1,0 +1,325 @@
+import "../../core"
+import "../../debug"
+import "../../layout"
+import "../../reactive"
+import "../../render"
+import "vex:json"
+
+/// The most nodes one `tree.get` answer holds.
+internal const nodeLimit = 5000
+
+/// The longest printed view value `node.get` gives, in characters.
+const viewLimit = 2000
+
+/// Returns the root element of the app's own views: the mounted root, below
+/// the debug badge's wrapper when it has one.
+internal fn appRoot() -> core.Element? {
+    guard let root = core.mountedRoot() else {
+        return nil
+    }
+    if root.view is debug.DebugRoot && root.children.len == 1 && root.children[0].children.len > 0 {
+        return root.children[0].children[0]
+    }
+    return root
+}
+
+/// An element found in the tree, with its path.
+internal struct Found {
+    internal element: core.Element
+    internal path: string
+}
+
+/// Returns the element numbered [serial] under the app's root, with its path.
+internal fn findNode(serial: int) -> Found? {
+    guard let root = appRoot() else {
+        return nil
+    }
+    return search(root, serial, nameOf(root))
+}
+
+fn search(e: core.Element, serial: int, path: string) -> Found? {
+    if e.serial == serial {
+        return Found(element: e, path: path)
+    }
+    for c in e.children {
+        if let found = search(c, serial, "{path}/{nameOf(c)}") {
+            return found
+        }
+    }
+    return nil
+}
+
+/// Returns how a path names [e]: its type, and its key after `#`.
+fn nameOf(e: core.Element) -> string {
+    if let k = e.key {
+        return "{e.typeId.name}#{k}"
+    }
+    return e.typeId.name
+}
+
+/// Returns what kind of node [e] is: `native` with a native view of its
+/// own, `promoted` for a paint modifier given a container, `folded` for a
+/// modifier that adds no view, and `composed` for the rest.
+internal fn kindOf(e: core.Element) -> string {
+    let view = e.view
+    if e.host != 0 {
+        return if view is render.NativePrimitive { "native" } else { "promoted" }
+    }
+    if view is render.Paint || view is core.TestIdentified || view is reactive.Setting || view is core.Effect {
+        return "folded"
+    }
+    return "composed"
+}
+
+/// Returns whether [e]'s view is a modifier: a wrapper that changes how the
+/// one view inside it looks, is laid out or is found, without views of its
+/// own.
+internal fn isModifier(e: core.Element) -> bool {
+    let v = e.view
+    return v is render.Paint || v is layout.LayoutModifier || v is core.TestIdentified || v is reactive.Setting || v is core.Effect
+}
+
+/// Returns what a modifier [e] does, printed, such as its padding.
+fn detailOf(e: core.Element) -> string? {
+    if let m = e.view as? layout.LayoutModifier {
+        return "{m.layout}"
+    }
+    if let t = e.view as? core.TestIdentified {
+        return "testId \"{t.testId}\""
+    }
+    return nil
+}
+
+/// Returns where [e]'s view was created, when the view records it.
+fn originOf(e: core.Element) -> SourceLocation? {
+    if let l = e.view as? core.Located {
+        return l.origin
+    }
+    if let i = e.view as? core.Identified {
+        return i.origin
+    }
+    return nil
+}
+
+/// Returns [e]'s frame in window coordinates: its own layout node's, or the
+/// union of those of its nearest descendants that have one.
+fn frameOf(e: core.Element) -> layout.Rect? {
+    if let n = e.node {
+        return n.windowFrame
+    }
+    var out: layout.Rect? = nil
+    for c in e.children {
+        if let f = frameOf(c) {
+            out = if let o = out { union(o, f) } else { f }
+        }
+    }
+    return out
+}
+
+fn union(a: layout.Rect, b: layout.Rect) -> layout.Rect {
+    let x = if a.origin.x < b.origin.x { a.origin.x } else { b.origin.x }
+    let y = if a.origin.y < b.origin.y { a.origin.y } else { b.origin.y }
+    let ax = a.origin.x + a.size.width
+    let bx = b.origin.x + b.size.width
+    let ay = a.origin.y + a.size.height
+    let by = b.origin.y + b.size.height
+    let right = if ax > bx { ax } else { bx }
+    let bottom = if ay > by { ay } else { by }
+    return layout.Rect.make(x: x, y: y, width: right - x, height: bottom - y)
+}
+
+/// Returns [v] rounded to a hundredth, as frames are sent.
+fn rounded(v: float) -> json.Json => .number(float(int(v * 100.0 + (if v < 0.0 { -0.5 } else { 0.5 }))) / 100.0)
+
+/// Returns the fields every node has, without its children.
+fn nodeFields(e: core.Element, path: string) -> [string: json.Json] {
+    var f: [string: json.Json] = [
+        "node": .integer(e.serial),
+        "type": .text(e.typeId.name),
+        "kind": .text(kindOf(e)),
+        "path": .text(path),
+    ]
+    if let k = e.key {
+        f["key"] = .text("{k}")
+    }
+    if isModifier(e) {
+        f["modifier"] = .boolean(true)
+        if let d = detailOf(e) {
+            f["detail"] = .text(d)
+        }
+    }
+    if let o = originOf(e) {
+        f["origin"] = .text("{o}")
+    }
+    if let d = e.typeId.declaredAt {
+        f["declaredAt"] = .text("{d}")
+    }
+    if e.host != 0, let n = e.view as? render.NativePrimitive {
+        f["native"] = .object(["id": .integer(e.host), "kind": .text(render.kindName(n.nativeKind))])
+    } else if e.host != 0 {
+        f["native"] = .object(["id": .integer(e.host), "kind": .text("container")])
+    }
+    if let r = frameOf(e) {
+        f["frame"] = .list([rounded(r.origin.x), rounded(r.origin.y), rounded(r.size.width), rounded(r.size.height)])
+    }
+    if e.rebuilds > 0 {
+        f["rebuilds"] = .integer(e.rebuilds)
+    }
+    if let t = e.view as? core.TestIdentified {
+        f["testId"] = .text(t.testId)
+    }
+    return f
+}
+
+/// Counts the nodes of one answer against [nodeLimit].
+internal struct Budget {
+    internal left: int
+}
+
+/// Returns the node of [e] and, down to [depth] levels (all when negative),
+/// its descendants, while [budget] lasts; a node whose children were left
+/// out says how many in `more`.
+internal fn nodeOf(e: core.Element, path: string, depth: int, budget: Budget) -> json.Json {
+    budget.left -= 1
+    var f = nodeFields(e, path)
+    if e.children.isEmpty {
+        return .object(f)
+    }
+    if depth == 0 || budget.left <= 0 {
+        f["more"] = .integer(e.children.len)
+        return .object(f)
+    }
+    var kids: [json.Json] = []
+    var shown = 0
+    for c in e.children {
+        if budget.left <= 0 {
+            break
+        }
+        kids.push(nodeOf(c, "{path}/{nameOf(c)}", depth - 1, budget))
+        shown += 1
+    }
+    f["children"] = .list(kids)
+    if shown < e.children.len {
+        f["more"] = .integer(e.children.len - shown)
+    }
+    return .object(f)
+}
+
+extension Server {
+    /// Answers `tree.get`: the tree from `root`, the app's root by default,
+    /// down to `depth` levels, all by default.
+    fn treeGet(params: json.Json) -> Reply {
+        let depth = params.get("depth")?.asInt ?? -1
+        var start: Found? = nil
+        if let n = params.get("root")?.asInt {
+            start = findNode(n)
+            if start == nil {
+                return .failed(code: "unknownNode", message: "no node {n}")
+            }
+        } else if let root = appRoot() {
+            start = Found(element: root, path: nameOf(root))
+        }
+        guard let found = start else {
+            return .ok(.object(["frame": .integer(render.frameLog.frames)]))
+        }
+        let tree = nodeOf(found.element, found.path, depth, Budget(left: nodeLimit))
+        return .ok(.object(["frame": .integer(render.frameLog.frames), "root": tree]))
+    }
+
+    /// Answers `node.get`: the node's fields, its view as printed, its
+    /// native properties and the modifiers folded into it.
+    fn nodeGet(params: json.Json) -> Reply {
+        guard let n = params.get("node")?.asInt else {
+            return .failed(code: "badParams", message: "node must be a number")
+        }
+        guard let found = findNode(n) else {
+            return .failed(code: "unknownNode", message: "no node {n}")
+        }
+        let e = found.element
+        var f = nodeFields(e, found.path)
+        f["children"] = .integer(e.children.len)
+        var view = "{e.view}"
+        if view.len > viewLimit {
+            view = view.substring(0, viewLimit) + "…"
+        }
+        f["view"] = .text(view)
+        if let r = attached(), let props = r.nativeProperties(e) {
+            var p: [string: json.Json] = [:]
+            for name, value in props {
+                p[name] = .text(value)
+            }
+            f["properties"] = .object(p)
+        }
+        var mods: [json.Json] = []
+        var at = e.parent
+        while let a = at, a.host == 0, isModifier(a), a.children.len == 1 {
+            var m: [string: json.Json] = ["node": .integer(a.serial), "type": .text(a.typeId.name)]
+            if let d = detailOf(a) {
+                m["detail"] = .text(d)
+            }
+            if let o = originOf(a) {
+                m["origin"] = .text("{o}")
+            }
+            mods.push(.object(m))
+            at = a.parent
+        }
+        if !mods.isEmpty {
+            f["modifiers"] = .list(mods)
+        }
+        return .ok(.object(f))
+    }
+
+    /// Answers `rebuilds.reset`: every element's rebuild count starts again
+    /// from 0.
+    fn resetRebuilds() -> Reply {
+        if let root = appRoot() {
+            zeroRebuilds(root)
+        }
+        return .ok(.object([:]))
+    }
+
+    /// Answers `state.get`: the node's states with their names, values,
+    /// types and versions.
+    fn stateGet(params: json.Json) -> Reply {
+        guard let n = params.get("node")?.asInt else {
+            return .failed(code: "badParams", message: "node must be a number")
+        }
+        guard let found = findNode(n) else {
+            return .failed(code: "unknownNode", message: "no node {n}")
+        }
+        let e = found.element
+        let fields = e.view.fields()
+        let names = e.view.fieldNames()
+        var states: [json.Json] = []
+        for i in 0..fields.len {
+            var s: [string: json.Json] = ["position": .integer(i + 1)]
+            if i < names.len {
+                s["name"] = .text(names[i])
+            }
+            if let d = fields[i] as? reactive.Described {
+                let info = d.describe()
+                var value = info.value
+                if value.len > viewLimit {
+                    value = value.substring(0, viewLimit) + "…"
+                }
+                s["value"] = .text(value)
+                s["type"] = .text(info.type)
+                s["version"] = .integer(info.version)
+                if let o = info.origin {
+                    s["origin"] = .text("{o}")
+                }
+            } else {
+                s["type"] = .text(fields[i].runtimeType.name)
+            }
+            states.push(.object(s))
+        }
+        return .ok(.object(["node": .integer(n), "rebuilds": .integer(e.rebuilds), "states": .list(states)]))
+    }
+}
+
+fn zeroRebuilds(e: core.Element) {
+    e.rebuilds = 0
+    for c in e.children {
+        zeroRebuilds(c)
+    }
+}
