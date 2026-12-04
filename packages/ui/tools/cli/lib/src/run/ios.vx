@@ -447,8 +447,7 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
         app.swapFallback = "main changed"
     }
     timing.mark("prepare")
-    let vex = os.env("VEX") ?? "vex"
-    let args = [vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
+    let args = [s.toolchain.vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
     // A suspended app never reads the control file, so the running app is
     // brought to the front while the code compiles; launching an app that
     // runs activates it without starting it again.
