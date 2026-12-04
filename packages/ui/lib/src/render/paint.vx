@@ -5,11 +5,11 @@ import "../reactive"
 /// The inherited styling a leaf shows: its font and foreground colour.
 internal struct Style: Equatable {
     /// The font of the leaf's text, resolved.
-    internal font: layout.Font = layout.plainFont
+    internal let font: layout.Font = layout.plainFont
     /// The colour of the leaf's text, or nil for the default.
-    internal color: Color? = nil
+    internal let color: Color? = nil
     /// The text style sizes the leaf's fonts are resolved with.
-    internal sizes: layout.TextStyleSizes = startSizes
+    internal let sizes: layout.TextStyleSizes = startSizes
 }
 
 /// The text style sizes of a style made before any platform reported its
@@ -93,7 +93,7 @@ internal fn patchStyle(leaf: Leaf) -> bool {
         vxui_set_bool(leaf.out, leaf.id, .italic, font.italic)
     }
     if was.family != font.family {
-        vxui_set_string(leaf.out, leaf.id, .fontFamily, font.family ?? "")
+        vxui_set_string(leaf.out, leaf.id, .fontFamily, font.family)
     }
     return was != font
 }
@@ -115,8 +115,8 @@ internal fn addFont(props: [Prop: PlatformValue], leaf: Leaf) {
     if font.italic {
         props[.italic] = .boolValue(true)
     }
-    if let family = font.family {
-        props[.fontFamily] = .stringValue(family)
+    if font.family != "" {
+        props[.fontFamily] = .stringValue(font.family)
     }
 }
 

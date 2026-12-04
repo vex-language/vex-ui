@@ -105,7 +105,7 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
     /// Returns the spans the text is measured with in [style]: its own, and
     /// a family that its font sets, which measuring takes only from spans.
     fn measuredSpans(style: render.Style) -> Bytes? {
-        if style.font.family == nil {
+        if style.font.family == "" {
             return encodeSpans(runs, style: style, whole: false)
         }
         let all = if runs.isEmpty { [Span(content)] } else { runs }
@@ -117,15 +117,15 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
 /// without them costs nothing more.
 struct TextOptions {
     /// The most lines shown, or nil for as many as it needs.
-    maxLines: int? = nil
+    let maxLines: int? = nil
     /// How the lines line up.
-    lineAlignment: TextAlignment = .leading
+    let lineAlignment: TextAlignment = .leading
     /// Where text that doesn't fit is cut.
-    cut: Truncation = .tail
+    let cut: Truncation = .tail
     /// Whether the user can select and copy the text.
-    canSelect = false
+    let canSelect = false
     /// The runs of the content with styles of their own, for [Text.spans].
-    runs: [Span] = []
+    let runs: [Span] = []
 }
 
 /// How the lines of a text line up, flipping in right-to-left layouts.
@@ -162,19 +162,19 @@ pub enum Truncation {
 /// link is drawn in the tint colour unless it sets a colour.
 pub struct Span {
     /// The text of the run.
-    pub content: string
+    pub let content: string
     /// The run's font, or nil for the text's.
-    spanFont: layout.Font? = nil
+    let spanFont: layout.Font? = nil
     /// The run's colour, or nil for the text's.
-    spanColor: render.Color? = nil
+    let spanColor: render.Color? = nil
     /// Whether the run is underlined.
-    underlined = false
+    let underlined = false
     /// Whether the run is struck through.
-    struck = false
+    let struck = false
     /// The URL the run opens when tapped.
-    url: string? = nil
+    let url: string? = nil
     /// Runs when the run is tapped, in place of opening [url].
-    action: (async fn() throws)? = nil
+    let action: (async fn() throws)? = nil
 
     /// Returns this run in [font].
     pub fn font(font: layout.Font) -> Span => self.copy(spanFont: font)
@@ -234,9 +234,9 @@ fn encodeSpans(spans: [Span], style: render.Style, whole: bool) -> Bytes? {
             if f.italic {
                 set |= bit(.italic)
             }
-            if let name = f.family {
+            if f.family != "" {
                 set |= bit(.family)
-                family = name
+                family = f.family
             }
         }
         if let c = s.spanColor {

@@ -3,22 +3,26 @@ import "vex:math"
 
 /// A font: a text style or a fixed size, with an optional weight, design,
 /// slant and family.
+///
+/// Its fields are all `let` and fit in 64 bytes, so a font is stored inline
+/// and copied by value; change one with `copy`, as in
+/// `font.copy(weight: .bold)`.
 pub struct Font: Hashable {
     /// The size in points, for a font with no [textStyle].
-    pub size: float = 16
+    pub let size: float = 16
     /// How thick the strokes are, or nil for the style's own weight.
-    pub weight: FontWeight? = nil
+    pub let weight: FontWeight? = nil
     /// The family of the system font, or nil for the style's own.
-    pub design: FontDesign? = nil
+    pub let design: FontDesign? = nil
     /// Whether the letters slant.
-    pub italic: bool = false
-    /// The family of a font bundled with the app, or nil for the system font.
-    pub family: string? = nil
+    pub let italic: bool = false
+    /// The family of a font bundled with the app, or "" for the system font.
+    pub let family: string = ""
     /// The text style whose size, weight and family this font takes, scaled
     /// with the user's text size; nil for a fixed [size].
-    pub textStyle: TextStyle? = nil
+    pub let textStyle: TextStyle? = nil
     /// The text style a fixed [size] scales with, or nil to keep it fixed.
-    pub relativeTo: TextStyle? = .body
+    pub let relativeTo: TextStyle? = .body
 
     /// The largest text, for a screen's opening title.
     pub static let display = Font(textStyle: .display)
@@ -85,9 +89,9 @@ internal struct TextStyleSizes: Equatable {
     internal static fn headless() -> TextStyleSizes => TextStyleSizes(sizes: headlessSizes(), defaults: headlessSizes())
 
     /// The sizes at the user's text size, by [TextStyle.index].
-    internal sizes: [float]
+    internal let sizes: [float]
     /// The sizes at the platform's default text size, by [TextStyle.index].
-    internal defaults: [float]
+    internal let defaults: [float]
 
     /// Returns the sizes the platform named [platform] reports, or for an
     /// environment that reports none, its defaults scaled by [textScale].
@@ -162,10 +166,16 @@ pub enum FontWeight {
     }
 
     /// Returns the weight whose number is nearest to [n].
-    internal static fn from(n: int) -> FontWeight {
-        let all: [FontWeight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
-        let i = math.min(math.max((n + 50) / 100 - 1, 0), 8)
-        return all[i]
+    internal static fn from(n: int) -> FontWeight => match math.min(math.max((n + 50) / 100 - 1, 0), 8) {
+        0 => .ultraLight
+        1 => .thin
+        2 => .light
+        3 => .regular
+        4 => .medium
+        5 => .semibold
+        6 => .bold
+        7 => .heavy
+        _ => .black
     }
 }
 
@@ -203,16 +213,16 @@ pub enum FontDesign {
 /// A description of text to measure: the string, the font, the line limit and the width to wrap at.
 pub struct TextRequest: Hashable {
     /// The text, with paragraphs separated by `\n`.
-    pub text: string
+    pub let text: string
     /// The resolved font.
-    pub font: Font = Font()
+    pub let font: Font = Font()
     /// The most lines shown, or `nil` for no limit.
-    pub lineLimit: int? = nil
+    pub let lineLimit: int? = nil
     /// The width to wrap at, or `nil` for one line per paragraph.
-    pub width: float? = nil
+    pub let width: float? = nil
     /// The runs of the text with styles of their own, encoded as the patch
     /// buffer's `spans` property holds them, or nil for one style.
-    internal spans: Bytes? = nil
+    internal let spans: Bytes? = nil
 }
 
 /// The size and baselines of measured text.
@@ -423,7 +433,7 @@ internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
         italic = on
     }
     let family = stringOf(props[.fontFamily])
-    return Font(size: size, weight: weight, design: design, italic: italic, family: if family == "" { nil } else { family }, relativeTo: nil)
+    return Font(size: size, weight: weight, design: design, italic: italic, family: family, relativeTo: nil)
 }
 
 /// Returns the text [value] holds, or "" when it holds none.
