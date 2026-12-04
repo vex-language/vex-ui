@@ -357,6 +357,7 @@ Needs from the language repo: V-500 (hot reload runtime, with the parts listed i
 - [ ] **U-1070** App size extras: a treemap with drill-down and breadcrumbs, a table, a "why included" dominator tree and a call graph; needs a reference graph from vex-lang ([design](docs/design/devtools.md)) (M)
 - [ ] **U-1071** **Later**, after protocol v1 is declared stable: DevTools package panels, a providing package's `[devtools]` `panel` and `title` shown when an app depends on it, enabled per project in the app's `[devtools.package-panels]`, in a sandboxed webview, served by `DevTools.handle`, `DevTools.post` and the `ext.*` namespace ([design](docs/design/devtools.md)) (L)
 - [ ] **U-1072** Property editor: the arguments of the view call under the cursor in a form (text, numbers, enums, colours), written into the `.vx` source and hot reloaded; needs a language server request for calls from vex-lang ([design](docs/design/devtools.md)) (M)
+- [ ] **U-1073** DevTools environment overrides (`env.override`), the follow-up to U-1026: environment values set from the State panel for the run, in the framework's environment only; the platform's own conditions stay in U-1053 ([design](docs/design/devtools.md)) (S)
 
 **Phase 10 done when:** a new developer goes from install to an app on their phone with hot reload in under ten minutes, following only the docs.
 

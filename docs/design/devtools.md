@@ -443,7 +443,7 @@ The `[devtools]` table of `package.toml` has two uses, told apart by their keys:
 | `stores.get`, `source.get`, `state.set`, `store.set` | Stores and tracked values, and editing them | U-1048 |
 | `a11y.get` | Accessibility values and findings for a node and its subtree | U-1051 |
 | `deeplink.check`, `deeplink.open` | Matches a URL against the routes; opens it in the app | U-1050 |
-| `env.override` | Overrides environment values for the run, brought forward to U-1026's State panel (Decision 4); U-1053 adds the platform's own conditions | U-1026, U-1053 |
+| `env.override` | Overrides environment values for the run, brought forward as the follow-up to U-1026 (Decision 4); U-1053 adds the platform's own conditions | U-1073, U-1053 |
 | `gc`, `overflow` events | Each collection; layout overflows of the last app frame | U-1043, U-1031 |
 | `ping` | Answers `{}`; finds half-open connections | U-1057 |
 | `node.hover`; `Node` gains `package` | Outlines the hovered view on the device; the package a view comes from | U-1058 |
@@ -461,7 +461,7 @@ The `[devtools]` table of `package.toml` has two uses, told apart by their keys:
 
 | Stage | Tasks | Umbrella |
 |---|---|---|
-| 1 Inspector and layout | U-1022, U-1023, U-1024, U-1025, U-1029, U-1030 to U-1034, U-1057, U-1058 | U-1008, U-1012 |
+| 1 Inspector and layout | U-1022, U-1023, U-1024, U-1025, U-1029, U-1030 to U-1034, U-1057, U-1058, U-1073 | U-1008, U-1012 |
 | 2 Source debugger | U-1054 to U-1056 | U-1012 |
 | 3 Performance | U-1035 to U-1040, U-1059 to U-1064 | U-1010 |
 | 4 CPU profiler | U-1041, U-1042, U-1065, U-1066 | U-1010 |
@@ -626,7 +626,7 @@ Questions 1 to 9 were answered with the approval of #131, 10 to 12 with that of 
 1. **Profile runs:** yes. `os.isProfile` from vex-lang, and profile builds keep DevTools with a read-only inspector (Profile mode, U-1035).
 2. **No browser page** for now. It is revisited, as a relay in the CLI, when the JetBrains embedding is designed.
 3. **Phones:** `devicectl` on iOS, Apple's supported path, and `adb forward` on Android, in a later task (U-1036).
-4. **Editing from the panel:** `env.override` comes forward into U-1026, since it is cheap and safe; `state.set` stays in U-1048, with type checks (values decoded into the field's `Codable` type, others read-only). U-1053 keeps the platform's own conditions. U-1026 was ticked by #136 before this answer, so the override is follow-up work for it.
+4. **Editing from the panel:** `env.override` comes forward, since it is cheap and safe, as U-1073, the follow-up to U-1026 (ticked by #136 before this answer); `state.set` stays in U-1048, with type checks (values decoded into the field's `Codable` type, others read-only). U-1053 keeps the platform's own conditions.
 5. **The panel opens beside the editor,** as a webview.
 6. **The icon: open.** The plain theme-coloured codicon is recommended (no SVGs, works in every theme); owner to confirm. The blue `inspect` glyph shipped with U-1022 stays as it is until then.
 7. **Stage order** as the map gives it: inspector and layout, the source debugger, performance, CPU, memory, network, then logs, state, size and the rest.
