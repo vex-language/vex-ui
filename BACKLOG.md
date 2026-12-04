@@ -213,18 +213,18 @@ Goal: multi-screen apps that behave natively on each platform. (was V-600)
 Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework ([design](docs/design/state.md)).
 
 - [ ] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; public for package authors; debug checks for writes in `body` and from other isolates (L)
-- [ ] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
+- [ ] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [ ] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
-- [ ] **U-704** `Table`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
+- [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
 - [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
 - [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
-- [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`; `Releasable` (M)
-- [ ] **U-708** `AsyncCell` and `Loadable`: shared loads owned by the cell, refresh keeping the old value, reload when a tracked input changes, cancelled on release (L)
+- [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
+- [ ] **U-708** `AsyncCell` and `Loadable`: shared loads owned by the cell, refresh keeping the old value and always passing through `isRefreshing`, `failed` values never equal, reload when a tracked input changes, cancelled on release (L)
 - [ ] **U-709** `EventCell`: changes only through events and a pure reducer, `on` handlers, a debug history of 100 events that DevTools steps back through (L)
 - [ ] **U-710** Stores in tests and on hot reload: `settle()` awaits store tasks; counts of `body` runs, skips and recomputations per frame; app-wide stores saved one by one under their graph names, `Owned` by element path, `Keyed` by key (M)
 - [ ] **U-711** Persisted cells in `package:ui/persist`, on `vex:storage`, saved from a storage isolate once per frame (M)
-- [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines (M)
+- [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines, judged by the median of several runs (M)
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
 
@@ -412,15 +412,16 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
-| Task scopes: tasks started from plain code, owned and cancelled together (to be filed) | U-707, U-708, U-709 |
-| `Codable` on value structs, keeping them inline (to be filed) | U-711, app domain types |
-| Compile-time key paths: read, write by copy, `==` and hash, composition, debug names (to be filed) | Bindings and slices after U-702 |
-| Lazy `let` fields that may use `self` (to be filed) | Stores with derived values (U-703) |
-| Derived identity equality for reference structs (to be filed) | Stores held by `Pure` views (U-706) |
-| Frozen lists and maps, and an identity fast path in `==` (to be filed) | U-702 debug checks, cutoff cost |
-| Escape analysis or value structs implementing interfaces (to be filed) | Zero allocations per `Live` update (U-712, B3) |
-| Typed errors generic over the error type (to be filed) | `Loadable<T, E>` (U-708) |
-| Cancelling `isolate.run` work (to be filed) | Heavy work stopping with its screen |
+| Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709 |
+| Now: `Codable` on value structs, keeping them inline | U-711, app domain types |
+| Now: identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
+| Now: lazy `let` fields that may use `self` | Stores with derived values (U-703) |
+| Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
+| Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
+| Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
+| Later: value structs implementing interfaces, or escape analysis | Zero allocations per `Live` update (U-712, B3) |
+| Later: typed errors generic over the error type | `Loadable<T, E>` (U-708) |
+| Later: fixed-size inline arrays | Reader lists without a list object (U-701) |
 
 ## Open decisions
 
@@ -439,3 +440,4 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | 2026-12-03 | The repository is laid out as an SDK: `package:ui` moves into `packages/ui/`, with the C runtime and platform layers inside it, and only documents and scripts at the root. Sources move to `lib/` and tests to `test/` once vex-lang supports them (V-623, V-624) |
 | 2026-12-03 | App projects hold committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, kept thin, with machine-specific values in git-ignored generated files; this reverses U-109's generated host projects (owner's decision) |
 | 2026-12-03 | An app's version is `[package] version = "1.0.0+N"`, N the build number; platform levels come from the SDK's `[platforms]` table, with an optional `[app]` table only for overrides; an app project is marked by its `ios/` or `android/` folders; name, id, icon, splash and permissions live in the native projects (owner's decision) |
+| 2026-12-04 | The keyed collection store is `Rows`, keeping `Table` free for a table view |

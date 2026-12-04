@@ -1,10 +1,10 @@
 # State package
 
-Status: proposed (2026-12-04), for approval. Phase 7, U-701 to U-712. Replaces the draft of 2026-11-30.
+Status: approved (2026-12-04). Phase 7, U-701 to U-712. Replaces the draft of 2026-11-30.
 
 How an app holds state that outlives one view or is shared by several, how a change to it reaches exactly the native views that show it, and the performance the implementation must prove. Core state (`State<T>`, `Binding<T>`, the scheduler and the hooks) is settled in [state core](state-core.md) and is not repeated here. Elements and `body` are defined in the [view model](view-model.md); patches in the [render pipeline](render-pipeline.md).
 
-Choices open for review are marked **Proposal**; every new public name is listed under New public API.
+The answers settled in review are listed under Approved decisions; every new public name is listed under New public API.
 
 ## Goals
 
@@ -17,7 +17,7 @@ Choices open for review are marked **Proposal**; every new public name is listed
 ## Decisions
 
 1. **`State<T>` stays the view's own state, in core.** Assigning `.value` re-runs the `body` of every view that read it (state core). It is the first thing a developer learns and covers state that belongs to one view and dies with it: a text being typed, a toggle, a selected tab.
-2. **Shared state lives in stores, in `package:ui/state`.** A store is a struct whose fields are tracked values (`Cell`, `Table`, `Derived`, `AsyncCell`, `Keyed`, `EventCell`) and whose methods are the only code that changes them. The package ships inside the SDK, versioned with `package:ui`, and is imported as `import "package:ui/state"`.
+2. **Shared state lives in stores, in `package:ui/state`.** A store is a struct whose fields are tracked values (`Cell`, `Rows`, `Derived`, `AsyncCell`, `Keyed`, `EventCell`) and whose methods are the only code that changes them. The package ships inside the SDK, versioned with `package:ui`, and is imported as `import "package:ui/state"`.
 3. **Stores are given, never found.** A store reaches a view as a field, passed from the view that created it, back to the app's one place of construction. There are no global stores, no service locator and no lookup at run time. The compiler checks every connection.
 4. **Store values are immutable values.** What a `Cell` holds is a value struct, an enum, or a list or map of those, never something changed in place. A change is a new value assigned through a store method, which is how a write is seen and why equality can stop it.
 5. **Granularity is opt-in at the read.** A plain read in `body` updates the view, as for `State`. `Watch { }` narrows the update to a block, `Live { }` to one native view with no diff, and `Pure` skips a view whose fields are unchanged. The default stays easy to reason about; precision is one word away.
@@ -36,7 +36,7 @@ Other packages can still be built on the same public hooks (state core, Hooks fo
 ## Layers
 
 ```
-package:ui/state    Store  Cell  Table  Derived  AsyncCell  Loadable  Keyed  Owned
+package:ui/state    Store  Cell  Rows  Derived  AsyncCell  Loadable  Keyed  Owned
                     EventCell  Watch  Live  Pure
 package:ui/persist  persisted cells (vex:storage)
 -------------------------------------------------------------------------------
@@ -65,7 +65,17 @@ pub struct CounterStore: Store {
 - `Store` is an interface that extends `Fields<AnySource>`. Every store gets `fields()`, its tracked values in declaration order, and `fieldNames()`, their names, both derived by the compiler in every build. That listing is what DevTools shows, what hot reload carries and what releases a store's work; nothing is registered by hand.
 - Tracked values are `let` fields: the cell is fixed for the store's life, its value changes.
 - Fields that aren't tracked values, such as the services a store calls, are ordinary fields and are left out of the listing.
-- Methods are the only code that writes the store's values. A view calls `counter.add()`; it never assigns `counter.count.value`. The language can't enforce this yet (see Language features), so the rule is in the docs and the template, and DevTools names the store and field of every write.
+- Methods are the only code that writes the store's values. A view calls `counter.add()`; it never assigns `counter.count.value`. A store that wants the compiler to hold it to that keeps the cell private and exposes a read-only view of it:
+
+  ```swift
+  pub struct CounterStore: Store {
+      _count = Cell(0)
+      pub get count -> ReadCell<int> => _count.reader
+      pub fn add() { _count.value += 1 }
+  }
+  ```
+
+  `ReadCell<T>` has `value` to read (tracked like the cell's) and no setter, and `reader` returns one without allocating, since it is the cell seen through a narrower type. The private cell is still listed by `fields()` and named by `fieldNames()` (as `_count`, shown as `count` by DevTools), so hot reload and DevTools see it. The template and docs use this form for stores other modules use; DevTools also names the store and field of every write.
 - Writes happen on the main isolate, outside `body`. Debug builds stop the program on a write during `body` (as for `State`) and on a write from another isolate, which would otherwise change that isolate's own copy unseen.
 
 ### Where stores come from
@@ -127,7 +137,7 @@ tasks.details[42].value            // created and loading on first read
 
 - `Keyed<K: Hashable, V>(keepFor: Duration = .zero, make: fn(K) -> V)`. Indexing creates the entry on first read and records the reading scope.
 - An entry no scope has read during a frame is released at the end of that frame, or after `keepFor` (for a detail screen that the user leaves and comes back to); `V`'s `release()` runs if it has one, which cancels an `AsyncCell`'s load.
-- Reads from store methods and actions, which have no scope, don't keep an entry alive.
+- Reads from store methods and actions, which have no scope, don't keep an entry alive by themselves, but they don't drop it either: **an entry created outside a view scope**, such as by a prefetch in a store method, lives for `keepFor`, or until at least one frame after the first scope reads it, whichever is longer. A prefetched detail therefore keeps loading until the screen that shows it opens, and is released only once that screen has stopped reading it.
 - `V` may be any tracked value or a store; `Keyed` of a store gives each key its own store with its own lifetime.
 
 ## Tracked values
@@ -135,13 +145,13 @@ tasks.details[42].value            // created and loading on first read
 | Primitive | Holds | A write or change updates |
 |---|---|---|
 | `Cell<T: Equatable>` | One value | Scopes that read it, unless the new value `==` the old |
-| `Table<K: Hashable, T: Equatable>` | An ordered collection, each item tracked on its own | Scopes that read the changed item, or the order if it changed |
+| `Rows<K: Hashable, T: Equatable>` | An ordered collection, each item tracked on its own | Scopes that read the changed item, or the order if it changed |
 | `Derived<T: Equatable>` | A value computed from others, cached | Its readers, only when its result changed |
 | `AsyncCell<T: Equatable>` | A value an async function loads, as `Loadable<T>` | Scopes that read it, as the load moves on |
 | `Keyed<K: Hashable, V>` | A `V` per key, created on first read | Through each entry's own values |
 | `EventCell<S: Equatable, E>` | A value changed only by events through a reducer | Scopes that read it; each event is logged |
 
-`State`, `Cell`, `Table` items and `EventCell` values are sources in the core's sense (a version and a list of readers); `Derived` and `AsyncCell` are both a source and a scope. All of them are read with `.value` (or indexing), so a read anywhere in `body`, `Watch`, `Live` or a `Derived` is tracked the same way.
+`State`, `Cell`, `Rows` items and `EventCell` values are sources in the core's sense (a version and a list of readers); `Derived` and `AsyncCell` are both a source and a scope. All of them are read with `.value` (or indexing), so a read anywhere in `body`, `Watch`, `Live` or a `Derived` is tracked the same way.
 
 ### Cell
 
@@ -155,10 +165,10 @@ filter.value = .open                   // marks readers, unless already .open
 - A `Cell` compares with `==` by identity: two references to one cell are equal, two cells never are. That is what lets a `Pure` view hold a binding or a store and still be skipped.
 - There is no `update { }` that changes the value in place. A value changed in place can't be compared with its old self, so the equality cutoff would be wrong; assign a new value (`items.value = [...items.value, item]`, `draft.value = draft.value.copy(title: t)`). Debug builds detect a value changed without a write where the language allows it (see Language features, frozen collections).
 
-### Table
+### Rows
 
 ```swift
-pub let items = Table<int, Task>(id: fn(t) => t.id)
+pub let items = Rows<int, Task>(id: fn(t) => t.id)
 
 items.ids                     // [int], tracked as the order
 items[7]                      // Task?, tracked as item 7 only
@@ -167,7 +177,7 @@ items.put(task)               // replaces item task.id, or appends it
 items.replaceAll(fetched)     // only changed items and a changed order mark readers
 ```
 
-The collection primitive, used from the first screen: a list shows `ForEach(items.ids, ...)` and each row reads its own `items[id]`, so editing one item re-runs one row and nothing else, at any list length. A `Cell<[Task]>` works too, but every change re-runs the list's `body` and compares every row (see Performance targets, B7 and B8); the docs teach `Table` for collections so an app doesn't have to change pattern when it grows.
+The collection primitive, used from the first screen: a list shows `ForEach(items.ids, ...)` and each row reads its own `items[id]`, so editing one item re-runs one row and nothing else, at any list length. A `Cell<[Task]>` works too, but every change re-runs the list's `body` and compares every row (see Performance targets, B7 and B8); the docs teach `Rows` for collections so an app doesn't have to change pattern when it grows.
 
 - Writes: `put(item)`, `insert(item, at:)`, `remove(id)`, `move(id, to:)`, `replaceAll(items)`. Each compares with the item held under the same key; an equal item marks nothing.
 - `replaceAll` matches by key: changed items mark their readers, new and removed ones and a changed order mark the order. A refresh that returns the same data marks nothing.
@@ -205,11 +215,11 @@ match profile.value {
 ```
 
 - `AsyncCell<T: Equatable>(load: async fn() throws -> T)`. The load starts on first read, as a task owned by the cell on the main isolate, not by the view that read it; concurrent readers share one load.
-- `refresh()` is `async` and resolves when the new value is in, so a pull-to-refresh spinner can wait on it. During a refresh the previous value stays shown and `isRefreshing` (tracked) is true.
+- `refresh()` is `async` and resolves when the new value is in, so a pull-to-refresh spinner can wait on it. During a refresh the previous value stays shown and `isRefreshing` (tracked) is true. Every `refresh()` passes through `isRefreshing`, true when it starts and false when it ends, whatever the outcome, so the UI reacts to each attempt even when the result is the same as before.
 - Sources read inside `load` before its first `await` are tracked; when one changes, the cell loads again and cancels the load in flight.
-- The load is cancelled when the cell is released (by `Keyed`, `Owned`, or a store's `release()`). `Loadable` values are compared with `==`; `failed` values compare by message, since `Error` has no equality of its own.
+- The load is cancelled when the cell is released (by `Keyed`, `Owned`, or a store's `release()`). `Loadable` values are compared with `==`, except that two `failed` values are never equal, not even the same one: each failure is news (a retry that fails again must show that it was tried), and `Error` has no equality of its own to compare by. The cutoff therefore never hides a failure.
 - `Loadable<T>` is the one loading enum: apps don't write their own. It has `valueOr(fallback)` and `isLoading`.
-- **Proposal:** `failed` holds the built-in `Error`. Typed errors thrown inside `load` arrive as an `Error` whose message names the case; keeping the enum needs typed errors generic over the error type (see Language features).
+- `failed` holds the built-in `Error`. Typed errors thrown inside `load` arrive as an `Error` whose message names the case; keeping the enum needs typed errors generic over the error type (see Language features).
 
 ### EventCell
 
@@ -279,10 +289,10 @@ Which to use is taught in one rule: start with plain reads; mark list rows and o
 
 - **Versions, not listener closures.** A source holds an `int` version and its readers: the first two inline in fields, the rest in a list kept between runs. A scope keeps the `(source, version)` pairs it read last time in an array it reuses. Subscribing allocates nothing once a scope has run once with the same dependencies.
 - **Push marks, pull computes.** A write walks its readers once, marking scopes dirty and `Derived` values stale. Nothing is recomputed until the flush reads it.
-- **Equality cutoff everywhere.** `Cell` writes, `Table` items, `Derived` results, `Loadable` steps and `Pure` fields all stop propagation on `==`. Store values are value structs, so `==` is a few field compares with no pointer chasing.
+- **Equality cutoff everywhere.** `Cell` writes, `Rows` items, `Derived` results, `Loadable` steps and `Pure` fields all stop propagation on `==`. Store values are value structs, so `==` is a few field compares with no pointer chasing.
 - **Ordered flush.** Dirty scopes run once per frame in tree order; a scope its parent removes is dropped before it runs; a scope already run because its parent rebuilt it isn't run twice.
 - **Leaf fast path.** `Live` skips matching and diffing and emits only the changed properties.
-- **Skip.** `Pure` turns a parent's re-run over 10,000 rows into 10,000 field compares, and `Table` removes even those for item edits.
+- **Skip.** `Pure` turns a parent's re-run over 10,000 rows into 10,000 field compares, and `Rows` removes even those for item edits.
 - **Scopes free themselves.** An unmounted element's scopes leave their sources' reader lists; `Keyed` and `Owned` entries release their tasks.
 - **No debug cost in release.** The checks (writes in `body`, writes from other isolates, values changed without a write), the event history and the DevTools bookkeeping are all under `if os.isDebug`, so release builds compile none of them.
 - **Main isolate only.** Stores are touched only by the UI isolate, so nothing takes a lock. Heavy work runs in `isolate.run`, inside a service, and its copied result is written by a store method.
@@ -299,15 +309,15 @@ Measured on the headless backend in release builds on an Apple M1 (the reference
 | B4 | `Watch` block of 5 views | ≤ 5 µs; 0 `body` runs outside the block; allocations only for the block's views |
 | B5 | `Derived` chain of 10, result unchanged at level 3 | Levels 4 to 10 not recomputed; their readers untouched |
 | B6 | Write under a stale `Derived` nobody reads | ≤ 20 ns per node marked, 0 recomputations |
-| B7 | Edit one item of a 10,000-item `Table` shown as `Pure` rows | 1 row `body`, 0 list `body` runs, ≤ 10 µs |
-| B8 | Same edit with a `Cell<[Task]>` and `Pure` rows | 1 list `body`, 10,000 row compares, 1 row `body`, ≤ 1.5 ms (the documented cost of not using `Table`) |
-| B9 | Insert one item in the middle of a 10,000-item `Table` | 1 list `body`, 1 row `body`, 1 `insert` record, ≤ 1 ms |
+| B7 | Edit one item of a 10,000-item `Rows` shown as `Pure` rows | 1 row `body`, 0 list `body` runs, ≤ 10 µs |
+| B8 | Same edit with a `Cell<[Task]>` and `Pure` rows | 1 list `body`, 10,000 row compares, 1 row `body`, ≤ 1.5 ms (the documented cost of not using `Rows`) |
+| B9 | Insert one item in the middle of a 10,000-item `Rows` | 1 list `body`, 1 row `body`, 1 `insert` record, ≤ 1 ms |
 | B10 | 100 writes to 100 cells in one handler | 1 flush; each dirty scope runs once |
 | B11 | Open and close a `Keyed` detail screen 1,000 times | Live heap back within 5% of the start; every entry released; every load cancelled |
 | B12 | 100 scopes reading one `AsyncCell` | 1 load |
 | B13 | A scope re-run with unchanged dependencies | 0 allocations for tracking |
 | B14 | 10,000 `EventCell` events | ≤ 100 ns per event beyond the reducer in release |
-| B15 | Hot reload save and restore of a store with a 10,000-item `Table` | ≤ 20 ms in debug builds |
+| B15 | Hot reload save and restore of a store with a 10,000-item `Rows` | ≤ 20 ms in debug builds |
 | B16 | A typical screen update: 3 sources written, 2 `Live` leaves and one `Watch` of 10 views | ≤ 0.5 ms |
 | M1 | Memory per source, per scope | ≤ 64 bytes per source with two readers, 16 more per extra reader; ≤ 48 bytes per scope |
 
@@ -315,7 +325,7 @@ The zero-allocation targets for `Live` (B3) wait on the language: a leaf view is
 
 ### Benchmarks (U-712)
 
-The cases above become `packages/ui/bench/state.vx`, beside the core's `bench/main.vx`, run by `tools/bench.sh` and compared with `bench/baseline.jsonl` like the core benchmarks. Each case reports nanoseconds per operation (`vex:time`), allocations (`runtime.stats().since`), `body` runs and skips (`FrameStats`) and patch records (the headless backend). A case fails when it misses its target or regresses more than 10% from its baseline. B11 also asserts that `Keyed` holds no entries at the end; B15 runs in a debug build, since reload is debug-only.
+The cases above become `packages/ui/bench/state.vx`, beside the core's `bench/main.vx`, run by `tools/bench.sh` and compared with `bench/baseline.jsonl` like the core benchmarks. Each case reports nanoseconds per operation (`vex:time`), allocations (`runtime.stats().since`), `body` runs and skips (`FrameStats`) and patch records (the headless backend). Each case runs several times (at least 7) and is judged by the median, so one noisy run on a shared machine neither fails nor passes it. A case fails when its median misses its target or regresses more than 10% from its baseline. B11 also asserts that `Keyed` holds no entries at the end; B15 runs in a debug build, since reload is debug-only.
 
 ## Hot reload
 
@@ -340,8 +350,20 @@ Extends U-1026 to U-1028 ([devtools](devtools.md)); the protocol names below are
 
 - **Stores without views.** A store is a struct built with fake services and driven by its methods: `let store = TaskStore.make(repo: FakeTaskRepository(tasks: samples)); run(store.load()); expect(store.items.ids == [1, 2])`.
 - **Screens.** `ViewTester(App(stores: AppStores.fake()))`, or a single screen with only the stores it takes. `settle()` also awaits the tasks of `AsyncCell`, `EventCell` handlers and released entries.
+- **Lifetimes.** Cases the tests of U-707 include: a `Keyed` entry read by no scope during a frame is released and its load cancelled; an entry kept by `keepFor` survives leaving and returning within it; an entry created by a store method (a prefetch) keeps loading across frames until a screen reads it, survives at least one frame after that first read, and is released only after the screen stops reading it and `keepFor` has passed; an `Owned` store is released on unmount and not on a rebuild.
 - **Counting.** The headless backend reports `body` runs, skips, `Derived` recomputations and patch records per frame, so a test can assert that an edit re-ran one row.
 - Each test runs in its own process, and nothing is global, so tests never see each other's stores.
+
+## Approved decisions
+
+Approved by the language owner on 2026-12-04:
+
+- Stores reach views only by constructor parameters from `main`; there is no other way to provide them.
+- `batch`, model structs with `notify()` and `select`, and overrides are dropped (reasons below).
+- `EventCell` step-back ships in 1.0, in debug builds only.
+- Persisted cells live in `package:ui/persist`.
+- The names under New public API.
+- The keyed collection is `Rows`, keeping `Table` free for a table view.
 
 ## Resolved questions
 
@@ -358,9 +380,9 @@ Extends U-1026 to U-1028 ([devtools](devtools.md)); the protocol names below are
 
 ## New public API
 
-All names need approval.
+Approved with the design (2026-12-04).
 
-- `package:ui/state`: `Store`, `AnySource`, `Releasable`, `Cell`, `Table`, `Derived`, `AsyncCell`, `Loadable`, `Keyed`, `Owned`, `EventCell`, `Watch`, `Live`, `Pure`.
+- `package:ui/state`: `Store`, `AnySource`, `Releasable`, `Cell`, `ReadCell`, `Rows`, `Derived`, `AsyncCell`, `Loadable`, `Keyed`, `Owned`, `EventCell`, `Watch`, `Live`, `Pure`.
 - `package:ui/persist`: `persisted`.
 - `package:ui`: `AppConfig.stores`.
 - DevTools protocol: `stores.get`, `source.get`; write records in the `events` stream.
@@ -378,23 +400,36 @@ All names need approval.
 
 ### Needed, with what waits on them
 
-Each is to be filed in `../VEX/BACKLOG.md` by the language session; none is worked around here.
+Each is filed in `../VEX/BACKLOG.md` by the language session, in the language owner's order (2026-12-04); none is worked around here.
+
+**Now**
 
 | Feature | What it gives | Until then |
 |---|---|---|
 | **Task scopes**: a value that starts tasks from plain code, owns them and cancels them all, its tasks not children of the caller's task | Store work (a save, a toggle) outlives the view that asked for it, and stops when the store is released. Today a store method called from a button runs inside the view's handler task and is cancelled when the view goes; `AsyncCell` loads started from the flush have no parent and are cancelled by hand | Work that must finish is started from a flush or by `AsyncCell`; a save started from a button that closes its screen can be cut short |
 | **Codable on value structs** | Domain types that are read from JSON or storage stay inline and allocation-free; today listing `Codable` moves a struct to the heap | Persisted and fetched types are heap structs |
+| **Identity fast path in `==`** for lists, maps and structs, guaranteed | Equality cutoff of an unchanged collection in O(1) | Comparing an unchanged list costs its length |
+| **Frozen lists and maps**: an O(1) runtime freeze, as constant lists already have | Debug builds freeze what a `Cell` stores, so changing it in place fails at the line that does it | In-place changes go unseen until the next write |
+| **Lazy `let` fields** that may use `self`, run on first read | `pub lazy let open = Derived { items.all.filter { !it.done }.len }` as a field | Stores with derived values are made by a `static fn make` that builds the cells as locals first |
+
+**Next (key paths before nested copy)**
+
+| Feature | What it gives | Until then |
+|---|---|---|
 | **Compile-time key paths**, `\Task.title` as `KeyPath<Root, Value>`, a static constant: read (`get(root)`), write by copy (`set(root, value) -> Root`, nested, built on the derived `copy`), `==` and hash by identity, composition (`\Form.draft.title`), and the field's name in debug builds | `draft.at(\.title)` bindings with no closures made per `body`, comparable so `Pure` views holding them are skipped; per-field subscriptions inside one cell's value; DevTools labels for slices | `field(get:set:)` with two closures; slices are `Derived` |
 | **Nested copy**: `s.copy(at: \.address.city, "Oslo")`, derived like `copy` | One-line updates of nested store values | Nested `copy` calls |
-| **Lazy `let` fields** that may use `self`, run on first read | `pub lazy let open = Derived { items.all.filter { !it.done }.len }` as a field | Stores with derived values are made by a `static fn make` that builds the cells as locals first |
 | **Derived identity equality** for reference structs, by listing an interface | Stores usable as `Pure` view fields with nothing written | Each store passed to `Pure` views writes `operator ==(other: S) -> bool => self === other` |
-| **Frozen lists and maps**: an O(1) runtime freeze, as constant lists already have | Debug builds freeze what a `Cell` stores, so changing it in place fails at the line that does it | In-place changes go unseen until the next write |
-| **Identity fast path in `==`** for lists, maps and structs, guaranteed | Equality cutoff of an unchanged collection in O(1) | Comparing an unchanged list costs its length |
-| **Escape analysis, or value structs that implement interfaces** | A `Live` leaf rebuilt on the stack: zero allocations per update (B3) | Two allocations per `Live` update |
-| **Fixed-size inline arrays** | Reader lists and scope dependencies with no list object | Two inline fields and a list |
-| **Typed errors generic over the error type**, `throws(E)` with `E` a type parameter | `Loadable<T, E>` keeping the service's error enum, matchable in the view | `failed` holds `Error`; views show its message |
 | **Cancelling `isolate.run` work** | A screen that leaves stops its heavy work instead of letting it run to the end | The result is dropped, the work isn't |
-| **Write access through a field**, so `pub private(set) count = Cell(0)` stops `store.count.value = 1` outside the store | The compiler enforces that only store methods write | A rule in the docs; DevTools names every write |
+
+**Later**
+
+| Feature | What it gives | Until then |
+|---|---|---|
+| **Escape analysis, or value structs that implement interfaces** | A `Live` leaf rebuilt on the stack: zero allocations per update (B3) | Two allocations per `Live` update |
+| **Typed errors generic over the error type**, `throws(E)` with `E` a type parameter | `Loadable<T, E>` keeping the service's error enum, matchable in the view | `failed` holds `Error`; views show its message |
+| **Fixed-size inline arrays** | Reader lists and scope dependencies with no list object | Two inline fields and a list |
+
+**Declined:** write access through a field, so that `pub private(set) count = Cell(0)` would stop `store.count.value = 1` outside the store. The library pattern covers it: keep the cell private and expose `ReadCell<T>` through a getter (Stores, above).
 
 Cancellation when a view disappears mid-load is covered today for work the view owns: `.task` and handler tasks are cancelled on unmount and stop at their next `await` (view model, Lifecycle effects). The gaps are the two above: store work that should outlive the view, and isolate work that should stop with it.
 
