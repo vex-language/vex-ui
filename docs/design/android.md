@@ -443,7 +443,7 @@ For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets thr
 
 ## Open questions
 
-- **Opt-in AndroidX.** An app can still add AndroidX libraries itself (with `android.useAndroidX=true` in its `gradle.properties`); whether `package:ui` should offer packages built on them is open. The [lists](scrolling-and-lists.md) design names `RecyclerView` and `ItemTouchHelper` (`androidx.recyclerview`) for Android lists; before that backend is built, it either becomes a recycling container of the backend's own on `android.widget` classes or the allowlist gains that one library.
+- **Opt-in AndroidX.** An app can still add AndroidX libraries itself (with `android.useAndroidX=true` in its `gradle.properties`); whether `package:ui` should offer packages built on them is open. Lists don't need it: Android lists are the backend's own `VexListView`, with `RecyclerView` only as a gated fallback behind the same interface ([performance](performance.md), Large lists, The Android recycler).
 - **Material as an opt-in package.** A later package could bring Material looks for apps that want them, as a style, without the backend depending on it.
 - **Asset lookup.** Drawable resources by name need `Resources.getIdentifier`, which Android discourages and resource shrinking can break. U-529's pipeline may replace both platforms' lookups sooner than planned.
 - **Several windows.** Whether a second `VexActivity` should take over the window (as proposed) or the template should default to `singleTask`.
