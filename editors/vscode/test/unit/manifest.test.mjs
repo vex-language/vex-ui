@@ -28,9 +28,18 @@ test("uses only menu ids the editor knows", () => {
   for (const id of Object.keys(manifest.contributes.menus)) assert.ok(menuIds.has(id), `unknown menu id ${id}`);
 });
 
-test("puts Hot Reload and Hot Restart in the debug toolbar and the editor title", () => {
+test("puts only Hot Reload in the debug toolbar, beside its own Restart", () => {
+  const items = manifest.contributes.menus["debug/toolBar"];
+  assert.deepEqual(
+    items.map((item) => item.command),
+    ["vexui.hotReload"],
+  );
+  assert.match(items[0].group, /^navigation@/);
+});
+
+test("puts Hot Reload and Hot Restart in the editor title and the Run and Debug view", () => {
   const menus = manifest.contributes.menus;
-  for (const id of ["debug/toolBar", "editor/title", "view/title"]) {
+  for (const id of ["editor/title", "view/title"]) {
     const commands = menus[id].map((item) => item.command);
     assert.deepEqual(commands, ["vexui.hotReload", "vexui.hotRestart"], id);
     for (const item of menus[id]) assert.match(item.group, /^navigation@/, `${id} ${item.command}`);

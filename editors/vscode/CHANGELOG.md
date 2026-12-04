@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+### Changed
+
+- The debug toolbar shows only Hot Reload (⚡) beside its own Restart, which already does a hot restart; Hot Restart (↻) stays in the status bar, the Run and Debug view and the command palette.
+- Runs start without debugging (`noDebug`), which hides the pause button: a Vex UI app can't be paused or stepped yet. Set `"noDebug": false` in `launch.json` to show it.
+
 ## 0.1.1
 
 ### Fixed

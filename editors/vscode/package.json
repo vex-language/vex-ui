@@ -2,7 +2,7 @@
   "name": "vex-ui",
   "displayName": "Vex UI",
   "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
@@ -140,11 +140,6 @@
           "command": "vexui.hotReload",
           "when": "debugType == 'vex-ui'",
           "group": "navigation@1"
-        },
-        {
-          "command": "vexui.hotRestart",
-          "when": "debugType == 'vex-ui'",
-          "group": "navigation@2"
         }
       ],
       "editor/title": [
@@ -224,6 +219,11 @@
                 "type": "boolean",
                 "description": "Also shows the app's unified log entries (iOS).",
                 "default": false
+              },
+              "noDebug": {
+                "type": "boolean",
+                "description": "Runs without the pause button, since a Vex UI app can't be paused yet. Set to false to show it.",
+                "default": true
               }
             }
           }
