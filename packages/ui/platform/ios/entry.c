@@ -10,6 +10,7 @@ void vex_stop(void);
 static const vxui_entry entry = {
     VXUI_ENTRY_VERSION, VXUI_ABI,           vex_start,  vex_poll,   vex_wake_fd,           vex_stop, vxui_attach,
     vxui_environment_changed, vxui_send_event, vxui_frame, vxui_detach, vxui_frame_requested,
+    vxui_save_state, vxui_restore_state, vxui_state_report,
 };
 
 const vxui_entry *vxui_entry_get(void) {

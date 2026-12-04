@@ -2,6 +2,7 @@ import "../debug"
 import "../layout"
 import "../render"
 import "../reactive"
+import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
@@ -11,7 +12,7 @@ internal struct Element {
     /// The dynamic type of [view], which every later view here must share.
     internal let typeId: Type
     /// The key given by [View.id] or [ForEach], if any.
-    let key: AnyHashable? = nil
+    internal let key: AnyHashable? = nil
     /// The element this one is a child of; nil for the root.
     internal private(set) parent: Element? = nil
     /// The number of ancestors.
@@ -242,6 +243,9 @@ extension Reconciler {
         let view = child.view
         let depth = if let parent { parent.depth + 1 } else { 0 }
         let element = Element(view: view, typeId: view.runtimeType, key: child.key, parent: parent, depth: depth)
+        if os.isDebug {
+            reactive.enterTransplant(element, parent?.children?.len ?? 0)
+        }
         reactive.enterScope(element)
         ops.push(.create(element))
         queueAppear(element)
@@ -254,6 +258,9 @@ extension Reconciler {
                 element.children.push(c)
                 ops.push(.insert(c, parent: element, before: nil))
             }
+        }
+        if os.isDebug {
+            reactive.leaveTransplant()
         }
         return element
     }

@@ -360,8 +360,8 @@ static double footprint_mb(void) {
 }
 
 // Returns the id of the request in the control file, with the library's file
-// name when it asks for a load.
-static int64_t read_control(NSString **path) {
+// name when it asks for a load and whether the load keeps the app's state.
+static int64_t read_control(NSString **path, bool *keep) {
     NSData *data = [NSData dataWithContentsOfFile:[reload_dir stringByAppendingPathComponent:@"state.json"]];
     if (data == nil) return -1;
     NSDictionary *doc = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -371,16 +371,23 @@ static int64_t read_control(NSString **path) {
     NSString *file = doc[@"path"];
     if (![request isKindOfClass:[NSNumber class]]) return -1;
     if ([state isEqual:@"load"] && [file isKindOfClass:[NSString class]]) *path = file;
+    *keep = [doc[@"kind"] isEqual:@"reload"];
     return request.longLongValue;
 }
 
 // Replaces the running program with [next], loaded from [handle]: the old
 // one lets go of its views and stops, the new one starts from main and
-// mounts on the same window, all in one transaction, between frames.
-static void swap_to(void *handle, const vxui_entry *next, int64_t request, double load) {
+// mounts on the same window, all in one transaction, between frames. When
+// [keep], the old program's states are saved first, in memory the host owns,
+// and the new one adopts them as it mounts.
+static void swap_to(void *handle, const vxui_entry *next, int64_t request, double load, bool keep) {
     CFTimeInterval t = CACurrentMediaTime();
     VXUIViewController *vc = controller;
     bool attached = vc != nil && vc.attached;
+    size_t saved_len = 0;
+    uint8_t *saved = keep && attached ? core->save_state(&saved_len) : NULL;
+    double save = ms_since(t);
+    t = CACurrentMediaTime();
     [CATransaction begin];
     if (attached) core->detach();
     core->stop();
@@ -393,16 +400,29 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
     watch_wake();
     double start = ms_since(t);
     t = CACurrentMediaTime();
+    if (saved != NULL) core->restore_state(saved, saved_len);
+    free(saved);
     if (attached) core->attach(vxui_ios_backend(vc.view), &reported, reported_locale.UTF8String);
     [CATransaction commit];
     double mount = ms_since(t);
     swapping = false;
-    tell_run(@{
+    NSMutableDictionary *note = [@{
         @"reloaded" : @(request),
         @"pid" : @(getpid()),
         @"footprintMB" : @(footprint_mb()),
-        @"ms" : @{@"load" : @(load), @"stop" : @(stop), @"start" : @(start), @"mount" : @(mount)}
-    });
+        @"ms" : @{@"save" : @(save), @"load" : @(load), @"stop" : @(stop), @"start" : @(start), @"mount" : @(mount)}
+    } mutableCopy];
+    if (keep) {
+        NSData *json = [@(core->state_report()) dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *report = json.length > 0 ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+        if ([report isKindOfClass:[NSDictionary class]]) {
+            [note addEntriesFromDictionary:report];
+        } else {
+            note[@"kept"] = @0;
+            note[@"reset"] = @[];
+        }
+    }
+    tell_run(note);
     pump();
     check_control();
 }
@@ -410,7 +430,7 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
 // Loads the library [file] for [request] and swaps to it once the old
 // wake source is cancelled, so its descriptor is closed only after that.
 // A library that fails to load leaves the running program as it is.
-static void load(int64_t request, NSString *file) {
+static void load(int64_t request, NSString *file, bool keep) {
     CFTimeInterval t = CACurrentMediaTime();
     NSString *path = [reload_dir stringByAppendingPathComponent:file.lastPathComponent];
     void *handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
@@ -429,13 +449,13 @@ static void load(int64_t request, NSString *file) {
     double ms = ms_since(t);
     swapping = true;
     if (wake == nil) {
-        swap_to(handle, next, request, ms);
+        swap_to(handle, next, request, ms, keep);
         return;
     }
     dispatch_source_t old = wake;
     wake = nil;
     dispatch_source_set_cancel_handler(old, ^{
-        swap_to(handle, next, request, ms);
+        swap_to(handle, next, request, ms, keep);
     });
     dispatch_source_cancel(old);
 }
@@ -444,10 +464,11 @@ static void load(int64_t request, NSString *file) {
 static void check_control(void) {
     if (swapping) return;
     NSString *file = nil;
-    int64_t request = read_control(&file);
+    bool keep = false;
+    int64_t request = read_control(&file, &keep);
     if (file == nil || request <= handled) return;
     handled = request;
-    load(request, file);
+    load(request, file, keep);
 }
 
 // Watches the run's folder for new requests, when the app runs under one.
@@ -457,7 +478,8 @@ static void watch_reloads(void) {
     if (dir == NULL) return;
     reload_dir = @(dir);
     NSString *ignored = nil;
-    handled = read_control(&ignored);
+    bool keep = false;
+    handled = read_control(&ignored, &keep);
     int fd = open(dir, O_EVTONLY);
     if (fd < 0) return;
     reload_watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, DISPATCH_VNODE_WRITE,
