@@ -174,6 +174,8 @@ static bool takes_children(uint32_t id) {
 @property(nonatomic) double size;
 @property(nonatomic) int64_t weight;
 @property(nonatomic) int64_t design;
+@property(nonatomic) BOOL italic;
+@property(nonatomic, copy) NSString *family;
 @end
 
 @implementation VXUITextStyle
@@ -198,6 +200,12 @@ void vxui_ios_text_style(UIView *v, double *size, int64_t *weight, int64_t *desi
     *size = t.size;
     *weight = t.weight;
     *design = t.design;
+}
+
+bool vxui_ios_text_italic(UIView *v, NSString **family) {
+    VXUITextStyle *t = text_style(v);
+    *family = t.family;
+    return t.italic;
 }
 
 double vxui_ios_corner_radius(UIView *v) {
@@ -229,12 +237,13 @@ UIView *vxui_ios_make(uint16_t kind) {
     case VXUI_KIND_container:
         return [VXUIContainerView new];
     case VXUI_KIND_label: {
-        UILabel *l = [UILabel new];
-        l.font = [UIFont systemFontOfSize:16];
-        l.textColor = [UIColor labelColor];
+        VXUILabel *l = [VXUILabel new];
+        l.plainFont = [UIFont systemFontOfSize:16];
+        l.plain = @"";
+        l.plainColor = [UIColor labelColor];
         l.numberOfLines = 0;
-        l.textAlignment = NSTextAlignmentNatural;
         l.lineBreakMode = NSLineBreakByTruncatingTail;
+        [l refresh];
         return l;
     }
     case VXUI_KIND_button: {
@@ -271,8 +280,11 @@ UIView *vxui_ios_make(uint16_t kind) {
     }
 }
 
-UIColor *vxui_ios_color(vxui_color c) {
-    switch (c.semantic) {
+// Returns the colour the platform resolves for the semantic colour [s], or
+// nil when [s] is 0 or unknown.
+static UIColor *semantic(uint32_t s) {
+    static UIColor *on_accent;
+    switch (s) {
     case VXUI_COLOR_label: return [UIColor labelColor];
     case VXUI_COLOR_secondaryLabel: return [UIColor secondaryLabelColor];
     case VXUI_COLOR_tertiaryLabel: return [UIColor tertiaryLabelColor];
@@ -283,8 +295,72 @@ UIColor *vxui_ios_color(vxui_color c) {
     case VXUI_COLOR_error: return [UIColor systemRedColor];
     case VXUI_COLOR_success: return [UIColor systemGreenColor];
     case VXUI_COLOR_warning: return [UIColor systemOrangeColor];
-    default: return [UIColor colorWithRed:c.r green:c.g blue:c.b alpha:c.a];
+    case VXUI_COLOR_fill: return [UIColor systemFillColor];
+    case VXUI_COLOR_groupedBackground: return [UIColor systemGroupedBackgroundColor];
+    case VXUI_COLOR_groupedSurface: return [UIColor secondarySystemGroupedBackgroundColor];
+    case VXUI_COLOR_onAccent:
+        // White in every mode, as an object of its own so it isn't taken for
+        // a fixed white.
+        if (on_accent == nil) {
+            on_accent = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+                (void)t;
+                return [UIColor whiteColor];
+            }];
+        }
+        return on_accent;
+    default: return nil;
     }
+}
+
+static char colorSourceKey;
+
+// Returns [c] holding the patch colours it was made from.
+static UIColor *with_source(UIColor *c, vxui_color light, vxui_color dark) {
+    vxui_color both[2] = {light, dark};
+    objc_setAssociatedObject(c, &colorSourceKey, [NSData dataWithBytes:both length:sizeof both],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return c;
+}
+
+bool vxui_ios_color_source(UIColor *c, vxui_color *light, vxui_color *dark) {
+    NSData *d = objc_getAssociatedObject(c, &colorSourceKey);
+    if (d.length != 2 * sizeof(vxui_color)) return false;
+    const vxui_color *both = d.bytes;
+    *light = both[0];
+    *dark = both[1];
+    return true;
+}
+
+// Returns the colour [c] stands for, without its source.
+static UIColor *plain_color(vxui_color c) {
+    UIColor *base = semantic(c.semantic);
+    if (base == nil) return [UIColor colorWithRed:c.r green:c.g blue:c.b alpha:c.a];
+    if (c.a == 1) return base;
+    CGFloat a = c.a;
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        UIColor *r = [base resolvedColorWithTraitCollection:t];
+        return [r colorWithAlphaComponent:CGColorGetAlpha(r.CGColor) * a];
+    }];
+}
+
+UIColor *vxui_ios_color(vxui_color c) {
+    UIColor *u = plain_color(c);
+    if (c.semantic == 0 || c.a == 1) return u;
+    return with_source(u, c, c);
+}
+
+UIColor *vxui_ios_dynamic_color(vxui_color light, vxui_color dark) {
+    UIColor *l = plain_color(light), *d = plain_color(dark);
+    UIColor *u = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        return [(t.userInterfaceStyle == UIUserInterfaceStyleDark ? d : l) resolvedColorWithTraitCollection:t];
+    }];
+    return with_source(u, light, dark);
+}
+
+// Returns the colour of the colour or dynamic colour record [r].
+static UIColor *color_of(const vxui_decoded *r) {
+    if (r->value == VXUI_VALUE_dynamicColor) return vxui_ios_dynamic_color(r->as.dynamic.light, r->as.dynamic.dark);
+    return vxui_ios_color(r->as.color);
 }
 
 NSUInteger vxui_ios_utf16_index(NSString *s, int64_t offset) {
@@ -324,7 +400,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_text: {
         NSString *s = string_of(r);
         if (kind == VXUI_KIND_label) {
-            ((UILabel *)v).text = s;
+            VXUILabel *l = (VXUILabel *)v;
+            l.plain = s;
+            [l refresh];
         } else if (kind == VXUI_KIND_button) {
             UIButtonConfiguration *c = ((UIButton *)v).configuration;
             c.title = s;
@@ -339,15 +417,17 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         break;
     }
     case VXUI_PROP_background:
-        v.backgroundColor = vxui_ios_color(r->as.color);
+        v.backgroundColor = color_of(r);
         break;
     case VXUI_PROP_hidden:
         v.hidden = r->as.b;
         break;
     case VXUI_PROP_color: {
-        UIColor *c = vxui_ios_color(r->as.color);
+        UIColor *c = color_of(r);
         if (kind == VXUI_KIND_label) {
-            ((UILabel *)v).textColor = c;
+            VXUILabel *l = (VXUILabel *)v;
+            l.plainColor = c;
+            [l refresh];
         } else if (kind == VXUI_KIND_button) {
             UIButtonConfiguration *conf = ((UIButton *)v).configuration;
             conf.baseForegroundColor = c;
@@ -385,14 +465,19 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         break;
     case VXUI_PROP_fontSize:
     case VXUI_PROP_fontWeight:
-    case VXUI_PROP_fontDesign: {
+    case VXUI_PROP_fontDesign:
+    case VXUI_PROP_italic:
+    case VXUI_PROP_fontFamily: {
         VXUITextStyle *t = text_style(v);
         if (r->arg == VXUI_PROP_fontSize) t.size = r->as.f;
         else if (r->arg == VXUI_PROP_fontWeight) t.weight = r->as.i;
-        else t.design = r->as.i;
-        UIFont *font = vxui_ios_font(t.size, 0, (uint16_t)t.weight, false, (uint8_t)t.design);
+        else if (r->arg == VXUI_PROP_fontDesign) t.design = r->as.i;
+        else if (r->arg == VXUI_PROP_italic) t.italic = r->as.b;
+        else t.family = r->as.str.len > 0 ? string_of(r) : nil;
+        UIFont *font = vxui_ios_font(t.size, t.family, (uint16_t)t.weight, t.italic, (uint8_t)t.design);
         if (kind == VXUI_KIND_label) {
-            ((UILabel *)v).font = font;
+            ((VXUILabel *)v).plainFont = font;
+            [(VXUILabel *)v refresh];
         } else if (kind == VXUI_KIND_button) {
             VXUIButton *b = (VXUIButton *)v;
             b.fontSize = t.size;
@@ -406,6 +491,29 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         objc_setAssociatedObject(v, &cornerRadiusKey, @(r->as.f), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         round_corners(v);
         break;
+    case VXUI_PROP_lineLimit:
+        ((UILabel *)v).numberOfLines = r->as.i > 0 ? (NSInteger)r->as.i : 0;
+        break;
+    case VXUI_PROP_textAlignment: {
+        VXUILabel *l = (VXUILabel *)v;
+        l.alignment = r->as.e;
+        [l refresh];
+        break;
+    }
+    case VXUI_PROP_truncation:
+        ((UILabel *)v).lineBreakMode = r->as.e == VXUI_CASE_truncation_head     ? NSLineBreakByTruncatingHead
+                                       : r->as.e == VXUI_CASE_truncation_middle ? NSLineBreakByTruncatingMiddle
+                                                                                : NSLineBreakByTruncatingTail;
+        break;
+    case VXUI_PROP_selectable:
+        ((VXUILabel *)v).selectable = r->as.b;
+        break;
+    case VXUI_PROP_spans: {
+        VXUILabel *l = (VXUILabel *)v;
+        l.spans = r->as.bytes.len > 0 ? [NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len] : nil;
+        [l refresh];
+        break;
+    }
     default:
         break;
     }
@@ -464,7 +572,7 @@ static void set(const vxui_decoded *r) {
         return;
     }
     if ((info->kinds & (1u << kind)) == 0) fail(r, "the view's kind doesn't take the property");
-    if (info->value != r->value) fail(r, "the value is of another kind than the property's");
+    if (!vxui_value_fits(info->value, r->value)) fail(r, "the value is of another kind than the property's");
     vxui_ios_set(v, kind, r);
     slot *s = slot_of(r->id);
     if (s != NULL && r->arg < 64) s->props |= 1ull << r->arg;
@@ -496,6 +604,16 @@ static void event(const vxui_decoded *r) {
     vxui_ios_switch_event(views[r->id & VXUI_ID_INDEX], s->kind, (uint16_t)r->arg, on);
 }
 
+static void command(const vxui_decoded *r) {
+    if (r->arg != VXUI_COMMAND_openUrl) {
+        unknown(r, "unknown command");
+        return;
+    }
+    if (r->id != 0 || r->value != VXUI_VALUE_string) fail(r, "openUrl needs the window and a string");
+    NSURL *url = [NSURL URLWithString:string_of(r)];
+    if (url != nil) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
 static void apply_record(const vxui_decoded *r) {
     switch (r->op) {
     case VXUI_OP_create:
@@ -522,6 +640,9 @@ static void apply_record(const vxui_decoded *r) {
         break;
     case VXUI_OP_intern:
         interned[@(r->arg)] = string_of(r);
+        break;
+    case VXUI_OP_command:
+        command(r);
         break;
     default:
         unknown(r, "unknown op");

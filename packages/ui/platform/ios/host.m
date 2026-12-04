@@ -148,6 +148,19 @@ static double text_scale(UITraitCollection *t) {
     return [[UIFontMetrics defaultMetrics] scaledValueForValue:16 compatibleWithTraitCollection:t] / 16;
 }
 
+// Fills [sizes] with the point size of each text style for [t], display to
+// caption, as the user's text size sets them.
+static void text_style_sizes(UITraitCollection *t, double sizes[VXUI_TEXT_STYLES]) {
+    UIFontTextStyle styles[VXUI_TEXT_STYLES] = {
+        UIFontTextStyleLargeTitle, UIFontTextStyleTitle1,      UIFontTextStyleTitle2,
+        UIFontTextStyleHeadline,   UIFontTextStyleBody,        UIFontTextStyleCallout,
+        UIFontTextStyleSubheadline, UIFontTextStyleFootnote,   UIFontTextStyleCaption1,
+    };
+    for (int i = 0; i < VXUI_TEXT_STYLES; i++) {
+        sizes[i] = [UIFont preferredFontForTextStyle:styles[i] compatibleWithTraitCollection:t].pointSize;
+    }
+}
+
 static uint32_t flags(void) {
     uint32_t f = 0;
     if (UIAccessibilityIsReduceMotionEnabled()) f |= VXUI_ENV_REDUCE_MOTION;
@@ -173,6 +186,7 @@ static vxui_environment environment_of(UIView *v, CGSize size) {
     e.safe_right = safe.right;
     e.keyboard = keyboard;
     e.text_scale = text_scale(t);
+    text_style_sizes(t, e.text_style_sizes);
     e.color_scheme = t.userInterfaceStyle == UIUserInterfaceStyleDark ? 1 : 0;
     e.contrast = t.accessibilityContrast == UIAccessibilityContrastHigh ? 1 : 0;
     e.direction = v.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ? 1 : 0;

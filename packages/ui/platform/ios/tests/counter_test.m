@@ -39,7 +39,7 @@ static void check_first_frame(void) {
     NSArray<NSString *> *lines = [dump componentsSeparatedByString:@"\n"];
     CHECK(lines.count == 3);
     CHECK(lines.count == 3 && [lines[1] hasPrefix:@"  label \"Count: 0\" "]);
-    CHECK(lines.count == 3 && [lines[2] hasPrefix:@"  button \"Add\" on=tap "]);
+    CHECK(lines.count == 3 && [lines[2] hasPrefix:@"  button \"Add\" fontSize=17 on=tap "]);
     UILabel *l = label();
     UIButton *b = button();
     CHECK([l isKindOfClass:[UILabel class]] && [b isKindOfClass:[UIButton class]]);

@@ -12,6 +12,33 @@
 @interface VXUIContainerView : UIView
 @end
 
+// A label that keeps what its properties set, so its text can be drawn with
+// spans, its links found under a touch and its text copied.
+@interface VXUILabel : UILabel
+// The text, without spans.
+@property(nonatomic, copy) NSString *plain;
+// The encoded spans, or nil for one style.
+@property(nonatomic, copy) NSData *spans;
+// The colour of the text, kept apart from the attributed text's.
+@property(nonatomic, strong) UIColor *plainColor;
+// The font of the text, kept apart from the attributed text's, whose first
+// span's font the label would report.
+@property(nonatomic, strong) UIFont *plainFont;
+// The alignment the core asked for: leading 0, center 1, trailing 2.
+@property(nonatomic) uint32_t alignment;
+// Whether the user can copy the text.
+@property(nonatomic) BOOL selectable;
+// Draws the text again from the properties above and the font.
+- (void)refresh;
+// The index of each link span mapped to its UTF-16 range in the text.
+@property(nonatomic, readonly) NSDictionary<NSNumber *, NSValue *> *links;
+// Returns the index of the link span under [point], or -1.
+- (NSInteger)linkAtPoint:(CGPoint)point;
+// Returns the rectangle the characters of [range] are drawn in, in the
+// label's coordinates.
+- (CGRect)rectForRange:(NSRange)range;
+@end
+
 // A push button whose title font size is kept for reading back.
 @interface VXUIButton : UIButton
 @property(nonatomic) CGFloat fontSize;
@@ -71,14 +98,33 @@ void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
 UIView *vxui_ios_make(uint16_t kind);
 // Applies the decoded set record [r] to [v] of [kind].
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r);
-// Returns the colour [c] stands for.
+// Returns the colour [c] stands for; a semantic colour's alpha multiplies the
+// alpha it resolves to.
 UIColor *vxui_ios_color(vxui_color c);
-// Returns the font of [size] points, [weight] and [italic], in the interned
-// [family] when it names an installed font, else the system font of
-// [design] (standard 0, serif 1, rounded 2, monospaced 3).
-UIFont *vxui_ios_font(double size, uint32_t family, uint16_t weight, bool italic, uint8_t design);
+// Returns a colour that is [light] in light mode and [dark] in dark mode.
+UIColor *vxui_ios_dynamic_color(vxui_color light, vxui_color dark);
+// Returns whether [c] was made from patch colours other than an opaque
+// semantic one, filling them in: [dark] is the dark colour, or the light
+// one again for a colour that isn't dynamic.
+bool vxui_ios_color_source(UIColor *c, vxui_color *light, vxui_color *dark);
+// Returns the font of [size] points, [weight] and [italic], in [family] when
+// it names an installed font, else the system font of [design] (standard 0,
+// serif 1, rounded 2, monospaced 3).
+UIFont *vxui_ios_font(double size, NSString *family, uint16_t weight, bool italic, uint8_t design);
 // Returns the font size, weight and design last set on the text view [v].
 void vxui_ios_text_style(UIView *v, double *size, int64_t *weight, int64_t *design);
+// Returns whether the font last set on the text view [v] is italic, and its
+// family, or nil for the system font.
+bool vxui_ios_text_italic(UIView *v, NSString **family);
+// Sends a tap of the link span [index] of the label [v] at [at]; false when
+// the label takes no link taps.
+bool vxui_ios_send_link(UIView *v, NSInteger index, CGPoint at);
+// Returns [text] drawn in [font] and [color] with the [len] bytes of encoded
+// spans at [spans]; links take [tint] unless they set a colour. Maps the
+// index of each link span to its UTF-16 range in [links] when given.
+NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, size_t len, UIFont *font,
+                                        UIColor *color, UIColor *tint,
+                                        NSMutableDictionary<NSNumber *, NSValue *> *links);
 // Returns the corner radius last set on [v], before it is limited to half
 // the shorter side.
 double vxui_ios_corner_radius(UIView *v);
