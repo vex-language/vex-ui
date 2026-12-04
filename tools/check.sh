@@ -49,7 +49,9 @@ step check
 # The iOS sources and hosts of package.toml's [c.ios], compiled for the
 # simulator with the section's flags, as an app's debug and release builds
 # compile them, so a broken include fails here and not only in app builds.
-# Skipped without the iOS simulator SDK.
+# A release app links the hosts apart from the program's library, which
+# exports only the names in exports, so every runtime function a host calls
+# must be there. Skipped without the iOS simulator SDK.
 if xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
 	step "iOS platform C compiles"
 	# Prints the strings of the list <key> in package.toml's [c.ios].
@@ -61,18 +63,37 @@ if xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
 	}
 	ios_flags=$(ios_list flags)
 	ios_min=$(sed -n 's/^ios *= *"\(.*\)"$/\1/p' "$pkg/package.toml")
+	ios_out=$(mktemp -d)
 	for f in $(ios_list sources) $(ios_list host); do
 		lang=
 		case "$f" in *.m) lang="-x objective-c -fobjc-arc" ;; esac
 		for debug in -DVEX_DEBUG=1 ""; do
 			# shellcheck disable=SC2086
 			xcrun --sdk iphonesimulator clang -target "arm64-apple-ios$ios_min-simulator" \
-				-std=gnu11 -fwrapv -pthread $lang $ios_flags $debug -fsyntax-only "$pkg/$f" || {
+				-std=gnu11 -fwrapv -pthread $lang $ios_flags $debug \
+				-c "$pkg/$f" -o "$ios_out/obj.o" || {
 				failed="$failed ios-compile"
 				break
 			}
+			# A debug app links the whole archive, so only release counts.
+			if [ -z "$debug" ]; then
+				case " $(ios_list host) " in *" $f "*)
+					nm -u "$ios_out/obj.o" >>"$ios_out/undefined"
+					nm -gU "$ios_out/obj.o" | awk '{ print $3 }' >>"$ios_out/defined"
+					;;
+				esac
+			fi
 		done
 	done
+	touch "$ios_out/undefined" "$ios_out/defined"
+	sort -u "$ios_out/defined" -o "$ios_out/defined"
+	for sym in $(sort -u "$ios_out/undefined" | comm -23 - "$ios_out/defined" | sed -n 's/^_\(vxui_.*\)$/\1/p'); do
+		case " $(ios_list exports) " in
+		*" $sym "*) ;;
+		*) echo "a host calls $sym, which [c.ios] exports in $pkg/package.toml lacks" >&2; failed="$failed ios-exports" ;;
+		esac
+	done
+	rm -rf "$ios_out"
 fi
 
 # Vex tests: every project under the root, such as packages/ui and the
