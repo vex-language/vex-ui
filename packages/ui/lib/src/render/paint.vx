@@ -45,7 +45,7 @@ var resolvedFonts: [layout.Font: layout.Font] = [:]
 
 /// Returns [font] resolved with [sizes].
 fn resolved(font: layout.Font, sizes: layout.TextStyleSizes) -> layout.Font {
-    if let w = resolvedWith, w === sizes {
+    if let w = resolvedWith, w === sizes || w == sizes {
         if let f = resolvedFonts[font] {
             return f
         }
