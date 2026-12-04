@@ -141,3 +141,12 @@ test "a new launch clears the control file and old libraries" {
     try fs.remove("{dir}/notes.txt") catch {}
     try fs.remove(dir) catch {}
 }
+
+test "ios/Vex is written when Generated.xcconfig is missing or names another toolchain" {
+    let generated = "VEX_ROOT = /cache/abc\nVEX_PROJECT = /src/app\n"
+    expect(needsXcodeSettings(nil, root: nil))
+    expect(needsXcodeSettings(nil, root: "/cache/abc"))
+    expect(!needsXcodeSettings(generated, root: "/cache/abc"))
+    expect(needsXcodeSettings(generated, root: "/cache/def"))
+    expect(!needsXcodeSettings(generated, root: nil))
+}

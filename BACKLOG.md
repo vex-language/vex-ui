@@ -103,7 +103,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [x] **U-304** Applying computed frames to native views, with batching per frame (M)
 - [x] **U-305** Event path: UIKit target-actions and delegates → C runtime → handler → re-render (was V-302) (M)
 - [x] **U-306** Safe area, keyboard insets, light and dark mode, Dynamic Type and app phases reported into `Environment` (M)
-- [ ] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex` with `vex build --xcode`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
+- [x] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex` with `vex build --xcode`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
 - [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
 - [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)

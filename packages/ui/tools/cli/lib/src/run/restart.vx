@@ -111,6 +111,23 @@ pub fn xcconfigValue(text: string, key: string) -> string? {
     return nil
 }
 
+/// Returns whether an app's `ios/Vex` must be written before Xcode builds
+/// it, given its `Generated.xcconfig` text, nil when the file is missing,
+/// and the folder of the toolchain the framework pins, nil when the app
+/// builds with `$VEX` or `vex` on `PATH`.
+///
+/// A fresh clone has no `Generated.xcconfig`, which is never committed;
+/// with a pinned toolchain the file must also name it in `VEX_ROOT`.
+pub fn needsXcodeSettings(generated: string?, root: string?) -> bool {
+    guard let text = generated else {
+        return true
+    }
+    guard let pinned = root else {
+        return false
+    }
+    return xcconfigValue(text, "VEX_ROOT") != pinned
+}
+
 /// Returns the linker flags the Vex library of [name] needs, from the
 /// app's generated xcconfig [text]: the frameworks and libraries, without
 /// the library itself or Xcode's own references.
