@@ -145,6 +145,11 @@ typedef struct {
     int64_t start, end;
 } vxui_range;
 
+// Two lengths, such as an offset.
+typedef struct {
+    double x, y;
+} vxui_vector;
+
 // The facts ops.def gives about a property.
 typedef struct {
     const char *name;
@@ -229,6 +234,8 @@ void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p
 void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
 // Appends a set of the range property [prop] of [id] to [start] and [end].
 void vxui_set_range(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t start, int64_t end);
+// Appends a set of the vector property [prop] of [id] to [x] and [y].
+void vxui_set_vector(vxui_buffer *b, uint32_t id, uint16_t prop, double x, double y);
 // Appends the frame of [id].
 void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height);
 // Appends a record switching the event [kind] of [id] on or off.
@@ -257,6 +264,7 @@ typedef struct {
         vxui_dynamic_color dynamic;
         vxui_rect rect;
         vxui_range range;
+        vxui_vector vector;
         struct {
             const char *data; // NUL-terminated, inside the buffer
             uint32_t len;
@@ -325,6 +333,8 @@ vxui_color vxui_reader_dark_color(const vxui_reader *r);
 vxui_rect vxui_reader_rect(const vxui_reader *r);
 // Returns the range payload of the record read last.
 vxui_range vxui_reader_range(const vxui_reader *r);
+// Returns the vector payload of the record read last.
+vxui_vector vxui_reader_vector(const vxui_reader *r);
 // Returns the NUL-terminated string payload of the record read last, or "".
 const char *vxui_reader_string(const vxui_reader *r);
 // Returns the bytes payload of the record read last, or NULL.

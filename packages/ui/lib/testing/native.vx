@@ -89,6 +89,12 @@ extern struct PatchRange {
     end: int64
 }
 
+/// Two lengths, such as an offset.
+extern struct PatchVector {
+    x: float64
+    y: float64
+}
+
 /// The size and baselines of a measured text.
 extern struct NativeTextMetrics {
     width: float64
@@ -172,6 +178,8 @@ extern fn vxui_reader_dark_color(r: PatchReader) -> PatchColor
 extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
 /// Returns the range payload of the record read last.
 extern fn vxui_reader_range(r: PatchReader) -> PatchRange
+/// Returns the vector payload of the record read last.
+extern fn vxui_reader_vector(r: PatchReader) -> PatchVector
 /// Returns the string payload of the record read last.
 extern fn vxui_reader_string(r: PatchReader) -> string
 /// Returns the bytes payload of the record read last.

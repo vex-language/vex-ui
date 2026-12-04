@@ -182,6 +182,12 @@ void vxui_set_range(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t start, i
     memcpy(p + 8, &end, 8);
 }
 
+void vxui_set_vector(vxui_buffer *b, uint32_t id, uint16_t prop, double x, double y) {
+    uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_vector, 0, id, prop, 16);
+    memcpy(p, &x, 8);
+    memcpy(p + 8, &y, 8);
+}
+
 void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height) {
     uint8_t *p = append(b, VXUI_OP_frame, VXUI_VALUE_none, 0, id, 0, 32);
     memcpy(p, &x, 8);

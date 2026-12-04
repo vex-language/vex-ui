@@ -29,6 +29,7 @@ internal object Value {
     const val ENUM = 7
     const val RANGE = 8
     const val DYNAMIC_COLOR = 9
+    const val VECTOR = 10
 }
 
 // A kind of native view.
@@ -41,6 +42,7 @@ internal object Kind {
     const val SCROLL = 6
     const val PLATFORM = 7
     const val DEBUG_BADGE = 8
+    const val SHAPE = 9
 }
 
 // A property of a native view.
@@ -67,6 +69,19 @@ internal object Prop {
     const val TRUNCATION = 20
     const val SELECTABLE = 21
     const val SPANS = 22
+    const val BORDER_COLOR = 23
+    const val BORDER_WIDTH = 24
+    const val SHADOW_COLOR = 25
+    const val SHADOW_RADIUS = 26
+    const val SHADOW_OFFSET = 27
+    const val ALPHA = 28
+    const val CLIP_OUTLINE = 29
+    const val TINT = 30
+    const val OUTLINE = 31
+    const val OUTLINE_RADIUS = 32
+    const val FILL = 33
+    const val STROKE_COLOR = 34
+    const val STROKE_WIDTH = 35
 }
 
 // A kind of event a backend sends.
@@ -129,6 +144,23 @@ internal object TruncationCase {
     const val MIDDLE = 2
 }
 
+// The cases of an enum property.
+internal object ClipOutlineCase {
+    const val NONE = 0
+    const val RECTANGLE = 1
+    const val ROUNDED_RECTANGLE = 2
+    const val CIRCLE = 3
+    const val CAPSULE = 4
+}
+
+// The cases of an enum property.
+internal object OutlineCase {
+    const val RECTANGLE = 0
+    const val ROUNDED_RECTANGLE = 1
+    const val CIRCLE = 2
+    const val CAPSULE = 3
+}
+
 // The bit numbers of the attributes of an encoded span.
 internal object SpanBit {
     const val SIZE = 0
@@ -144,10 +176,10 @@ internal object SpanBit {
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 44, 254, 254, 44, 40, 254, 32, 16, 16, 32, 32, 44, 254, 44, 44, 44, 44, 4, 4, 4, 4, 4)
+internal val propKinds = intArrayOf(0, 44, 766, 766, 44, 40, 766, 32, 16, 16, 32, 32, 44, 766, 44, 44, 44, 44, 4, 4, 4, 4, 4, 766, 766, 766, 766, 766, 766, 766, 60, 512, 512, 512, 512, 512)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
 internal val eventKinds = intArrayOf(0, 30, 30, 32, 32, 32, 32, 64, 128, 32, 0, 4)

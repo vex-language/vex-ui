@@ -96,6 +96,8 @@ VXUI_VALUE(enum, 7, 0x10000)
 VXUI_VALUE(range, 8, 0x10001)
 // Two colours, each as a color payload without its padding, shown in light mode and in dark mode; taken wherever a color is.
 VXUI_VALUE(dynamicColor, 9, 0x20000)
+// Two 64-bit floats, x then y, such as an offset.
+VXUI_VALUE(vector, 10, 0x20000)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
@@ -113,19 +115,21 @@ VXUI_KIND(scroll, SCROLL, 6, 0x10000)
 VXUI_KIND(platform, PLATFORM, 7, 0x10000)
 // The ribbon reading DEBUG that debug builds draw across the top trailing corner of its frame, over everything, letting touches through.
 VXUI_KIND(debugBadge, DEBUG_BADGE, 8, 0x10004)
+// A view that draws an outline, filled and stroked, over its whole frame; it takes no children.
+VXUI_KIND(shape, SHAPE, 9, 0x20000)
 
 // The text a label, button or text field shows.
 VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD, 1, "", 0x10000)
 // The background colour.
-VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "clear", 0x10000)
+VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "clear", 0x10000)
 // Whether the view is hidden; a hidden view keeps its frame.
-VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "false", 0x10000)
+VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "false", 0x10000)
 // The foreground colour of text.
 VXUI_PROP(color, 4, color, LABEL | BUTTON | TEXT_FIELD, 0, "label", 0x10000)
 // Whether a control accepts input.
 VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD, 0, "true", 0x10000)
 // The label read by assistive technologies.
-VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "", 0x10000)
+VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "", 0x10000)
 // The text a field shows, dimmed, while it is empty.
 VXUI_PROP(placeholder, 7, string, TEXT_FIELD, 1, "", 0x10001)
 // The name of the asset an image shows.
@@ -138,8 +142,8 @@ VXUI_PROP(textSerial, 10, int, TEXT_FIELD, 0, "0", 0x10001)
 VXUI_PROP(selection, 11, range, TEXT_FIELD, 0, "0,0", 0x10001)
 // The size of the font of text, in points or dp, text scale applied.
 VXUI_PROP(fontSize, 12, float, LABEL | BUTTON | TEXT_FIELD, 1, "16", 0x10001)
-// The radius of the view's corners, which also clip its content; 0 for square corners.
-VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM, 0, "0", 0x10003)
+// The radius of the corners of a view clipped to a rounded rectangle by clipOutline.
+VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "0", 0x10003)
 // The weight of the font of text, 100 (ultra light) to 900 (black) in steps of 100.
 VXUI_PROP(fontWeight, 14, int, LABEL | BUTTON | TEXT_FIELD, 1, "400", 0x10003)
 // The design of the system font of text: standard 0, serif 1, rounded 2, monospaced 3.
@@ -158,6 +162,32 @@ VXUI_PROP(truncation, 20, enum, LABEL, 0, "tail", 0x20000)
 VXUI_PROP(selectable, 21, bool, LABEL, 0, "false", 0x20000)
 // The runs of a label's text with styles of their own, encoded as the VXUI_SPAN entries describe; empty for one style.
 VXUI_PROP(spans, 22, bytes, LABEL, 1, "", 0x20000)
+// The colour of a border drawn inside the view's edges, following its clip outline.
+VXUI_PROP(borderColor, 23, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "clear", 0x20000)
+// The width of the view's border, in points or dp.
+VXUI_PROP(borderWidth, 24, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "0", 0x20000)
+// The colour of the shadow the view casts, its alpha the shadow's opacity.
+VXUI_PROP(shadowColor, 25, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "clear", 0x20000)
+// How far the view's shadow is blurred, in points or dp; Android sets it as the elevation.
+VXUI_PROP(shadowRadius, 26, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "0", 0x20000)
+// How far the view's shadow is moved, x then y; Android ignores it.
+VXUI_PROP(shadowOffset, 27, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "0x0", 0x20000)
+// How opaque the view and its content are drawn, from 0 to 1.
+VXUI_PROP(alpha, 28, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "1", 0x20000)
+// The outline the view's content, background and border are clipped to.
+VXUI_PROP(clipOutline, 29, enum, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE, 0, "none", 0x20000)
+// The colour of a control's accents, a label's links and selection.
+VXUI_PROP(tint, 30, color, LABEL | BUTTON | IMAGE | TEXT_FIELD, 0, "accent", 0x20000)
+// The outline a shape draws.
+VXUI_PROP(outline, 31, enum, SHAPE, 0, "rectangle", 0x20000)
+// The radius of the corners of a shape whose outline is a rounded rectangle.
+VXUI_PROP(outlineRadius, 32, float, SHAPE, 0, "0", 0x20000)
+// The colour a shape is filled with.
+VXUI_PROP(fill, 33, color, SHAPE, 0, "label", 0x20000)
+// The colour of a shape's stroke, drawn inside its outline.
+VXUI_PROP(strokeColor, 34, color, SHAPE, 0, "clear", 0x20000)
+// The width of a shape's stroke, in points or dp.
+VXUI_PROP(strokeWidth, 35, float, SHAPE, 0, "0", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -235,6 +265,24 @@ VXUI_CASE(truncation, tail, 0, 0x20000)
 VXUI_CASE(truncation, head, 1, 0x20000)
 // The middle of the text is cut.
 VXUI_CASE(truncation, middle, 2, 0x20000)
+// Nothing is clipped.
+VXUI_CASE(clipOutline, none, 0, 0x20000)
+// Clipped to the frame.
+VXUI_CASE(clipOutline, rectangle, 1, 0x20000)
+// Clipped to a rectangle with corners of the radius in cornerRadius, at most half the shorter side.
+VXUI_CASE(clipOutline, roundedRectangle, 2, 0x20000)
+// Clipped to the largest circle centred in the frame.
+VXUI_CASE(clipOutline, circle, 3, 0x20000)
+// Clipped to a rounded rectangle whose radius is half its shorter side.
+VXUI_CASE(clipOutline, capsule, 4, 0x20000)
+// The frame.
+VXUI_CASE(outline, rectangle, 0, 0x20000)
+// A rectangle with corners of the radius in outlineRadius, at most half the shorter side.
+VXUI_CASE(outline, roundedRectangle, 1, 0x20000)
+// The largest circle centred in the frame.
+VXUI_CASE(outline, circle, 2, 0x20000)
+// A rounded rectangle whose radius is half its shorter side.
+VXUI_CASE(outline, capsule, 3, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

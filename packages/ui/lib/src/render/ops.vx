@@ -47,6 +47,8 @@ internal extern enum ValueKind: uint8 {
     rangeValue = 8
     /// Two colours, each as a color payload without its padding, shown in light mode and in dark mode; taken wherever a color is.
     dynamicColorValue = 9
+    /// Two 64-bit floats, x then y, such as an offset.
+    vectorValue = 10
 }
 
 /// A kind of native view.
@@ -67,6 +69,8 @@ internal extern enum NativeKind: uint16 {
     platform = 7
     /// The ribbon reading DEBUG that debug builds draw across the top trailing corner of its frame, over everything, letting touches through.
     debugBadge = 8
+    /// A view that draws an outline, filled and stroked, over its whole frame; it takes no children.
+    shape = 9
 }
 
 /// A property of a native view.
@@ -95,7 +99,7 @@ internal extern enum Prop: uint16 {
     selection = 11
     /// The size of the font of text, in points or dp, text scale applied.
     fontSize = 12
-    /// The radius of the view's corners, which also clip its content; 0 for square corners.
+    /// The radius of the corners of a view clipped to a rounded rectangle by clipOutline.
     cornerRadius = 13
     /// The weight of the font of text, 100 (ultra light) to 900 (black) in steps of 100.
     fontWeight = 14
@@ -115,6 +119,32 @@ internal extern enum Prop: uint16 {
     selectable = 21
     /// The runs of a label's text with styles of their own, encoded as the VXUI_SPAN entries describe; empty for one style.
     spans = 22
+    /// The colour of a border drawn inside the view's edges, following its clip outline.
+    borderColor = 23
+    /// The width of the view's border, in points or dp.
+    borderWidth = 24
+    /// The colour of the shadow the view casts, its alpha the shadow's opacity.
+    shadowColor = 25
+    /// How far the view's shadow is blurred, in points or dp; Android sets it as the elevation.
+    shadowRadius = 26
+    /// How far the view's shadow is moved, x then y; Android ignores it.
+    shadowOffset = 27
+    /// How opaque the view and its content are drawn, from 0 to 1.
+    alpha = 28
+    /// The outline the view's content, background and border are clipped to.
+    clipOutline = 29
+    /// The colour of a control's accents, a label's links and selection.
+    tint = 30
+    /// The outline a shape draws.
+    outline = 31
+    /// The radius of the corners of a shape whose outline is a rounded rectangle.
+    outlineRadius = 32
+    /// The colour a shape is filled with.
+    fill = 33
+    /// The colour of a shape's stroke, drawn inside its outline.
+    strokeColor = 34
+    /// The width of a shape's stroke, in points or dp.
+    strokeWidth = 35
 }
 
 /// A kind of event a backend sends.
@@ -211,6 +241,32 @@ internal extern enum TruncationCase: uint32 {
     head = 1
     /// The middle of the text is cut.
     middle = 2
+}
+
+/// The cases of the [Prop.clipOutline] property.
+internal extern enum ClipOutlineCase: uint32 {
+    /// Nothing is clipped.
+    none = 0
+    /// Clipped to the frame.
+    rectangle = 1
+    /// Clipped to a rectangle with corners of the radius in cornerRadius, at most half the shorter side.
+    roundedRectangle = 2
+    /// Clipped to the largest circle centred in the frame.
+    circle = 3
+    /// Clipped to a rounded rectangle whose radius is half its shorter side.
+    capsule = 4
+}
+
+/// The cases of the [Prop.outline] property.
+internal extern enum OutlineCase: uint32 {
+    /// The frame.
+    rectangle = 0
+    /// A rectangle with corners of the radius in outlineRadius, at most half the shorter side.
+    roundedRectangle = 1
+    /// The largest circle centred in the frame.
+    circle = 2
+    /// A rounded rectangle whose radius is half its shorter side.
+    capsule = 3
 }
 
 /// The bit numbers of the attributes of an encoded span.
