@@ -145,7 +145,7 @@ test "a disabled view turns off the controls and taps below it" {
     let count = State(0)
     let t = ViewTester(Taps(off: off, count: count), backend: HeadlessBackend())
     let l = lines(t)
-    expect(l[0].startsWith("  button (Button) \"Go\" enabled=false on=tap "), l[0])
+    expect(l[0].startsWith("  button (Button) \"Go\" enabled=false traits=button on=tap "), l[0])
     expect(!l[1].contains("on=tap") && !l[2].contains("on=tap"), "{l}")
     t.backend.tap(topId(t))
     t.pump()
@@ -153,7 +153,7 @@ test "a disabled view turns off the controls and taps below it" {
     off.value = false
     t.pump()
     let on = lines(t)
-    expect(on[0].startsWith("  button (Button) \"Go\" enabled=true on=tap "), on[0])
+    expect(on[0].startsWith("  button (Button) \"Go\" enabled=true traits=button on=tap "), on[0])
     expect(on[1].contains(" on=tap ") && on[2].contains(" on=tap "), "{on}")
     t.tap(t.find(text: "Go"))
     t.tap(t.find(text: "Tap"))
@@ -194,7 +194,7 @@ test "a tint reaches controls and links, not plain text" {
     }
             .tint(.error), backend: HeadlessBackend())
     let l = lines(t)
-    expect(l[0].startsWith("  button (Button) \"Delete\" tint=semantic(8) on=tap "), l[0])
+    expect(l[0].startsWith("  button (Button) \"Delete\" tint=semantic(8) traits=button on=tap "), l[0])
     expect(!l[1].contains("tint="), l[1])
     expect(l[2].contains(" tint=semantic(8) "), l[2])
     expect(l[3].startsWith("  label (Text) \"Accent\" color=semantic(4) ") && !l[3].contains("tint="), l[3])
@@ -326,7 +326,7 @@ test "a tint wins over the theme's accent, and the environment holds it" {
     }
             .tint(.success)
             .theme(brand), backend: HeadlessBackend())
-    expect(lines(t)[0].startsWith("  button (Button) \"Go\" tint=semantic(9) on=tap "), lines(t)[0])
+    expect(lines(t)[0].startsWith("  button (Button) \"Go\" tint=semantic(9) traits=button on=tap "), lines(t)[0])
     expect(seen.len == 1 && seen[0] == Color.success)
 }
 

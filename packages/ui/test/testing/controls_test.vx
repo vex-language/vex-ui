@@ -13,10 +13,11 @@ fn controlLine(t: ViewTester, type: string, text: string? = nil) -> string {
 }
 
 /// Returns the words of [l] between its view type and its frame, but its
-/// font size, which is each platform's own.
+/// font size, which is each platform's own, and its traits, which tests of
+/// their own check.
 fn props(l: string) -> string {
     let words = l.trim().split(" ")
-    return words.slice(2, words.len - 2).filter { !it.startsWith("fontSize=") }.join(" ")
+    return words.slice(2, words.len - 2).filter { !it.startsWith("fontSize=") && !it.startsWith("traits=") }.join(" ")
 }
 
 test "buttons take the look set on them or on a container" {
@@ -124,8 +125,8 @@ test "a switch fills the width offered and a checkbox hugs its title" {
         Toggle("Alone", isOn: on).fixedSize()
     }, backend: HeadlessBackend())
     let l = lines(t)
-    expect(l[0] == "  toggle (Toggle) \"Wi-Fi\" on=valueChange 0,386 390x31", l[0])
-    expect(l[1] == "  toggle (Toggle) \"Remember me\" toggleStyle=checkbox on=valueChange 135,417 120x24", l[1])
+    expect(l[0] == "  toggle (Toggle) \"Wi-Fi\" traits=switch on=valueChange 0,386 390x31", l[0])
+    expect(l[1] == "  toggle (Toggle) \"Remember me\" toggleStyle=checkbox traits=button,toggleButton on=valueChange 135,417 120x24", l[1])
     expect(l[2].endsWith(" 99x31"), l[2])
 }
 
@@ -237,6 +238,20 @@ test "a stepper moves its value by its step and stops at the end of its range" {
     expect(controlLine(t, type: "Stepper").contains(" value=12 "))
 }
 
+test "a stepper moves down by its step and stops at the start of its range" {
+    let n = State(3)
+    let t = ViewTester(GuestStepper(guests: n))
+    t.decrement(t.find(type: "Stepper"))
+    expect(n.value == 2)
+    expect(t.text(of: t.find(type: "Stepper")) == "Guests: 2")
+    t.decrement(t.find(type: "Stepper"))
+    let frames = t.backend.frames
+    t.decrement(t.find(type: "Stepper"))
+    expect(n.value == 1)
+    expect(t.backend.frames == frames)
+    expect(controlLine(t, type: "Stepper").contains(" value=1 "))
+}
+
 /// A stepper of guests showing their number.
 struct GuestStepper: View {
     guests: Binding<int>
@@ -251,7 +266,7 @@ test "a stepper is its title's width plus its buttons, or the width offered" {
         Stepper("Count", value: n).fixedSize()
     }, backend: HeadlessBackend())
     let l = lines(t)
-    expect(l[0] == "  stepper (Stepper) \"Count\" maxValue=100 minValue=0 step=5 value=0 on=valueChange 0,397 390x32", l[0])
+    expect(l[0] == "  stepper (Stepper) \"Count\" maxValue=100 minValue=0 step=5 traits=adjustable value=0 on=valueChange 0,397 390x32", l[0])
     expect(l[1].endsWith(" 142x32"), l[1])
 }
 
@@ -263,9 +278,9 @@ test "progress is a spinner without a value and a bar with one" {
         Progress(value: 1.5)
     }, backend: HeadlessBackend())
     let l = lines(t)
-    expect(l[0] == "  progress (Progress) 185,405 20x20", l[0])
-    expect(l[1] == "  progress (Progress) \"Uploading\" progress=0.4 0,425 390x4", l[1])
-    expect(l[2] == "  progress (Progress) progress=0.3 progressStyle=spinner 185,429 20x20", l[2])
+    expect(l[0] == "  progress (Progress) traits=updatesFrequently 185,405 20x20", l[0])
+    expect(l[1] == "  progress (Progress) \"Uploading\" progress=0.4 traits=updatesFrequently 0,425 390x4", l[1])
+    expect(l[2] == "  progress (Progress) progress=0.3 progressStyle=spinner traits=updatesFrequently 185,429 20x20", l[2])
     // Values are clamped.
     expect(l[3].startsWith("  progress (Progress) progress=1 "), l[3])
 }
@@ -311,12 +326,31 @@ test "an icon measures as a square of its font's line height" {
     expect(l[0].endsWith(" 20x20") && l[1].endsWith(" 40x40"), "{l}")
 }
 
-test "a label is its icon before its title" {
+test "a label is its icon before its title, read as one element" {
     let t = ViewTester(Label("Due tomorrow", icon: .calendar).foregroundColor(.secondary), backend: HeadlessBackend())
     let l = lines(t)
-    expect(l.len == 2, "{l}")
-    expect(l[0].startsWith("  image (Icon) color=semantic(2) symbol=\"calendar\" ") && l[0].endsWith(" 20x20"), l[0])
-    expect(l[1].startsWith("  label (Text) \"Due tomorrow\" color=semantic(2) "), l[1])
+    expect(l.len == 3, "{l}")
+    expect(l[0].startsWith("  container (Label) accessibilityLabel=\"Due tomorrow\" traits=staticText "), l[0])
+    expect(l[1].startsWith("    image (Icon) color=semantic(2) symbol=\"calendar\" 0,0 20x20"), l[1])
+    expect(l[2].startsWith("    label (Text) \"Due tomorrow\" color=semantic(2) 26,0 "), l[2])
+    expect(t.find(label: "Due tomorrow").count == 1)
+}
+
+test "a label's new title is read at once" {
+    let title = State("Due tomorrow")
+    let t = ViewTester(Retitled(title: title))
+    let id = topId(t)
+    title.value = "Due today"
+    t.pump()
+    let sets = t.backend.lastFrame.filter { it.startsWith("set {id} ") }
+    expect(sets == ["set {id} accessibilityLabel \"Due today\""], "{t.backend.lastFrame}")
+}
+
+/// A label titled [title].
+struct Retitled: View {
+    title: Binding<string>
+
+    fn body() -> View => Label(title.value, icon: .calendar)
 }
 
 test "every shared icon names a symbol the platform has" {
@@ -392,4 +426,88 @@ test "dragging a slider allocates the same bounded amount at each step" {
     let first = allocations(t, change: step)
     expect(first <= 48, "{first}")
     expect(allocations(t, change: step) == first)
+}
+
+test "a button with content shows its views, is read as their texts in order and takes taps" {
+    let unread = State(3)
+    var taps = 0
+    let t = ViewTester(Inbox(unread: unread, tapped: fn() { taps += 1 }))
+    let l = lines(t)
+    expect(l.len == 4, "{l}")
+    expect(props(l[0]) == "accessibilityLabel=\"Inbox, 3 new\" on=tap" && l[0].contains(" traits=button "), l[0])
+    expect(l[1].startsWith("    image (Icon) "), l[1])
+    expect(l[2].startsWith("    label (Text) \"Inbox\" "), l[2])
+    expect(l[3].startsWith("    label (Text) \"3 new\" "), l[3])
+    t.tap(t.find(label: "Inbox, 3 new"))
+    expect(taps == 1)
+    let id = topId(t)
+    unread.value = 4
+    t.pump()
+    expect(t.backend.lastFrame.filter { it.startsWith("set {id} ") } == ["set {id} accessibilityLabel \"Inbox, 4 new\""], "{t.backend.lastFrame}")
+    expect(t.find(label: "Inbox, 4 new").count == 1)
+}
+
+/// A button holding an icon and two texts, the number of [unread] mails
+/// in the second.
+struct Inbox: View {
+    unread: Binding<int>
+    tapped: fn()
+
+    fn body() -> View => Button.content(action: fn() { tapped() }) {
+        Row(spacing: 8) {
+            Icon(.mail)
+            Column(alignment: .leading) {
+                Text("Inbox")
+                Text("{unread.value} new")
+            }
+        }
+    }
+}
+
+test "controls are read with their platform's traits" {
+    let on = State(true)
+    let level = State(0.5)
+    let n = State(1)
+    let t = ViewTester(Column {
+        Button("Go") {}
+        Toggle("Wi-Fi", isOn: on)
+        Toggle("Remember me", isOn: on).style(.checkbox)
+        Slider("Volume", value: level)
+        Stepper("Guests", value: n)
+        Progress()
+    })
+    var traits: [string] = []
+    for l in lines(t) {
+        traits.push(l.split(" ").filter { it.startsWith("traits=") }.join(""))
+    }
+    expect(traits == [
+        "traits=button", "traits=switch", "traits=button,toggleButton", "traits=adjustable", "traits=adjustable",
+        "traits=updatesFrequently",
+    ], "{traits}")
+}
+
+test "a button takes the theme's small radius only when the theme sets one" {
+    let plain = ViewTester(Button("Go") {}.style(.filled), backend: HeadlessBackend())
+    expect(!lines(plain)[0].contains("buttonRadius"), lines(plain)[0])
+    let rounded = ViewTester(Button("Go") {}.style(.filled).theme(Theme(radius: Radii(small: 12))), backend: HeadlessBackend())
+    expect(lines(rounded)[0].contains(" buttonRadius=12 "), lines(rounded)[0])
+}
+
+test "a changed theme radius sends the button only its radius" {
+    let small = State(12.0)
+    let t = ViewTester(ThemedCorner(small: small))
+    let id = topId(t)
+    small.value = 20
+    t.pump()
+    expect(t.backend.lastFrame.filter { it.startsWith("set {id} ") } == ["set {id} buttonRadius 20"], "{t.backend.lastFrame}")
+    small.value = 6
+    t.pump()
+    expect(t.backend.lastFrame.filter { it.startsWith("set {id} ") } == ["set {id} buttonRadius nan"], "{t.backend.lastFrame}")
+}
+
+/// A filled button under a theme whose small radius is [small].
+struct ThemedCorner: View {
+    small: Binding<float>
+
+    fn body() -> View => Button("Go") {}.style(.filled).theme(Theme(radius: Radii(small: small.value)))
 }
