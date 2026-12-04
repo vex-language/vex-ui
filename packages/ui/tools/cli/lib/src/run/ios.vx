@@ -91,21 +91,22 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
 }
 
 /// Writes the app's `ios/Vex` again with the session's toolchain when
-/// `Generated.xcconfig` is missing or names another toolchain in
-/// `VEX_ROOT`, since Xcode's build phase runs the toolchain named there.
-/// Returns false when the run was stopped.
+/// [needsXcodeSettings] says so, since Xcode's build phase runs the
+/// toolchain `Generated.xcconfig` names. Returns false when the run was
+/// stopped.
 async fn syncXcodeSettings(s: Session, device: devices.Device, appDir: string, config: string, report: fn(Diagnostic)?) throws -> bool {
-    guard let root = s.toolchain.root else {
+    // A project without the committed ios/Vex files builds its Vex code
+    // some other way.
+    if !fs.exists("{appDir}/ios/Vex/Debug.xcconfig") {
         return true
     }
-    let path = "{appDir}/ios/Vex/Generated.xcconfig"
-    let text = try fs.read(path) catch { "" }
-    if xcconfigValue(text, "VEX_ROOT") == root {
+    let generated = try? fs.read("{appDir}/ios/Vex/Generated.xcconfig")
+    if !needsXcodeSettings(generated, root: s.toolchain.root) {
         return true
     }
     let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
     let arch = if device.kind == "simulator" { (try await process.output(["uname", "-m"])).stdout.trim() } else { "arm64" }
-    s.out.say("Writing ios/Vex for the Vex toolchain at {root}...")
+    s.out.say("Writing ios/Vex with {s.toolchain.vex}...")
     let reader = ErrorReader(dir: appDir)
     var errors: [Diagnostic] = []
     let status = try await s.step([s.toolchain.vex, "build", "--xcode", appDir, "--platform", sdk, "--archs", arch, "--configuration", config],
