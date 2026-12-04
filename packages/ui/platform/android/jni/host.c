@@ -55,6 +55,7 @@ static void pump(void) {
         t.it_value.tv_nsec = (long)(ms % 1000) * 1000000 + (ms == 0 ? 1 : 0);
     }
     timerfd_settime(timer, 0, &t, NULL);
+    vxui_android_flush();
 }
 
 static int timer_fired(int fd, int events, void *data) {
