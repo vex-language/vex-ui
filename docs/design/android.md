@@ -21,7 +21,7 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
 | `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.def` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |
-| `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, an included build |
+| `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, which an app includes as a build from a copy under its `build/android` |
 | `wrapper/` | U-410 | The Gradle wrapper scripts and jar that creating an app copies into `android/` |
 | `proguard-rules.pro` | U-410 | The rules the code shrinker needs for the classes and methods JNI names |
 | `tests/` | U-402 to U-404 | The backend's emulator tests, built by `tools/android-check.sh` |
@@ -61,7 +61,7 @@ class MainActivity : VexActivity()
 
 **The first frame.** The core attaches once the window has a size and insets. A one-shot `OnPreDrawListener` on the root does it: by the first draw the first traversal has measured the root and dispatched the window insets, so the host builds the environment, calls `nativeAttach`, applies the buffer the attach committed and returns `false`, which cancels that draw and runs the traversal again with the new views. The first frame shown is complete, and the window's background (the theme's, or the splash screen's) stays until then, as the launch screen does on iOS.
 
-**Proposal:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
+**Approved:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, which mirrors `[c.ios]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
 
 ### Driving the loop from the main Looper
 
@@ -212,7 +212,7 @@ Android views don't change colour by themselves when the night mode changes with
 
 A `frame` record stores the rectangle on the view, in pixels: each edge times the density, rounded, which is exact since layout put the edges on the pixel grid. Containers never decide anything: `onMeasure` measures each child exactly at its stored size and takes its own size from its own frame, and `onLayout` places each child at its stored rectangle. A child that asks for layout (a `TextView` whose text changed at the same size) goes through the normal `requestLayout` path, and the traversal of that vsync applies the same stored frames again, which costs a pass over the changed branch and no decisions. The root's frame is the window's.
 
-**Proposal:** containers let `requestLayout` through instead of absorbing it, refining the platform contract's wording. Absorbing it would leave a `TextView` that changed text at the same size with its old line layout, unless the backend measured and laid out that view itself on every `set text`; the traversal does exactly that, once per vsync, at the frames Vex gave.
+**Approved:** containers let `requestLayout` through instead of absorbing it, and the platform contract says so. Absorbing it would leave a `TextView` that changed text at the same size with its old line layout, unless the backend measured and laid out that view itself on every `set text`; the traversal does exactly that, once per vsync, at the frames Vex gave.
 
 Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds and is skipped in release builds. Stopping is an `IllegalStateException` with the record in its message, which ends the process with the message in logcat.
 
@@ -261,11 +261,10 @@ The `android/` folder is written once when the app is created, committed and own
 
 ```
 android/
-  settings.gradle.kts      includes app; finds the plugin through vex.properties
-  build.gradle.kts         moves Gradle's build folders to the app's build/android
+  settings.gradle.kts      includes app; copies the plugin found through vex.properties into build/android and includes it
+  build.gradle.kts         moves Gradle's build folders to the app's build/android; loads the plugin
   gradle.properties        VEX_TEMPLATE_VERSION, AndroidX, JVM arguments
-  gradle/libs.versions.toml  the Android Gradle plugin version
-  gradle/wrapper/gradle-wrapper.properties  the pinned Gradle version
+  gradle/wrapper/gradle-wrapper.properties  the pinned Gradle version and its checksum
   gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar   git-ignored; written by vex
   app/build.gradle.kts     namespace, applicationId; applies org.vexlang.ui
   app/src/main/AndroidManifest.xml  the activity, configChanges, adjustResize
@@ -289,11 +288,17 @@ android/
 
 It also writes `android/local.properties` with `sdk.dir` when that file is missing, as Android Studio does, so a command-line build finds the SDK; a `local.properties` the user or Studio wrote is left alone.
 
-**Gradle wrapper.** The template pins the Gradle version in `gradle-wrapper.properties` and the Android Gradle plugin in `libs.versions.toml`, both committed. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `tools/create-app.sh` copies them when it creates the app.
+**Gradle wrapper.** The template pins the Gradle version, the `bin` distribution, in `gradle-wrapper.properties`, committed, with `distributionSha256Sum` set to the checksum Gradle publishes for it, so the wrapper refuses any other download. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `tools/create-app.sh` copies them when it creates the app.
 
 ### The Gradle plugin
 
-`packages/ui/platform/android/gradle/` is an included build, found through `vex.ui` by the template's `settings.gradle.kts`, holding one plugin, `org.vexlang.ui`, written in Kotlin against the Android Gradle plugin's public API. Applied from `app/build.gradle.kts`, it:
+`packages/ui/platform/android/gradle/` holds one plugin, `org.vexlang.ui`, written in Kotlin against the Android Gradle plugin's public API. The template's `settings.gradle.kts` finds it through `vex.ui`, copies its build scripts and sources into the app's `build/android/vex-gradle/`, refreshing only files that changed, and includes that copy as a build.
+
+**Read-only SDK.** A build never writes into `package:ui` or the toolchain, so both can be installed read-only: the plugin's own build, its `.gradle` and `.kotlin` folders included, happens in the copy under the app's build folder; the plugin's tasks write only under the app's `layout.buildDirectory`; caches are Gradle's, under the Gradle user home. The Kotlin host, the keep rules and the wrapper are only read. The check builds an app against a copy of `package:ui` made read-only with `chmod -R a-w`.
+
+**The Android Gradle plugin** is pinned in one place, the plugin's `build.gradle.kts`, as a dependency of the plugin: the template loads `org.vexlang.ui` in its root `build.gradle.kts` and applies `com.android.application` without a version, so an app builds with the version the framework's Kotlin was compiled against. The version is the newest stable release that both the pinned Gradle and the current stable Android Studio support (BACKLOG, Decisions log); a framework release that raises it raises the Gradle wrapper with it when needed.
+
+Applied from `app/build.gradle.kts`, the plugin:
 
 - **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
@@ -304,7 +309,7 @@ Gradle's outputs stay out of `android/`: the template's `build.gradle.kts` puts 
 
 The same project builds without `vex` once `vex.properties` exists: `./gradlew assembleDebug` in `android/`, or Run in Android Studio, runs the same plugin.
 
-**Proposal:** the Kotlin host is compiled as part of the app module, not published as an Android library. A library module would need its own Android Gradle plugin in the included build, which has to match the app's version and classloader; source folders need neither, and the code shrinker sees the host with the app.
+**Proposal:** the Kotlin host is compiled as part of the app module, not published as an Android library. A library module would need its own module and publishing step in the plugin's build; source folders need neither, and the code shrinker sees the host with the app.
 
 **Template.** U-410 makes the template's `android/` build: `MainActivity` loses its comment saying the project doesn't build, `tools/create-app.sh` writes the wrapper files and `local.properties`, and `tools/template-check.sh` builds the debug APK when the Android SDK and the NDK are installed and checks that it holds `libapp.so` for each ABI and the host's classes. `VEX_TEMPLATE_VERSION` stays 1, since no app was ever created from a template whose Android project built.
 
@@ -340,7 +345,7 @@ The same runner design as iOS: `vex test --device <emulator>` builds the project
 | Text measured with `StaticLayout` directly | It has to repeat every `TextView` setting by hand and drifts from what the view draws at line limits and with fallback line spacing; the sizing `TextView` is right by construction, as the sizing label is on iOS. |
 | Plain `android.widget.Button` | The backlog names `MaterialButton`, which gives the current Material look, ripple, colour roles and touch target; the themed context removes the need for the app's theme to be a Material one. |
 | Absorbing `requestLayout` in containers | Leaves text views with stale line layouts unless the backend lays them out itself on every change; letting it through applies the same frames once per vsync. |
-| A library module for the host, published as an `.aar` | Needs its own Android Gradle plugin in the included build and a release process for the `.aar`; source folders compiled with the app need neither. |
+| A library module for the host, published as an `.aar` | Needs its own module in the plugin's build and a release process for the `.aar`; source folders compiled with the app need neither. |
 | Committing the Gradle wrapper jar into each app | The template's `.gitignore` already keeps it out, so apps don't carry a binary; `vex` writes it with the other generated files. |
 
 ## Language features used
