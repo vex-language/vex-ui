@@ -2,6 +2,7 @@ import "../src/core"
 import "../src/reactive"
 import "test/reload/v1"
 import "test/reload/v2"
+import "vex:os"
 
 /// Runs the first version, changes its states, then swaps to the second
 /// version as a reload does, returning the second version's tester.
@@ -23,6 +24,9 @@ fn reloaded() -> ViewTester {
 }
 
 test "a reload keeps the states whose types didn't change" {
+    guard os.isDebug else {
+        return
+    }
     let t = reloaded()
     expect(t.find(text: "Count: 3").exists)
     expect(t.find(text: "holder 1").exists)
@@ -32,6 +36,9 @@ test "a reload keeps the states whose types didn't change" {
 }
 
 test "a state whose type changed shape starts again and says why" {
+    guard os.isDebug else {
+        return
+    }
     let t = reloaded()
     expect(t.find(text: "note empty").exists)
     expect(t.find(text: "retyped one").exists)
@@ -47,6 +54,9 @@ test "a state whose type changed shape starts again and says why" {
 }
 
 test "a new view starts fresh and a removed one is dropped" {
+    guard os.isDebug else {
+        return
+    }
     let t = reloaded()
     expect(t.find(text: "fresh 7").exists)
     expect(!t.find(text: "gone 5").exists)
@@ -54,12 +64,18 @@ test "a new view starts fresh and a removed one is dropped" {
 }
 
 test "the report reads as JSON for the host" {
+    guard os.isDebug else {
+        return
+    }
     let _ = reloaded()
     let json = reactive.lastTransplant?.json() ?? ""
     expect(json.startsWith("\{\"kept\":2,\"reset\":[\{\"view\":\"Note\",\"field\":\"state 1\",\"reason\":\"its type changed shape\"\}"))
 }
 
 test "a new root view adopts nothing" {
+    guard os.isDebug else {
+        return
+    }
     let first = ViewTester(v1.Screen())
     first.tap(first.find(text: "+"))
     guard let saved = core.saveStates() else {
@@ -70,6 +86,14 @@ test "a new root view adopts nothing" {
     let t = ViewTester(v1.Counter())
     expect(t.find(text: "count 0").exists)
     expect(reactive.lastTransplant?.fallback == "the root view changed")
+}
+
+test "a release build saves nothing" {
+    guard !os.isDebug else {
+        return
+    }
+    let _ = ViewTester(v1.Screen())
+    expect(core.saveStates() == nil)
 }
 
 test "a mount without saved states reports nothing new" {
