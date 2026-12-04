@@ -1,6 +1,6 @@
 # iOS layer
 
-Status: proposed (2026-12-03). U-301 to U-309.
+Status: proposed (2026-12-03). U-301 to U-310.
 
 How Vex UI runs on iOS: the host that owns the process and the main run loop, the UIKit backend that turns patch records into views and UIKit callbacks into events, how an app build finds both, the app's Xcode project, and how the view tests run on the simulator. The interface the backend implements is the [platform contract](platform-contract.md) (U-108); the run loop rules are the [event model](events.md)'s (U-107). Choices open for review are marked **Proposal**.
 
@@ -228,6 +228,39 @@ ios/
 ### The view tests (U-309)
 
 **Proposal:** a test runner app, not XCTest. `vex test --device <simulator>` builds the project's tests for the simulator as a library whose entry runs them (see Language features missing), links it into a runner app built from the app's own Xcode project, with the host entry switched to `vxui_ios_test_main`, installs and launches it, and streams its output, which is `vex test`'s own format followed by a final `exit <status>` line that sets the command's status. Inside, `ViewTester` attaches the UIKit backend instead of the headless one: views are real, frames come from real measurements, events are sent through `vxui_send_event` as UIKit would, and `printout()` reads the tree back through `dump.m`, so a test comparing a printout passes or fails the same way on both backends. Tests that compare exact frames are marked headless-only; relations (alignment, no overlap, inside the safe area) hold on both.
+
+## Size, launch time and memory (U-310)
+
+The counter and todo examples are the demos: each has the template's committed `ios/` project, kept identical to the template by `tools/template-check.sh`, and runs with `vex-ui run --device <id> examples/counter`. `tools/ios-measure.sh <app>` measures one:
+
+- **Size:** the Release configuration built for devices (arm64, unsigned): the bundle, `Runner` (the host and the backend), `App.framework` (the Vex program, the core and the C runtime), the asset catalog, and the bundle zipped as an estimate of the download.
+- **Launch:** the Release configuration on a simulator, launched cold several times with `VEXUI_LAUNCH_REPORT` set. With that variable set, the host prints how long the process took to reach the host's `main` and to apply the first frame, from the process's start time the kernel records, and the memory footprint at that point. The first frame's views are on screen at the Core Animation commit that ends that run loop turn. The first launch after installing is left out of the medians.
+- **Memory:** the footprint at the first frame, from the host, and after a second of idling, from `vmmap --summary`.
+
+Measured on 2026-12-04 at VEX_COMMIT 65ebaad, Xcode 26.4, an iPhone 16 simulator on iOS 26.4, on an Apple M3 Mac, medians of 10 launches:
+
+| | Counter | Todo | Plain UIKit app |
+|---|---|---|---|
+| App bundle | 592 KB | 612 KB | |
+| `Runner` | 128 KB | 128 KB | 72 KB |
+| `App.framework/App` | 336 KB | 356 KB | |
+| `Assets.car` (icon, the template's mark) | 84 KB | 84 KB | |
+| Zipped bundle | 192 KB | 204 KB | |
+| Process start to `main` | 532 ms | 475 ms | 470 ms |
+| Process start to first frame | 655 ms | 606 ms | 577 ms |
+| `main` to first frame | 116 ms | 131 ms | 105 ms |
+| Footprint at the first frame | 14.3 MB | 14.9 MB | 13.3 MB |
+| Footprint idle | 15.2 MB | 16.3 MB | 14.7 MB |
+
+The plain UIKit app is a reference, not kept in the repository: one Objective-C file with the same scene setup, a label and a button, built with `clang -O2` and measured the same way. It shows what the simulator costs before any Vex code runs.
+
+- The Vex code adds about 400 KB of executable code to an app: `App.framework` plus the host and backend in `Runner`. The todo app's extra views and state add 20 KB.
+- Launch time before `main` is the simulator loading its system frameworks. It varied between 350 and 780 ms from one launch to the next and is the same for the plain app. From `main` to the first frame, starting the Vex runtime, running the app's `main`, building, laying out and applying the first frame takes 10 to 30 ms more than UIKit takes to show a plain window.
+- Memory is 1 to 1.5 MB above the plain app.
+
+These are simulator numbers on an Apple M3 Mac. They aren't comparable with the Mac baselines elsewhere in the design docs, which were measured on an M1. Measure them again once the toolchain links only reachable code, which may cut the code size.
+
+Device numbers (launch on an iPhone, App Store thinning) come with device builds (U-308), and stored baselines with U-1305.
 
 ## Alternatives
 

@@ -106,7 +106,7 @@ Needs from the language repo: V-300 (iOS cross-compilation).
 - [x] **U-307** Build and run the app's committed `ios/` project: write `ios/Vex` with `vex build --xcode`, build with `xcodebuild` (derived data in `build/ios`), install and launch on a simulator, stream its logs (was V-303) (L)
 - [ ] **U-308** Device builds: signing with the user's team, install on a connected iPhone, `.ipa` export (was V-305) (L)
 - [ ] **U-309** View tests on the simulator: the same tests as headless, run against UIKit (M)
-- [ ] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
+- [x] **U-310** Demo: counter and todo on iOS; measure app size, launch time and memory (was V-304) (M)
 - [x] **U-311** App template and creation: a complete app project (`lib/`, `test/`, `integration_test/`, `assets/`) with committed, user-owned `ios/` (Xcode) and `android/` (Gradle) folders, the Xcode build phase through `package:ui`, `tools/create-app.sh` until `vex new --app` (V-515), and `tools/template-check.sh` so the template can't rot (M)
 - [x] **U-312** The template's counter home page: a title bar with the app's display name, a centred message and count, and a round accent `+` button, from today's views plus U-530 and U-531, right in light and dark; its tests through the view tester ([design](docs/design/debug-banner.md)) (S)
 
