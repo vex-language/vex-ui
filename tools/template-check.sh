@@ -14,7 +14,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 vex="$root/tools/vex.sh"
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
 app="$out/template_check"
 failed=
 step() { printf '\n== %s\n' "$*"; }
@@ -98,14 +98,41 @@ else
 fi
 git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"RELEASE TAPS"/"TAPS"/' lib/screens/home.vx
 
-# The debug APK holds libapp.so for each ABI and the host's classes.
+# The wrapper jar and the distribution the template pins are the ones
+# Gradle publishes.
+step "Gradle wrapper checksums"
+gradle=$(sed -n 's|^distributionUrl=.*/gradle-\(.*\)\.zip$|\1|p' android/gradle/wrapper/gradle-wrapper.properties)
+pinned=$(sed -n 's/^distributionSha256Sum=//p' android/gradle/wrapper/gradle-wrapper.properties)
+version=${gradle%-bin}
+if ! jar=$(curl -fsSL "https://services.gradle.org/distributions/gradle-$version-wrapper.jar.sha256") ||
+	! dist=$(curl -fsSL "https://services.gradle.org/distributions/gradle-$gradle.zip.sha256"); then
+	echo "skipped: can't reach services.gradle.org"
+elif [ "$gradle" != "$version-bin" ]; then
+	echo "template-check: the wrapper isn't the bin distribution: $gradle" >&2
+	failed="$failed wrapper"
+elif [ "$(shasum -a 256 android/gradle/wrapper/gradle-wrapper.jar | cut -d ' ' -f 1)" != "$jar" ]; then
+	echo "template-check: gradle-wrapper.jar isn't Gradle $version's" >&2
+	failed="$failed wrapper"
+elif [ "$pinned" != "$dist" ]; then
+	echo "template-check: distributionSha256Sum isn't gradle-$gradle.zip's: $dist" >&2
+	failed="$failed wrapper"
+else
+	echo "gradle-wrapper.jar and gradle-$gradle.zip match Gradle's checksums"
+fi
+
+# The debug APK holds libapp.so for each ABI and the host's classes. It is
+# built against a read-only copy of package:ui, so a build that writes into
+# the package fails.
 step "gradle (Android debug APK)"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+readonly_ui="$out/ui"
 if ! "$vex" help build 2>&1 | grep -q android-arm64; then
 	echo "skipped: this vex doesn't build for Android yet (V-400)"
 elif [ -z "$(ls "$sdk/ndk" 2>/dev/null)" ]; then
 	echo "skipped: no NDK in $sdk"
-elif (cd android && ./gradlew -q assembleDebug) >"$out/gradle.log" 2>&1; then
+elif cp -R "$root/packages/ui" "$readonly_ui" && chmod -R a-w "$readonly_ui" &&
+	perl -pi -e "s|^vex\.ui=.*|vex.ui=$readonly_ui|" android/vex.properties &&
+	(cd android && ./gradlew -q assembleDebug) >"$out/gradle.log" 2>&1; then
 	apk=build/android/app/outputs/apk/debug/app-debug.apk
 	missing=
 	for abi in arm64-v8a armeabi-v7a x86_64; do
