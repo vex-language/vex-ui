@@ -55,6 +55,10 @@ open class VexActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
+        // The splash stays until the first draw, which already holds the
+        // first frame's views, and then goes at once rather than fading
+        // over them.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         // Attaches before the first draw, once the window has a size and
         // insets, and draws again with the first frame's views.
         root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
