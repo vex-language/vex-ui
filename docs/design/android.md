@@ -51,11 +51,11 @@ The app's `MainActivity` is one line, as the template already has it:
 class MainActivity : VexActivity()
 ```
 
-`VexActivity` is an `androidx.activity.ComponentActivity`, for `enableEdgeToEdge`, `OnBackPressedDispatcher` and the lifecycle. Its companion object loads the library with `System.loadLibrary("app")` when the class is first used, so the library is loaded before the first `onCreate` and once per process. `JNI_OnLoad` caches the `JavaVM`, finds `org.vexlang.ui.Native` and registers its methods with `RegisterNatives`, so no `Java_` symbol is exported and the shrinker only has to keep that class's names (`proguard-rules.pro`).
+`VexActivity` is a plain `android.app.Activity`: the app takes no AndroidX library, since at API 29 the platform has everything the host needs (edge-to-edge, window insets, back, colours and drawables through `Context.getColor` and `getDrawable`). Its companion object loads the library with `System.loadLibrary("app")` when the class is first used, so the library is loaded before the first `onCreate` and once per process. `JNI_OnLoad` caches the `JavaVM`, finds `org.vexlang.ui.Native` and registers its methods with `RegisterNatives`, so no `Java_` symbol is exported and the shrinker only has to keep that class's names (`proguard-rules.pro`).
 
 `onCreate`:
 
-1. `enableEdgeToEdge()`, so the window draws behind the system bars on every API level, as API 35 and later do anyway for apps targeting them. Layout places content inside the safe area itself, as on iOS.
+1. Draws behind the system bars on every API level, as API 35 and later do anyway for apps targeting them: transparent status and navigation bars without contrast scrims, `layoutInDisplayCutoutMode` `ALWAYS` (`SHORT_EDGES` on API 29), and `setDecorFitsSystemWindows(false)` on API 30 and later or the `LAYOUT_STABLE`, `LAYOUT_FULLSCREEN` and `LAYOUT_HIDE_NAVIGATION` system UI flags on 29. The bars' icons are dark in light mode and light in dark mode (`WindowInsetsController.setSystemBarsAppearance`, or the `LIGHT_STATUS_BAR` and `LIGHT_NAVIGATION_BAR` flags on 29), set again when the night mode changes. Layout places content inside the safe area itself, as on iOS.
 2. `Native.start(Ops.ABI, config)` once per process. The C half checks that the Kotlin half's generated `Ops.ABI` equals its own `VXUI_ABI` and stops with both versions otherwise, the platform contract's check against a stale build; then it records the main thread's `JNIEnv` and `ALooper`, calls `vex_start()` (which points standard output and error at logcat, tagged with the package's name, and runs the program's `main`, where `app(root)` registers the core's handlers and returns), registers the pump `timerfd` and the wake descriptor on the `ALooper` and pumps once. It returns whether the library is a debug build (`VEX_DEBUG`), which the backend's checks follow.
 3. `setContentView(root)`, where `root` is the backend's view of id 0, a `VexRootView` filling the window, safe area included.
 
@@ -139,8 +139,8 @@ Everything runs on the main thread, the one that called `vex_start` and the main
 |---|---|---|
 | `width`, `height` | the root's size in pixels over the density | the root's `onMeasure` |
 | `scale` | `resources.displayMetrics.density` | `onConfigurationChanged` |
-| `safe_*` | `WindowInsetsCompat` insets of `systemBars()` and `displayCutout()`, in dp, physical edges | the root's `OnApplyWindowInsetsListener` |
-| `keyboard` | the `ime()` inset's bottom less the bottom bar's, in dp | the insets listener; `WindowInsetsAnimationCompat.Callback.onStart` first sends the `keyboard` event (id 0) with the target overlap, the animation's duration and the curve |
+| `safe_*` | `WindowInsets.getInsets` of `systemBars()` and `displayCutout()` on API 30 and later; on 29 the stable insets combined with the display cutout's safe insets; in dp, physical edges | the root's `OnApplyWindowInsetsListener` |
+| `keyboard` | the `ime()` inset's bottom less the bottom bar's, in dp; on API 29 the system window insets' bottom, which holds the keyboard, less the stable one | the insets listener; `WindowInsetsAnimation.Callback.onStart` (API 30 and later) first sends the `keyboard` event (id 0) with the target overlap, the animation's duration and the curve |
 | `text_scale` | `TypedValue.applyDimension(COMPLEX_UNIT_SP, 16, metrics)` over 16 dp, which follows the non-linear font scaling of API 34 and later | `onConfigurationChanged` (`fontScale`) |
 | `color_scheme` | `configuration.uiMode` night bits | `onConfigurationChanged` (`uiMode`) |
 | `contrast` | `UiModeManager.getContrast()` above 0.5 on API 34 and later; standard before | `UiModeManager.addContrastChangeListener` |
@@ -151,7 +151,7 @@ Everything runs on the main thread, the one that called `vex_start` and the main
 
 The same fields reach the core as on iOS, and the same ones stop there for now: the keyboard overlap, contrast and flags have no getter until the work that uses them (U-518 for the keyboard), and the text scale doesn't scale fonts until U-501.
 
-**Back.** A `back` event kind for id 0 joins `ops.def` (a minor ABI bump), as the [event model](events.md) specifies it. The host registers one `OnBackPressedCallback` with the activity's dispatcher and keeps its `isEnabled` equal to whether the core has `back` switched on for id 0, so the platform knows before a predictive back gesture starts whether the app will handle it. `handleOnBackPressed` sends `back` with phase `ended`; the gesture's progress (`handleOnBackProgressed`) and the predictive animations are U-607's. With no handler, the callback is disabled and the system finishes the activity as usual. iOS never sends `back`.
+**Back.** A `back` event kind for id 0 joins `ops.def` (a minor ABI bump), as the [event model](events.md) specifies it. On API 33 and later the host registers one callback with the window's `OnBackInvokedDispatcher` while the core has `back` switched on for id 0, and unregisters it when it goes off, so the platform knows before a predictive back gesture starts whether the app will handle it; on API 34 and later the callback is an `OnBackAnimationCallback`, whose `onBackStarted`, `onBackProgressed` and `onBackCancelled` give the gesture's phases. `onBackInvoked` sends `back` with phase `ended`; the progress and the predictive animations are U-607's. Before API 33 the activity's `onBackPressed` sends `back` while it is on and otherwise calls the platform's, which finishes the activity. The template's manifest sets `android:enableOnBackInvokedCallback="true"`. With no handler, nothing is registered and the system finishes the activity as usual. iOS never sends `back`.
 
 ## The backend (U-402 to U-404)
 
@@ -161,7 +161,7 @@ The id table is an `Array<View?>` indexed by the id's index, beside an `IntArray
 
 Views are created with a `ContextThemeWrapper` over the activity with the platform's `Theme.DeviceDefault.DayNight`, so every view follows light and dark and the device maker's text colours and accent, whatever theme the app gives its window. The theme exists from API 29, which is `package:ui`'s floor (`android-min = 29` in its `package.toml`, enforced by the Gradle plugin), so no older fallback is needed; the template's `Theme.App` uses the same parent.
 
-**No Material Components.** The backend uses only the platform's own widgets (`android.widget.*`) and draws every look itself from Vex UI's styles, theme, tint and clip shape. The Material Components library (`com.google.android.material`) is not a dependency: in a release APK it was about three quarters of the size (Release size below), and its defaults (insets, minimum sizes, shapes, state layers) fought the core's styling. It may come back later as an opt-in package; nothing in the backend depends on it. AndroidX is limited to `androidx.activity` and `androidx.core` and what they bring, which `tools/template-check.sh` checks against an allowlist on every run.
+**No Material Components.** The backend uses only the platform's own widgets (`android.widget.*`) and draws every look itself from Vex UI's styles, theme, tint and clip shape. The Material Components library (`com.google.android.material`) is not a dependency: in a release APK it was about three quarters of the size (Release size below), and its defaults (insets, minimum sizes, shapes, state layers) fought the core's styling. It may come back later as an opt-in package; nothing in the backend depends on it. AndroidX isn't a dependency either: the host's activity, insets and back are the platform's own (Start-up), and `tools/template-check.sh` fails if a release build brings any Material or AndroidX library. Either may come back as opt-in packages.
 
 | Native kind | Android view | Created with |
 |---|---|---|
@@ -263,7 +263,16 @@ The template app, release build with R8 (`isMinifyEnabled`), signed, before (`ma
 
 ARM64 parts, after (before): `libapp.so` 435,968 (434,640), `classes.dex` 167,184 (929,952), `resources.arsc` 53,372 (1,096,268), `res/` 78,285 (357,483), signatures 13,442 (76,649). With `isShrinkResources`: dex 167,236 (377,848), `resources.arsc` 7,764 (534,120), `res/` 61,742 (260,810).
 
-What remains besides `libapp.so` is mostly AndroidX: the same app with `androidx.activity` and `androidx.core` replaced by platform calls measured 576,026 bytes for ARM64 with `isShrinkResources`, a dex of 32,840. Those two libraries cost about 150 KB; they stay for now for edge-to-edge and predictive back compatibility (Open questions).
+After that, what remained besides `libapp.so` was mostly AndroidX, so `androidx.activity` and `androidx.core` went too (main at c72a3c7 before, the platform-only host after; `libapp.so` is about 442 KB in both):
+
+| Build | With AndroidX | Platform only | Change |
+|---|---:|---:|---:|
+| ARM64 | 797,507 (gzip 370,803) | 588,426 (gzip 272,778) | −26% |
+| ARM64, `isShrinkResources` | 729,819 (gzip 335,971) | 584,218 (gzip 264,256) | −20% |
+| All ABIs | 1,735,628 | 1,542,931 | −11% |
+| All ABIs, `isShrinkResources` | 1,667,940 | 1,534,627 | −8% |
+
+`classes.dex` went from 167,240 to 34,664 bytes, `resources.arsc` from 53,372 to 3,096, `res/` from 78,285 to 65,770 and the signature files from 13,439 to 4,477. The APK is now `libapp.so` and about 140 KB besides.
 
 Start and memory on a Samsung SM-S938B (API 37, dark mode), the ARM64 APK without `isShrinkResources`, each freshly installed: cold start is `am start -W` after `am force-stop`, hot start `am start -W` after the home key, median of 10 `TotalTime`s; memory is `dumpsys meminfo` total PSS two seconds after the last cold start.
 
@@ -330,7 +339,7 @@ The `android/` folder is written once when the app is created, committed and own
 android/
   settings.gradle.kts      includes app; copies the plugin found through vex.properties into build/android and includes it
   build.gradle.kts         moves Gradle's build folders to the app's build/android; loads the plugin
-  gradle.properties        VEX_TEMPLATE_VERSION, AndroidX, JVM arguments
+  gradle.properties        VEX_TEMPLATE_VERSION, JVM arguments
   gradle/wrapper/gradle-wrapper.properties  the pinned Gradle version and its checksum
   gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar   git-ignored; written by vex
   app/build.gradle.kts     namespace, applicationId; applies org.vexlang.ui
@@ -369,7 +378,7 @@ Applied from `app/build.gradle.kts`, the plugin:
 
 - **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
-- **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, the AndroidX dependencies it needs (`androidx.activity`, `androidx.core`), at versions pinned in the plugin, and `proguard-rules.pro` as a rules file of every build type.
+- **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, no library dependencies, since the host uses only platform classes, and `proguard-rules.pro` as a rules file of every build type.
 - **Sets `ndkVersion`** from `ndk.version`.
 
 Gradle's outputs stay out of `android/`: the template's `build.gradle.kts` puts every project's build folder under the app's `build/android/`, so the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`, which `vex build --target android --format apk` copies to `build/android/<name>.apk` (tool.md). `vex run` installs it with `adb install -r` and starts it with `adb shell am start -n <id>/.MainActivity`.
@@ -432,7 +441,7 @@ For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets thr
 
 ## Open questions
 
-- **AndroidX.** `androidx.activity` and `androidx.core` cost about 150 KB of the release APK (Release size). Edge-to-edge, window insets and back can be written against the platform with API checks (`setDecorFitsSystemWindows` from API 30, system UI flags on 29; `OnBackInvokedCallback` from API 33, `onBackPressed` before); whether to drop them before U-607 builds predictive back is open.
+- **Opt-in AndroidX.** An app can still add AndroidX libraries itself (with `android.useAndroidX=true` in its `gradle.properties`); whether `package:ui` should offer packages built on them is open. The [lists](scrolling-and-lists.md) design names `RecyclerView` and `ItemTouchHelper` (`androidx.recyclerview`) for Android lists; before that backend is built, it either becomes a recycling container of the backend's own on `android.widget` classes or the allowlist gains that one library.
 - **Material as an opt-in package.** A later package could bring Material looks for apps that want them, as a style, without the backend depending on it.
 - **Asset lookup.** Drawable resources by name need `Resources.getIdentifier`, which Android discourages and resource shrinking can break. U-529's pipeline may replace both platforms' lookups sooner than planned.
 - **Several windows.** Whether a second `VexActivity` should take over the window (as proposed) or the template should default to `singleTask`.

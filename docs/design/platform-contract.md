@@ -241,7 +241,7 @@ Its printout gives each native view's kind, the view type that produced it, its 
 - The id table is an array of `View?` indexed by the id's index, faster than a `SparseArray` for dense ids.
 - `JNIEnv` is cached for the main thread and method ids once at start-up; the only global references are the host object and the buffer.
 - Frames arrive in dp; the backend multiplies by the density and rounds, which is exact because layout put the edges on the pixel grid.
-- Environment from `WindowInsetsCompat` (system bars, cutouts, IME), `Configuration` (`uiMode`, `fontScale`, locales, layout direction) and the `Activity` lifecycle; the back button through `OnBackPressedDispatcher`.
+- Environment from `WindowInsets` (system bars, cutouts, IME), `Configuration` (`uiMode`, `fontScale`, locales, layout direction) and the `Activity` lifecycle; the back button through `OnBackInvokedDispatcher` (API 33 and later) or `onBackPressed`.
 
 ## Conformance
 
