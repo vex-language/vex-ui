@@ -1,0 +1,59 @@
+/// The second version of the app in `../v1`: [Counter] and [Holder] are
+/// unchanged, [Note]'s draft renamed a field, [Retyped] holds a string,
+/// [Gone] is removed and [Fresh] is new.
+import "package:ui"
+
+/// A draft held in a state, with its field renamed.
+pub struct Draft {
+    pub body: string
+}
+
+/// The root view.
+pub struct Screen: View {
+    fn body() -> View => Column {
+        Counter()
+        Note()
+        Fresh()
+        Retyped()
+        Holder()
+    }
+}
+
+/// A count kept from the first version, with a new label.
+pub struct Counter: View {
+    count = State(0)
+
+    fn body() -> View => Column {
+        Text("Count: {count.value}")
+        Button("+") { count.value += 1 }
+    }
+}
+
+/// A draft whose type changed shape.
+pub struct Note: View {
+    draft = State(Draft(body: "empty"))
+
+    fn body() -> View => Text("note {draft.value.body}")
+}
+
+/// A view the first version didn't have.
+pub struct Fresh: View {
+    n = State(7)
+
+    fn body() -> View => Text("fresh {n.value}")
+}
+
+/// A state that held an int in the first version.
+pub struct Retyped: View {
+    n = State("one")
+
+    fn body() -> View => Text("retyped {n.value}")
+}
+
+/// A state holding a function, which can't be carried.
+pub struct Holder: View {
+    action: State<(fn() -> int)?> = State(nil)
+    taps = State(0)
+
+    fn body() -> View => Text("holder {taps.value}")
+}

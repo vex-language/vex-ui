@@ -1,0 +1,232 @@
+import "../core"
+import "vex:runtime/reload"
+
+// Debug builds only: hot reload carries the values of every `State` from
+// one build of the app to the next, matched by the element's path, the
+// field's position among the view's states and the shape of its type.
+
+/// A value wrapped so that an optional value restores like any other.
+struct Carried<T> {
+    value: T
+}
+
+/// Returns the snapshot of [value], or nil when it holds something that
+/// can't leave this build, such as a function or a task.
+fn snapshotOf<T>(value: T) -> Bytes? => reload.snapshot(Carried(value: value))
+
+/// Returns the value in [bytes], or nil when its type changed shape.
+fn restoreFrom<T>(bytes: Bytes) -> Carried<T>? => reload.restore<Carried<T>>(bytes)
+
+/// Returns the fingerprint of the shape of [T].
+fn shapeOf<T>() -> int => reload.shapeOf<Carried<T>>()
+
+/// A state that hot reload can carry to the next build.
+interface Carriable {
+    /// Returns the fingerprint of the shape of the state's type.
+    fn shape() -> int
+    /// Returns the snapshot of the current value, or nil when it can't be
+    /// carried.
+    fn snapshot() -> Bytes?
+    /// Makes [bytes] this state's value; false when they don't fit its
+    /// type.
+    fn restore(bytes: Bytes) -> bool
+}
+
+/// One state of the old build: where it was, the shape of its type and its
+/// value.
+struct SavedState {
+    /// The path of the state's element.
+    path: string
+    /// The position of the state among its view's states.
+    position: int
+    /// The number of states the view had.
+    count: int
+    shape: int
+    /// The value, or nil when it couldn't be carried.
+    bytes: Bytes?
+}
+
+/// The states of the old build's tree, with what decides whether the new
+/// build may adopt them at all.
+struct SavedTree {
+    /// The type name of the root view.
+    root: string
+    /// The fingerprint of the app's configuration.
+    config: string
+    states: [SavedState]
+}
+
+/// A state that started again with its initial value, and why.
+internal struct ResetState {
+    /// The name of the view type that holds it.
+    internal view: string
+    /// The state's position among the view's states, as `state 1`.
+    internal field: string
+    internal reason: string
+}
+
+/// What the latest adoption of saved states did.
+internal struct TransplantReport {
+    /// The number of states that kept their values.
+    internal kept = 0
+    internal reset: [ResetState] = []
+    /// Why no state was adopted at all, such as a new root view.
+    internal fallback: string? = nil
+
+    /// Returns the report as the JSON object the host passes to the run.
+    internal fn json() -> string {
+        var parts: [string] = []
+        for r in reset {
+            parts.push("\{\"view\":{quote(r.view)},\"field\":{quote(r.field)},\"reason\":{quote(r.reason)}\}")
+        }
+        var out = "\{\"kept\":{kept},\"reset\":[{parts.join(",")}]"
+        if let f = fallback {
+            out += ",\"fallback\":{quote(f)}"
+        }
+        return out + "\}"
+    }
+}
+
+/// Returns [s] as a JSON string.
+fn quote(s: string) -> string {
+    var out = "\""
+    for c in s.chars() {
+        out += match c {
+            "\"" => "\\\""
+            "\\" => "\\\\"
+            "\n" => "\\n"
+            _ => c
+        }
+    }
+    return out + "\""
+}
+
+/// Returns the segment of [element]'s path for its place among its
+/// siblings: its type with its key, or with its position.
+fn segment(element: core.Element, index: int) -> string {
+    if let key = element.key {
+        return "{element.typeId.name}#{key}"
+    }
+    return "{element.typeId.name}@{index}"
+}
+
+/// Returns the states of the tree under [root] as bytes for the next build,
+/// with [app], the type name of the app's root view, and [config], the
+/// fingerprint of its configuration.
+internal fn saveTree(root: core.Element, app: string, config: string) -> Bytes? {
+    let states: [SavedState] = []
+    saveElement(root, "", 0, states)
+    return reload.snapshot(SavedTree(root: app, config: config, states: states))
+}
+
+/// Adds the states of [element], at [index] among its siblings under the
+/// path [parent], and of its subtree to [out].
+fn saveElement(element: core.Element, parent: string, index: int, out: [SavedState]) {
+    let path = "{parent}/{segment(element, index)}"
+    if !(element.view is core.Primitive) {
+        let fields = element.view.fields()
+        for i in 0..fields.len {
+            if let c = fields[i] as? Carriable {
+                out.push(SavedState(path: path, position: i, count: fields.len, shape: c.shape(), bytes: c.snapshot()))
+            }
+        }
+    }
+    for i in 0..element.children.len {
+        saveElement(element.children[i], path, i, out)
+    }
+}
+
+/// The saved states waiting for the next mount, by path, and the paths of
+/// the elements being mounted.
+struct Transplant {
+    byPath: [string: [SavedState]]
+    paths: [string] = []
+    report: TransplantReport = TransplantReport()
+}
+
+/// The transplant under way during the first mount after a reload.
+var transplant: Transplant? = nil
+
+/// The report of the latest transplant.
+internal var lastTransplant: TransplantReport? = nil
+
+/// Reads the states saved by the old build from [bytes], for the next mount
+/// of a root of type [root] in an app configured as [config]; a new root
+/// type or configuration adopts nothing.
+internal fn adoptTree(bytes: Bytes, root: string, config: string) {
+    let report = TransplantReport()
+    lastTransplant = report
+    transplant = nil
+    guard let saved = reload.restore<SavedTree>(bytes) else {
+        report.fallback = "the framework changed"
+        return
+    }
+    if saved.root != root {
+        report.fallback = "the root view changed"
+        return
+    }
+    if saved.config != config {
+        report.fallback = "AppConfig changed"
+        return
+    }
+    let byPath: [string: [SavedState]] = [:]
+    for s in saved.states {
+        if let list = byPath[s.path] {
+            list.push(s)
+        } else {
+            byPath[s.path] = [s]
+        }
+    }
+    transplant = Transplant(byPath: byPath, report: report)
+}
+
+/// Ends the transplant after the first mount; saved states no element
+/// asked for are dropped.
+internal fn endTransplant() {
+    transplant = nil
+}
+
+/// Gives [element], being mounted at [index] among its parent's children,
+/// the saved values of its states.
+internal fn enterTransplant(element: core.Element, index: int) {
+    guard let t = transplant else {
+        return
+    }
+    let path = "{t.paths.last ?? ""}/{segment(element, index)}"
+    t.paths.push(path)
+    if element.view is core.Primitive {
+        return
+    }
+    guard let saved = t.byPath[path] else {
+        return
+    }
+    let fields = element.view.fields()
+    let view = element.typeId.name
+    for s in saved {
+        let field = "state {s.position + 1}"
+        guard s.position < fields.len, let c = fields[s.position] as? Carriable else {
+            t.report.reset.push(ResetState(view: view, field: field, reason: "the view's states changed"))
+            continue
+        }
+        if s.count != fields.len {
+            t.report.reset.push(ResetState(view: view, field: field, reason: "the view's states changed"))
+        } else if s.shape != c.shape() {
+            t.report.reset.push(ResetState(view: view, field: field, reason: "its type changed shape"))
+        } else if let bytes = s.bytes {
+            if c.restore(bytes) {
+                t.report.kept += 1
+            } else {
+                t.report.reset.push(ResetState(view: view, field: field, reason: "its type changed shape"))
+            }
+        } else {
+            t.report.reset.push(ResetState(view: view, field: field, reason: "it holds a function, task or other value that can't be carried"))
+        }
+    }
+}
+
+/// Leaves the element whose subtree was mounted last.
+internal fn leaveTransplant() {
+    if let t = transplant {
+        t.paths.pop()
+    }
+}

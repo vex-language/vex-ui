@@ -34,6 +34,14 @@ static void (*on_detach)(void *ctx);
 static void *detach_ctx;
 static void (*on_shutdown)(void *ctx);
 static void *shutdown_ctx;
+static void (*on_save)(void *ctx);
+static void *save_ctx;
+static void (*on_restore)(void *ctx, uint8_t *data, int64_t len);
+static void *restore_ctx;
+// The states the save handler kept, and the report of the last adoption.
+static uint8_t *saved;
+static size_t saved_len;
+static char *report;
 
 // An event queued during a frame, its text at [text] in the text arena.
 typedef struct {
@@ -161,6 +169,45 @@ CALLS_CORE void vxui_shutdown(void) {
     release();
 }
 
+CALLS_CORE uint8_t *vxui_save_state(size_t *len) {
+    free(saved);
+    saved = NULL;
+    saved_len = 0;
+    if (on_save != NULL) on_save(save_ctx);
+    uint8_t *out = saved;
+    *len = saved_len;
+    saved = NULL;
+    saved_len = 0;
+    return out;
+}
+
+CALLS_CORE void vxui_restore_state(const uint8_t *data, size_t len) {
+    if (on_restore != NULL && data != NULL) on_restore(restore_ctx, (uint8_t *)data, (int64_t)len);
+}
+
+const char *vxui_state_report(void) {
+    return report != NULL ? report : "";
+}
+
+void vxui_keep_state(const uint8_t *data, int64_t len) {
+    free(saved);
+    saved = NULL;
+    saved_len = 0;
+    if (len <= 0) return;
+    saved = malloc((size_t)len);
+    if (saved == NULL) fail("out of memory");
+    memcpy(saved, data, (size_t)len);
+    saved_len = (size_t)len;
+}
+
+void vxui_keep_state_report(const char *json) {
+    size_t n = strlen(json) + 1;
+    free(report);
+    report = malloc(n);
+    if (report == NULL) fail("out of memory");
+    memcpy(report, json, n);
+}
+
 // Lets the Vex runtime free a closure context the core passed to C; the
 // compiled program defines it.
 void vex_release(void *ctx);
@@ -203,6 +250,16 @@ void vxui_set_detach_handler(void (*f)(void *ctx), void *ctx) {
 void vxui_set_shutdown_handler(void (*f)(void *ctx), void *ctx) {
     on_shutdown = f;
     keep(&shutdown_ctx, ctx);
+}
+
+void vxui_set_save_handler(void (*f)(void *ctx), void *ctx) {
+    on_save = f;
+    keep(&save_ctx, ctx);
+}
+
+void vxui_set_restore_handler(void (*f)(void *ctx, uint8_t *data, int64_t len), void *ctx) {
+    on_restore = f;
+    keep(&restore_ctx, ctx);
 }
 
 void vxui_request_frame(void) {

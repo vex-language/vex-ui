@@ -2,10 +2,17 @@
   "name": "vex-ui",
   "displayName": "Vex UI",
   "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save.",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0F172A",
+    "theme": "dark"
+  },
+  "preview": true,
+  "pricing": "Free",
   "homepage": "https://ui.vexlang.org",
   "repository": {
     "type": "git",
@@ -15,6 +22,7 @@
   "bugs": {
     "url": "https://github.com/vex-language/vex-ui/issues"
   },
+  "qna": "https://github.com/vex-language/vex-ui/issues",
   "engines": {
     "vscode": "^1.91.0"
   },
@@ -37,6 +45,10 @@
     "workspaceContains:package.toml",
     "workspaceContains:ios/*",
     "workspaceContains:android/*",
+    "workspaceContains:**/*.vx",
+    "onLanguage:vex",
+    "onDebug",
+    "onDebugResolve:vex-ui",
     "onDebugDynamicConfigurations:vex-ui"
   ],
   "contributes": {
@@ -89,7 +101,10 @@
         "command": "vexui.hotReload",
         "title": "Hot Reload",
         "category": "Vex UI",
-        "icon": "$(zap)",
+        "icon": {
+          "light": "images/hot-reload-light.svg",
+          "dark": "images/hot-reload-dark.svg"
+        },
         "enablement": "inDebugMode && debugType == 'vex-ui'"
       },
       {
@@ -123,16 +138,11 @@
           "when": "inDebugMode && debugType == 'vex-ui'"
         }
       ],
-      "debug/toolbar": [
+      "debug/toolBar": [
         {
           "command": "vexui.hotReload",
           "when": "debugType == 'vex-ui'",
-          "group": "navigation@1"
-        },
-        {
-          "command": "vexui.hotRestart",
-          "when": "debugType == 'vex-ui'",
-          "group": "navigation@2"
+          "group": "navigation@58"
         }
       ],
       "editor/title": [
@@ -144,6 +154,18 @@
         {
           "command": "vexui.hotRestart",
           "when": "inDebugMode && debugType == 'vex-ui' && resourceExtname == .vx",
+          "group": "navigation@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "vexui.hotReload",
+          "when": "view == workbench.debug.callStackView && inDebugMode && debugType == 'vex-ui'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vexui.hotRestart",
+          "when": "view == workbench.debug.callStackView && inDebugMode && debugType == 'vex-ui'",
           "group": "navigation@2"
         }
       ]

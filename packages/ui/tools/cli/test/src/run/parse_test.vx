@@ -71,3 +71,46 @@ test "vex's request to build again is recognised" {
     expect(isBuildAgain("/tmp/app/ios/Vex/Versions.xcconfig changed, and Xcode read the old one before this build began; build again"))
     expect(!isBuildAgain("error: xcodebuild failed with exit code 65"))
 }
+
+test "a simulator that shuts down ends the run at once" {
+    let watch = ExitWatch()
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: false, visible: true, running: false, busy: false, generation: 1) == deviceShutDown)
+}
+
+test "an app missing from three looks in a row has exited" {
+    let watch = ExitWatch()
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 1) == appGone)
+}
+
+test "a relaunch is not an exit" {
+    let watch = ExitWatch()
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 1) == nil)
+    for i in 0..10 {
+        expect(watch.observe(booted: true, visible: true, running: false, busy: true, generation: 1) == nil)
+    }
+    // The new launch replaces the process, so its first looks may miss it.
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 2) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 2) == nil)
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 2) == nil)
+    expect(watch.observe(booted: true, visible: true, running: false, busy: false, generation: 3) == nil)
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 3) == nil)
+}
+
+test "quitting Simulator.app ends a run that showed it" {
+    let watch = ExitWatch()
+    expect(watch.observe(booted: true, visible: true, running: true, busy: false, generation: 1) == nil)
+    expect(watch.observe(booted: true, visible: false, running: true, busy: false, generation: 1) == simulatorClosed)
+}
+
+test "a run that never showed Simulator.app goes on without it" {
+    let watch = ExitWatch()
+    for i in 0..5 {
+        expect(watch.observe(booted: true, visible: false, running: true, busy: false, generation: 1) == nil)
+    }
+}

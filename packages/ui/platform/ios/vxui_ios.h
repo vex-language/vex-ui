@@ -6,6 +6,7 @@
 #import <UIKit/UIKit.h>
 
 #include "../../runtime/vxui.h"
+#include "entry.h"
 
 // A plain view that holds children and leaves their frames alone.
 @interface VXUIContainerView : UIView
@@ -33,6 +34,9 @@
 // Starts the Vex program and then the app, whose window gets the backend;
 // returns only when the app ends. The host project's main calls it.
 int vxui_ios_main(int argc, char *argv[]);
+// Returns the build of the core the host drives: the one linked into the
+// app, or in debug simulator runs the library loaded last.
+const vxui_entry *vxui_ios_core(void);
 // Returns how many times the host has called vex_poll, so tests can tell an
 // idle app from one that keeps waking.
 uint64_t vxui_ios_pump_count(void);

@@ -9,6 +9,9 @@ var appRoot: View? = nil
 /// The renderer of the attached window, if any.
 var renderer: render.Renderer? = nil
 
+/// The states saved by the previous build of the app, for the next attach.
+var savedStates: Bytes? = nil
+
 /// Makes [root] the app's root view, run with [config]: the root is mounted
 /// when a backend attaches, and frames run whenever the backend calls for
 /// them.
@@ -28,6 +31,32 @@ pub fn app(root: View, config: AppConfig = AppConfig()) {
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
     render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
+    if os.isDebug {
+        render.vxui_set_save_handler(fn() {
+            if let bytes = saveStates() {
+                render.vxui_keep_state(bytes)
+            }
+        })
+        render.vxui_set_restore_handler(fn(bytes: Bytes) { savedStates = bytes })
+    }
+}
+
+/// Returns the fingerprint of the app's configuration that a reload must
+/// keep for states to carry over.
+fn configPrint() -> string => "{appConfig.debugBanner} {appConfig.onError != nil}"
+
+/// Returns the states of the mounted tree as bytes for the next build of
+/// the app, or nil when nothing is mounted.
+internal fn saveStates() -> Bytes? {
+    guard let r = renderer, let root = r.root, let view = appRoot else {
+        return nil
+    }
+    return reactive.saveTree(root, app: view.runtimeType.name, config: configPrint())
+}
+
+/// Gives the next attach [bytes], the states saved by the previous build.
+internal fn restoreStates(bytes: Bytes) {
+    savedStates = bytes
 }
 
 /// Mounts the root view in a window described by [env] and [locale] and
@@ -42,10 +71,21 @@ fn attach(env: render.NativeEnvironment, locale: string) {
     reactive.frameRequested = false
     let r = render.Renderer.make(env, locale: locale)
     renderer = r
+    let saved = savedStates
+    savedStates = nil
+    if os.isDebug, let bytes = saved {
+        reactive.adoptTree(bytes, root: root.runtimeType.name, config: configPrint())
+    }
     if os.isDebug && appConfig.debugBanner {
         r.mount(debug.DebugRoot(content: root))
     } else {
         r.mount(root)
+    }
+    if os.isDebug && saved != nil {
+        reactive.endTransplant()
+        if let report = reactive.lastTransplant {
+            render.vxui_keep_state_report(report.json())
+        }
     }
 }
 
