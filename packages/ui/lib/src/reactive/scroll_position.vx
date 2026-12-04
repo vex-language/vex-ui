@@ -1,0 +1,127 @@
+import "../layout"
+import "../render"
+
+/// Where a scroll view is scrolled to: read in body, changed in actions.
+///
+/// Kept in a field of the view that owns the scroll view, like a [State],
+/// so it lasts across rebuilds, and passed to the scroll view as its
+/// `position`.
+///
+/// ```
+/// struct Chat: View {
+///     messages: [Message]
+///     scroll = ScrollPosition()
+///
+///     fn body() -> View => ScrollView(position: scroll) {
+///         Column(spacing: 8) {
+///             ForEach(messages, id: fn(m) => m.id) { m in Bubble(m) }
+///         }
+///     }
+///     .onChange(of: messages.len) { _, _ in scroll.scrollToEdge(.bottom) }
+/// }
+/// ```
+pub struct ScrollPosition: AnyState {
+    storage: ScrollBox? = nil
+
+    /// The storage this position shares with the positions it replaced.
+    internal get box -> ScrollBox {
+        if let storage {
+            return storage
+        }
+        let b = ScrollBox()
+        storage = b
+        return b
+    }
+
+    /// The offset of the content's top leading corner from where it rests,
+    /// in points, growing as the content moves up and towards the leading
+    /// edge.
+    ///
+    /// Reading it in body makes the view update as the scroll view scrolls,
+    /// once per frame; views that don't read it cost nothing while it
+    /// scrolls.
+    pub get offset -> layout.Point {
+        let b = box
+        b.readers.record()
+        if !b.watched && b.host != 0 {
+            b.watched = true
+            render.watchScroll(b.host)
+        }
+        return b.offset
+    }
+
+    /// Scrolls until the view keyed [id] is visible, placed by [anchor],
+    /// as far as the content allows.
+    ///
+    /// The key is the one given by [core.View.id] or a [core.ForEach].
+    pub fn scrollTo(id: AnyHashable, anchor: layout.Alignment = .top, animated: bool = true) {
+        request(.item(id: id, anchor: anchor, animated: animated))
+    }
+
+    /// Scrolls to the [edge] of the content.
+    pub fn scrollToEdge(edge: layout.Edge, animated: bool = true) {
+        request(.edge(edge: edge, animated: animated))
+    }
+
+    /// Queues [r] for the next frame.
+    fn request(r: ScrollRequest) {
+        let b = box
+        b.requests.push(r)
+        render.queueScroll(b)
+    }
+
+    fn adopt(from: AnyState) {
+        guard let old = from as? ScrollPosition else {
+            return
+        }
+        storage = old.box
+    }
+}
+
+/// A scroll a [ScrollPosition] asked for.
+internal enum ScrollRequest {
+    /// To the view keyed [id], placed by [anchor].
+    item(id: AnyHashable, anchor: layout.Alignment, animated: bool)
+    /// To an edge of the content.
+    edge(edge: layout.Edge, animated: bool)
+}
+
+/// The storage behind a [ScrollPosition], shared by the handles of every
+/// rebuild of its view, and kept by each scroll view for its own offset.
+internal struct ScrollBox {
+    /// The offset from the content's place at rest, as last reported or
+    /// asked for.
+    internal offset = layout.Point(x: 0, y: 0)
+    /// The id of the native view of the scroll view it belongs to, or 0.
+    internal host = 0
+    /// The scrolls asked for and not yet made.
+    internal requests: [ScrollRequest] = []
+    /// Whether it waits in the renderer's queue of scroll requests.
+    internal queued = false
+    /// Whether its scroll view sends an event each frame it scrolls, or
+    /// is about to.
+    internal watched = false
+    readers: Readers = Readers()
+
+    /// Whether a view read [offset] in its latest run and is still mounted.
+    internal get hasReaders -> bool {
+        for r in readers.list {
+            if r.run == r.element.runs && r.element.mounted {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Takes [next] as the offset, rebuilding the views that read it when it
+    /// changed.
+    internal fn moved(next: layout.Point) {
+        if next == offset {
+            return
+        }
+        offset = next
+        if !readers.list.isEmpty {
+            readers.invalidate()
+        }
+    }
+}

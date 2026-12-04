@@ -1,0 +1,113 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// When a scroll view hides the keyboard.
+pub enum KeyboardDismissMode {
+    /// Scrolling leaves the keyboard up.
+    never
+    /// A drag that scrolls hides the keyboard.
+    onDrag
+    /// The keyboard follows a drag down and hides when the drag carries it
+    /// off; Android hides it when the drag starts.
+    interactive
+}
+
+/// A view that scrolls its children, stacked along [axes] with no limit
+/// there, inside the space it is offered.
+///
+/// A scroll view that touches the safe region's boundary on a scrolling
+/// axis reaches under the bars and the keyboard, and insets its content so
+/// it rests inside the safe region and scrolls above the keyboard; a
+/// focused text input inside it is kept above the keyboard.
+///
+/// Scrolling builds nothing: only views that read [ScrollPosition.offset]
+/// update while it scrolls, once per frame.
+pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativePrimitive {
+    /// The axes it scrolls along.
+    pub axes: layout.Axes = .vertical
+    /// Whether it shows its indicators while it scrolls.
+    pub showsIndicators: bool = true
+    /// The position of this scroll view, for reading its offset and
+    /// scrolling it from actions; nil when nothing needs either.
+    pub position: reactive.ScrollPosition? = nil
+    /// The views scrolled, filled by a builder block.
+    pub children: [core.View]
+    /// Where the scroll view was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// When it hides the keyboard, set by [dismissesKeyboard].
+    dismissMode: KeyboardDismissMode = .never
+
+    /// Returns this scroll view hiding the keyboard as [mode] says.
+    pub fn dismissesKeyboard(mode: KeyboardDismissMode) -> ScrollView => self.copy(dismissMode: mode)
+
+    fn childViews() -> [core.View] => children
+
+    // A primitive carries no state across rebuilds; the position belongs to
+    // the view that made it.
+    fn fields() -> [reactive.AnyState] => []
+
+    get nativeKind -> render.NativeKind => .scroll
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        let metrics = if let e = leaf.element { render.scrollState(e).metrics } else { layout.ScrollMetrics() }
+        return layout.ScrollLayout(axes: axes, metrics: metrics)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? ScrollView } else { nil }
+        render.bindScroll(leaf, position: position, axes: axes)
+        let out = leaf.out
+        let id = leaf.id
+        let wasAxes = o?.axes ?? .vertical
+        if wasAxes != axes {
+            render.vxui_set_enum(out, id, .scrollAxes, axesCase(axes))
+        }
+        if (o?.showsIndicators ?? true) != showsIndicators {
+            render.vxui_set_bool(out, id, .showsIndicators, showsIndicators)
+        }
+        let wasMode = o?.dismissMode ?? .never
+        if wasMode != dismissMode {
+            render.vxui_set_enum(out, id, .keyboardDismiss, match dismissMode {
+                never => render.KeyboardDismissCase.never.rawValue
+                onDrag => render.KeyboardDismissCase.onDrag.rawValue
+                interactive => render.KeyboardDismissCase.interactive.rawValue
+            })
+        }
+        return wasAxes != axes
+    }
+}
+
+/// Returns the case of the scrollAxes property for [axes].
+fn axesCase(axes: layout.Axes) -> int => match axes {
+    vertical => render.ScrollAxesCase.vertical.rawValue
+    horizontal => render.ScrollAxesCase.horizontal.rawValue
+    both => render.ScrollAxesCase.both.rawValue
+}
+
+/// A hairline separating views: horizontal in a column, vertical in a row.
+///
+/// It is one device pixel thick and fills the cross axis of the nearest
+/// row or column around it, in the separator colour; outside a row or
+/// column it is horizontal. Assistive technologies skip it.
+pub struct Divider: core.Primitive, core.Reading, render.NativePrimitive {
+    /// The line's thickness in points, read for this view.
+    thickness = 1.0
+
+    fn read() {
+        thickness = 1.0 / reactive.Environment.current().displayScale
+    }
+
+    get nativeKind -> render.NativeKind => .container
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.DividerLayout(thickness: thickness)
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let o = old as? Divider else {
+            render.vxui_set_color(leaf.out, leaf.id, .background, render.patchColor(render.Color.separator))
+            return false
+        }
+        return o.thickness != thickness
+    }
+}

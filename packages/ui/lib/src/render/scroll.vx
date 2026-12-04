@@ -1,0 +1,378 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "vex:math"
+import "vex:os"
+
+/// How far above the keyboard a focused field's bottom edge is kept.
+const focusMargin = 16.0
+
+/// What a scroll view's element keeps: what its layout worked out, the box
+/// of its offset and what was sent to its native view.
+internal struct ScrollState: core.NativeState {
+    /// What the scroll view's layout worked out when last placed.
+    internal metrics: layout.ScrollMetrics = layout.ScrollMetrics()
+    /// The box of the offset when no position is given.
+    own: reactive.ScrollBox = reactive.ScrollBox()
+    /// The box of the offset in use: the position's, or [own].
+    internal box: reactive.ScrollBox? = nil
+    /// The axes it scrolls along.
+    internal axes: layout.Axes = .vertical
+    /// The content size and inset sent to the native view.
+    sentSize = layout.Size(width: 0, height: 0)
+    sentInset = layout.EdgeInsets()
+    /// Whether the scroll event, sent each frame while it scrolls, is
+    /// switched on.
+    watching = false
+    /// Whether the scroll view waits in [watchQueue].
+    watchQueued = false
+}
+
+/// Returns what [element], a scroll view's, keeps.
+internal fn scrollState(element: core.Element) -> ScrollState {
+    if let n = element.native, let s = n as? ScrollState {
+        return s
+    }
+    let s = ScrollState()
+    element.native = s
+    return s
+}
+
+/// Points the scroll view [leaf] patches at the box of [position], or at
+/// its own, scrolling along [axes]; returns what its element keeps.
+///
+/// Debug builds stop the program at a scroll view inside another that
+/// scrolls along the same axis, which would give it no limit there.
+internal fn bindScroll(leaf: Leaf, position: reactive.ScrollPosition?, axes: layout.Axes) -> ScrollState? {
+    guard let e = leaf.element else {
+        return nil
+    }
+    let fresh = e.native == nil
+    let s = scrollState(e)
+    if fresh && os.isDebug {
+        checkNesting(e, axes: axes)
+    }
+    s.axes = axes
+    s.metrics.nativeId = leaf.id
+    let box = position?.box ?? s.own
+    if let was = s.box, was !== box {
+        if was.host == leaf.id {
+            was.host = 0
+        }
+        // The native view keeps its offset when the box changes.
+        box.moved(was.offset)
+    }
+    s.box = box
+    box.host = leaf.id
+    if !box.requests.isEmpty {
+        queueScroll(box)
+    }
+    return s
+}
+
+/// Stops the program when a scroll view above [e] scrolls along one of
+/// [axes] too.
+fn checkNesting(e: core.Element, axes: layout.Axes) {
+    var at = e.parent
+    while let a = at {
+        if let s = a.native as? ScrollState {
+            let both = (axes.includesVertical && s.axes.includesVertical) || (axes.includesHorizontal && s.axes.includesHorizontal)
+            if both {
+                panic("a ScrollView inside another that scrolls along the same axis gets no limit along it ({e.path()}); give it a frame, or scroll along the other axis")
+            }
+        }
+        at = a.parent
+    }
+}
+
+/// The scroll views whose offset gained or lost its readers, by native id,
+/// whose scroll events are switched on or off in the next frame.
+var watchQueue: [int] = []
+
+/// Switches the scroll events of the scroll view [host] on in the next
+/// frame, since its offset is now read.
+internal fn watchScroll(host: int) {
+    watchQueue.push(host)
+    reactive.requestFrame()
+}
+
+/// The boxes with scrolls asked for, made in the next frame.
+var scrollQueue: [reactive.ScrollBox] = []
+
+/// Queues the scrolls [box] asks for, for the next frame.
+internal fn queueScroll(box: reactive.ScrollBox) {
+    if box.queued {
+        return
+    }
+    box.queued = true
+    scrollQueue.push(box)
+    reactive.requestFrame()
+}
+
+/// Whether the focused text input is to be kept in view after the next
+/// layout, and whether that scroll animates.
+var focusPending = false
+var focusAnimated = true
+
+/// Keeps the focused text input above the keyboard after the next layout;
+/// the scroll animates when [animated], and else moves with the keyboard.
+internal fn keepFocusVisible(animated: bool) {
+    focusAnimated = if focusPending { focusAnimated && animated } else { animated }
+    focusPending = true
+    reactive.requestFrame()
+}
+
+extension Renderer {
+    /// Takes the scroll or scrollEnd [event] of the scroll view [e], which
+    /// keeps [s]: the offset is stored, and its readers rebuilt in the next
+    /// frame; nothing else runs while it scrolls.
+    fn scrolled(e: core.Element, s: ScrollState, event: NativeEvent) {
+        guard let box = s.box else {
+            return
+        }
+        box.moved(layout.Point(x: event.dx, y: event.dy))
+        // A view that stopped reading the offset stops its events.
+        if s.watching && !s.watchQueued && !box.hasReaders {
+            s.watchQueued = true
+            watchQueue.push(e.host)
+            reactive.requestFrame()
+        }
+    }
+
+    /// Switches the scroll events of the queued scroll views to match
+    /// whether their offsets are read.
+    fn syncWatched() {
+        if watchQueue.isEmpty {
+            return
+        }
+        for id in watchQueue {
+            if let e = hosts[id], let s = e.native as? ScrollState {
+                s.watchQueued = false
+                syncEvents(e)
+            }
+        }
+        watchQueue.clear()
+    }
+
+    /// Appends the content sizes and insets of the scroll views whose
+    /// layout changed them.
+    fn sendScrollMetrics() {
+        let changed = engine.scrolled
+        if changed.isEmpty {
+            return
+        }
+        for m in changed {
+            m.queued = false
+            guard let e = hosts[m.nativeId], let s = e.native as? ScrollState else {
+                continue
+            }
+            if m.contentSize != s.sentSize {
+                vxui_set_vector(buffer, m.nativeId, .contentSize, m.contentSize.width, m.contentSize.height)
+                s.sentSize = m.contentSize
+            }
+            if m.inset != s.sentInset {
+                vxui_set_insets(buffer, m.nativeId, .contentInset, m.inset.top, m.inset.leading, m.inset.bottom, m.inset.trailing)
+                s.sentInset = m.inset
+            }
+        }
+        changed.clear()
+    }
+
+    /// Builds again the content of the size readers layout gave a new
+    /// size, and records the changes; a reader already built in this frame
+    /// waits for the next.
+    fn rebuildSized() {
+        let pending = layout.sizesPending
+        layout.sizesPending = []
+        for state in pending {
+            state.queued = false
+            let e = state.element
+            guard e.mounted, let offered = state.offered else {
+                continue
+            }
+            if state.builtIn == frameCount {
+                e.node?.markDirty()
+                reactive.requestFrame()
+                continue
+            }
+            state.size = offered
+            state.builtIn = frameCount
+            reconciler.rebuildChildren(e)
+        }
+        recordOps()
+    }
+
+    /// Makes the scrolls the queued boxes ask for, and keeps the focused
+    /// text input in view; each scroll is one scrollTo command.
+    fn sendScrolls() {
+        if focusPending {
+            focusPending = false
+            revealFocus(animated: focusAnimated)
+        }
+        if scrollQueue.isEmpty {
+            return
+        }
+        let queue = scrollQueue
+        scrollQueue = []
+        for box in queue {
+            box.queued = false
+            guard let e = hosts[box.host], let s = e.native as? ScrollState else {
+                continue
+            }
+            for r in box.requests {
+                match r {
+                    item(id, anchor, animated) => {
+                        if let target = itemOffset(e, s, id: id, anchor: anchor) {
+                            scroll(e, s, to: target, animated: animated)
+                        }
+                    }
+                    edge(edge, animated) => scroll(e, s, to: edgeOffset(s, edge: edge), animated: animated)
+                }
+            }
+            box.requests.clear()
+        }
+    }
+
+    /// Scrolls the scroll view nearest above the focused text input so the
+    /// input's frame is inside its visible area, its bottom edge
+    /// [focusMargin] above the keyboard.
+    fn revealFocus(animated: bool) {
+        guard focusedInput != 0, let focused = hosts[focusedInput], let field = focused.node else {
+            return
+        }
+        var at = focused.parent
+        while let a = at {
+            if let s = a.native as? ScrollState, let box = s.box, let node = a.node {
+                let f = within(field.windowFrame, node: node)
+                let visible = visibleSize(s)
+                var target = box.offset
+                if s.axes.includesVertical {
+                    let bottom = f.origin.y + f.size.height + focusMargin
+                    if bottom > target.y + visible.height {
+                        target = layout.Point(x: target.x, y: bottom - visible.height)
+                    }
+                    if f.origin.y < target.y {
+                        target = layout.Point(x: target.x, y: f.origin.y)
+                    }
+                }
+                if s.axes.includesHorizontal {
+                    let right = f.origin.x + f.size.width
+                    if right > target.x + visible.width {
+                        target = layout.Point(x: right - visible.width, y: target.y)
+                    }
+                    if f.origin.x < target.x {
+                        target = layout.Point(x: f.origin.x, y: target.y)
+                    }
+                }
+                let clamped = clampOffset(s, target)
+                if clamped != box.offset {
+                    scroll(a, s, to: clamped, animated: animated)
+                }
+                return
+            }
+            at = a.parent
+        }
+    }
+
+    /// Appends a scrollTo command moving the scroll view [e] to [target],
+    /// and takes it as its offset.
+    fn scroll(e: core.Element, s: ScrollState, to: layout.Point, animated: bool) {
+        vxui_command_vector(buffer, e.host, .scrollTo, to.x, to.y, if animated { 1 } else { 0 })
+        s.box?.moved(to)
+    }
+
+    /// Returns the offset that places the view keyed [id] in the content of
+    /// the scroll view [e] by [anchor], or nil when no view there has the
+    /// key.
+    fn itemOffset(e: core.Element, s: ScrollState, id: AnyHashable, anchor: layout.Alignment) -> layout.Point? {
+        guard let item = keyed(e, id: id), let node = e.node else {
+            return nil
+        }
+        var nodes: [layout.LayoutNode] = []
+        collectNodes([item], nodes)
+        if nodes.isEmpty {
+            return nil
+        }
+        var x0 = float.infinity
+        var y0 = float.infinity
+        var x1 = -float.infinity
+        var y1 = -float.infinity
+        for n in nodes {
+            let f = within(n.windowFrame, node: node)
+            x0 = math.min(x0, f.origin.x)
+            y0 = math.min(y0, f.origin.y)
+            x1 = math.max(x1, f.origin.x + f.size.width)
+            y1 = math.max(y1, f.origin.y + f.size.height)
+        }
+        let visible = visibleSize(s)
+        let x = match anchor.horizontal {
+            leading => x0
+            center => (x0 + x1 - visible.width) / 2.0
+            trailing => x1 - visible.width
+        }
+        let y = match anchor.vertical {
+            top || firstBaseline || lastBaseline => y0
+            center => (y0 + y1 - visible.height) / 2.0
+            bottom => y1 - visible.height
+        }
+        let now = s.box?.offset ?? layout.Point(x: 0, y: 0)
+        return clampOffset(s, layout.Point(x: if s.axes.includesHorizontal { x } else { now.x }, y: if s.axes.includesVertical { y } else { now.y }))
+    }
+
+    /// Returns the offset at [edge] of the content of the scroll view that
+    /// keeps [s].
+    fn edgeOffset(s: ScrollState, edge: layout.Edge) -> layout.Point {
+        let now = s.box?.offset ?? layout.Point(x: 0, y: 0)
+        let far = maxOffset(s)
+        return match edge {
+            top => layout.Point(x: now.x, y: 0)
+            bottom => layout.Point(x: now.x, y: far.y)
+            leading => layout.Point(x: 0, y: now.y)
+            trailing => layout.Point(x: far.x, y: now.y)
+        }
+    }
+}
+
+/// Returns the element under [e] keyed [id], in tree order, or nil.
+fn keyed(e: core.Element, id: AnyHashable) -> core.Element? {
+    for c in e.children {
+        if let k = c.key, k == id {
+            return c
+        }
+        if let found = keyed(c, id: id) {
+            return found
+        }
+    }
+    return nil
+}
+
+/// Returns [frame], in window coordinates, relative to the content of the
+/// scroll view whose node is [node].
+fn within(frame: layout.Rect, node: layout.LayoutNode) -> layout.Rect {
+    let o = node.windowFrame.origin
+    return layout.Rect.make(x: frame.origin.x - o.x, y: frame.origin.y - o.y, width: frame.size.width, height: frame.size.height)
+}
+
+/// Returns the part of the scroll view that keeps [s] which its insets
+/// leave visible.
+fn visibleSize(s: ScrollState) -> layout.Size {
+    let m = s.metrics
+    return layout.Size(
+        width: math.max(m.frameSize.width - m.inset.horizontal, 0.0),
+        height: math.max(m.frameSize.height - m.inset.vertical, 0.0)
+    )
+}
+
+/// Returns the largest offset of the content of the scroll view that keeps
+/// [s] on each axis.
+fn maxOffset(s: ScrollState) -> layout.Point {
+    let visible = visibleSize(s)
+    let content = s.metrics.contentSize
+    return layout.Point(x: math.max(content.width - visible.width, 0.0), y: math.max(content.height - visible.height, 0.0))
+}
+
+/// Returns [p] kept within the content of the scroll view that keeps [s].
+fn clampOffset(s: ScrollState, p: layout.Point) -> layout.Point {
+    let far = maxOffset(s)
+    return layout.Point(x: math.min(math.max(p.x, 0.0), far.x), y: math.min(math.max(p.y, 0.0), far.y))
+}
