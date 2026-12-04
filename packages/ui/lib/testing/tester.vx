@@ -233,6 +233,18 @@ pub struct ViewTester {
         backend.pump()
     }
 
+    /// Returns whether the text input [finder] finds has the keyboard focus.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// input.
+    pub fn isFocused(finder: Finder) -> bool {
+        let n = only(finder, op: "isFocused")
+        if !n.isTextInput {
+            panic("isFocused: {title(n)} isn't a text input\n{printout()}")
+        }
+        return (backend.node(n.id) ?? n).props["focused"] == "true"
+    }
+
     /// Shows the keyboard overlapping the window by [height] from its
     /// bottom edge, or hides it for 0, as the platform reports it, and runs
     /// the frame it asks for.

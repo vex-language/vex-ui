@@ -228,12 +228,13 @@ test "submit moves the focus to the next field and runs the last field's action"
     s.focus.value = .email
     t.pump()
     expect(recordsOf(t, id: ids[0]) == ["command {ids[0]} focus"], "{t.backend.lastFrame}")
-    expect(lines(t)[0].contains(" focused=true "), lines(t)[0])
+    expect(t.isFocused(t.find(label: "Email")) && !t.isFocused(t.find(label: "Password")))
+    expect(lines(t)[0].contains(" focused=true ") && !lines(t)[1].contains("focused"), "the printout shows the focus: {lines(t)}")
     t.enterText("ada@example.com", into: t.find(label: "Email"))
     t.submit(t.find(label: "Email"))
     expect(s.focus.value == .password)
     expect(t.backend.lastFrame.contains("command {ids[1]} focus"), "{t.backend.lastFrame}")
-    expect(lines(t)[1].contains(" focused=true ") && !lines(t)[0].contains("focused"), "{lines(t)}")
+    expect(t.isFocused(t.find(label: "Password")) && !t.isFocused(t.find(label: "Email")), t.printout())
     t.enterText("hunter2", into: t.find(label: "Password"))
     t.submit(t.find(label: "Password"))
     expect(s.signIns == 1)
@@ -243,10 +244,10 @@ test "focusing a field by a tap writes the binding, and leaving it writes nil" {
     let s = SignInScreen.mount()
     let t = s.t
     t.focus(t.find(label: "Password"))
-    expect(s.focus.value == .password)
+    expect(s.focus.value == .password && t.isFocused(t.find(label: "Password")))
     expect(t.backend.lastFrame.filter { it.startsWith("command") }.isEmpty, "the field has the focus already: {t.backend.lastFrame}")
     t.focus(t.find(label: "Email"))
-    expect(s.focus.value == .email)
+    expect(s.focus.value == .email && t.isFocused(t.find(label: "Email")) && !t.isFocused(t.find(label: "Password")))
 }
 
 test "a nil binding hides the keyboard" {
@@ -257,7 +258,7 @@ test "a nil binding hides the keyboard" {
     s.focus.value = nil
     t.pump()
     expect(recordsOf(t, id: ids[0]) == ["command {ids[0]} blur"], "{t.backend.lastFrame}")
-    expect(!t.printout().contains("focused"))
+    expect(!t.isFocused(t.find(label: "Email")))
 }
 
 test "dismissing the keyboard takes the focus and writes nil" {
@@ -267,7 +268,7 @@ test "dismissing the keyboard takes the focus and writes nil" {
     ui.dismissKeyboard()
     t.pump()
     expect(recordsOf(t, id: 0) == ["command 0 blur"], "{t.backend.lastFrame}")
-    expect(s.focus.value == nil && !t.printout().contains("focused"))
+    expect(s.focus.value == nil && !t.isFocused(t.find(label: "Email")))
     expect(!pumped(t).any { it.startsWith("command") }, "{t.backend.lastFrame}")
 }
 
@@ -276,10 +277,25 @@ test "the return key without an action hides the keyboard" {
     let focused = State<bool?>(nil)
     let t = ViewTester(TextField("Name", text: name).focused(focused, equals: true))
     t.focus(t.find(label: "Name"))
-    expect(focused.value == true)
+    expect(focused.value == true && t.isFocused(t.find(label: "Name")))
     expect(!lines(t)[0].contains("submit"), lines(t)[0])
     t.submit(t.find(label: "Name"))
-    expect(focused.value == nil && !t.printout().contains("focused"), t.printout())
+    expect(focused.value == nil && !t.isFocused(t.find(label: "Name")), t.printout())
+}
+
+test "a return in a text editor inserts a line and keeps the focus" {
+    let notes = State("")
+    let focused = State<bool?>(nil)
+    var submits = 0
+    let t = ViewTester(Column {
+        TextEditor("Notes", text: notes).focused(focused, equals: true)
+    }
+            .onSubmit { submits += 1 })
+    expect(!lines(t)[0].contains("submit"), "an editor takes no return key action: {lines(t)[0]}")
+    t.focus(t.find(label: "Notes"))
+    t.typeText("a\nb", into: t.find(label: "Notes"))
+    expect(notes.value == "a\nb" && submits == 0)
+    expect(focused.value == true && t.isFocused(t.find(label: "Notes")))
 }
 
 test "a field that appears while the binding holds its value takes the focus" {
@@ -317,7 +333,7 @@ test "focus moved by one binding clears another's" {
     t.pump()
     expect(a.value == nil, "the first field lost the focus")
     t.pump()
-    expect(lines(t)[1].contains(" focused=true ") && !lines(t)[0].contains("focused"), "{lines(t)}")
+    expect(t.isFocused(t.find(label: "Second")) && !t.isFocused(t.find(label: "First")), t.printout())
 }
 
 test "the keyboard's overlap is in the environment and the window line" {
