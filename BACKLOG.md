@@ -392,7 +392,6 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-500: `vex_stop()` ending a library's runtime and freeing its heap | U-1017 |
 | V-500: `--opt` levels for builds that keep `os.isDebug`, read by `--xcode` | U-1015 |
 | V-500: `runtime.shapeOf`, `runtime.snapshot` and `runtime.restore` in debug builds (shipped as `vex:runtime/reload`) | U-1018 |
-| V-853: `import "vex:runtime/reload"` allowed in release builds, with calls compiled only under `os.isDebug`, so a package can use it and still build in release | U-1018 |
 | Incremental compile per module (filed when a sample app's `-O0` build passes 1 s) | Hot reload under 300 ms |
 | V-513 Device picker in the editor plugins | U-1012 |
 | V-306 Objective-C and Swift bindings | Phase 11 |
