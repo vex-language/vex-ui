@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.android.application)
+    id("com.android.application")
     // Builds the Vex library for each ABI. Its `vex` extension reads
     // vex.properties: the version from package.toml and the API levels from
     // the SDK. Replace any of them below with a literal to set it yourself.

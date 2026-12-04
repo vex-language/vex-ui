@@ -1,5 +1,7 @@
+// package:ui's plugin brings the Android Gradle plugin of the version it
+// is built against, so both are applied without a version.
 plugins {
-    alias(libs.plugins.android.application) apply false
+    id("org.vexlang.ui") apply false
 }
 
 // Gradle's outputs go under the app's build/android, so android/ holds only

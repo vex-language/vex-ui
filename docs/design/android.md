@@ -12,16 +12,16 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 |---|---|---|
 | `jni/vxui_android.h` | | What the JNI files share; not seen by apps |
 | `jni/host.c` | U-401 | `JNI_OnLoad`, the native methods, `vex_start`, the pump `timerfd` and the wake descriptor on the main `ALooper`, standard output and error to logcat |
-| `jni/backend.c` | U-402, U-403 | The `vxui_backend`: `apply` copying the frame's buffer into the shared buffer, `measure_text` and `measure_control` calling into Kotlin, `request_frame` |
+| `jni/backend.c` | U-402, U-403 | The `vxui_backend`: `apply` checking each buffer and keeping it for Kotlin, `measure_text` and `measure_control` calling into Kotlin, `request_frame`, the shared buffers |
 | `kotlin/org/vexlang/ui/VexActivity.kt` | U-401, U-405 | The host activity apps subclass: start-up, the root view, attach and detach, the `Choreographer` frame callback, the environment, back |
-| `kotlin/org/vexlang/ui/Native.kt` | U-401 | The `external` functions `host.c` registers and the shared buffer |
-| `kotlin/org/vexlang/ui/Backend.kt` | U-402 | The id table, the decoder over the shared buffer, `create` to `intern`, properties, frames |
+| `kotlin/org/vexlang/ui/Native.kt` | U-401 | The `external` functions `host.c` registers, the methods it calls back, and the shared buffers |
+| `kotlin/org/vexlang/ui/Backend.kt` | U-402 | The id table, reading the patch buffer, `create` to `intern`, properties, frames, frame requests |
 | `kotlin/org/vexlang/ui/Views.kt` | U-402 | The view classes of each native kind and their container |
 | `kotlin/org/vexlang/ui/Measure.kt` | U-403 | Sizing instances for text and controls |
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
 | `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.def` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |
-| `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, an included build |
+| `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, which an app includes as a build from a copy under its `build/android` |
 | `wrapper/` | U-410 | The Gradle wrapper scripts and jar that creating an app copies into `android/` |
 | `proguard-rules.pro` | U-410 | The rules the code shrinker needs for the classes and methods JNI names |
 | `tests/` | U-402 to U-404 | The backend's emulator tests, built by `tools/android-check.sh` |
@@ -39,7 +39,7 @@ flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
 
 The Kotlin half isn't compiled by `vex`: the Gradle plugin adds `platform/android/kotlin` to the app's sources, so Gradle compiles it with the app's Kotlin, against the app's `compileSdk`, and shrinks it with the app's code.
 
-**Proposal:** `entry.h` and `entry.c` move from `platform/ios/` to `platform/`, since both hosts drive the core through the same `vxui_entry` table. They stay out of `runtime/`, whose files every C runtime test links, since the table names `vex_start` and the other entry points only a program build has. iOS lists `platform/entry.c` in `[c.ios]` as it lists `platform/ios/entry.c` today; the move is made with `[c.android]`, once vex accepts that section.
+**Proposal:** `entry.h` and `entry.c` move from `platform/ios/` to `platform/`, since both hosts drive the core through the same `vxui_entry` table. They stay out of `runtime/`, whose files every C runtime test links, since the table names `vex_start` and the other entry points only a program build has. iOS lists `platform/entry.c` in `[c.ios]`.
 
 ## The host (U-401)
 
@@ -61,7 +61,7 @@ class MainActivity : VexActivity()
 
 **The first frame.** The core attaches once the window has a size and insets. A one-shot `OnPreDrawListener` on the root does it: by the first draw the first traversal has measured the root and dispatched the window insets, so the host builds the environment, calls `nativeAttach`, applies the buffer the attach committed and returns `false`, which cancels that draw and runs the traversal again with the new views. The first frame shown is complete, and the window's background (the theme's, or the splash screen's) stays until then, as the launch screen does on iOS.
 
-**Proposal:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
+**Approved:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, which mirrors `[c.ios]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
 
 ### Driving the loop from the main Looper
 
@@ -83,7 +83,7 @@ static void pump(void) {
 
 - **Pump timer.** A `timerfd` on `CLOCK_MONOTONIC`, registered with `ALooper_addFd(looper, fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, ...)`. Its callback reads the expiry count and pumps; `pump` re-arms it with the delay `vex_poll` returns (a zero delay is armed as one nanosecond, since zero disarms it), and disarms it when nothing is pending.
 - **Wake descriptor.** `vex_wake_fd()` (V-617), an epoll descriptor on Linux and Android, registered on the same `ALooper` the same way; its callback pumps, and `vex_poll` drains it. Isolate results, channel messages and `async fn` callbacks from C threads wake the loop with no polling.
-- **Frames.** `request_frame` calls `VexActivity.requestFrame()`, which posts one `Choreographer.FrameCallback` unless one is posted. The callback calls `Native.frame(frameTimeNanos)`, in which the C half pumps, calls `vxui_frame` with the time in seconds and pumps again, and returns the bytes the commit left in the shared buffer, which Kotlin then applies. `Choreographer` runs frame callbacks before the traversal of the same vsync, so the views the frame changed are measured, laid out and drawn in that vsync.
+- **Frames.** `request_frame` calls `VexActivity.requestFrame()`, which posts one `Choreographer.FrameCallback` unless one is posted. The callback calls `Native.frame(frameTimeNanos)`, in which the C half pumps, calls `vxui_frame` with the time in seconds and pumps again, and returns the bytes the commit left in the patch buffer, which Kotlin then applies. `Choreographer` runs frame callbacks before the traversal of the same vsync, so the views the frame changed are measured, laid out and drawn in that vsync.
 - **Events** cross in `Native.event(...)`, which calls `vxui_send_event` and pumps before it returns, so a handler's tasks run in the same turn; the frame it requests runs at the next vsync.
 - **Times** are all `CLOCK_MONOTONIC` seconds: `frameTimeNanos`, `System.nanoTime()` and `MotionEvent.getEventTime()` (in milliseconds) share that clock.
 
@@ -91,17 +91,14 @@ static void pump(void) {
 
 **Proposal:** frames come from `Choreographer`, posted only when the core asks, not from a callback that runs every vsync. An idle app gets no callbacks and no JNI crossings, which `tools/android-check.sh` checks as the iOS ticker test does.
 
-### The shared buffer
+### The shared buffers
 
-One direct `ByteBuffer` over memory the C half owns, little-endian, is the only data path between the halves besides the arguments of the native methods:
+Two direct `ByteBuffer`s over memory the C half owns, little-endian, are the only data path between the halves besides the arguments of the native methods:
 
-```
-| patch area: the buffers committed in this crossing, back to back | scratch: text in, numbers out |
-```
-
-- **Patches.** The backend's `apply` copies each buffer the core commits to the end of the patch area, so a crossing that commits twice (an attach, a frame with a replay) hands Kotlin both, in order, each with its own buffer header. The crossing returns the bytes used; Kotlin decodes them after the call returns, so applying costs no call back into Kotlin.
-- **Growing.** When a buffer doesn't fit, the C half allocates a larger area, calls `Native.setBuffer(ByteBuffer)` once, before the crossing returns, and frees the old area after Kotlin has dropped it.
-- **Text** crosses as UTF-8 bytes in the scratch area, decoded with `Charsets.UTF_8`, since JNI's modified UTF-8 mangles characters outside the Basic Multilingual Plane. Measurement results come back as doubles written in the scratch area, so a measurement allocates no Kotlin objects.
+- **Patches.** The backend's `apply` checks each buffer the core commits with the shared C decoder and copies it to the end of the patch buffer, so a crossing that commits twice (an attach, a frame with a replay) hands Kotlin both, in order, each with its own buffer header. The crossing returns the bytes used; Kotlin reads them after the call returns, so applying costs no call back into Kotlin. A commit outside a crossing, which the core doesn't make today, is handed to `Native.apply` at once.
+- **Scratch** carries what goes with a call: the environment and locale, an event's text, a measurement's request and its answer.
+- **Growing.** When a buffer doesn't fit, the C half allocates a larger one and calls `Native.setBuffers` before it writes, so Kotlin never reads freed memory; Kotlin asks for more scratch with `Native.reserve` before writing a long text.
+- **Text** crosses as UTF-8 bytes in the scratch buffer, decoded with `Charsets.UTF_8`, since JNI's modified UTF-8 mangles characters outside the Basic Multilingual Plane. Measurement results come back as doubles written in the scratch buffer, so a measurement allocates no Kotlin objects.
 - **References.** The host object and the buffer are the only global references. `JNIEnv` is the main thread's, cached in `start`; method ids are looked up once in `JNI_OnLoad`.
 
 The native methods:
@@ -109,13 +106,16 @@ The native methods:
 | Method | Called by | Does |
 |---|---|---|
 | `start(abi: Int, config: Int): Int` | `onCreate`, once per process | the version check, logcat, `vex_start`, the loop sources; returns flags |
-| `attach(): Int` | the first pre-draw of a root | `vxui_attach` with the environment in the scratch area; returns the patch bytes |
-| `environment()` | each change notice | `vxui_environment_changed` with the environment in the scratch area, and a pump |
+| `attach(): Int` | the first pre-draw of a root | `vxui_attach` with the environment in scratch; returns the patch bytes |
+| `environment()` | each change notice | `vxui_environment_changed` with the environment in scratch, and a pump |
 | `frame(timeNanos: Long): Int` | the `Choreographer` callback, resizing | pump, `vxui_frame`, pump; returns the patch bytes |
 | `event(id, kind, phase, flags, x, y, dx, dy, value, start, end, serial, timeNanos, textLength): Int` | the backend's listeners | `vxui_send_event` and a pump; returns the patch bytes, normally 0 |
+| `reserve(size: Int)` | Kotlin, before writing a long text | grows scratch |
 | `detach()` | `onDestroy` of a finishing activity | `vxui_detach` |
 
-The environment travels as doubles and bytes in the scratch area, in `vxui_environment`'s field order, with the locale after it.
+The environment travels as doubles and bytes in scratch, in `vxui_environment`'s field order, with the locale after it.
+
+The methods C calls back are `setBuffers`, `apply`, `requestFrame`, `measureText`, `measureControl` and `release`, static methods of `Native` whose ids `JNI_OnLoad` looks up once.
 
 ### Threading
 
@@ -208,11 +208,11 @@ Android views don't change colour by themselves when the night mode changes with
 
 ### Applying a buffer and frames
 
-`apply` decodes the patch area with a Kotlin decoder that follows the shared C decoder record for record, with the numbers from the generated `Ops.kt`, and applies each record in order with the backend's `applying` flag set, so listeners send nothing. It runs inside the `Choreographer` callback, before the traversal of the same vsync, so the screen shows all of a frame or none of it. Android has no implicit animations to turn off.
+`apply` reads the patch buffer record by record, with the numbers from the generated `Ops.kt`; the C half has already checked each buffer with the shared decoder, so Kotlin reads only well-formed records and checks what needs the id table (live ids, kinds, parents). It applies each record in order with the backend's `applying` flag set, so listeners send nothing. It runs inside the `Choreographer` callback, before the traversal of the same vsync, so the screen shows all of a frame or none of it. Android has no implicit animations to turn off.
 
 A `frame` record stores the rectangle on the view, in pixels: each edge times the density, rounded, which is exact since layout put the edges on the pixel grid. Containers never decide anything: `onMeasure` measures each child exactly at its stored size and takes its own size from its own frame, and `onLayout` places each child at its stored rectangle. A child that asks for layout (a `TextView` whose text changed at the same size) goes through the normal `requestLayout` path, and the traversal of that vsync applies the same stored frames again, which costs a pass over the changed branch and no decisions. The root's frame is the window's.
 
-**Proposal:** containers let `requestLayout` through instead of absorbing it, refining the platform contract's wording. Absorbing it would leave a `TextView` that changed text at the same size with its old line layout, unless the backend measured and laid out that view itself on every `set text`; the traversal does exactly that, once per vsync, at the frames Vex gave.
+**Approved:** containers let `requestLayout` through instead of absorbing it, and the platform contract says so. Absorbing it would leave a `TextView` that changed text at the same size with its old line layout, unless the backend measured and laid out that view itself on every `set text`; the traversal does exactly that, once per vsync, at the frames Vex gave.
 
 Malformed buffers, a record for an id that isn't live with its generation, a `create` of a live id, an `insert` into a kind that takes no children, and an anchor that isn't a child of that parent stop the program in every build, naming the record. A record of an op, kind or property the backend doesn't know stops debug builds and is skipped in release builds. Stopping is an `IllegalStateException` with the record in its message, which ends the process with the message in logcat.
 
@@ -222,7 +222,7 @@ Malformed buffers, a record for an id that isn't live with its generation, a `cr
 
 **Controls** are measured on one sizing instance per kind, reset to the defaults and given the `set` records of the description: `measure` with `AT_MOST` of the proposal on each axis, or `UNSPECIFIED` where a length is negative. A field answers the width offered when there is one, and its fitting width otherwise; an image its drawable's size in dp, or for a `url` the proposal, as the other backends do.
 
-Both cross from C to Kotlin once per measurement the core hasn't cached, inside the frame's crossing: the C half writes the request into the scratch area, calls `Native.measureText` or `Native.measureControl`, and reads the doubles back.
+Both cross from C to Kotlin once per measurement the core hasn't cached, inside the frame's crossing: the C half writes the request into scratch, calls `Native.measureText` or `Native.measureControl`, and reads the doubles back.
 
 ### Events and text fields (U-404)
 
@@ -232,7 +232,7 @@ Both cross from C to Kotlin once per measurement the core hasn't cached, inside 
 - **Text fields.** `VexField` overrides `onTextChanged` and `onSelectionChanged` (`textChange`, `selectionChange`), and a shared `OnEditorActionListener` (`submit`) and `OnFocusChangeListener` (`focus`) serve every field. Edits made between `beginBatchEdit` and `endBatchEdit`, which input methods use, are sent as one `textChange` from `onEndBatchEdit`. The composing region (`BaseInputConnection.getComposingSpanStart`) gives `composition` and the composing flag on `textChange`.
 - Nothing is sent while `applying` is set, so programmatic text, selection and focus changes never come back as events.
 - Each user edit increments the field's edit serial, sent as `serial`; a `set text` with an older `textSerial` is dropped ([event model](events.md), No echo loops).
-- UTF-16 indexes become UTF-8 byte offsets before they are sent; text crosses in the scratch area.
+- UTF-16 indexes become UTF-8 byte offsets before they are sent; text crosses in scratch.
 - Platform views made by a package's factory (U-1101, U-1102) never get the shared listeners; the factory reports through its host object's `emit`.
 
 ## Building an app
@@ -261,11 +261,10 @@ The `android/` folder is written once when the app is created, committed and own
 
 ```
 android/
-  settings.gradle.kts      includes app; finds the plugin through vex.properties
-  build.gradle.kts         moves Gradle's build folders to the app's build/android
+  settings.gradle.kts      includes app; copies the plugin found through vex.properties into build/android and includes it
+  build.gradle.kts         moves Gradle's build folders to the app's build/android; loads the plugin
   gradle.properties        VEX_TEMPLATE_VERSION, AndroidX, JVM arguments
-  gradle/libs.versions.toml  the Android Gradle plugin version
-  gradle/wrapper/gradle-wrapper.properties  the pinned Gradle version
+  gradle/wrapper/gradle-wrapper.properties  the pinned Gradle version and its checksum
   gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar   git-ignored; written by vex
   app/build.gradle.kts     namespace, applicationId; applies org.vexlang.ui
   app/src/main/AndroidManifest.xml  the activity, configChanges, adjustResize
@@ -289,11 +288,17 @@ android/
 
 It also writes `android/local.properties` with `sdk.dir` when that file is missing, as Android Studio does, so a command-line build finds the SDK; a `local.properties` the user or Studio wrote is left alone.
 
-**Gradle wrapper.** The template pins the Gradle version in `gradle-wrapper.properties` and the Android Gradle plugin in `libs.versions.toml`, both committed. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `tools/create-app.sh` copies them when it creates the app.
+**Gradle wrapper.** The template pins the Gradle version, the `bin` distribution, in `gradle-wrapper.properties`, committed, with `distributionSha256Sum` set to the checksum Gradle publishes for it, so the wrapper refuses any other download. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `tools/create-app.sh` copies them when it creates the app.
 
 ### The Gradle plugin
 
-`packages/ui/platform/android/gradle/` is an included build, found through `vex.ui` by the template's `settings.gradle.kts`, holding one plugin, `org.vexlang.ui`, written in Kotlin against the Android Gradle plugin's public API. Applied from `app/build.gradle.kts`, it:
+`packages/ui/platform/android/gradle/` holds one plugin, `org.vexlang.ui`, written in Kotlin against the Android Gradle plugin's public API. The template's `settings.gradle.kts` finds it through `vex.ui`, copies its build scripts and sources into the app's `build/android/vex-gradle/`, refreshing only files that changed, and includes that copy as a build.
+
+**Read-only SDK.** A build never writes into `package:ui` or the toolchain, so both can be installed read-only: the plugin's own build, its `.gradle` and `.kotlin` folders included, happens in the copy under the app's build folder; the plugin's tasks write only under the app's `layout.buildDirectory`; caches are Gradle's, under the Gradle user home. The Kotlin host, the keep rules and the wrapper are only read. The check builds an app against a copy of `package:ui` made read-only with `chmod -R a-w`.
+
+**The Android Gradle plugin** is pinned in one place, the plugin's `build.gradle.kts`, as a dependency of the plugin: the template loads `org.vexlang.ui` in its root `build.gradle.kts` and applies `com.android.application` without a version, so an app builds with the version the framework's Kotlin was compiled against. The version is the newest stable release that both the pinned Gradle and the current stable Android Studio support (BACKLOG, Decisions log); a framework release that raises it raises the Gradle wrapper with it when needed.
+
+Applied from `app/build.gradle.kts`, the plugin:
 
 - **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
@@ -304,7 +309,7 @@ Gradle's outputs stay out of `android/`: the template's `build.gradle.kts` puts 
 
 The same project builds without `vex` once `vex.properties` exists: `./gradlew assembleDebug` in `android/`, or Run in Android Studio, runs the same plugin.
 
-**Proposal:** the Kotlin host is compiled as part of the app module, not published as an Android library. A library module would need its own Android Gradle plugin in the included build, which has to match the app's version and classloader; source folders need neither, and the code shrinker sees the host with the app.
+**Proposal:** the Kotlin host is compiled as part of the app module, not published as an Android library. A library module would need its own module and publishing step in the plugin's build; source folders need neither, and the code shrinker sees the host with the app.
 
 **Template.** U-410 makes the template's `android/` build: `MainActivity` loses its comment saying the project doesn't build, `tools/create-app.sh` writes the wrapper files and `local.properties`, and `tools/template-check.sh` builds the debug APK when the Android SDK and the NDK are installed and checks that it holds `libapp.so` for each ABI and the host's classes. `VEX_TEMPLATE_VERSION` stays 1, since no app was ever created from a template whose Android project built.
 
@@ -334,13 +339,13 @@ The same runner design as iOS: `vex test --device <emulator>` builds the project
 |---|---|
 | The host in the app's `android/` folder | A second copy of start-up code per app, versioned with the template rather than with the backend it calls; a fix would need every app's project patched. |
 | The JNI half as its own library, built by the Gradle plugin with the NDK | A second compile path and a second place that has to find the NDK. One library built by `vex` is what iOS does for debug builds; splitting the host out for hot reload on Android (U-1005) is a build change only, since the host already calls the core through `vxui_entry`. |
-| Decoding in C and calling Kotlin once per record | A JNI crossing per record; the contract settled one crossing per frame with Kotlin decoding the shared buffer. |
+| Decoding in C and calling Kotlin once per record | A JNI crossing per record; the contract settled one crossing per frame with Kotlin reading the patch buffer. |
 | A `Choreographer` callback every vsync | Callbacks and crossings while idle; frames are posted only when requested. |
 | Pumping from a Kotlin `Handler` | A JNI crossing for every timer; the `timerfd` and the wake descriptor on the native `ALooper` cost none. |
 | Text measured with `StaticLayout` directly | It has to repeat every `TextView` setting by hand and drifts from what the view draws at line limits and with fallback line spacing; the sizing `TextView` is right by construction, as the sizing label is on iOS. |
 | Plain `android.widget.Button` | The backlog names `MaterialButton`, which gives the current Material look, ripple, colour roles and touch target; the themed context removes the need for the app's theme to be a Material one. |
 | Absorbing `requestLayout` in containers | Leaves text views with stale line layouts unless the backend lays them out itself on every change; letting it through applies the same frames once per vsync. |
-| A library module for the host, published as an `.aar` | Needs its own Android Gradle plugin in the included build and a release process for the `.aar`; source folders compiled with the app need neither. |
+| A library module for the host, published as an `.aar` | Needs its own module in the plugin's build and a release process for the `.aar`; source folders compiled with the app need neither. |
 | Committing the Gradle wrapper jar into each app | The template's `.gitignore` already keeps it out, so apps don't carry a binary; `vex` writes it with the other generated files. |
 
 ## Language features used
@@ -355,6 +360,7 @@ For `../VEX/BACKLOG.md`. At `VEX_COMMIT` (vex-lang 65ebaad) and at vex-lang's ma
 
 - **V-400, Android targets.** `android-arm64`, `android-armv7` and `android-x64`; the NDK's clang and sysroot for `<cpu>-linux-android<api>`, the API level from `--min-os` with a default when it's left out; `--shared` writing a `.so` with its soname and 16 KB page alignment; finding the NDK as above. A program or `--archive` build for Android is an error pointing to `--shared`, as an iOS program build points to `--archive`.
 - **V-400, `[c.android]`.** The section and per-target ones such as `[c.android-arm64]`, with `sources`, `libs`, `flags` and `exports`, and `os.target == .android` in Vex.
+- **V-400, thread-local storage.** The runtime declares `vx_top` with `tls_model("initial-exec")` on every system but Apple's, and Android's loader refuses a library loaded with `dlopen` that uses it: `System.loadLibrary("app")` fails with `dlopen failed: TLS symbol "(null)" ... using IE access model`. Android needs the default model there, as Apple systems have. Found by building the library by hand with the NDK and running it on the emulator; with the attribute removed it loads and runs.
 - **V-400, output to logcat.** On Android the runtime writes print, panics and stop messages with `__android_log_write`, tagged with the package name, since standard output and error go nowhere.
 - **V-400, debug symbols.** Libraries left unstripped with debug information in debug builds, so the Android Gradle plugin strips them and writes `native-debug-symbols.zip`.
 - **`vex build --gradle` (confirmed in tool.md, not yet built).** Writes `android/vex.properties` with the keys above, `local.properties` when missing, and the wrapper files from `package:ui`.

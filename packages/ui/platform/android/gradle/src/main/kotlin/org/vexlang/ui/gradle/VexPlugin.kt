@@ -1,0 +1,157 @@
+package org.vexlang.ui.gradle
+
+import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import java.io.File
+import java.util.Properties
+import javax.inject.Inject
+
+// The version and API levels of the app, which vex writes into
+// android/vex.properties from package.toml and package:ui.
+class VexExtension internal constructor(properties: Properties, file: File) {
+    // The version name, such as 1.0.0 from version 1.0.0+1.
+    val versionName: String = properties.required("version.name", file)
+
+    // The version code, such as 1 from version 1.0.0+1.
+    val versionCode: Int = properties.number("version.code", file)
+
+    // The oldest API level the app runs on.
+    val minSdkVersion: Int = properties.number("sdk.min", file)
+
+    // The API level the app targets.
+    val targetSdkVersion: Int = properties.number("sdk.target", file)
+
+    // The API level the app compiles against.
+    val compileSdkVersion: Int = properties.number("sdk.compile", file)
+
+    internal val sdk = File(properties.required("vex.sdk", file))
+    internal val ui = File(properties.required("vex.ui", file))
+    internal val ndkVersion: String? = properties.getProperty("ndk.version")?.takeIf { it.isNotBlank() }
+}
+
+private fun Properties.required(key: String, file: File): String =
+    getProperty(key)?.takeIf { it.isNotBlank() } ?: throw GradleException("$key isn't set in $file: run vex build android again")
+
+private fun Properties.number(key: String, file: File): Int =
+    required(key, file).toIntOrNull() ?: throw GradleException("$key in $file isn't a number: run vex build android again")
+
+// The vex target of each Android ABI the plugin builds.
+private val targets = linkedMapOf(
+    "arm64-v8a" to "android-arm64",
+    "armeabi-v7a" to "android-armv7",
+    "x86_64" to "android-x64",
+)
+
+// The libraries the Kotlin host needs.
+private val hostDependencies = listOf(
+    "androidx.activity:activity:1.12.4",
+    "androidx.core:core:1.17.0",
+    "com.google.android.material:material:1.13.0",
+)
+
+// Builds an app's Vex code into libapp.so for each ABI, adds package:ui's
+// Kotlin host to the app, and offers the app's version and API levels as
+// the `vex` extension.
+class VexPlugin : Plugin<Project> {
+    override fun apply(project: Project) {
+        val file = File(project.rootDir, "vex.properties")
+        if (!file.exists()) throw GradleException("android/vex.properties is missing: run vex build android once")
+        val properties = Properties()
+        file.inputStream().use { properties.load(it) }
+        val vex = VexExtension(properties, file)
+        project.extensions.add(VexExtension::class.java, "vex", vex)
+
+        project.pluginManager.withPlugin("com.android.application") {
+            val android = project.extensions.getByType(ApplicationExtension::class.java)
+            vex.ndkVersion?.let { android.ndkVersion = it }
+            val rules = File(vex.ui, "platform/android/proguard-rules.pro")
+            android.buildTypes.configureEach { proguardFile(rules) }
+            for (d in hostDependencies) project.dependencies.add("implementation", d)
+
+            val app = project.rootDir.parentFile
+            val injected = (project.findProperty("android.injected.build.abi") as String?)
+                ?.split(',')?.map { it.trim() }?.filter { it in targets }.orEmpty()
+            val abis = injected.ifEmpty { targets.keys.toList() }
+            val host = File(vex.ui, "platform/android/kotlin").path
+
+            val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+            components.onVariants { variant ->
+                val minSdk = variant.minSdk.apiLevel
+                if (minSdk < vex.minSdkVersion) {
+                    throw GradleException("minSdk $minSdk is below ${vex.minSdkVersion}, the lowest API level package:ui supports")
+                }
+                val name = variant.name.replaceFirstChar { it.uppercase() }
+                val task = project.tasks.register("vexBuild$name", VexBuildTask::class.java) {
+                    description = "Builds the app's Vex code for the ${variant.name} variant."
+                    this.vex.set(File(vex.sdk, "bin/vex").path)
+                    this.app.set(app.path)
+                    this.abis.set(abis)
+                    this.minSdk.set(minSdk)
+                    debug.set(variant.buildType?.contains("debug", ignoreCase = true) == true)
+                }
+                variant.sources.jniLibs?.addGeneratedSourceDirectory(task, VexBuildTask::outputDir)
+                (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
+            }
+        }
+    }
+}
+
+// Builds libapp.so for each ABI with vex, which decides what is out of
+// date, so the task always runs; a library is copied into the output only
+// when it changed.
+abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:Input
+    abstract val vex: Property<String>
+
+    @get:Input
+    abstract val app: Property<String>
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:Input
+    abstract val minSdk: Property<Int>
+
+    @get:Input
+    abstract val debug: Property<Boolean>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        for (abi in abis.get()) {
+            val work = File(temporaryDir, abi).apply { mkdirs() }
+            val built = File(work, "libapp.so")
+            val args = mutableListOf("build", "--target", targets.getValue(abi), "--shared", "--min-os", minSdk.get().toString())
+            if (debug.get()) args += "--debug"
+            args += listOf("-o", built.path, app.get())
+            exec.exec {
+                executable = vex.get()
+                args(args)
+            }
+            val dest = File(out, "$abi/libapp.so")
+            if (!dest.exists() || !dest.readBytes().contentEquals(built.readBytes())) {
+                dest.parentFile.mkdirs()
+                built.copyTo(dest, overwrite = true)
+            }
+        }
+        out.listFiles()?.filter { it.isDirectory && it.name !in abis.get() }?.forEach { it.deleteRecursively() }
+    }
+}

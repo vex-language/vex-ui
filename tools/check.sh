@@ -26,10 +26,15 @@ if [ -n "$files" ]; then
 	"$vex" fmt --check $files || failed="$failed format"
 fi
 
-step "ops.vx up to date"
+step "ops.vx and Ops.kt up to date"
 if [ -f "$pkg/runtime/ops.def" ]; then
 	tools/opsgen.sh | cmp -s - "$pkg/lib/src/render/ops.vx" || {
 		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
+		failed="$failed opsgen"
+	}
+	kt="$pkg/platform/android/kotlin/org/vexlang/ui/Ops.kt"
+	tools/opsgen.sh --kotlin | cmp -s - "$kt" || {
+		echo "$kt differs from $pkg/runtime/ops.def: run tools/opsgen.sh --kotlin > $kt" >&2
 		failed="$failed opsgen"
 	}
 fi
