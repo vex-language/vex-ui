@@ -198,6 +198,49 @@ internal struct OffsetLayout: ModifierLayout {
     }
 }
 
+/// A view with decorations behind or in front of it: the view takes the
+/// proposal, and each decoration is proposed exactly the view's size and
+/// placed in it by [alignment].
+internal struct Decorated: core.Primitive, Layout, NodeLayout {
+    /// The decorations and the view: the view last when the decorations
+    /// are behind it, else first.
+    internal children: [core.View]
+    /// Whether the decorations are behind the view.
+    internal behind: bool
+    /// Where each decoration sits when it is smaller than the view.
+    internal alignment: Alignment
+
+    /// Returns the view's answer to [proposal].
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        if children.isEmpty {
+            return Measured(size: Size(width: 0, height: 0))
+        }
+        return children[decorated(children)].measure(proposal)
+    }
+
+    /// Places the view over the whole of [size] and each decoration in it.
+    fn place(size: Size, children: [LayoutChild]) {
+        let main = decorated(children)
+        for i, c in children {
+            placeAligned(c, proposal: Proposal.exactly(size), size: size, alignment: if i == main { .center } else { alignment })
+        }
+    }
+
+    /// Returns the position of the decorated view in [children].
+    fn decorated(children: [LayoutChild]) -> int => if behind { children.len - 1 } else { 0 }
+}
+
+/// A layout that takes the whole proposal on each axis, and nothing on an
+/// axis with none, as a shape does.
+internal struct OfferedLayout: NodeLayout {
+    /// Returns the proposal, 0 where it has none.
+    internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    /// Places nothing.
+    internal fn place(size: Size, children: [LayoutChild]) {}
+}
+
 /// A modifier layout that passes its proposal and frame straight to its child, for modifiers that only set values read elsewhere.
 internal interface ForwardLayout: ModifierLayout {
     /// Returns the child's answer unchanged.

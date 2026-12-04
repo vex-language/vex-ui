@@ -69,8 +69,8 @@ struct GoalBar: View {
     count: int
 
     fn body() -> View => Stack(alignment: .leading) {
-        Spacer().frame(width: 168, height: 6).background(.separator).cornerRadius(3)
-        Spacer().frame(width: 168.0 * float(percent(count)) / 100.0, height: 6).background(brand).cornerRadius(3)
+        Spacer().frame(width: 168, height: 6).background(.separator).clipShape(.roundedRectangle(3))
+        Spacer().frame(width: 168.0 * float(percent(count)) / 100.0, height: 6).background(brand).clipShape(.roundedRectangle(3))
     }
 }
 
@@ -95,6 +95,6 @@ struct RoundButton: View {
         .foregroundColor(ink)
         .frame(width: size, height: size)
         .background(fill)
-        .cornerRadius(size / 2)
+        .clipShape(.circle)
         .onTap { action() }
 }

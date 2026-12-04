@@ -330,6 +330,25 @@ static void test_dynamic_color_and_command(void) {
     vxui_buffer_free(b);
 }
 
+// Checks vectors through the writer, decoder and reader.
+static void test_vector(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_set_vector(b, 3, VXUI_PROP_shadowOffset, -1.5, 4);
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    vxui_decoded r;
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_set && r.value == VXUI_VALUE_vector && r.size == 32);
+    CHECK(r.as.vector.x == -1.5 && r.as.vector.y == 4);
+    CHECK(vxui_prop_lookup(VXUI_PROP_shadowOffset)->value == VXUI_VALUE_vector);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+    vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_vector(x).y == 4 && vxui_reader_range(x).start == 0);
+    vxui_reader_free(x);
+    vxui_buffer_free(b);
+}
+
 // Checks that spans written are read back, and that malformed ones are found.
 static void test_spans(void) {
     vxui_spans *s = vxui_spans_new();
@@ -381,6 +400,7 @@ int main(void) {
     RUN(test_reader);
     RUN(test_tables);
     RUN(test_dynamic_color_and_command);
+    RUN(test_vector);
     RUN(test_spans);
     return finish();
 }

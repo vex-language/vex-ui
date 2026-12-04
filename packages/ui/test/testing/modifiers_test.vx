@@ -258,7 +258,7 @@ struct Weighted: ui.View {
 struct Rounded: ui.View {
     radius: ui.Binding<float>
 
-    fn body() -> ui.View => ui.Text("Hi").background(red).cornerRadius(radius.value)
+    fn body() -> ui.View => ui.Text("Hi").background(red).clipShape(.roundedRectangle(radius.value))
 }
 
 test "a font's weight and design reach text and buttons" {
@@ -308,20 +308,20 @@ test "a changed weight or design sends only what changed" {
     expect(h.lastFrame == ["set {id} fontWeight 400"])
 }
 
-test "a corner radius folds into the native view of its content" {
-    let h = attached(ui.Text("a").background(red).cornerRadius(6))
-    expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) cornerRadius=6 191,419 8x20"])
+test "a rounded clip folds into the native view of its content" {
+    let h = attached(ui.Text("a").background(red).clipShape(.roundedRectangle(6)))
+    expect(views(h) == ["  label (Text) \"a\" background=rgba(1,0,0,1) clipOutline=roundedRectangle cornerRadius=6 191,419 8x20"])
 }
 
-test "a corner radius over a layout gets a container" {
+test "a rounded clip over a layout gets a container" {
     let h = attached(ui.Column {
         ui.Text("a")
         ui.Text("b")
     }
             .background(red)
-            .cornerRadius(12))
+            .clipShape(.roundedRectangle(12)))
     let lines = views(h)
-    expect(lines[0].contains("container (") && lines[0].contains(" background=rgba(1,0,0,1) cornerRadius=12 "))
+    expect(lines[0].contains("container (") && lines[0].contains(" background=rgba(1,0,0,1) clipOutline=roundedRectangle cornerRadius=12 "))
     expect(lines.len == 3)
 }
 

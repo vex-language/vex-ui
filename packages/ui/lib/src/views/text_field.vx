@@ -11,7 +11,7 @@ import "../render"
 /// cursor next to the text around it. While an input method composes text,
 /// the binding receives it too, and a change it makes waits until the
 /// composition ends.
-pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler {
+pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
     /// The text shown, dimmed, while the field is empty.
     pub placeholder: string
     /// The text edited.
@@ -26,6 +26,10 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
     }
 
     get nativeKind -> render.NativeKind => .textField
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
@@ -47,6 +51,7 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
         let out = leaf.out
         let shown = fieldState(element)
         var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
         let hint = if let old { (old as? TextField)?.placeholder ?? "" } else { "" }
         if hint != placeholder {
             render.vxui_set_string(out, id, .placeholder, placeholder)

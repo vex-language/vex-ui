@@ -54,12 +54,12 @@ struct Phase: View {
     }
 }
 
-/// A theme, the value of an app's own key.
-struct Theme: Equatable {
+/// A look, the value of an app's own key.
+struct Skin: Equatable {
     name: string
 }
 
-let themeKey = EnvironmentKey(Theme(name: "plain"))
+let themeKey = EnvironmentKey(Skin(name: "plain"))
 let sizeKey = EnvironmentKey(1)
 
 /// A composed view that shows the theme.
@@ -76,9 +76,9 @@ struct ThemeRoot: View {
 
     fn body() -> View => Column {
         Themed()
-        Themed().environment(themeKey, value: Theme(name: "inner"))
+        Themed().environment(themeKey, value: Skin(name: "inner"))
     }
-        .environment(themeKey, value: Theme(name: name.value))
+        .environment(themeKey, value: Skin(name: name.value))
 }
 
 /// Returns a headless backend attached to an app showing [root], after
@@ -207,8 +207,8 @@ test "a changed value reaches the views that read it" {
 }
 
 test "keys of the same type are told apart" {
-    let other = EnvironmentKey(Theme(name: "other"))
-    let h = attachedTo(Themed().environment(other, value: Theme(name: "set")))
+    let other = EnvironmentKey(Skin(name: "other"))
+    let h = attachedTo(Themed().environment(other, value: Skin(name: "set")))
     expect(label(h.window) == "plain")
 }
 

@@ -32,11 +32,11 @@ extension Renderer {
             point(e, sent: nil)
             n.patch(leaf, nil)
         } else if let p = e.view as? Paint {
-            p.paint(e.host, nil, scratch)
+            p.paint(e.host, nil, scratch, readPalette(e))
         }
         for w in foldedInto(e) {
             if let p = w.view as? Paint {
-                p.paint(e.host, nil, scratch)
+                p.paint(e.host, nil, scratch, readPalette(w))
             }
         }
         leaf.out = out
@@ -83,6 +83,7 @@ fn printedValue(r: PatchReader, h: PatchRecord) -> string {
         "bytes" => "bytes({vxui_reader_length(r)})"
         "enum" => "{vxui_reader_enum(r)}"
         "range" => "range"
+        "vector" => "vector"
         _ => "?"
     }
 }

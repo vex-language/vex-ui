@@ -154,6 +154,7 @@ Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
 
 - rebuild, diff and layout for 100, 1,000 and 10,000 views, and one change in a 10,000-row list;
 - allocations per frame for a single label update;
+- frame time of 100 shadowed rows scrolling on device, which shows whether shadows keep their paths;
 - launch time, memory and app size of the sample apps on device.
 
 A change that makes a benchmark more than 10 per cent worse says why in its pull request.

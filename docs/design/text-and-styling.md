@@ -377,10 +377,10 @@ pub get tint -> Color?
 ```swift
 Text("3").font(.caption).foregroundColor(.onAccent)
     .paddingAxes(horizontal: 6, vertical: 2)
-    .backgroundContent { Shape(.capsule).fill(.error) }
+    .backgroundContent { Shape(.capsule, fill: .error) }
 
 Image("avatar").resizable(mode: .fill).frame(width: 40, height: 40).clipShape(.circle)
-    .overlay(alignment: .bottomTrailing) { Shape(.circle).fill(.success).frame(width: 10, height: 10) }
+    .overlay(alignment: .bottomTrailing) { Shape(.circle, fill: .success).frame(width: 10, height: 10) }
 
 Column { ... }.padding().background(.surface).clipShape(.roundedRectangle(12)).shadow(radius: 12, y: 4)
 Form { ... }.disabled(isSaving.value)
@@ -400,10 +400,10 @@ Section("Danger zone") { Button("Delete account") { } }.tint(.error)
 | Property | Kinds | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|---|
 | `borderColor`, `borderWidth` | all but `debugBadge` | color, float | no | clear, 0 | `layer.borderColor`, `borderWidth` | the stroke of the view's `MaterialShapeDrawable` background, which also draws its fill and corner radius |
-| `shadowColor`, `shadowRadius`, `shadowOffset` | all but `debugBadge` | color, float, vector | no | clear, 0, 0x0 | `layer.shadowColor`, `shadowRadius` (half the blur), `shadowOffset`, `shadowOpacity` 1, `shadowPath` from the outline | `elevation` equal to the radius, `outlineSpotShadowColor` and `outlineAmbientShadowColor` (API 28); offsets ignored, since Android places its light itself |
-| `alpha` | all | float | no | 1 | `alpha` | `setAlpha` |
-| `clipOutline` | all | enum: none, rectangle, roundedRectangle, circle, capsule | no | none | `clipsToBounds`; `layer.cornerRadius` with continuous corners for rounded rectangles; a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, round rect, oval, round rect of half the shorter side) |
-| `cornerRadius` | all | float | no | 0 | the rounded rectangle's radius, set only with `clipOutline` roundedRectangle; kept from 1.3 with that meaning | the same |
+| `shadowColor`, `shadowRadius`, `shadowOffset` | all but `debugBadge` | color, float, vector | no | clear, 0, 0x0 | `layer.shadowColor`, `shadowRadius` (half the blur), `shadowOffset`, `shadowOpacity` 1, `shadowPath` whenever the outline is known: the view's own `clipOutline`, or for a shadow promoted to a container of its own, that of the clipped view filling it; with no outline, no path, so the shadow follows the content and UIKit renders it offscreen on each frame, which is costly in lists | `elevation` equal to the radius, `outlineSpotShadowColor` and `outlineAmbientShadowColor` (API 28); offsets ignored, since Android places its light itself |
+| `alpha` | the kinds that take `hidden` | float | no | 1 | `alpha` | `setAlpha` |
+| `clipOutline` | the kinds that take `hidden` | enum: none, rectangle, roundedRectangle, circle, capsule | no | none | `clipsToBounds`; `layer.cornerRadius` with continuous corners for rounded rectangles; a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, round rect, oval, round rect of half the shorter side) |
+| `cornerRadius` | the kinds that take `hidden` | float | no | 0 | the rounded rectangle's radius, set only with `clipOutline` roundedRectangle; kept from 1.3 with that meaning | the same |
 | `tint` | button, toggle, slider, stepper, picker, datePicker, progress, menuButton, textField, textEditor, label (links), image (template images), list | color | no | accent | `tintColor` on the view itself | each widget's tint list: `setBackgroundTintList`, `thumbTintList`, `setIndicatorColor`, `highlightColor`, … |
 | `hidden`, `enabled`, `background` | | | | | as today; `enabled` is added for every control kind | |
 
@@ -437,9 +437,9 @@ Hidden views (`hidden` or `opacity(0)`) are left out by both platforms. Disabled
 pub struct Shape: Primitive {
     /// The outline drawn.
     pub outline: Outline
+    /// The colour inside the outline, or nil for the foreground colour.
+    pub fill: Color? = nil
 
-    /// Returns this shape filled with [color].
-    pub fn fill(color: Color) -> Shape
     /// Returns this shape outlined in [color], [width] points wide, inside its edges.
     pub fn stroke(color: Color, width: float = 1) -> Shape
 }
@@ -456,12 +456,13 @@ pub enum Outline {
 ```
 
 ```swift
-Shape(.circle).fill(.accent).frame(width: 8, height: 8)
+Shape(.circle, fill: .accent).frame(width: 8, height: 8)
 Shape(.roundedRectangle(12)).stroke(.separator, width: 1).frame(height: 120)
-Shape(.capsule).fill(.fill).stroke(.separator)
+Shape(.capsule, fill: .fill).stroke(.separator)
 ```
 
 - One view with an outline enum, not one type per shape, so `fill`, `stroke` and every modifier are written once, and the outline is data an app can store. The same enum is `clipShape`'s parameter (U-505).
+- **The fill is a constructor parameter**, not a method: `View.fill(axes:alignment:)` keeps its layout meaning, and a method of the same name on `Shape` can't be declared. The stroke stays a method.
 - A shape with neither `fill` nor `stroke` is filled with the environment's foreground colour, or the primary colour.
 - **Layout.** A shape takes the whole size it is offered on each axis, and 0 on an axis offered none; it has no size of its own, so it is given one with `frame`, `fill` or a stack.
 
