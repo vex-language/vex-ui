@@ -61,15 +61,14 @@ git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"EDITED TAP
 
 # Release links the Vex code as App.framework, which the Embed Vex phase
 # copies into the app. Switching from Debug changes the link flags, so the
-# first build may stop and ask for another. The simulator build is arm64
-# only: vex can't yet join architectures for the framework.
+# first build may stop and ask for another.
 release() {
 	xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Release \
-		-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+		-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
 		-derivedDataPath build/ios build >"$out/$1.log" 2>&1 ||
 		{ grep -q 'build again' "$out/$1.log" &&
 			xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Release \
-				-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+				-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
 				-derivedDataPath build/ios build >"$out/$1.log" 2>&1; }
 }
 app=build/ios/Build/Products/Release-iphonesimulator/Runner.app
@@ -86,7 +85,7 @@ fi
 step "a .vx edit replaces App.framework"
 perl -pi -e 's/"TAPS"/"RELEASE TAPS"/' lib/screens/home.vx
 if xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Release \
-	-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+	-sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
 	-derivedDataPath build/ios build >"$out/xcodebuild-release2.log" 2>&1 &&
 	strings "$app/Frameworks/App.framework/App" | grep -q 'RELEASE TAPS' &&
 	codesign -v --deep "$app"; then
@@ -99,7 +98,7 @@ git checkout -q -- lib/screens/home.vx 2>/dev/null || perl -pi -e 's/"RELEASE TA
 
 step "git ignores generated files"
 untracked=$(git status --porcelain --untracked-files=all | sed 's/^?? //')
-leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|lib.*\.a|.*\.h|App\.framework/)|android/vex\.properties)|xcuserdata|DerivedData' || true)
+leaked=$(echo "$untracked" | grep -E '^(build/|ios/Vex/(Generated\.xcconfig|lib.*\.a|.*\.h|App\.framework/|Stubs/)|android/vex\.properties)|xcuserdata|DerivedData' || true)
 if [ -n "$leaked" ]; then
 	echo "template-check: git would commit generated files:" >&2
 	echo "$leaked" >&2
