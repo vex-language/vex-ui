@@ -107,10 +107,14 @@ async fn syncXcodeSettings(s: Session, device: devices.Device, appDir: string, c
     let sdk = if device.kind == "simulator" { "iphonesimulator" } else { "iphoneos" }
     let arch = if device.kind == "simulator" { (try await process.output(["uname", "-m"])).stdout.trim() } else { "arm64" }
     s.out.say("Writing ios/Vex with {s.toolchain.vex}...")
+    // The build phase sees VEX_LINK from the committed xcconfig; written
+    // without it, the link flags would differ and Xcode would build twice.
+    let committed = try fs.read("{appDir}/ios/Vex/{config}.xcconfig") catch { "" }
+    let env = if let link = xcconfigValue(committed, "VEX_LINK") { ["VEX_LINK": link] } else { [:] }
     let reader = ErrorReader(dir: appDir)
     var errors: [Diagnostic] = []
     let status = try await s.step([s.toolchain.vex, "build", "--xcode", appDir, "--platform", sdk, "--archs", arch, "--configuration", config],
-        dir: "{appDir}/ios") { stream, line in
+        dir: "{appDir}/ios", env: env) { stream, line in
         s.remember(line)
         if let d = reader.feed(line) {
             errors.push(d)
