@@ -1380,6 +1380,40 @@ static void test_focus_commands(void) {
     detach();
 }
 
+static void test_return_key(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    vxui_create(buf, 1, VXUI_KIND_textEditor);
+    vxui_create(buf, 2, VXUI_KIND_textField);
+    for (uint32_t i = 1; i <= 2; i++) {
+        vxui_set_event(buf, i, VXUI_EVENT_textChange, true);
+        vxui_set_event(buf, i, VXUI_EVENT_focus, true);
+        vxui_insert(buf, i, 0, 0);
+        vxui_set_frame(buf, i, 0, 100 * i, 300, 60);
+    }
+    vxui_commit(buf);
+    // The return key in an editor inserts a line and keeps the keyboard.
+    UITextView *t = (UITextView *)vxui_ios_view(1);
+    [t becomeFirstResponder];
+    received_count = 0;
+    [t insertText:@"a"];
+    [t insertText:@"\n"];
+    [t insertText:@"b"];
+    CHECK([t.text isEqualToString:@"a\nb"] && t.isFirstResponder);
+    CHECK(received_count == 3 && received[2].kind == VXUI_EVENT_textChange);
+    CHECK([received_text[2] isEqualToString:@"a\nb"]);
+    // In a field with no submit handler it inserts nothing and hides the
+    // keyboard.
+    UITextField *f = (UITextField *)vxui_ios_view(2);
+    [f becomeFirstResponder];
+    received_count = 0;
+    CHECK(vxui_ios_submit(f));
+    CHECK(f.text.length == 0 && !f.isFirstResponder);
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_focus && received[0].phase == VXUI_PHASE_ended);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_input_targets(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_textField);
@@ -1432,6 +1466,7 @@ static void run(void) {
     RUN(test_text_editor);
     RUN(test_focus_commands);
     RUN(test_input_targets);
+    RUN(test_return_key);
     exit(finish());
 }
 
