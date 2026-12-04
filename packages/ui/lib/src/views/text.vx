@@ -4,7 +4,7 @@ import "../reactive"
 import "../render"
 
 /// A view that shows read-only text, wrapped to the width it is offered.
-pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Handler, render.Tinted {
+pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Handler, render.Tinted, render.Spoken {
     /// The text shown, with lines separated by `\n`.
     pub content: string
     /// Where the text was created.
@@ -36,6 +36,8 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
     get runs -> [Span] => options?.runs ?? []
 
     get nativeKind -> render.NativeKind => .label
+
+    get spokenText -> string => content
 
     get showsTint -> bool => hasLinks(runs)
 

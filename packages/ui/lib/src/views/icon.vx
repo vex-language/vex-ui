@@ -202,7 +202,7 @@ pub struct IconName: Hashable {
 ///
 /// It is drawn in the foreground colour, and its size and weight follow the
 /// font, as in text.
-pub struct Icon: core.Primitive, core.Located, render.NativePrimitive {
+pub struct Icon: core.Primitive, core.Located, render.NativePrimitive, render.Spoken {
     /// The icon drawn.
     pub name: IconName
     /// What the icon means, read by assistive technologies; nil for one
@@ -212,6 +212,8 @@ pub struct Icon: core.Primitive, core.Located, render.NativePrimitive {
     internal origin: SourceLocation? = #callerLocation
 
     get nativeKind -> render.NativeKind => .image
+
+    get spokenText -> string => label ?? ""
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
@@ -236,30 +238,51 @@ pub struct Icon: core.Primitive, core.Located, render.NativePrimitive {
     }
 }
 
-/// The layout of an icon: the platform's measure, with a baseline where
-/// text of the icon's font sits in a line as tall, so an icon lines up with
-/// the text beside it.
+/// Where an icon's baseline sits, as a fraction of its height down from its
+/// top: about where text of the icon's font has its baseline in a line as
+/// tall, so an icon lines up with the text beside it.
+const iconBaseline = 0.8
+
+/// The layout of an icon: the platform's measure, with its baseline
+/// [iconBaseline] of the way down.
 struct IconLayout: layout.NodeLayout {
     control: layout.ControlLayout
 
     fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
         let m = control.measure(proposal, children)
-        let baseline = m.size.height * 0.8
+        let baseline = m.size.height * iconBaseline
         return layout.Measured(size: m.size, firstBaseline: baseline, lastBaseline: baseline)
     }
 
     fn place(size: layout.Size, children: [layout.LayoutChild]) {}
 }
 
-/// A title with an icon before it, read as its title.
-pub struct Label: core.View {
+/// A title with an icon before it, read by assistive technologies as one
+/// element, its title.
+pub struct Label: core.Primitive, core.Parent, render.NativePrimitive, render.Spoken {
     /// The text shown.
     pub title: string
     /// The icon shown before [title].
     pub icon: IconName
 
-    fn body() -> core.View => layout.Row(spacing: 6, alignment: .firstBaseline) {
-        Icon(icon)
-        Text(title)
+    fn childViews() -> [core.View] => [
+        layout.Row(spacing: 6, alignment: .firstBaseline) {
+            Icon(icon)
+            Text(title)
+        }
+    ]
+
+    get nativeKind -> render.NativeKind => .container
+
+    get spokenText -> string => title
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.Stack(children: [])
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let before = if let old { (old as? Label)?.title ?? "" } else { "" }
+        if before != title {
+            render.vxui_set_string(leaf.out, leaf.id, .accessibilityLabel, title)
+        }
+        return false
     }
 }
