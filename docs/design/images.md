@@ -230,7 +230,7 @@ icons = ["star", "starFill"]                 # icon names used only through valu
 - **Folders decide the kind**, so most apps need no options file. A name is the path under its folder without the extension or density suffix.
 - **Densities.** `name.png` is 1x, `name@2x.png` and `name@3x.png` the others; a missing density is scaled by the platform from the nearest.
 - **Packages** bundle assets the same way from their own `assets/`; their names start with the package's: `Image("charts/legend")` from `package:charts`.
-- **Options** live in an `[assets]` table of `package.toml`, beside `[app]`, which keeps holding only platform levels ([tool design](tool.md)). A separate file is used only if the table grows too large to read well as TOML. `vex` stops at the table today (`error: unknown section [assets]`), so it waits for extensions to own tables of `package.toml` (see Language features missing).
+- **Options** live in an `[assets]` table of `package.toml`, beside `[app]`, which keeps holding only platform levels ([tool design](tool.md)). A separate file is used only if the table grows too large to read well as TOML. `package:ui` owns the table (`owns = ["assets"]` in its `[package]`), so `vex` checks only its TOML syntax and the tools read it from `vex build --print-app-info --json`, under `sections`.
 
 ### Reading files at run time
 
@@ -291,4 +291,3 @@ None of its own.
 
 - **TLS on Android** (Next; [views and styling](views.md)): `vex:http` can't load `https` images on Android until `vex:net` has TLS for `android-*` targets, so U-527 is iOS and headless only until then.
 - **Task scopes** (Now, filed): the loader owns its downloads in one, so shared downloads outlive the image that started them.
-- **Tables of `package.toml` owned by an extension** (new, toolchain, with V-515): `vex` rejects `[assets]` with `error: unknown section [assets]`.
