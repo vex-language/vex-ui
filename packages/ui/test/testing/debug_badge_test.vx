@@ -1,0 +1,81 @@
+import "package:ui"
+import "../src/core"
+import "vex:os"
+
+/// A count and a button that adds one to it.
+struct Count: View {
+    count = State(0)
+
+    fn body() -> View => Column(spacing: 8) {
+        Text("Count: {count.value}")
+        Button("Add") { count.value += 1 }
+    }
+}
+
+/// Returns the line of [tester]'s printout that contains [text].
+fn lineOf(tester: ViewTester, text: string) -> string {
+    for l in tester.printout().split("\n") {
+        if l.contains(text) {
+            return l.trim()
+        }
+    }
+    return ""
+}
+
+test "the badge shows in debug builds and leaves the app's layout alone" {
+    guard os.isDebug else {
+        return
+    }
+    let plain = ViewTester(Count())
+    let label = lineOf(plain, "\"Count: 0\"")
+    expect(lineOf(plain, "debugBadge") == "")
+    plain.backend.shutdown()
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: true))
+    expect(lineOf(tester, "\"Count: 0\"") == label)
+    let badge = lineOf(tester, "debugBadge")
+    expect(badge != "")
+    // A 65-point square in the window's top trailing corner, over the safe
+    // area's top inset.
+    expect(badge.endsWith(" 325,0 65x65"), badge)
+}
+
+test "the badge is off by default in tests and when the configuration turns it off" {
+    let tester = ViewTester(Count())
+    expect(lineOf(tester, "debugBadge") == "")
+    tester.backend.shutdown()
+    let off = ViewTester(Count(), config: AppConfig(debugBanner: false))
+    expect(lineOf(off, "debugBadge") == "")
+}
+
+test "the badge is drawn over the app and leaves its controls working" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: true))
+    tester.tap(tester.find(text: "Add"))
+    expect(tester.find(text: "Count: 1").exists)
+    let lines = tester.printout().split("\n")
+    let last = lines.filter { l in l.trim() != "" }
+    expect(last[last.len - 1].contains("debugBadge"), "the badge comes last, over the app's views")
+}
+
+test "the badge follows the trailing corner in right-to-left layouts" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(Count(), config: AppConfig(debugBanner: true), backend: HeadlessBackend(direction: .rightToLeft))
+    expect(lineOf(tester, "debugBadge").endsWith(" 0,0 65x65"))
+}
+
+test "paths start at the app's root, not the badge's wrapper" {
+    guard os.isDebug else {
+        return
+    }
+    let _ = ViewTester(Count(), config: AppConfig(debugBanner: true))
+    guard let root = core.mountedRoot() else {
+        return
+    }
+    let count = root.children[0].children[0]
+    expect(count.path() == "Count")
+    expect(count.children[0].path() == "Count > Column")
+}

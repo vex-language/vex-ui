@@ -1,0 +1,15 @@
+test "the frame time is a moving average" {
+    let log = FrameLog()
+    log.record(FrameStats(buildNanos: 1000000), now: 0)
+    log.record(FrameStats(buildNanos: 2000000), now: 1)
+    expect(log.frameNanos == 1200000.0)
+}
+
+test "rates count the frames of the last second" {
+    let log = FrameLog()
+    log.record(FrameStats(rebuilt: 2), now: 1000)
+    log.record(FrameStats(rebuilt: 1), now: 2000)
+    expect(log.framesPerSecond(3000) == 2)
+    expect(log.rendersPerSecond(3000) == 3)
+    expect(log.framesPerSecond(2000 + second) == 0)
+}

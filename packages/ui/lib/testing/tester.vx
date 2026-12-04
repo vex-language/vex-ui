@@ -19,7 +19,7 @@ import "vex:time"
 pub struct ViewTester {
     /// The view under test.
     pub let root: ui.View
-    /// The configuration [root] runs with; the debug banner is off unless it
+    /// The configuration [root] runs with; the debug badge is off unless it
     /// turns it on.
     pub let config: ui.AppConfig = ui.AppConfig(debugBanner: false)
     /// The backend [root] is mounted on, for its window settings, its frame
