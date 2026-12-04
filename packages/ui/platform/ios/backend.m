@@ -23,6 +23,46 @@
 }
 @end
 
+// The ribbon reading DEBUG across the top trailing corner of its bounds,
+// clipped to them; it takes no touches, so they reach the views below.
+@interface VXUIDebugBadge : UIView
+@end
+
+@implementation VXUIDebugBadge {
+    UILabel *_ribbon;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.clipsToBounds = YES;
+        _ribbon = [UILabel new];
+        _ribbon.attributedText = [[NSAttributedString alloc] initWithString:@"DEBUG" attributes:@{
+            NSFontAttributeName : [UIFont systemFontOfSize:10 weight:UIFontWeightBold],
+            NSForegroundColorAttributeName : [UIColor whiteColor],
+            NSKernAttributeName : @1,
+        }];
+        _ribbon.textAlignment = NSTextAlignmentCenter;
+        _ribbon.backgroundColor = [UIColor colorWithRed:0xEF / 255.0 green:0x44 / 255.0 blue:0x44 / 255.0 alpha:0.85];
+        [self addSubview:_ribbon];
+    }
+    return self;
+}
+
+// Lays the band at 45 degrees, its centre 28 points in from the top and
+// trailing edges.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize s = self.bounds.size;
+    bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    _ribbon.transform = CGAffineTransformIdentity;
+    _ribbon.bounds = CGRectMake(0, 0, (s.width + s.height) * 1.5, 20);
+    _ribbon.center = CGPointMake(rtl ? 28 : s.width - 28, 28);
+    _ribbon.transform = CGAffineTransformMakeRotation(rtl ? -M_PI_4 : M_PI_4);
+}
+@end
+
 static void round_corners(UIView *v);
 double vxui_ios_corner_radius(UIView *v);
 
@@ -224,6 +264,8 @@ UIView *vxui_ios_make(uint16_t kind) {
         s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
         return s;
     }
+    case VXUI_KIND_debugBadge:
+        return [VXUIDebugBadge new];
     default:
         return nil;
     }
