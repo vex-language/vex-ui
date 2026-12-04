@@ -279,7 +279,8 @@ static void test_tables(void) {
     const vxui_prop_info *text = vxui_prop_lookup(VXUI_PROP_text);
     CHECK(text != NULL && text->value == VXUI_VALUE_string && text->layout == 1);
     CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField) |
-                          (1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_stepper) | (1u << VXUI_KIND_progress)));
+                          (1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_stepper) | (1u << VXUI_KIND_progress) |
+                          (1u << VXUI_KIND_textEditor)));
     CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_color)->initial, "label") == 0);
     CHECK(vxui_prop_lookup(VXUI_PROP_hidden)->value == VXUI_VALUE_bool);
     CHECK(vxui_prop_lookup(VXUI_PROP_enabled)->since == 0x10000);
@@ -306,6 +307,13 @@ static void test_tables(void) {
     CHECK(vxui_event_kinds(VXUI_EVENT_link) == (1u << VXUI_KIND_label));
     CHECK(VXUI_COLOR_onAccent == 14 && VXUI_SPAN_link == 512);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);
+    CHECK(vxui_event_kinds(VXUI_EVENT_submit) == (1u << VXUI_KIND_textField));
+    CHECK(vxui_event_kinds(VXUI_EVENT_focus) == ((1u << VXUI_KIND_textField) | (1u << VXUI_KIND_textEditor)));
+    CHECK(vxui_prop_lookup(VXUI_PROP_secure)->kinds == (1u << VXUI_KIND_textField));
+    CHECK(vxui_prop_lookup(VXUI_PROP_fieldStyle)->layout == 1 && vxui_prop_lookup(VXUI_PROP_keyboardType)->layout == 0);
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_capitalization, VXUI_CASE_capitalization_none), "none") == 0);
+    CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_capitalization)->initial, "sentences") == 0);
+    CHECK(strcmp(vxui_command_name(VXUI_COMMAND_blur), "blur") == 0);
 }
 
 // Checks dynamic colours and commands through the writer, decoder and reader.
@@ -314,6 +322,7 @@ static void test_dynamic_color_and_command(void) {
     vxui_color light = {1, 0.5f, 0, 1, 0}, dark = {0, 0, 0, 0.5f, VXUI_COLOR_label};
     vxui_set_dynamic_color(b, 1, VXUI_PROP_background, light, dark);
     vxui_command_string(b, 0, VXUI_COMMAND_openUrl, "https://example.com");
+    vxui_command_none(b, 5, VXUI_COMMAND_focus);
     vxui_decoder d;
     CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
     vxui_decoded r;
@@ -324,6 +333,8 @@ static void test_dynamic_color_and_command(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     CHECK(r.op == VXUI_OP_command && r.id == 0 && r.arg == VXUI_COMMAND_openUrl);
     CHECK(strcmp(r.as.str.data, "https://example.com") == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_command && r.id == 5 && r.arg == VXUI_COMMAND_focus && r.value == VXUI_VALUE_none);
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
 
     vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));

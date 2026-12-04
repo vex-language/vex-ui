@@ -207,3 +207,7 @@ void vxui_intern(vxui_buffer *b, uint32_t number, const char *name) {
 void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const char *s) {
     append_string(b, VXUI_OP_command, id, command, s, strlen(s));
 }
+
+void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command) {
+    append(b, VXUI_OP_command, VXUI_VALUE_none, 0, id, command, 0);
+}
