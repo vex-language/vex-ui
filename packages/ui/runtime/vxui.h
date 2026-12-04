@@ -175,6 +175,8 @@ const char *vxui_event_name(uint16_t kind);
 uint32_t vxui_event_kinds(uint16_t kind);
 // Returns what ops.def says about the property [prop], or NULL when it is unknown.
 const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
+// Returns the value kind of the property [prop], or VXUI_VALUE_none when it is unknown.
+uint8_t vxui_prop_value_kind(uint16_t prop);
 // Returns whether a property whose value kind is [prop] takes a value of
 // kind [value]: the same kind, or a dynamic colour for a colour.
 bool vxui_value_fits(uint8_t prop, uint8_t value);

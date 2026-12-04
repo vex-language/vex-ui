@@ -278,7 +278,8 @@ static void test_tables(void) {
     CHECK(vxui_event_kinds(VXUI_EVENT_tap) & (1u << VXUI_KIND_button));
     const vxui_prop_info *text = vxui_prop_lookup(VXUI_PROP_text);
     CHECK(text != NULL && text->value == VXUI_VALUE_string && text->layout == 1);
-    CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField)));
+    CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField) |
+                          (1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_stepper) | (1u << VXUI_KIND_progress)));
     CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_color)->initial, "label") == 0);
     CHECK(vxui_prop_lookup(VXUI_PROP_hidden)->value == VXUI_VALUE_bool);
     CHECK(vxui_prop_lookup(VXUI_PROP_enabled)->since == 0x10000);
@@ -298,6 +299,10 @@ static void test_tables(void) {
     CHECK(strcmp(vxui_case_name(VXUI_PROP_textAlignment, 0), "leading") == 0);
     CHECK(vxui_case_name(VXUI_PROP_textAlignment, 3) == NULL && vxui_case_name(VXUI_PROP_text, 0) == NULL);
     CHECK(strcmp(vxui_command_name(VXUI_COMMAND_openUrl), "openUrl") == 0 && vxui_command_name(0) == NULL);
+    CHECK(vxui_prop_value_kind(VXUI_PROP_buttonStyle) == VXUI_VALUE_enum && vxui_prop_value_kind(999) == VXUI_VALUE_none);
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_switch), "switch") == 0);
+    CHECK(vxui_event_kinds(VXUI_EVENT_valueChange) ==
+          ((1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_slider) | (1u << VXUI_KIND_stepper)));
     CHECK(vxui_event_kinds(VXUI_EVENT_link) == (1u << VXUI_KIND_label));
     CHECK(VXUI_COLOR_onAccent == 14 && VXUI_SPAN_link == 512);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);

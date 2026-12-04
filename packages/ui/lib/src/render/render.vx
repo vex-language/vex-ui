@@ -101,7 +101,11 @@ struct BackendMeasurer: layout.Measurer {
     fn control(kind: NativeKind, props: [Prop: PlatformValue], proposal: layout.Proposal) -> layout.Measured {
         for prop, value in props {
             match value {
-                intValue(v) => vxui_set_int(scratch, 0, prop, v)
+                intValue(v) => if vxui_prop_value_kind(prop) == .enumValue {
+                    vxui_set_enum(scratch, 0, prop, v)
+                } else {
+                    vxui_set_int(scratch, 0, prop, v)
+                }
                 floatValue(v) => vxui_set_float(scratch, 0, prop, v)
                 boolValue(v) => vxui_set_bool(scratch, 0, prop, v)
                 stringValue(v) => vxui_set_string(scratch, 0, prop, v)

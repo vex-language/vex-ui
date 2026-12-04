@@ -75,6 +75,11 @@ const vxui_prop_info *vxui_prop_lookup(uint16_t prop) {
     return NULL;
 }
 
+uint8_t vxui_prop_value_kind(uint16_t prop) {
+    const vxui_prop_info *info = vxui_prop_lookup(prop);
+    return info != NULL ? info->value : VXUI_VALUE_none;
+}
+
 bool vxui_abi_compatible(uint32_t backend, uint32_t core) {
     return (backend >> 16) == (core >> 16) && (backend & 0xffffu) >= (core & 0xffffu);
 }
