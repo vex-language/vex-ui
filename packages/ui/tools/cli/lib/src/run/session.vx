@@ -221,10 +221,10 @@ pub struct Session {
     /// Runs [args] in [dir] to its end, reading both of its streams line by
     /// line into [onLine], with its pid given to the entry script so a
     /// signal stops it, unless the app is running.
-    pub async fn step(args: [string], dir: string? = nil, onLine: fn(string, string)) throws -> process.ExitStatus {
+    pub async fn step(args: [string], dir: string? = nil, env: [string: string] = [:], onLine: fn(string, string)) throws -> process.ExitStatus {
         tail = []
         let before = lastState
-        let p = try process.start(args, dir: dir, stdin: .discard, stdout: .pipe, stderr: .pipe)
+        let p = try process.start(args, dir: dir, env: env, stdin: .discard, stdout: .pipe, stderr: .pipe)
         // A step run while the app runs, for a reload, leaves the app to be
         // the thing a signal or a `stop` command stops: stopping only the
         // step would leave the app, and the run, going.
