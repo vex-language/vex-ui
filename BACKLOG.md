@@ -210,21 +210,21 @@ Goal: multi-screen apps that behave natively on each platform. (was V-600)
 
 ## Phase 7: State package (v0.5)
 
-Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework. Starts from `docs/design/state.md` (U-006).
+Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework ([design](docs/design/state.md)).
 
-- [ ] **U-701** Core hooks: tracking scopes, versioned sources, leaf patching, skipping views; public for package authors (L)
-- [ ] **U-702** App-wide stores and `batch` (M)
-- [ ] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged (L)
-- [ ] **U-704** Observable models with slices that rebuild only when their part changes (M)
-- [ ] **U-705** Rebuild scopes smaller than a view, and leaf updates that skip the diff (L)
-- [ ] **U-706** Skipping views whose inputs are unchanged (M)
+- [ ] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; public for package authors; debug checks for writes in `body` and from other isolates (L)
+- [ ] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
+- [ ] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
+- [ ] **U-704** `Table`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
+- [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
+- [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
-- [ ] **U-707** Keyed stores, freed when nothing reads them (M)
-- [ ] **U-708** Async stores with loading, loaded and failed states and refresh (L)
-- [ ] **U-709** Event stores: changes only through events and a reducer, with an event stream (L)
-- [ ] **U-710** Overrides for subtrees and tests (M)
-- [ ] **U-711** Persisted stores, saved in the background (M)
-- [ ] **U-712** Benchmarks for the targets in the state design doc (M)
+- [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`; `Releasable` (M)
+- [ ] **U-708** `AsyncCell` and `Loadable`: shared loads owned by the cell, refresh keeping the old value, reload when a tracked input changes, cancelled on release (L)
+- [ ] **U-709** `EventCell`: changes only through events and a pure reducer, `on` handlers, a debug history of 100 events that DevTools steps back through (L)
+- [ ] **U-710** Stores in tests and on hot reload: `settle()` awaits store tasks; counts of `body` runs, skips and recomputations per frame; app-wide stores saved one by one under their graph names, `Owned` by element path, `Keyed` by key (M)
+- [ ] **U-711** Persisted cells in `package:ui/persist`, on `vex:storage`, saved from a storage isolate once per frame (M)
+- [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines (M)
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
 
@@ -412,6 +412,15 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
+| Task scopes: tasks started from plain code, owned and cancelled together (to be filed) | U-707, U-708, U-709 |
+| `Codable` on value structs, keeping them inline (to be filed) | U-711, app domain types |
+| Compile-time key paths: read, write by copy, `==` and hash, composition, debug names (to be filed) | Bindings and slices after U-702 |
+| Lazy `let` fields that may use `self` (to be filed) | Stores with derived values (U-703) |
+| Derived identity equality for reference structs (to be filed) | Stores held by `Pure` views (U-706) |
+| Frozen lists and maps, and an identity fast path in `==` (to be filed) | U-702 debug checks, cutoff cost |
+| Escape analysis or value structs implementing interfaces (to be filed) | Zero allocations per `Live` update (U-712, B3) |
+| Typed errors generic over the error type (to be filed) | `Loadable<T, E>` (U-708) |
+| Cancelling `isolate.run` work (to be filed) | Heavy work stopping with its screen |
 
 ## Open decisions
 
