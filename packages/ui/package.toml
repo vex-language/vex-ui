@@ -12,6 +12,12 @@ exports = ["vxui_entry_get", "vxui_decoder_init", "vxui_decode_next", "vxui_even
 frameworks = ["UIKit", "QuartzCore", "CoreGraphics"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations", "-Werror=unguarded-availability-new"]
 
+[c.android]
+sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c"]
+libs = ["android", "log"]
+exports = ["JNI_OnLoad"]
+flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations", "-Werror=unguarded-availability"]
+
 [platforms]
 ios = "18.0"
 android-min = 29

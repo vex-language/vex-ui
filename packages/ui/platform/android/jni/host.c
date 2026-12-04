@@ -6,9 +6,7 @@
 
 #include <android/log.h>
 #include <android/looper.h>
-#include <pthread.h>
 #include <stdarg.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/timerfd.h>
@@ -77,34 +75,6 @@ static int woken(int fd, int events, void *data) {
     return 1;
 }
 
-// Writes each line read from [fd] to logcat with the priority [data] holds.
-static void *drain(void *data) {
-    int *pipe_and_priority = data;
-    FILE *in = fdopen(pipe_and_priority[0], "r");
-    char line[1024];
-    while (in != NULL && fgets(line, sizeof line, in) != NULL) {
-        size_t n = strlen(line);
-        if (n > 0 && line[n - 1] == '\n') line[n - 1] = 0;
-        __android_log_write(pipe_and_priority[1], TAG, line);
-    }
-    return NULL;
-}
-
-// Points the descriptor [target] at a pipe whose lines go to logcat, since
-// a process Android starts sends standard output and error nowhere.
-static void redirect(int target, int priority) {
-    static int args[2][2];
-    int *a = args[target == STDERR_FILENO];
-    int fds[2];
-    if (pipe(fds) != 0) return;
-    dup2(fds[1], target);
-    close(fds[1]);
-    a[0] = fds[0];
-    a[1] = priority;
-    pthread_t t;
-    if (pthread_create(&t, NULL, drain, a) == 0) pthread_detach(t);
-}
-
 // Reads the environment and locale Kotlin wrote into the scratch buffer.
 static const char *read_environment(vxui_environment *e) {
     const uint8_t *p = vxui_android_scratch(ENV_SIZE);
@@ -146,9 +116,6 @@ static jint native_start(JNIEnv *env, jclass cls, jint abi) {
     if (started) return flags;
     started = true;
     vxui_android_env = env;
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    redirect(STDOUT_FILENO, ANDROID_LOG_INFO);
-    redirect(STDERR_FILENO, ANDROID_LOG_ERROR);
     vxui_android_buffers_init();
     core = vxui_entry_get();
     core->start();
