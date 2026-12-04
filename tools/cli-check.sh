@@ -146,11 +146,12 @@ exec 3>&-
 status=0
 wait "$pid" || status=$?
 grep -v '"event":"log"' "$out/restart.jsonl"
-check "launched says reload swaps code" '"event":"launched",.*"reload":"code"' "$out/restart.jsonl"
+check "launched says reload keeps state" '"event":"launched",.*"reload":"state"' "$out/restart.jsonl"
 launched=$(sed -n 's/.*"event":"launched",.*"pid":\([0-9]*\).*/\1/p' "$out/restart.jsonl")
 check "restart reports reloading" '"event":"reloading","id":1,"kind":"restart"' "$out/restart.jsonl"
 check "restart swaps the code in the same process" "\"event\":\"reloaded\",\"id\":1,\"kind\":\"restart\",\"pid\":$launched,.*\"swap\":" "$out/restart.jsonl"
-check "reload swaps the code in the same process" "\"event\":\"reloaded\",\"id\":3,\"kind\":\"reload\",\"pid\":$launched,.*\"swap\":" "$out/restart.jsonl"
+check "reload swaps the code in the same process" "\"event\":\"reloaded\",\"id\":3,\"kind\":\"reload\",\"kept\":[0-9]*,.*\"pid\":$launched,.*\"swap\":" "$out/restart.jsonl"
+check "reload keeps the count's state" '"event":"reloaded","id":3,"kind":"reload","kept":[1-9]' "$out/restart.jsonl"
 check "a compile error is a diagnostic" "\"event\":\"diagnostic\",\"id\":2,\"severity\":\"error\",.*\"file\":\"$home\"" "$out/restart.jsonl"
 check "a compile error keeps the app running" '"event":"reloadFailed","id":2,"reason":"compile"' "$out/restart.jsonl"
 check "stop ends the run" '"event":"exited",.*"stopped":true' "$out/restart.jsonl"

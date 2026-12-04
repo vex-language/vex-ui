@@ -90,8 +90,8 @@ function answerRequests() {
       buffer = buffer.slice(i + 1);
       out({ event: "reloading", id: request.id, kind: request.command });
       if (answered++ === 0) {
-        const fallback = request.command === "reload" ? { fallback: "hot reload doesn't keep state yet" } : {};
-        out({ event: "reloaded", id: request.id, kind: "restart", ...fallback, pid: 4243, ms: { compile: 600, link: 190, total: 1240 } });
+        const reset = [{ view: "Home", field: "state 2", reason: "its type changed shape" }];
+        out({ event: "reloaded", id: request.id, kind: request.command, ...(request.command === "reload" ? { kept: 3, reset } : {}), pid: 4243, ms: { compile: 600, swap: 4, total: 1240 } });
       } else {
         out({ event: "diagnostic", id: request.id, severity: "error", message: "unknown name `nope`", file: "lib/main.vx", line: 3, column: 9 });
         out({ event: "reloadFailed", id: request.id, reason: "compile", errors: 1 });

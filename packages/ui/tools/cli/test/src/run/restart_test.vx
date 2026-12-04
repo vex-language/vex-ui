@@ -88,8 +88,32 @@ test "timing records each step and the total" {
     expect(ms.get("total")?.asInt != nil)
 }
 
-test "the control file asks for a load by file name" {
-    expect(loadRequest(7, "libapp.7.1.dylib") == "\{\"state\":\"load\",\"id\":7,\"path\":\"libapp.7.1.dylib\"\}\n")
+test "the control file asks for a load by file name, saying whether it keeps state" {
+    expect(loadRequest(7, "libapp.7.1.dylib", "reload") == "\{\"state\":\"load\",\"id\":7,\"path\":\"libapp.7.1.dylib\",\"kind\":\"reload\"\}\n")
+}
+
+test "a swap that kept state reports what it kept and reset" {
+    let note = try? json.parse("\{\"reloaded\":7,\"kept\":3,\"reset\":[\{\"view\":\"Note\",\"field\":\"state 1\",\"reason\":\"its type changed shape\"\}]\}")
+    let e = swappedEvent(Request(kind: "reload", id: 7), "reload", Timing(), 42, note).asJson
+    expect(e.get("event")?.asString == "reloaded")
+    expect(e.get("kind")?.asString == "reload")
+    expect(e.get("kept")?.asInt == 3)
+    expect(e.get("reset")?.asList?.first?.get("view")?.asString == "Note")
+    expect(e.get("pid")?.asInt == 42)
+    expect(e.get("fallback") == nil)
+    expect(swappedMessage(e).startsWith("Reloaded in 0.0 s · kept 3, reset 1: Note.state 1, its type changed shape"))
+}
+
+test "a reload whose state can't be adopted is a restart with the reason" {
+    let note = try? json.parse("\{\"reloaded\":8,\"kept\":0,\"reset\":[],\"fallback\":\"the root view changed\"\}")
+    let e = swappedEvent(Request(kind: "reload", id: 8), "reload", Timing(), 42, note).asJson
+    expect(e.get("kind")?.asString == "restart")
+    expect(e.get("fallback")?.asString == "the root view changed")
+    expect(e.get("kept") == nil)
+    let changed = swappedEvent(Request(kind: "reload", id: 9), "restart", Timing(), 42, nil, fallback: "main changed").asJson
+    expect(changed.get("kind")?.asString == "restart")
+    expect(changed.get("fallback")?.asString == "main changed")
+    expect(swappedMessage(changed) == "Restarted in 0.0 s (same process, main changed).")
 }
 
 test "the host's note for a swap is found by request id" {

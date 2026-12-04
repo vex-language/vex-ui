@@ -62,12 +62,18 @@ export interface RunHost {
 /** The custom debug request the extension's commands send to ask a session for a reload or restart. */
 export const RELOAD_REQUEST = "vexui.reload";
 
-/** The text shown when a reload had to restart the app because reload doesn't keep state yet. */
-export const RESTART_NOTE = "Hot restart (state not kept yet)";
+/** The text shown when a reload had to restart the app, losing its state. */
+export const RESTART_NOTE = "Hot restart";
 
 /** Returns how long [ms] milliseconds is, as `0.7 s`. */
 export function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+}
+
+/** Returns the states a reload [event] started again, one `View.field: reason` line each. */
+export function resetStates(event: Record<string, unknown>): string[] {
+  if (!Array.isArray(event.reset)) return [];
+  return event.reset.map((r: Record<string, unknown>) => `${r.view ?? "?"}.${r.field ?? "?"}: ${r.reason ?? "reset"}`);
 }
 
 /** Returns the line that reports a `reloaded` [event] answering a request of [asked]. */
@@ -75,8 +81,12 @@ export function reloadedMessage(event: Record<string, unknown>, asked: ReloadKin
   const ms = typeof event.ms === "object" && event.ms !== null ? (event.ms as Record<string, unknown>).total : undefined;
   const took = typeof ms === "number" ? ` in ${seconds(ms)}` : "";
   const fallback = typeof event.fallback === "string" ? event.fallback : undefined;
-  if (event.kind === "reload") return `Reloaded${took}`;
-  if (asked === "reload") return `${RESTART_NOTE}${took}`;
+  if (event.kind === "reload") {
+    const kept = typeof event.kept === "number" ? ` · kept ${event.kept}` : "";
+    const reset = resetStates(event).length;
+    return `Hot reload${took}${kept}${reset > 0 ? `, reset ${reset}` : ""}`;
+  }
+  if (asked === "reload") return `${RESTART_NOTE}${took}${fallback ? `: ${fallback}` : ""}`;
   return `Restarted${took}${fallback ? `: ${fallback}` : ""}`;
 }
 
@@ -318,6 +328,7 @@ export class RunSession {
         this.host.diagnostics([]);
         const message = reloadedMessage(event, asked);
         this.output("console", `${message}\n`);
+        for (const line of resetStates(event)) this.output("console", `  reset ${line}\n`);
         this.host.status?.({ state: "reloaded", message });
         if (typeof event.pid === "number") {
           this.event("process", { name: this.options.program ?? "app", systemProcessId: event.pid, isLocalProcess: false, startMethod: "launch" });

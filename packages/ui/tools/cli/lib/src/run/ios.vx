@@ -165,6 +165,13 @@ struct SimulatorApp {
     /// The installed app's folder, its executable's minimum iOS and its
     /// processor, found on the first restart after each install.
     installed: InstalledApp? = nil
+    /// The app's entry file as the running code was built from it.
+    main: string? = nil
+    /// What the last swap did, `reload` or `restart`, why a reload became a
+    /// restart, and the host's note on it.
+    swapKind = "restart"
+    swapFallback: string? = nil
+    swapNote: json.Json? = nil
 
     /// The file a full build leaves, older than any change since.
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
@@ -217,6 +224,7 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     let exe = try await plistValue(app, "CFBundleExecutable")
     let sim = SimulatorApp(s: s, opts: opts, device: booted, appDir: appDir, appId: appId, exe: exe,
         reloadDir: await reloadFolder(booted.id, appId))
+    sim.main = mainSource(appDir)
     try fs.makeDir("{appDir}/build/ios/vex") catch {}
     try fs.write(sim.stamp, "") catch {}
     s.out.emit(protocol.event("launching").text("appId", appId))
@@ -224,7 +232,7 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
     let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir)
     sim.pid = await simulatorPid(booted.id, appId, first)
     if let pid = sim.pid {
-        s.markLaunched(appId, pid, reload: if opts.mode == "debug" && sim.reloadDir != nil { "code" } else { "restart" })
+        s.markLaunched(appId, pid, reload: if opts.mode == "debug" && sim.reloadDir != nil { "state" } else { "restart" })
     }
     let oslog = if opts.oslog { streamOslog(s, booted.id, exe) } else { nil }
     let commands = listen(s) { r in restartSimulator(sim, r) }
@@ -271,7 +279,7 @@ async fn restartSimulator(app: SimulatorApp, r: Request) {
         }
         if outcome == nil {
             app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
-            reportSwapped(s, r, timing, app.pid)
+            reportSwapped(s, r, app.swapKind, timing, app.pid, app.swapNote, fallback: app.swapFallback)
             return
         }
         relaunchReason = outcome
@@ -289,10 +297,12 @@ async fn restartSimulator(app: SimulatorApp, r: Request) {
             fail(e)
             return
         }
+        app.main = mainSource(app.appDir)
         app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
         reportRestarted(s, r, timing, app.pid, reason)
         return
     }
+    app.main = mainSource(app.appDir)
     app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
     let fallback: string? = if r.kind == "reload" { reloadFallback } else { nil }
     reportRestarted(s, r, timing, app.pid, relaunchReason ?? fallback)
@@ -318,6 +328,14 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
     let out = "{app.appDir}/build/ios/vex/reload"
     try fs.makeDir(out) catch {}
     let lib = "{out}/lib{name}.dylib"
+    let source = mainSource(app.appDir)
+    app.swapKind = r.kind
+    app.swapFallback = nil
+    app.swapNote = nil
+    if r.kind == "reload" && source != app.main {
+        app.swapKind = "restart"
+        app.swapFallback = "main changed"
+    }
     timing.mark("prepare")
     let vex = os.env("VEX") ?? "vex"
     let args = [vex, "build", "--target", simulatorTarget(found.arch), "--reloadable", "--debug", "--min-os", found.minOs, "-o", lib, "."]
@@ -353,7 +371,7 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
     guard let launch = s.current else {
         return "the app isn't running"
     }
-    await writeWhole("{dir}/state.json", loadRequest(r.id, file))
+    await writeWhole("{dir}/state.json", loadRequest(r.id, file, app.swapKind))
     let deadline = time.nanos() + 10_000_000_000
     var note: json.Json? = nil
     while note == nil && !launch.app.hasExited && time.nanos() < deadline {
@@ -373,6 +391,8 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
         return "the new code didn't load: {message}"
     }
     timing.mark("swap")
+    app.swapNote = n
+    app.main = source
     // Libraries of earlier swaps are no longer loaded.
     for old in try fs.list(dir) catch { [] } {
         if old.endsWith(".dylib") && old != file {
