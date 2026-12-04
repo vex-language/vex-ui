@@ -506,7 +506,7 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Before 1.0: a process-wide cleartext policy in `vex:http` and `vex:net` | U-814 |
 | Before 1.0: the public checksum log running, `vex get`'s check on by default | U-1307 |
 | Before 1.0: signed and notarized toolchain releases, verified by the installer and self-update | U-1209, U-1307 |
-| Next: joined and interpolated strings end in a NUL, so passing one to C never copies it | Allocation tests for a row change on the simulator (U-220) |
+| Merged (0d9611c, vex-lang #291): text the runtime allocates ends in a NUL, so passing a string to C never copies it | Allocation tests for a row change on the simulator (U-220) |
 | Next: ThinLTO for release libraries | U-1211 |
 | Next: certificate and public-key pinning in `vex:net` and `vex:http` | U-814 (pinning in the docs), U-1307 |
 | Next: TLS 1.3 on Apple systems (Network.framework in `vex:net`) | U-814 |
