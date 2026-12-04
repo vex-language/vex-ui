@@ -208,6 +208,52 @@ test "tapping a view without a tap handler is reported" {
     expect(tester.problem(tester.find(text: "Add"), op: "tap", event: "tap") == nil)
 }
 
+@expectFatal("find needs a text, label, testId or type")
+test "a find with nothing to match stops the test" {
+    let tester = ViewTester(Page())
+    let _ = tester.find()
+}
+
+@expectFatal("tap: Text \"Count: 0\" has no tap handler\nwindow ")
+test "tapping a view without a tap handler stops the test with the tree" {
+    let count = State(0)
+    let tester = ViewTester(Clicker(count: count))
+    tester.tap(tester.find(text: "Count: 0"))
+}
+
+@expectFatal("enterText: find(text: \"Remove\") found no view\nwindow ")
+test "entering text where nothing is found stops the test with the tree" {
+    let count = State(0)
+    let tester = ViewTester(Clicker(count: count))
+    tester.enterText("x", into: tester.find(text: "Remove"))
+}
+
+@expectFatal("tap: Button \"Add\" has no links")
+test "tapping a link in a view without links stops the test" {
+    let count = State(0)
+    let tester = ViewTester(Clicker(count: count))
+    tester.tapLink("Add", within: tester.find(text: "Add"))
+}
+
+/// A composed view whose task changes its count on every turn of the loop.
+struct Restless: View {
+    count = State(0)
+
+    fn body() -> View => Text("{count.value}").task {
+        while true {
+            count.value += 1
+            await time.sleep(0)
+        }
+    }
+}
+
+@expectFatal("settle: the views still ask for frames after 5\n")
+test "settle stops the test when the views never stop asking for frames" {
+    let tester = ViewTester(Restless())
+    tester.settleLimit = 5
+    run(tester.settle())
+}
+
 test "paint modifiers fold through a test id" {
     let marked = ViewTester(Text("a").testId("a").background(Color.accent).onTap {})
     let lines = marked.printout().replace(" #a", "")

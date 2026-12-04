@@ -615,7 +615,7 @@ For the additions U-1054 to U-1072. `vex dap` (V-506) already gives breakpoints,
 21. **A reference graph for size.** *Accepted; Later.* For each generated function and global, the functions and globals it references, with its `.vx` module and package (item 12), written beside the size report, so DevTools can show why code is included (a dominator tree from the entry points) and a call graph (U-1070).
 22. **A language server request for calls.** *Accepted; Next.* For a position in a `.vx` file, the call around it: the callee, its parameters with their types, defaults and enum cases, and each argument's range and value when it is a literal, so the editor can build a form and write an edit (U-1072). Signature help and hover give parts of it, but not argument ranges or enum cases.
 
-Also needed, already listed by [images](images.md): tables of `package.toml` owned by an extension, so `package:ui` can own the app's `[devtools]` table as it owns `[assets]`.
+Tables of `package.toml` owned by a package merged at vex-lang 67ab7ec: `package:ui` adds `"devtools"` to its `owns` list beside `"assets"` when the app's `[devtools]` table is built.
 
 Not needed: a WebSocket or HTTP server in `vex:net` or `vex:http` for the chosen transport. They become needed only for a browser page served by the CLI or the app (Decisions).
 

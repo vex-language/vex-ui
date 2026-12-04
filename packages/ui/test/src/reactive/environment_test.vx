@@ -1,0 +1,5 @@
+import "../layout"
+
+test "text where no view sets a font is in the body style" {
+    expect(fontKey.defaultValue == layout.Font.body)
+}

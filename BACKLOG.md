@@ -489,17 +489,17 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
 | Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
-| Now: `Codable` on value structs, keeping them inline | U-711, app domain types |
-| Now: identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
-| Now: lazy `let` fields that may use `self` | Stores with derived values (U-703) |
+| Merged (67ab7ec): `Codable` on value structs, keeping them inline | U-711, app domain types |
+| Merged (67ab7ec): identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
+| Merged (67ab7ec): lazy `let` fields that may use `self` | Stores with derived values (U-703) |
 | Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
 | Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
 | Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
 | Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
 | Before 1.0: TLS on Android in `vex:net` | U-527 on Android (https images), U-814 |
-| With V-515: tables of `package.toml` owned by an extension | U-529 (`[assets]`) |
-| V-622 Tests that expect a fatal error | U-521 (the re-entry guard's debug stop) |
+| Merged (67ab7ec): tables of `package.toml` owned by a package, `owns = ["assets"]` | U-529 (`[assets]`) |
+| Merged (67ab7ec): V-622 tests that expect a fatal error, `@expectFatal` | U-521 (the re-entry guard's debug stop) |
 | Before 1.0: release hardening flags (hidden visibility everywhere, sections and dead stripping, stack protector, fortify, RELRO and `now`, 16 KB pages on Android), written explicitly | U-1211, U-1214 |
 | Before 1.0: split debug information in release (line tables without `VEX_DEBUG`, `App.framework.dSYM` from `--xcode-embed`, unstripped Android libraries, no machine paths) | U-1212 |
 | Before 1.0: V-518 release symbols and `vex symbolize` | U-1011, U-1212 |
