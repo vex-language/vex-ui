@@ -609,6 +609,7 @@ pub struct HeadlessBackend: TestBackend {
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
             "vector" => "{number(vxui_reader_vector(r).x)}x{number(vxui_reader_vector(r).y)}"
+            "insets" => insets(vxui_reader_insets(r))
             "none" => ""
             _ => "?"
         }
@@ -747,6 +748,10 @@ fn spans(data: Bytes) -> string {
     }
     return "[{out.join(", ")}]"
 }
+
+/// Returns [i] in its printed form: top, leading, bottom and trailing,
+/// comma-separated.
+fn insets(i: PatchInsets) -> string => "{number(i.top)},{number(i.leading)},{number(i.bottom)},{number(i.trailing)}"
 
 /// Returns [v] with no decimal point when it is a whole number.
 fn number(v: float) -> string {
