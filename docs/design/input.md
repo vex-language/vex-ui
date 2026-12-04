@@ -98,7 +98,7 @@ The core sends `contentType` as the name for the platform it runs on, so the bac
 
 ### Headless
 
-`textField (TextField) "ada@" autocorrection=false capitalization=none contentType=email keyboardType=email placeholder=Email submitLabel=next on=composition,selectionChange,submit,textChange 0,0 390x36`. `contentType` prints the iOS name. `tester.submit(finder)` sends the return key.
+`textField (TextField) "ada@" autocorrection=false capitalization=none contentType="email" keyboardType=email placeholder="Email" selection=4..4 submitLabel=next on=composition,focus,selectionChange,submit,textChange 0,387 390x36`. `contentType` prints the iOS name; settings at their defaults print nothing. `tester.submit(finder)` sends the return key.
 
 ### Accessibility
 
@@ -145,7 +145,7 @@ TextEditor("Notes", text: notes).frameLimits(minHeight: 120, maxHeight: 320)
 
 ### Headless
 
-`textField (TextField) placeholder=Password secure=true on=... 0,0 390x36`, the text printed as `•` for each character, so snapshots never hold a password. `textEditor (TextEditor) "First line\nSecond" placeholder=Notes on=composition,focus,selectionChange,textChange 0,0 390x120`; height is the lines' height (20 each at body size) plus nothing, at least one line.
+`textField (TextField) "••••" contentType="password" placeholder="Password" secure=true on=... 0,435 390x36`, the text printed as `•` for each character, so snapshots never hold a password; a secure field with no kind of value set is a password. `textEditor (TextEditor) "First line\nSecond" placeholder="Notes" on=composition,selectionChange,textChange 0,409 390x40`, with `focus` among its events only under `.focused`; height is the lines' height (20 each at body size) plus nothing, at least one line, and no more than a frame limit allows.
 
 ### Accessibility
 

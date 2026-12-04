@@ -180,8 +180,14 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 ### Input
 - [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-515** Secure fields (`TextField.secure`) and multi-line text editors ([design](docs/design/input.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard ([design](docs/design/input.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
 
 ### Layout and scrolling
