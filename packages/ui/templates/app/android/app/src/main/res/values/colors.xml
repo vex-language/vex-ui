@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window's background, behind the app's views and the splash. -->
+    <color name="app_background">#FAFAFA</color>
+</resources>
