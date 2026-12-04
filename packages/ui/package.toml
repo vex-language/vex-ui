@@ -6,7 +6,7 @@ version = "0.1.0"
 sources = ["runtime/core.c", "runtime/decode.c", "runtime/ids.c", "runtime/ops.c", "runtime/patch.c", "lib/testing/headless.c"]
 
 [c.ios]
-sources = ["platform/ios/entry.c"]
+sources = ["platform/entry.c"]
 host = ["platform/ios/backend.m", "platform/ios/measure.m", "platform/ios/dump.m", "platform/ios/events.m", "platform/ios/host.m"]
 exports = ["vxui_entry_get", "vxui_decoder_init", "vxui_decode_next", "vxui_event_kinds", "vxui_op_name", "vxui_prop_lookup"]
 frameworks = ["UIKit", "QuartzCore", "CoreGraphics"]

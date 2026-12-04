@@ -1,9 +1,9 @@
-// The table of calls a build of the core offers the iOS host, so the host
+// The table of calls a build of the core offers a platform host, so the host
 // can drive the core linked into the app or one loaded from a library.
 #ifndef VXUI_ENTRY_H
 #define VXUI_ENTRY_H
 
-#include "../../runtime/vxui.h"
+#include "../runtime/vxui.h"
 
 #ifdef __cplusplus
 extern "C" {
