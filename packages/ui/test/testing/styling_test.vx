@@ -24,7 +24,7 @@ test "a shape draws its outline over the size it is offered" {
         Shape(.circle, fill: .accent).frame(width: 8, height: 8)
         Shape(.roundedRectangle(12)).stroke(.separator, width: 1).frame(height: 120)
         Shape(.rectangle).frame(width: 20)
-    })
+    }, backend: HeadlessBackend())
     let l = lines(t)
     expect(l[0].startsWith("  shape (Shape) fill=semantic(4) outline=circle ") && l[0].endsWith(" 8x8"), l[0])
     expect(l[1].startsWith("  shape (Shape) fill=rgba(0,0,0,0) outline=roundedRectangle outlineRadius=12 strokeColor=semantic(7) strokeWidth=1 "), l[1])
@@ -39,7 +39,7 @@ test "a shape with no fill takes the foreground colour" {
 }
 
 test "a shape takes the whole size offered" {
-    let t = ViewTester(Shape(.rectangle))
+    let t = ViewTester(Shape(.rectangle), backend: HeadlessBackend())
     expect(lines(t)[0] == "  shape (Shape) 0,47 390x763")
 }
 
@@ -65,7 +65,7 @@ test "paint modifiers fold into the native view below them" {
             .border(.separator, width: 2)
             .shadow(radius: 12, y: 4)
             .opacity(0.5)
-            .hidden())
+            .hidden(), backend: HeadlessBackend())
     let want = "  label (Text) \"a\" alpha=0.5 background=semantic(6) borderColor=semantic(7) borderWidth=2 hidden=true shadowColor=rgba(0,0,0,0.20000000298023224) shadowOffset=0x4 shadowRadius=12 "
     expect(lines(t)[0].startsWith(want), lines(t)[0])
 }
@@ -85,7 +85,7 @@ test "a paint modifier over a layout gets a container" {
 }
 
 test "a shadow outside a clip gets a container of its own" {
-    let t = ViewTester(Text("a").background(.surface).clipShape(.circle).shadow())
+    let t = ViewTester(Text("a").background(.surface).clipShape(.circle).shadow(), backend: HeadlessBackend())
     let l = lines(t)
     expect(l.len == 2, "{l}")
     expect(l[0].startsWith("  container (Shadow) shadowColor=rgba(0,0,0,0.20000000298023224) shadowOffset=0x2 shadowRadius=8 "), l[0])
@@ -113,7 +113,7 @@ test "views drawn behind or in front of a view take its size" {
     let t = ViewTester(Text("3")
             .paddingAxes(horizontal: 6, vertical: 2)
             .backgroundContent { Shape(.capsule).foregroundColor(.error) }
-            .overlay(alignment: .bottomTrailing) { Shape(.circle, fill: .success).frame(width: 10, height: 10) })
+            .overlay(alignment: .bottomTrailing) { Shape(.circle, fill: .success).frame(width: 10, height: 10) }, backend: HeadlessBackend())
     let l = lines(t)
     expect(l.len == 3, "{l}")
     expect(l[0].startsWith("  shape (Shape) fill=semantic(8) outline=capsule ") && l[0].endsWith(" 20x24"), l[0])
@@ -143,7 +143,7 @@ struct Taps: View {
 test "a disabled view turns off the controls and taps below it" {
     let off = State(true)
     let count = State(0)
-    let t = ViewTester(Taps(off: off, count: count))
+    let t = ViewTester(Taps(off: off, count: count), backend: HeadlessBackend())
     let l = lines(t)
     expect(l[0].startsWith("  button (Button) \"Go\" enabled=false on=tap "), l[0])
     expect(!l[1].contains("on=tap") && !l[2].contains("on=tap"), "{l}")
@@ -192,7 +192,7 @@ test "a tint reaches controls and links, not plain text" {
         }
         Text("Accent").foregroundColor(.accent)
     }
-            .tint(.error))
+            .tint(.error), backend: HeadlessBackend())
     let l = lines(t)
     expect(l[0].startsWith("  button (Button) \"Delete\" tint=semantic(8) on=tap "), l[0])
     expect(!l[1].contains("tint="), l[1])
@@ -307,7 +307,7 @@ struct Fading: View {
 test "opacity and hiding send only what changed" {
     let opacity = State(1.0)
     let hide = State(false)
-    let t = ViewTester(Fading(opacity: opacity, hide: hide))
+    let t = ViewTester(Fading(opacity: opacity, hide: hide), backend: HeadlessBackend())
     let id = topId(t)
     expect(lines(t)[0] == "  label (Text) \"a\" 191,419 8x20")
     opacity.value = 0.25
@@ -325,7 +325,7 @@ test "a tint wins over the theme's accent, and the environment holds it" {
         TintReader(seen: seen)
     }
             .tint(.success)
-            .theme(brand))
+            .theme(brand), backend: HeadlessBackend())
     expect(lines(t)[0].startsWith("  button (Button) \"Go\" tint=semantic(9) on=tap "), lines(t)[0])
     expect(seen.len == 1 && seen[0] == Color.success)
 }
