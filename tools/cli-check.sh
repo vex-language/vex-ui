@@ -44,15 +44,39 @@ check() {
 	fi
 }
 
-# Runs vex-ui with job control on, so the background job keeps SIGINT and
-# the script can stop it as a terminal or an editor would.
+# Waits up to [2] seconds for the background job [1] to end and sets
+# status to its exit status; a job still running then is killed, with its
+# process group, and recorded as a failure named [3], so no step hangs.
+finish() {
+	waited=0
+	while kill -0 "$1" 2>/dev/null && [ "$waited" -lt "$2" ]; do
+		sleep 1
+		waited=$((waited + 1))
+	done
+	if kill -0 "$1" 2>/dev/null; then
+		printf 'FAIL  %s took more than %s s; stopped\n' "$3" "$2"
+		failed="$failed
+  $3 timed out"
+		kill -TERM -"$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null || true
+		sleep 2
+		kill -KILL -"$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null || true
+	fi
+	status=0
+	wait "$1" || status=$?
+}
+
+# Runs vex-ui with job control on, so each background job is a process
+# group of its own that keeps SIGINT and the script can stop it as a
+# terminal or an editor would.
 set -m
 
 printf '== devices\n'
-"$cli" devices --json >"$out/devices.jsonl"
+"$cli" devices --json >"$out/devices.jsonl" &
+finish $! 120 "devices --json"
 check "devices starts with the protocol line" '^{"protocol":1,' "$out/devices.jsonl"
 check "devices lists headless" '"id":"headless"' "$out/devices.jsonl"
-"$cli" devices
+"$cli" devices &
+finish $! 120 devices
 
 if [ -z "$device" ]; then
 	device=$(grep '"name":"vex-temp"' "$out/devices.jsonl" | grep -v '"state":"unavailable"' | sed -n 's/^{"id":"\([0-9A-F-]*\)".*/\1/p' | head -n 1)
@@ -78,8 +102,7 @@ until grep -q '"event":"log"' "$out/run.jsonl" 2>/dev/null; do
 	waited=$((waited + 1))
 done
 kill -INT "$pid" 2>/dev/null || true
-status=0
-wait "$pid" || status=$?
+finish "$pid" 60 "run stopped with SIGINT"
 cat "$out/run.jsonl"
 for e in building installing launching launched log; do
 	check "run reports $e" "\"event\":\"$e\"" "$out/run.jsonl"
@@ -98,8 +121,8 @@ fi
 
 printf '\n== compile error\n'
 printf 'fn main() {\n    let x: int = "a"\n}\n' >"$app/lib/main.vx"
-status=0
-"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>/dev/null || status=$?
+"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>/dev/null &
+finish $! 600 "run with a compile error"
 grep '"event":"error"' "$out/error.jsonl" || true
 check "a compile error names its file, line and column" "\"event\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
 [ "$status" -eq 1 ] || { printf 'FAIL  a failed build exits 1 (got %s)\n' "$status"; failed="$failed
@@ -107,7 +130,8 @@ check "a compile error names its file, line and column" "\"event\":\"error\",\"m
 
 printf '\n== headless\n'
 printf 'fn main() {\n    println("headless hello")\n}\n' >"$out/hello.vx"
-"$cli" run --device headless --json "$out/hello.vx" >"$out/headless.jsonl"
+"$cli" run --device headless --json "$out/hello.vx" >"$out/headless.jsonl" &
+finish $! 120 "headless run"
 cat "$out/headless.jsonl"
 check "a headless run streams the program's output" '"stream":"stdout","text":"headless hello"' "$out/headless.jsonl"
 check "a headless run ends with its exit code" '"event":"exited","code":0,"stopped":false' "$out/headless.jsonl"
@@ -119,11 +143,15 @@ mkfifo "$out/commands"
 "$cli" run --device "$device" --json "$out/restart" <"$out/commands" >"$out/restart.jsonl" 2>"$out/restart.err" &
 pid=$!
 exec 3>"$out/commands"
-# Waits up to [2] seconds for a line matching [1] in the restart run's output.
+# Waits up to [2] seconds for a line matching the extended expression [1]
+# in the restart run's output, failing loudly when none comes.
 await() {
 	waited=0
-	until grep -q -- "$1" "$out/restart.jsonl" 2>/dev/null; do
+	until grep -Eq -- "$1" "$out/restart.jsonl" 2>/dev/null; do
 		if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge "$2" ]; then
+			printf 'FAIL  no line matching %s within %s s\n' "$1" "$2"
+			failed="$failed
+  waiting for $1"
 			return
 		fi
 		sleep 1
@@ -133,18 +161,17 @@ await() {
 await '"event":"launched"' 600
 sed -i '' 's/"TAPS"/"COUNT"/' "$home"
 echo '{"command":"restart","id":1}' >&3
-await '"event":"reload[A-Za-z]*","id":1' 120
+await '"event":"(reloaded|reloadFailed)","id":1' 120
 sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
 echo '{"command":"reload","id":2}' >&3
-await '"event":"reload[A-Za-z]*","id":2' 120
+await '"event":"(reloaded|reloadFailed)","id":2' 120
 sed -i '' 's/"COUNT {nope}"/"HOT COUNT"/' "$home"
 echo '{"command":"reload","id":3}' >&3
-await '"event":"reload[A-Za-z]*","id":3' 120
+await '"event":"(reloaded|reloadFailed)","id":3' 120
 echo '{"command":"stop"}' >&3
 await '"event":"exited"' 30
 exec 3>&-
-status=0
-wait "$pid" || status=$?
+finish "$pid" 60 "restart run stopped with stop"
 grep -v '"event":"log"' "$out/restart.jsonl"
 check "launched says reload swaps code" '"event":"launched",.*"reload":"code"' "$out/restart.jsonl"
 launched=$(sed -n 's/.*"event":"launched",.*"pid":\([0-9]*\).*/\1/p' "$out/restart.jsonl")
