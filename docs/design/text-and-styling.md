@@ -178,7 +178,7 @@ label (Text) "Very long path name" lineLimit=1 truncation=middle 0,0 160x20
 label (Text) "I agree to the terms and the privacy policy" spans=[15..20 link, 29..43 link] on=link 0,0 344x20
 ```
 
-Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). A tester sends a `link` event for the span with a given text. `tester.tap(link: "terms", in: finder)` can't be declared, since `in` is a keyword and not an argument label; until a name is approved the package's own tests use an internal `tapLink("terms", finder:)`.
+Spans print as their byte ranges and what each sets (`w700`, `italic`, `color=...`, `underline`, `link`). A tester sends a `link` event for the span with a given text: `tester.tapLink("terms", within: finder)`. (`in` can't be an argument label, since it is a keyword.)
 
 ### Accessibility
 

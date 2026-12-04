@@ -89,12 +89,12 @@ pub struct ViewTester {
         backend.pump()
     }
 
-    /// Taps the link span showing [link] in the text [finder] finds.
+    /// Taps the link span showing [link] in the text [within] finds.
     ///
-    /// Stops the program, printing the tree, unless [finder] finds one view
+    /// Stops the program, printing the tree, unless [within] finds one view
     /// with a link span showing exactly [link].
-    internal fn tapLink(link: string, finder: Finder) {
-        let n = only(finder, op: "tap", event: "link")
+    pub fn tapLink(link: string, within: Finder) {
+        let n = only(within, op: "tap", event: "link")
         let bytes = n.plainText.toBytes()
         let count = vxui_spans_count(n.spanBytes, bytes.len)
         for i in 0..math.max(count, 0) {
