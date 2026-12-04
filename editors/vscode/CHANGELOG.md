@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+
+- The Hot Reload (⚡) and Hot Restart (↻) buttons now appear in the debug toolbar; the menu was contributed under a misspelt id and ignored.
+
+### Added
+
+- Hot Reload and Hot Restart buttons in the status bar and in the Run and Debug view's title while an app runs.
+- The extension also activates when a debug session starts and when a `.vx` file is opened.
+
 ## 0.1.0
 
 First release.

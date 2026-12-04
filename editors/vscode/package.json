@@ -2,7 +2,7 @@
   "name": "vex-ui",
   "displayName": "Vex UI",
   "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
@@ -45,6 +45,10 @@
     "workspaceContains:package.toml",
     "workspaceContains:ios/*",
     "workspaceContains:android/*",
+    "workspaceContains:**/*.vx",
+    "onLanguage:vex",
+    "onDebug",
+    "onDebugResolve:vex-ui",
     "onDebugDynamicConfigurations:vex-ui"
   ],
   "contributes": {
@@ -131,7 +135,7 @@
           "when": "inDebugMode && debugType == 'vex-ui'"
         }
       ],
-      "debug/toolbar": [
+      "debug/toolBar": [
         {
           "command": "vexui.hotReload",
           "when": "debugType == 'vex-ui'",
@@ -152,6 +156,18 @@
         {
           "command": "vexui.hotRestart",
           "when": "inDebugMode && debugType == 'vex-ui' && resourceExtname == .vx",
+          "group": "navigation@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "vexui.hotReload",
+          "when": "view == workbench.debug.callStackView && inDebugMode && debugType == 'vex-ui'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vexui.hotRestart",
+          "when": "view == workbench.debug.callStackView && inDebugMode && debugType == 'vex-ui'",
           "group": "navigation@2"
         }
       ]
