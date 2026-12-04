@@ -51,6 +51,9 @@ export class DevTools implements vscode.Disposable {
     this.link = new DevToolsLink(`vscode ${String(context.extension.packageJSON.version)}`, {
       onState: (state, detail) => this.onLinkState(state, detail),
       onEvent: (event) => this.onAppEvent(event),
+      onTimeout: (method, id, ms) =>
+        this.log.warn(`DevTools: ${method} (request ${id}) got no answer within ${ms} ms from ${this.link.uri ?? "the app"}; the connection stays open`),
+      onLateAnswer: (method, id, ms) => this.log.warn(`DevTools: ${method} (request ${id}) was answered after ${ms} ms, past its timeout`),
     });
     this.item.name = "Vex UI DevTools";
     this.item.command = "vexui.openDevTools";

@@ -4,7 +4,7 @@ import * as net from "node:net";
 export const DEVTOOLS_PROTOCOL = 1;
 
 /** How long a request waits for its answer, in milliseconds. */
-const REQUEST_TIMEOUT_MS = 10000;
+export const REQUEST_TIMEOUT_MS = 10000;
 
 /** Where a run's DevTools server listens, from its `devtools` event. */
 export interface DevToolsEndpoint {
@@ -47,6 +47,8 @@ export class LineSplitter {
 interface Pending {
   resolve: (result: Record<string, unknown>) => void;
   reject: (error: Error) => void;
+  method: string;
+  sentAt: number;
   timer: NodeJS.Timeout;
 }
 
@@ -56,6 +58,10 @@ export interface DevToolsListener {
   onEvent?(event: Record<string, unknown>): void;
   /** The connection ended; [error] says why when it didn't end cleanly. */
   onClose?(error?: Error): void;
+  /** Request [id] of [method] got no answer within [ms]; the connection stays open. */
+  onTimeout?(method: string, id: number, ms: number): void;
+  /** Request [id] of [method] was answered after it timed out, [ms] after it was sent. */
+  onLateAnswer?(method: string, id: number, ms: number): void;
 }
 
 /**
@@ -68,6 +74,7 @@ export class DevToolsClient {
   private socket: net.Socket | undefined;
   private readonly splitter = new LineSplitter();
   private readonly pending = new Map<number, Pending>();
+  private readonly timedOut = new Map<number, { method: string; sentAt: number }>();
   private nextId = 1;
   private closed = false;
   /** `hello`'s result, once connected. */
@@ -77,6 +84,7 @@ export class DevToolsClient {
     private readonly endpoint: DevToolsEndpoint,
     private readonly clientName: string,
     private readonly listener: DevToolsListener = {},
+    private readonly timeoutMs = REQUEST_TIMEOUT_MS,
   ) {}
 
   /** Connects and says hello; resolves with hello's result. */
@@ -109,12 +117,15 @@ export class DevToolsClient {
   request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     if (!this.socket || this.closed) return Promise.reject(new DevToolsError("closed", "not connected"));
     const id = this.nextId++;
+    const sentAt = Date.now();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new DevToolsError("timeout", `${method} got no answer`));
-      }, REQUEST_TIMEOUT_MS);
-      this.pending.set(id, { resolve, reject, timer });
+        this.timedOut.set(id, { method, sentAt });
+        this.listener.onTimeout?.(method, id, this.timeoutMs);
+        reject(new DevToolsError("timeout", `${method} (request ${id}) got no answer within ${this.timeoutMs} ms`));
+      }, this.timeoutMs);
+      this.pending.set(id, { resolve, reject, method, sentAt, timer });
       this.socket?.write(JSON.stringify({ id, method, params }) + "\n");
     });
   }
@@ -141,6 +152,12 @@ export class DevToolsClient {
       const error = message.error as { code?: string; message?: string } | undefined;
       const id = typeof message.id === "number" ? message.id : undefined;
       const waiting = id !== undefined ? this.pending.get(id) : undefined;
+      const late = id !== undefined ? this.timedOut.get(id) : undefined;
+      if (late && id !== undefined) {
+        this.timedOut.delete(id);
+        this.listener.onLateAnswer?.(late.method, id, Date.now() - late.sentAt);
+        continue;
+      }
       if (!waiting) {
         // An error without an id ends the connection, as `busy` and `unauthorized` do.
         if (error) {

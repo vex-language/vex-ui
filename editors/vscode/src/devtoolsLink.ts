@@ -9,6 +9,10 @@ export interface LinkListener {
   onState(state: LinkState, detail?: string): void;
   /** The app sent an event. */
   onEvent(event: Record<string, unknown>): void;
+  /** Request [id] of [method] got no answer within [ms]. */
+  onTimeout?(method: string, id: number, ms: number): void;
+  /** Request [id] of [method] was answered after it timed out, [ms] after it was sent. */
+  onLateAnswer?(method: string, id: number, ms: number): void;
 }
 
 /** Makes the client for an endpoint; tests pass their own. */
@@ -45,6 +49,11 @@ export class DevToolsLink {
     private readonly listener: LinkListener,
     private readonly factory: ClientFactory = (endpoint, l) => new DevToolsClient(endpoint, clientName, l),
   ) {}
+
+  /** Where the app's server listens, when known. */
+  get uri(): string | undefined {
+    return this.endpoint?.uri;
+  }
 
   /** `hello`'s result on the current connection. */
   get hello(): Record<string, unknown> | undefined {
@@ -97,6 +106,12 @@ export class DevToolsLink {
     const client = this.factory(endpoint, {
       onEvent: (e) => {
         if (generation === this.generation) this.listener.onEvent(e);
+      },
+      onTimeout: (method, id, ms) => {
+        if (generation === this.generation) this.listener.onTimeout?.(method, id, ms);
+      },
+      onLateAnswer: (method, id, ms) => {
+        if (generation === this.generation) this.listener.onLateAnswer?.(method, id, ms);
       },
       onClose: (error) => {
         if (generation !== this.generation) return;

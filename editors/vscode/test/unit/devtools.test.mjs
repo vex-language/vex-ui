@@ -24,7 +24,7 @@ const recorded = {
 };
 
 /** Starts a fake DevTools server that checks the token and answers with [recorded]; resolves with it and its port. */
-function fakeServer({ busy = false } = {}) {
+function fakeServer({ busy = false, slow = undefined } = {}) {
   const seen = [];
   const clients = [];
   const server = net.createServer((socket) => {
@@ -41,6 +41,10 @@ function fakeServer({ busy = false } = {}) {
         seen.push(m);
         if (m.method === "hello" && m.params.token !== TOKEN) {
           socket.end(JSON.stringify({ id: m.id, error: { code: "unauthorized", message: "wrong token" } }) + "\n");
+          continue;
+        }
+        if (m.method === slow) {
+          setTimeout(() => socket.write(JSON.stringify({ id: m.id, result: {} }) + "\n"), 120);
           continue;
         }
         const result = recorded[m.method];
@@ -92,6 +96,27 @@ test("the client says hello with the token, then gets answers and events", async
   await client.request("subscribe", { streams: ["frames"] });
   await until(() => events.length === 1);
   assert.equal(events[0].event, "frames");
+  client.close();
+  server.close();
+});
+
+test("a request without an answer times out, is reported with its id, and a late answer too", async () => {
+  const server = await fakeServer({ slow: "node.get" });
+  const timeouts = [];
+  const late = [];
+  const client = new DevToolsClient(
+    { uri: `tcp://127.0.0.1:${server.port}`, token: TOKEN },
+    "test",
+    { onTimeout: (method, id, ms) => timeouts.push({ method, id, ms }), onLateAnswer: (method, id) => late.push({ method, id }) },
+    50,
+  );
+  await client.connect();
+  await assert.rejects(client.request("node.get", { node: 21 }), (e) => e.code === "timeout" && /node\.get \(request 2\)/.test(e.message));
+  assert.deepEqual(timeouts, [{ method: "node.get", id: 2, ms: 50 }]);
+  // The connection stays open for the next request.
+  assert.equal((await client.request("tree.get")).frame, 2);
+  await until(() => late.length === 1);
+  assert.deepEqual(late, [{ method: "node.get", id: 2 }]);
   client.close();
   server.close();
 });
