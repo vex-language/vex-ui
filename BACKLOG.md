@@ -152,8 +152,15 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Headless and iOS
+  - [ ] `Shape.fill(_:)`: the name is taken by `View.fill(axes:alignment:)`, so a shape is filled through `.foregroundColor` until a name is chosen
+  - [ ] Android (waits on U-402)
 
 ### Controls
 - [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
