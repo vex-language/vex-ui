@@ -178,6 +178,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Testing strategy](testing.md) | U-110 | Unit, view and contract tests, one suite on three backends, snapshots, C runtime tests, benchmarks |
 | [Error handling](errors.md) | U-111 | Thrown errors, misuse checks, runtime errors, the debug error screen and crash reports |
 | [iOS layer](ios.md) | U-301 to U-309 | The host and run loop, the UIKit backend, building an app, the Xcode host project, simulator tests |
+| [Android layer](android.md) | U-401 to U-410 | The host activity and the Looper, the JNI half and the Kotlin backend, the per-ABI build, the Gradle project and plugin, emulator tests |
 | [Views and styling](views.md) | U-501 to U-529 | Rules for the Phase 5 views, ABI 2.0 and its additions, accessibility defaults, build slices |
 | [Text and styling](text-and-styling.md) | U-501 to U-506 | Text styles and scaling, text options and spans, colours, the theme, visual modifiers, shapes |
 | [Controls](controls.md) | U-507 to U-513 | Buttons, toggles, sliders, steppers, pickers, date pickers, progress, menus and links |
