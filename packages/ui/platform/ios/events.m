@@ -18,11 +18,16 @@ static VXUIEventTarget *target(void) {
     return t;
 }
 
+// Set while a test prepares a field for its edit, whose focus and cursor
+// moves aren't the user's.
+static bool preparing;
+
 // Returns whether [v] is a live view with the event [kind] switched on, and
 // no buffer is being applied.
 static bool wanted(UIView *v, uint16_t kind) {
     uint32_t id = (uint32_t)v.tag;
-    return !vxui_ios_applying() && id != 0 && vxui_ios_view(id) == v && (vxui_ios_events_on(id) & (1u << kind));
+    return !vxui_ios_applying() && !preparing && id != 0 && vxui_ios_view(id) == v &&
+           (vxui_ios_events_on(id) & (1u << kind));
 }
 
 static vxui_event event_for(UIView *v, uint16_t kind) {
@@ -187,4 +192,34 @@ void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on) {
     if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) {
         v.userInteractionEnabled = recognizer(v, tap_name) != nil || recognizer(v, long_press_name) != nil;
     }
+}
+
+bool vxui_ios_tap(UIView *v) {
+    uint32_t id = (uint32_t)v.tag;
+    if (!(vxui_ios_events_on(id) & (1u << VXUI_EVENT_tap))) return false;
+    if (vxui_ios_kind(id) == VXUI_KIND_button) {
+        [(UIControl *)v sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+        return true;
+    }
+    UIGestureRecognizer *g = recognizer(v, tap_name);
+    if (g == nil) return false;
+    [target() gesture:g];
+    return true;
+}
+
+bool vxui_ios_enter_text(UIView *v, NSString *text) {
+    uint32_t id = (uint32_t)v.tag;
+    if (vxui_ios_kind(id) != VXUI_KIND_textField || !(vxui_ios_events_on(id) & (1u << VXUI_EVENT_textChange))) {
+        return false;
+    }
+    UITextField *f = (UITextField *)v;
+    preparing = true;
+    // The cursor is read back only from the field being edited.
+    if (!f.isFirstResponder) [f becomeFirstResponder];
+    f.text = text;
+    UITextPosition *end = f.endOfDocument;
+    f.selectedTextRange = [f textRangeFromPosition:end toPosition:end];
+    preparing = false;
+    [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    return true;
 }

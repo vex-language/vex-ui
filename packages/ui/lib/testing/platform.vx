@@ -1,0 +1,301 @@
+import "vex:math"
+import ".." as ui
+
+/// Returns whether a platform's test host registered its test calls.
+extern fn vxui_test_host_present() -> bool
+/// Attaches the core to the test host's window; each buffer the platform's
+/// views show goes to [applied].
+extern fn vxui_test_host_attach(applied: fn(Pointer<uint8>, int))
+/// Taps the view [id] as the platform does; false when it has no handler.
+extern fn vxui_test_host_tap(id: int) -> bool
+/// Enters the [len] bytes of [text] into the text field [id]; false when it
+/// takes no text.
+extern fn vxui_test_host_enter_text(id: int, text: string, len: int) -> bool
+/// Returns the views read back, each line after the view's id and a tab.
+extern fn vxui_test_host_read_back() -> string
+
+/// The backend of a platform's test host: the core drives the platform's
+/// own views in the host's window, and the views are read back for the
+/// tester.
+///
+/// Every buffer is also applied to a headless tree, so after each one the
+/// views read back are compared with the tree the records describe, and the
+/// test stops at the first line that differs.
+struct PlatformBackend: TestBackend {
+    /// The tree the records describe, fed the same buffers as the views.
+    shadow: HeadlessBackend = HeadlessBackend()
+    /// The views as last read back, or nil once they may have changed.
+    views: PlatformViews? = nil
+
+    get frames -> int => shadow.frames
+
+    get lastFrame -> [string] => shadow.lastFrame
+
+    fn attach() {
+        shadow = HeadlessBackend()
+        views = nil
+        vxui_test_host_attach(fn(data: Pointer<uint8>, len: int) { applied(data, len) })
+    }
+
+    fn pump() -> bool {
+        if !vxui_frame_requested() {
+            return false
+        }
+        vxui_frame(0)
+        return true
+    }
+
+    fn tap(id: int) {
+        let n = existing(id, op: "tap")
+        if !n.events.contains("tap") || !vxui_test_host_tap(id) {
+            panic("{title(n)} has no tap handler")
+        }
+        views = nil
+    }
+
+    fn enterText(text: string, into: int) {
+        let n = existing(into, op: "enterText")
+        if n.kind != "textField" || !n.events.contains("textChange") {
+            panic("{title(n)} takes no text")
+        }
+        shadow.node(into)?.edit(text)
+        if !vxui_test_host_enter_text(into, text, text.toBytes().len) {
+            panic("{title(n)} takes no text")
+        }
+        views = nil
+    }
+
+    fn node(id: int) -> NativeNode? => readBack().nodes[id]
+
+    fn printout() -> string {
+        let v = readBack()
+        return printTree(v.header, v.window, types: true).join("\n")
+    }
+
+    fn detach() {
+        vxui_detach()
+        views = nil
+    }
+
+    fn shutdown() {
+        vxui_shutdown()
+        views = nil
+    }
+
+    /// Returns the views, read back when they may have changed.
+    fn readBack() -> PlatformViews {
+        if let v = views {
+            return v
+        }
+        let v = PlatformViews.parse(vxui_test_host_read_back())
+        views = v
+        return v
+    }
+
+    /// Returns the live view [id], stopping the program when [op] names one
+    /// that isn't live.
+    fn existing(id: int, op: string) -> NativeNode {
+        guard let n = node(id) else {
+            panic("{op}: the native view {id} isn't live")
+        }
+        return n
+    }
+
+    /// Applies the buffer of [len] bytes at [data], which the views show
+    /// already, to [shadow], and stops the test when the views differ from
+    /// it.
+    fn applied(data: Pointer<uint8>, len: int) {
+        shadow.apply(data, len)
+        views = nil
+        let v = readBack()
+        let want = printTree("", shadow.window, types: false)
+        var i = 1
+        while i < want.len && i < v.lines.len && sameLine(want[i], v.lines[i]) {
+            i += 1
+        }
+        if i == want.len && i == v.lines.len {
+            return
+        }
+        var lines = ["the views differ from the records of frame {shadow.frames} at line {i + 1}:"]
+        lines.push("  records: {if i < want.len { want[i].trim() } else { "(end)" }}")
+        lines.push("  views:   {if i < v.lines.len { v.lines[i].trim() } else { "(end)" }}")
+        if i < v.lines.len {
+            let id = "{v.ids[i]}"
+            let named = shadow.lastFrame.filter { r in
+                let words = r.split(" ")
+                words.len > 2 && (words[1] == id || ((words[0] == "insert" || words[0] == "move") && words[2] == id))
+            }
+            if !named.isEmpty {
+                lines.push("The frame's records naming view {id}:")
+                for r in named {
+                    lines.push("  {r}")
+                }
+            }
+        }
+        lines.push("The views are:")
+        lines.push(v.lines.join("\n"))
+        panic(lines.join("\n"))
+    }
+}
+
+/// The native tree a platform read back from its views.
+struct PlatformViews {
+    /// The window's line.
+    header: string
+    /// The window, holding the views.
+    window: NativeNode
+    /// Each view, by id.
+    nodes: [int: NativeNode]
+    /// The lines read back, without the ids.
+    lines: [string]
+    /// The id of each line's view.
+    ids: [int]
+
+    /// Returns the tree in [text], one line per view after its id and a tab.
+    static fn parse(text: string) -> PlatformViews {
+        let window = NativeNode(id: 0, kind: "window")
+        var nodes: [int: NativeNode] = [0: window]
+        var lines: [string] = []
+        var ids: [int] = []
+        var header = "window"
+        // The latest view at each depth, the window at depth 0.
+        var open: [NativeNode] = [window]
+        for raw in text.lines() {
+            let parts = raw.split("\t", limit: 2)
+            if parts.len != 2 {
+                continue
+            }
+            let id = int.parse(parts[0]) ?? 0
+            let line = parts[1]
+            lines.push(line)
+            ids.push(id)
+            if id == 0 {
+                header = line
+                continue
+            }
+            var depth = 0
+            while depth * 2 < line.len && line.substring(depth * 2, depth * 2 + 2) == "  " {
+                depth += 1
+            }
+            let n = nodeOf(id, words(line.substring(depth * 2, line.len)))
+            nodes[id] = n
+            while open.len > depth {
+                open = open.slice(0, open.len - 1)
+            }
+            open.last?.adopt(n, anchor: nil)
+            open.push(n)
+        }
+        return PlatformViews(header: header, window: window, nodes: nodes, lines: lines, ids: ids)
+    }
+}
+
+/// Returns the view [id] described by the [words] of its printed line: its
+/// kind, its text, its properties, its events and its frame.
+fn nodeOf(id: int, words: [string]) -> NativeNode {
+    let n = NativeNode(id: id, kind: words.first ?? "")
+    var rest = words.slice(1, words.len)
+    if rest.len >= 2 {
+        let at = rest[rest.len - 2].split(",")
+        let size = rest[rest.len - 1].split("x")
+        if at.len == 2 && size.len == 2 {
+            if let x = float.parse(at[0]), let y = float.parse(at[1]), let w = float.parse(size[0]), let h = float.parse(size[1]) {
+                n.setFrame(ui.Rect.make(x: x, y: y, width: w, height: h))
+                rest = rest.slice(0, rest.len - 2)
+            }
+        }
+    }
+    for w in rest {
+        if w.startsWith("\"") {
+            n.props["text"] = w
+        } else if w.startsWith("on=") {
+            for e in w.substring(3, w.len).split(",") {
+                n.events.push(e)
+            }
+        } else {
+            let kv = w.split("=", limit: 2)
+            if kv.len == 2 {
+                n.props[kv[0]] = kv[1]
+            }
+        }
+    }
+    return n
+}
+
+/// Returns whether the printed lines [a] and [b] describe the same view:
+/// they differ at most in their frames' last digits, where a frame read back
+/// from its centre loses a little precision.
+fn sameLine(a: string, b: string) -> bool {
+    if a == b {
+        return true
+    }
+    let x = a.split(" ")
+    let y = b.split(" ")
+    if x.len != y.len || x.len < 2 {
+        return false
+    }
+    for i in 0..x.len - 2 {
+        if x[i] != y[i] {
+            return false
+        }
+    }
+    let p = numbers(x[x.len - 2] + "x" + x[x.len - 1])
+    let q = numbers(y[y.len - 2] + "x" + y[y.len - 1])
+    if p.len != 4 || q.len != 4 {
+        return false
+    }
+    for i in 0..4 {
+        if math.absf(p[i] - q[i]) > 1e-6 {
+            return false
+        }
+    }
+    return true
+}
+
+/// Returns the numbers of a printed frame, `x,y` and `wxh` joined by `x`.
+fn numbers(frame: string) -> [float] {
+    var out: [float] = []
+    for part in frame.replace(",", "x").split("x") {
+        guard let v = float.parse(part) else {
+            return []
+        }
+        out.push(v)
+    }
+    return out
+}
+
+/// Returns the words of a printed line, a quoted text with its spaces being
+/// one word.
+fn words(line: string) -> [string] {
+    var out: [string] = []
+    var word = ""
+    var inQuotes = false
+    var escaped = false
+    for c in line.chars() {
+        if inQuotes {
+            word += c
+            if escaped {
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "\"" {
+                inQuotes = false
+            }
+            continue
+        }
+        if c == " " {
+            if word != "" {
+                out.push(word)
+                word = ""
+            }
+            continue
+        }
+        if c == "\"" {
+            inQuotes = true
+        }
+        word += c
+    }
+    if word != "" {
+        out.push(word)
+    }
+    return out
+}

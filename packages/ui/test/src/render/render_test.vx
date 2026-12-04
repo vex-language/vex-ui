@@ -141,6 +141,11 @@ test "several writes before a frame ask the runtime for one frame" {
         runs += 1
         lines = nextFrame(r)
     })
+    // An earlier test in a test host's process may have left one asked for.
+    if vxui_frame_requested() {
+        vxui_frame(0)
+        runs = 0
+    }
     expect(!vxui_frame_requested())
     count.value = 1
     count.value = 2

@@ -2,12 +2,16 @@
 // attaches the backend to the window and drives the Vex loop and the frames
 // from the main run loop. In debug simulator runs it also swaps the program
 // for a new build loaded from a library, keeping the process and its window.
+// Linked with a test library instead, it runs the library's tests in the
+// window and exits.
 #import "vxui_ios.h"
 
 #import <QuartzCore/QuartzCore.h>
 #import <TargetConditionals.h>
 #include <mach/mach.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 
@@ -35,6 +39,10 @@ static uint64_t pumps;
 // The app's phase as the environment reports it: active, inactive or
 // background.
 static uint8_t phase = 1;
+// Whether [core] is a test library, whose tests run in place of the app.
+static bool testing;
+static int main_argc;
+static char **main_argv;
 
 const vxui_entry *vxui_ios_core(void) {
     return core;
@@ -229,7 +237,7 @@ static __weak VXUIViewController *controller;
 
 - (void)viewIsAppearing:(BOOL)animated {
     [super viewIsAppearing:animated];
-    if (self.attached) return;
+    if (self.attached || testing) return;
     self.attached = YES;
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();
@@ -305,6 +313,8 @@ static __weak VXUIViewController *controller;
 }
 @end
 
+static void run_tests(void);
+
 // The scene delegate: a window for the one scene, and the app's phases.
 @interface VXUISceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
@@ -326,6 +336,7 @@ static __weak VXUIViewController *controller;
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setPhase:0];
+    if (testing) run_tests();
 #ifdef VXUI_RELOAD
     // A request written while the app was suspended may not have woken it.
     check_control();
@@ -528,15 +539,84 @@ uint64_t vxui_ios_pump_count(void) {
     return pumps;
 }
 
+// The test host: the window's root view holds each tester's views, and every
+// buffer the backend applies goes on to the tests, which check it.
+static void (*test_applied)(const uint8_t *buf, size_t len);
+static const vxui_backend *test_backend;
+static vxui_backend checked_backend;
+static char *read_back;
+
+static void checked_apply(void *ctx, const uint8_t *buf, size_t len) {
+    test_backend->apply(ctx, buf, len);
+    if (test_applied != NULL) test_applied(buf, len);
+}
+
+static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
+    UIView *root = controller.view;
+    core->detach();
+    for (UIView *v in [root.subviews copy]) [v removeFromSuperview];
+    [root endEditing:YES];
+    test_applied = applied;
+    test_backend = vxui_ios_backend(root);
+    checked_backend = *test_backend;
+    checked_backend.apply = checked_apply;
+    // The keyboard a previous test brought up is no part of this one.
+    keyboard = 0;
+    reported = environment_of(root, root.bounds.size);
+    reported_locale = locale();
+    core->attach(&checked_backend, &reported, reported_locale.UTF8String);
+}
+
+static bool test_tap(uint32_t id) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_tap(v);
+}
+
+static bool test_enter_text(uint32_t id, const char *text, size_t len) {
+    UIView *v = vxui_ios_view(id);
+    NSString *s = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";
+    return v != nil && id != 0 && vxui_ios_enter_text(v, s);
+}
+
+static const char *test_read_back(void) {
+    free(read_back);
+    read_back = strdup(vxui_ios_dump_ids().UTF8String);
+    return read_back;
+}
+
+static const vxui_test_host test_host = {test_attach, test_tap, test_enter_text, test_read_back};
+
+// Runs the tests once the scene is active, on the main thread with the run
+// loop waiting, so frames run only when a test pumps them. Prints the exit
+// status as a note for the run, since simctl doesn't report it, and exits.
+static void run_tests(void) {
+    static bool started;
+    if (started) return;
+    started = true;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        core->test_host(&test_host);
+        int status = core->test_main(main_argc, main_argv);
+        fflush(stdout);
+        printf("\x1evxui {\"testExit\":%d}\n", status);
+        fflush(stdout);
+        exit(status);
+    });
+}
+
 int vxui_ios_main(int argc, char *argv[]) {
     @autoreleasepool {
         main_started = wall_seconds();
+        main_argc = argc;
+        main_argv = argv;
         core = vxui_entry_get();
-        core->start();
-        drive_run_loop();
+        testing = core->start == NULL;
+        if (!testing) {
+            core->start();
+            drive_run_loop();
 #ifdef VXUI_RELOAD
-        watch_reloads();
+            watch_reloads();
 #endif
+        }
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([VXUIAppDelegate class]));
     }
 }
