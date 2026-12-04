@@ -3,8 +3,9 @@
 # devices, runs a small app with --json, stops it with SIGINT, and checks
 # the events, a compile error and a headless run; then runs the app
 # template and restarts and reloads it from the command channel after
-# edits, checking the process stays the same. Needs a Mac with Xcode
-# and an iOS simulator runtime.
+# edits, checking the process stays the same, and checks that shutting
+# the simulator down ends a run. Needs a Mac with Xcode and an iOS
+# simulator runtime.
 #
 # It runs only on the simulator named "vex-temp", creating it (an iPhone 16
 # on the newest iOS runtime) when it doesn't exist, and leaves it booted
@@ -158,6 +159,33 @@ sed -n 's/.*"event":"reloaded","id":1.*"total":\([0-9]*\).*/restart took \1 ms f
 sed -n 's/.*"event":"reloaded","id":3.*"total":\([0-9]*\).*/reload took \1 ms from the request to the first frame/p' "$out/restart.jsonl"
 [ "$status" -eq 0 ] || { printf 'FAIL  a stopped restart run exits 0 (got %s)\n' "$status"; failed="$failed
   restart status"; }
+
+printf '\n== simulator shuts down\n'
+"$cli" run --device "$device" --json "$out/restart" >"$out/shutdown.jsonl" 2>"$out/shutdown.err" &
+pid=$!
+waited=0
+until grep -q '"event":"launched"' "$out/shutdown.jsonl" 2>/dev/null; do
+	if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge 600 ]; then
+		break
+	fi
+	sleep 1
+	waited=$((waited + 1))
+done
+xcrun simctl shutdown "$device"
+waited=0
+while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
+	sleep 1
+	waited=$((waited + 1))
+done
+kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
+status=0
+wait "$pid" || status=$?
+grep -v '"event":"log"' "$out/shutdown.jsonl"
+check "a simulator that shuts down ends the run" '"event":"exited",.*"stopped":false,"reason":"device shut down"' "$out/shutdown.jsonl"
+[ "$status" -eq 0 ] || { printf 'FAIL  a run whose simulator shut down exits 0 (got %s)\n' "$status"; failed="$failed
+  shutdown status"; }
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" >/dev/null
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2
