@@ -357,7 +357,7 @@ static void test_selection(void) {
     UITextRange *r = f.selectedTextRange;
     CHECK([f offsetFromPosition:f.beginningOfDocument toPosition:r.start] == 2);
     CHECK([f offsetFromPosition:f.beginningOfDocument toPosition:r.end] == 6);
-    CHECK([tree() hasPrefix:@"  textField \"héllo \U0001F44D\U0001F3FD!\" selection=3..7 "]);
+    CHECK([tree() hasPrefix:@"  textField \"héllo \U0001F44D\U0001F3FD!\" focused=true selection=3..7 "]);
     [f resignFirstResponder];
     detach();
 }
@@ -1218,6 +1218,188 @@ static void test_spans_and_links(void) {
     detach();
 }
 
+static void test_input_settings(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_enum(buf, 1, VXUI_PROP_keyboardType, VXUI_CASE_keyboardType_email);
+    vxui_set_enum(buf, 1, VXUI_PROP_submitLabel, VXUI_CASE_submitLabel_next);
+    vxui_set_string(buf, 1, VXUI_PROP_contentType, "email");
+    vxui_set_enum(buf, 1, VXUI_PROP_capitalization, VXUI_CASE_capitalization_none);
+    vxui_set_bool(buf, 1, VXUI_PROP_autocorrection, false);
+    vxui_create(buf, 2, VXUI_KIND_textField);
+    vxui_set_bool(buf, 2, VXUI_PROP_secure, true);
+    vxui_set_string(buf, 2, VXUI_PROP_contentType, "password");
+    vxui_set_string(buf, 2, VXUI_PROP_text, "hunter2");
+    vxui_create(buf, 3, VXUI_KIND_textField);
+    vxui_set_enum(buf, 3, VXUI_PROP_fieldStyle, VXUI_CASE_fieldStyle_borderless);
+    vxui_set_enum(buf, 3, VXUI_PROP_keyboardType, VXUI_CASE_keyboardType_decimal);
+    for (uint32_t i = 1; i <= 3; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    VXUITextField *f = (VXUITextField *)vxui_ios_view(1);
+    CHECK(f.keyboardType == UIKeyboardTypeEmailAddress && f.returnKeyType == UIReturnKeyNext);
+    CHECK([f.textContentType isEqualToString:UITextContentTypeEmailAddress]);
+    CHECK(f.autocapitalizationType == UITextAutocapitalizationTypeNone);
+    CHECK(f.autocorrectionType == UITextAutocorrectionTypeNo && f.spellCheckingType == UITextSpellCheckingTypeNo);
+    // A secure field corrects and capitalises nothing, and never reads its text back.
+    VXUITextField *p = (VXUITextField *)vxui_ios_view(2);
+    CHECK(p.secureTextEntry && [p.textContentType isEqualToString:UITextContentTypePassword]);
+    CHECK(p.autocorrectionType == UITextAutocorrectionTypeNo && p.autocapitalizationType == UITextAutocapitalizationTypeNone);
+    vxui_set_bool(buf, 2, VXUI_PROP_autocorrection, true);
+    vxui_commit(buf);
+    CHECK(p.autocorrectionType == UITextAutocorrectionTypeNo);
+    VXUITextField *b = (VXUITextField *)vxui_ios_view(3);
+    CHECK(b.borderStyle == UITextBorderStyleNone && b.keyboardType == UIKeyboardTypeDecimalPad);
+    NSString *t = tree();
+    CHECK([t isEqualToString:@"  textField autocorrection=false capitalization=none contentType=\"email\" "
+                             @"keyboardType=email submitLabel=next 0,0 0x0\n"
+                             @"  textField \"•••••••\" autocorrection=true "
+                             @"contentType=\"password\" secure=true 0,0 0x0\n"
+                             @"  textField fieldStyle=borderless keyboardType=decimal 0,0 0x0"]);
+    CHECK([t rangeOfString:@"hunter2"].location == NSNotFound);
+    // The shared kinds of value name the platform's own.
+    NSDictionary<NSString *, NSString *> *names = @{
+        @"username" : UITextContentTypeUsername,
+        @"password" : UITextContentTypePassword,
+        @"new-password" : UITextContentTypeNewPassword,
+        @"one-time-code" : UITextContentTypeOneTimeCode,
+        @"email" : UITextContentTypeEmailAddress,
+        @"tel" : UITextContentTypeTelephoneNumber,
+        @"name" : UITextContentTypeName,
+        @"given-name" : UITextContentTypeGivenName,
+        @"family-name" : UITextContentTypeFamilyName,
+        @"street-address" : UITextContentTypeFullStreetAddress,
+        @"postal-code" : UITextContentTypePostalCode,
+        @"address-level2" : UITextContentTypeAddressCity,
+        @"country-name" : UITextContentTypeCountryName,
+        @"cc-number" : UITextContentTypeCreditCardNumber,
+        @"url" : UITextContentTypeURL,
+    };
+    for (NSString *name in names) CHECK([name isEqualToString:names[name]]);
+    detach();
+}
+
+static void test_text_editor(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_textEditor);
+    vxui_set_string(buf, 1, VXUI_PROP_placeholder, "Notes");
+    vxui_set_float(buf, 1, VXUI_PROP_fontSize, 17);
+    vxui_set_bool(buf, 1, VXUI_PROP_autocorrection, false);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 120);
+    uint16_t kinds[] = {VXUI_EVENT_textChange, VXUI_EVENT_selectionChange, VXUI_EVENT_composition, VXUI_EVENT_focus};
+    for (int i = 0; i < 4; i++) vxui_set_event(buf, 1, kinds[i], true);
+    vxui_commit(buf);
+    VXUITextView *t = (VXUITextView *)vxui_ios_view(1);
+    CHECK([t isKindOfClass:[UITextView class]] && t.font.pointSize == 17);
+    CHECK(UIEdgeInsetsEqualToEdgeInsets(t.textContainerInset, UIEdgeInsetsZero) && t.textContainer.lineFragmentPadding == 0);
+    CHECK(!t.placeholderLabel.hidden && [t.placeholderLabel.text isEqualToString:@"Notes"]);
+    CHECK(t.autocorrectionType == UITextAutocorrectionTypeNo);
+    // Labelled by its placeholder, its text its value.
+    CHECK([t.accessibilityLabel isEqualToString:@"Notes"]);
+
+    // The core's text hides the placeholder and sends nothing back.
+    vxui_set_string(buf, 1, VXUI_PROP_text, "One\nTwo");
+    vxui_commit(buf);
+    CHECK(received_count == 0 && t.placeholderLabel.hidden);
+
+    // A user's edit is reported with its serial and cursor.
+    CHECK(vxui_ios_enter_text(t, @"One\nTwo\nThree"));
+    CHECK(received_count >= 2 && received[0].kind == VXUI_EVENT_focus && received[0].phase == VXUI_PHASE_began);
+    vxui_event change = received[received_count - 1];
+    CHECK(change.kind == VXUI_EVENT_textChange && change.serial == 1 && change.start == 13 && change.end == 13);
+    CHECK([received_text[received_count - 1] isEqualToString:@"One\nTwo\nThree"]);
+    CHECK([tree() hasPrefix:@"  textEditor \"One\\nTwo\\nThree\" autocorrection=false focused=true fontSize=17 "
+                            @"placeholder=\"Notes\" selection=13..13 on=composition,focus,selectionChange,textChange "
+                            @"0,100 300x120"]);
+    received_count = 0;
+    [t resignFirstResponder];
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_focus && received[0].phase == VXUI_PHASE_ended);
+
+    // A disabled editor takes no edits.
+    vxui_set_bool(buf, 1, VXUI_PROP_enabled, false);
+    vxui_commit(buf);
+    CHECK(!t.editable);
+
+    // Measured as its text wrapped at the width offered, at least one line.
+    vxui_buffer *d = vxui_buffer_new();
+    vxui_set_float(d, 0, VXUI_PROP_fontSize, 17);
+    vxui_size empty = measure(VXUI_KIND_textEditor, d, 300, -1);
+    UIFont *font = [UIFont systemFontOfSize:17];
+    CHECK(same(empty.width, 300) && empty.height >= font.lineHeight && empty.height < 2 * font.lineHeight);
+    vxui_size three = measure(VXUI_KIND_textEditor, description("One\nTwo\nThree", 17), 300, -1);
+    CHECK(three.height > 2.5 * font.lineHeight && three.height < 3.5 * font.lineHeight);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_focus_commands(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    for (uint32_t i = 1; i <= 2; i++) {
+        vxui_create(buf, i, VXUI_KIND_textField);
+        vxui_set_event(buf, i, VXUI_EVENT_focus, true);
+        vxui_insert(buf, i, 0, 0);
+        vxui_set_frame(buf, i, 0, 100 * i, 300, 34);
+    }
+    vxui_command_none(buf, 1, VXUI_COMMAND_focus);
+    vxui_commit(buf);
+    UITextField *a = (UITextField *)vxui_ios_view(1), *b = (UITextField *)vxui_ios_view(2);
+    // Focus the core moves reports no events.
+    CHECK(a.isFirstResponder && received_count == 0);
+    CHECK([tree() hasPrefix:@"  textField focused=true on=focus "]);
+    vxui_command_none(buf, 2, VXUI_COMMAND_focus);
+    vxui_commit(buf);
+    CHECK(b.isFirstResponder && !a.isFirstResponder && received_count == 0);
+    vxui_command_none(buf, 2, VXUI_COMMAND_blur);
+    vxui_commit(buf);
+    CHECK(!b.isFirstResponder && received_count == 0);
+    vxui_command_none(buf, 1, VXUI_COMMAND_focus);
+    vxui_command_none(buf, 0, VXUI_COMMAND_blur);
+    vxui_commit(buf);
+    CHECK(!a.isFirstResponder && received_count == 0);
+
+    // The return key without a handler hides the keyboard, which the user did.
+    [a becomeFirstResponder];
+    received_count = 0;
+    CHECK(vxui_ios_submit(a));
+    CHECK(!a.isFirstResponder && received_count == 1 && received[0].kind == VXUI_EVENT_focus);
+    CHECK(received[0].phase == VXUI_PHASE_ended);
+    // With one, it reports the return key and keeps the keyboard.
+    vxui_set_event(buf, 1, VXUI_EVENT_submit, true);
+    vxui_commit(buf);
+    [a becomeFirstResponder];
+    received_count = 0;
+    CHECK(vxui_ios_submit(a));
+    CHECK(a.isFirstResponder && received_count == 1 && received[0].kind == VXUI_EVENT_submit);
+    [a resignFirstResponder];
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_input_targets(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_enum(buf, 1, VXUI_PROP_fieldStyle, VXUI_CASE_fieldStyle_borderless);
+    vxui_create(buf, 2, VXUI_KIND_textEditor);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_frame(buf, 1, 100, 100, 200, 20);
+    vxui_set_frame(buf, 2, 100, 300, 200, 20);
+    vxui_commit(buf);
+    UIView *root = vxui_ios_view(0);
+    // A field shorter than 44 points takes touches 12 points above and below it.
+    CHECK([root hitTest:CGPointMake(150, 89) withEvent:nil] == vxui_ios_view(1));
+    CHECK([root hitTest:CGPointMake(150, 131) withEvent:nil] == vxui_ios_view(1));
+    CHECK([root hitTest:CGPointMake(150, 86) withEvent:nil] != vxui_ios_view(1));
+    UIView *hit = [root hitTest:CGPointMake(150, 290) withEvent:nil];
+    CHECK(hit == vxui_ios_view(2) || [hit isDescendantOfView:vxui_ios_view(2)]);
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -1246,6 +1428,10 @@ static void run(void) {
     RUN(test_touch_targets);
     RUN(test_accessibility);
     RUN(test_button_radius);
+    RUN(test_input_settings);
+    RUN(test_text_editor);
+    RUN(test_focus_commands);
+    RUN(test_input_targets);
     exit(finish());
 }
 
