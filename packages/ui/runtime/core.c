@@ -118,7 +118,9 @@ CALLS_CORE void vxui_attach(const vxui_backend *b, const vxui_environment *env, 
                 (unsigned)VXUI_ABI_MAJOR, (unsigned)VXUI_ABI_MINOR);
         abort();
     }
-    if (backend != &noop) fail("a backend is already attached");
+    // The core has one window: a newer one takes it over from the one
+    // attached, whose views go before the new ones are made.
+    if (backend != &noop) vxui_detach();
     backend = b;
     requested = false;
     if (on_attach != NULL) {
@@ -160,6 +162,7 @@ CALLS_CORE void vxui_frame(double time) {
 }
 
 CALLS_CORE void vxui_detach(void) {
+    if (backend == &noop) return;
     if (on_detach != NULL) on_detach(detach_ctx);
     release();
 }
