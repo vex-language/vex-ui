@@ -52,7 +52,18 @@ bool vxui_test_host_enter_text(int64_t id, const char *text, int64_t len) {
     return host->enter_text((uint32_t)id, text, len > 0 ? (size_t)len : 0);
 }
 
+// Taps the link span [index] of the label [id]; returns false when it has no
+// such link.
+bool vxui_test_host_tap_link(int64_t id, int64_t index) {
+    return host->tap_link((uint32_t)id, index);
+}
+
 // Returns the views read back, each line after the view's id and a tab.
 const char *vxui_test_host_read_back(void) {
     return host->read_back();
+}
+
+// Returns the URLs the platform was asked to open, one per line.
+const char *vxui_test_host_opened_urls(void) {
+    return host->opened_urls();
 }

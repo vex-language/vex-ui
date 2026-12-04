@@ -261,3 +261,13 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
     [UIPasteboard generalPasteboard].string = self.plain ?: @"";
 }
 @end
+
+bool vxui_ios_tap_link(UIView *v, NSInteger index) {
+    if (![v isKindOfClass:[VXUILabel class]]) return false;
+    VXUILabel *l = (VXUILabel *)v;
+    NSValue *range = l.links[@(index)];
+    if (range == nil) return false;
+    CGRect r = [l rectForRange:range.rangeValue];
+    CGPoint p = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
+    return [l linkAtPoint:p] == index && vxui_ios_send_link(l, index, p);
+}

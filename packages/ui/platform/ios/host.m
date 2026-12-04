@@ -601,6 +601,12 @@ static void (*test_applied)(const uint8_t *buf, size_t len);
 static const vxui_backend *test_backend;
 static vxui_backend checked_backend;
 static char *read_back;
+static NSMutableArray<NSString *> *opened_urls;
+static char *opened_text;
+
+static void test_open_url(NSString *url) {
+    [opened_urls addObject:url];
+}
 
 static void checked_apply(void *ctx, const uint8_t *buf, size_t len) {
     test_backend->apply(ctx, buf, len);
@@ -613,6 +619,8 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     for (UIView *v in [root.subviews copy]) [v removeFromSuperview];
     [root endEditing:YES];
     test_applied = applied;
+    opened_urls = [NSMutableArray array];
+    vxui_ios_set_url_handler(test_open_url);
     test_backend = vxui_ios_backend(root);
     checked_backend = *test_backend;
     checked_backend.apply = checked_apply;
@@ -634,13 +642,25 @@ static bool test_enter_text(uint32_t id, const char *text, size_t len) {
     return v != nil && id != 0 && vxui_ios_enter_text(v, s);
 }
 
+static bool test_tap_link(uint32_t id, int64_t index) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_tap_link(v, (NSInteger)index);
+}
+
+static const char *test_opened_urls(void) {
+    free(opened_text);
+    opened_text = strdup([opened_urls ?: @[] componentsJoinedByString:@"\n"].UTF8String);
+    return opened_text;
+}
+
 static const char *test_read_back(void) {
     free(read_back);
     read_back = strdup(vxui_ios_dump_ids().UTF8String);
     return read_back;
 }
 
-static const vxui_test_host test_host = {test_attach, test_tap, test_enter_text, test_read_back};
+static const vxui_test_host test_host = {test_attach,    test_tap,         test_enter_text,
+                                         test_tap_link, test_read_back, test_opened_urls};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

@@ -95,6 +95,13 @@ void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on);
 // Taps [v] through its action or tap recogniser, as a test does; returns
 // false when it has no tap handler.
 bool vxui_ios_tap(UIView *v);
+// Taps the middle of the link span [index] of the label [v], found under the
+// touch as a user's tap finds it; false when [v] has no such link or takes
+// no link taps.
+bool vxui_ios_tap_link(UIView *v, NSInteger index);
+// Sends the URLs the app asks to open to [handler] in place of the system,
+// or to the system again when [handler] is NULL.
+void vxui_ios_set_url_handler(void (*handler)(NSString *url));
 // Replaces the text of the field [v] with [text], cursor at the end, and
 // sends its editing-changed action, as a test does; returns false when it
 // isn't a text field taking edits.

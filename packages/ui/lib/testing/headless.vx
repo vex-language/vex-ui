@@ -153,7 +153,7 @@ pub struct HeadlessBackend: TestBackend {
     /// The records of the last buffer applied, one line each.
     pub private(set) lastFrame: [string] = []
     /// The URLs the core asked the platform to open, oldest first.
-    internal private(set) openedUrls: [string] = []
+    pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
     metrics: layout.FixedMetrics = layout.FixedMetrics()
@@ -263,7 +263,7 @@ pub struct HeadlessBackend: TestBackend {
     /// path a platform backend uses.
     ///
     /// Stops the program, naming the view, when it doesn't take link taps.
-    internal fn tapLink(index: int, id: int) {
+    pub fn tapLink(index: int, id: int) {
         let n = existing(id, op: "tap")
         if !n.events.contains("link") {
             panic("{title(n)} has no links")

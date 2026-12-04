@@ -10,6 +10,8 @@ pub interface TestBackend {
     /// The records of the last buffer applied, one line each, as the
     /// headless backend prints them.
     get lastFrame -> [string]
+    /// The URLs the app asked the platform to open, oldest first.
+    get openedUrls -> [string]
 
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.
@@ -21,6 +23,9 @@ pub interface TestBackend {
     /// Replaces the text of the text field [into] with [text], with the
     /// cursor at its end, as one edit by the user.
     fn enterText(text: string, into: int)
+    /// Taps the link span [index] of the label [id], through the event path
+    /// a user's tap on it takes.
+    fn tapLink(index: int, id: int)
     /// Returns the live native view [id], or nil when there is none; id 0 is
     /// the window.
     fn node(id: int) -> NativeNode?
