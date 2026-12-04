@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of every module in debug and release builds, and the C runtime's
-# tests with sanitizers.
+# tests of every module in debug and release builds, a release build's lack
+# of DevTools, and the C runtime's tests with sanitizers.
 #
 # Usage: tools/check.sh [--sanitize]
 #   --sanitize  also run the debug build's Vex tests with the address and
@@ -56,6 +56,9 @@ if [ -n "$sanitize" ]; then
 fi
 step "test (release)"
 "$vex" test ./... --release || failed="$failed release"
+
+step "release has no DevTools"
+tools/release-size-check.sh || failed="$failed release-size"
 
 # C tests: each runtime/tests/*_test.c is a program built with the runtime's
 # sources and run under the sanitizers.

@@ -1,0 +1,109 @@
+import "../core"
+import "vex:math"
+
+/// Returns the name of the value kind [value], or nil when ops.def has none.
+extern fn vxui_value_name(value: uint8) -> string?
+/// Returns the name of the native kind [kind], or nil when ops.def has none.
+extern fn vxui_kind_name(kind: uint16) -> string?
+/// Returns the name of the property [prop], or nil when ops.def has none.
+extern fn vxui_headless_prop_name(prop: uint16) -> string?
+
+/// Returns the name of [kind], as `label`.
+internal fn kindName(kind: NativeKind) -> string => vxui_kind_name(kind.rawValue) ?? "{kind.rawValue}"
+
+extension Renderer {
+    /// Returns the properties of [e]'s native view as it shows them now, not
+    /// at their defaults, by name, printed as the headless printout prints
+    /// them; nil when [e] has no native view, or keeps state about it that
+    /// describing it again would change, as a text field does.
+    ///
+    /// For DevTools; it sends nothing to the backend.
+    internal fn nativeProperties(e: core.Element) -> [string: string]? {
+        guard e.host != 0, e.native == nil else {
+            return nil
+        }
+        let scratch = vxui_buffer_new()
+        let out = leaf.out
+        let element = leaf.element
+        let style = leaf.style
+        let sent = leaf.sentStyle
+        leaf.out = scratch
+        if let n = e.view as? NativePrimitive {
+            point(e, sent: nil)
+            n.patch(leaf, nil)
+        } else if let p = e.view as? Paint {
+            p.paint(e.host, nil, scratch)
+        }
+        for w in foldedInto(e) {
+            if let p = w.view as? Paint {
+                p.paint(e.host, nil, scratch)
+            }
+        }
+        leaf.out = out
+        leaf.element = element
+        leaf.style = style
+        leaf.sentStyle = sent
+        return printedProperties(scratch)
+    }
+}
+
+/// Returns the set records of [b] as printed values by property name.
+fn printedProperties(b: PatchBuffer) -> [string: string] {
+    var props: [string: string] = [:]
+    let r = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b))
+    defer { r.close() }
+    while true {
+        let status = vxui_reader_next(r)
+        if status == .end || status == .error {
+            break
+        }
+        let h = vxui_reader_record(r)
+        if status == .unknown || h.op != Op.set.rawValue {
+            continue
+        }
+        let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
+        if name == "textSerial" {
+            continue
+        }
+        props[name] = printedValue(r, h)
+    }
+    return props
+}
+
+/// Returns the payload of the set record [h] that [r] read last, in the
+/// headless printout's form.
+fn printedValue(r: PatchReader, h: PatchRecord) -> string {
+    let kind = vxui_value_name(h.value) ?? ""
+    return match kind {
+        "int" => "{vxui_reader_int(r)}"
+        "float" => printedNumber(vxui_reader_float(r))
+        "bool" => "{vxui_reader_bool(r)}"
+        "string" => printedString(vxui_reader_string(r))
+        "color" => printedColor(vxui_reader_color(r))
+        "bytes" => "bytes({vxui_reader_length(r)})"
+        "enum" => "{vxui_reader_enum(r)}"
+        "range" => "range"
+        _ => "?"
+    }
+}
+
+/// Returns [s] in double quotes, with its quotes, backslashes and line
+/// breaks escaped.
+fn printedString(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
+
+/// Returns [c] as `rgba(1,0,0,1)`, or `semantic(2)` for a colour the
+/// platform resolves.
+fn printedColor(c: PatchColor) -> string {
+    if c.semantic != 0 {
+        return "semantic({c.semantic})"
+    }
+    return "rgba({printedNumber(c.r)},{printedNumber(c.g)},{printedNumber(c.b)},{printedNumber(c.a)})"
+}
+
+/// Returns [v] with no decimal point when it is a whole number.
+internal fn printedNumber(v: float) -> string {
+    if v == math.floor(v) && math.absf(v) < 1e15 {
+        return "{int(v)}"
+    }
+    return "{v}"
+}

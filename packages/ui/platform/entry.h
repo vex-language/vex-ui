@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 // The version of [vxui_entry], raised whenever its fields change.
-#define VXUI_ENTRY_VERSION 2u
+#define VXUI_ENTRY_VERSION 3u
 
 // The runtime and core calls of one build of the program.
 typedef struct {
@@ -29,6 +29,12 @@ typedef struct {
     uint8_t *(*save_state)(size_t *len);
     void (*restore_state)(const uint8_t *data, size_t len);
     const char *(*state_report)(void);
+    // The DevTools socket of debug builds, NULL in release builds: the
+    // descriptor to watch (-1 when nothing listens), the call to make when
+    // it is readable, and the call that closes the socket before a swap.
+    int (*devtools_fd)(void);
+    void (*devtools_poll)(void);
+    void (*devtools_stop)(void);
 } vxui_entry;
 
 // Returns the table of the build this function is linked into.

@@ -50,14 +50,14 @@ A simulator app shares the Mac's loopback, so its `127.0.0.1` is the Mac's and t
 
 - **Loopback only.** The listener binds `127.0.0.1` and nothing else, never every interface, so nothing on the network sees it and iOS shows no local-network prompt.
 - **Debug only.** The server is compiled only under `os.isDebug` in Vex and `VEX_DEBUG` in C; release builds contain none of it (Debug-only guarantees).
-- **A token per run.** 128 random bits, new for each run. The first message must be `hello` with it, within 2 seconds of connecting; anything else closes the connection. The comparison takes the same time whatever the token sent: lengths are checked first (a length isn't secret), then every byte pair is XORed into one accumulator with no early exit, in a few lines of Vex, so no crypto module is needed. The token keeps out other processes and users on the same Mac, which share the simulator's loopback.
+- **A token per run.** 128 random bits, new for each run. The first message must be `hello` with it, within 2 seconds of connecting; anything else closes the connection. The socket itself enforces the deadline with a timer, closing a client that has sent nothing with `{"error":{"code":"timeout"}}`, so a silent local process can't keep the one client slot. The comparison takes the same time whatever the token sent: lengths are checked first (a length isn't secret), then every byte pair is XORed into one accumulator with no early exit, in a few lines of Vex, so no crypto module is needed. The token keeps out other processes and users on the same Mac, which share the simulator's loopback.
 - **Refused without a token.** Without `VEXUI_DEVTOOLS_TOKEN`, as when the app is started from Xcode or the home screen, no port is opened at all.
 - **One client at a time.** While a client is connected, further connections are refused: closed at once with `{"error":{"code":"busy"}}`. The extension closes its connection when the panel closes or the session ends, and reconnects when the panel opens again, so reopening the panel just works.
 - **The webview never holds the socket or the token.** The extension host connects; the panel talks to the extension host through webview messages under a strict content security policy.
 
 ## Protocol
 
-JSON lines with the rules of the run protocol: UTF-8, one object per line, no raw newline inside, absent fields left out rather than `null`. A line may be at most 16 MB.
+JSON lines with the rules of the run protocol: UTF-8, one object per line, no raw newline inside, absent fields left out rather than `null`. A line may be at most 16 MB once `hello` is accepted, and 4 KB before; a longer line closes the connection with `{"error":{"code":"tooLong"}}`.
 
 - **Requests** `{"id":4,"method":"tree.get","params":{…}}`; **responses** `{"id":4,"result":{…}}` or `{"id":4,"error":{"code":"unknownNode","message":"…"}}`; **events** `{"event":"frames",…}`, unrequested.
 - **Versions.** `hello` carries `protocol`, raised only for changes an existing reader can't skip, as for the run protocol. New methods, events and fields don't raise it; each side ignores what it doesn't know. `capabilities` in the answer lists the methods this app offers, so a newer panel greys out what an older framework lacks.

@@ -1,0 +1,260 @@
+import "../../core"
+import "../../render"
+import "vex:json"
+import "vex:os"
+import "vex:runtime"
+import "vex:time"
+
+/// The version of the DevTools protocol, raised only for changes a reader
+/// can't skip.
+internal const protocolVersion = 1
+
+/// How long a client has to send `hello` after connecting, in milliseconds.
+internal const helloMillis = 2000
+
+/// Returns the methods this server answers.
+///
+/// A function rather than a constant, so a release build, which never calls
+/// it, holds none of the names.
+fn capabilities() -> [json.Json] {
+    let names = ["hello", "tree.get", "node.get", "subscribe", "unsubscribe", "rebuilds.reset", "state.get"]
+    return [for n in names json.Json.text(n)]
+}
+
+/// Returns whether a client can subscribe to the stream [name].
+fn isStream(name: string) -> bool => name == "frames" || name == "stats" || name == "tree"
+
+/// The server of this process, while it listens.
+internal var server: Server? = nil
+
+/// Starts the server when the run gave the app a token, in debug builds: it
+/// listens on 127.0.0.1 and tells the run its port in a host note. Without
+/// the token nothing is opened.
+internal fn start() {
+    guard os.isDebug, server == nil else {
+        return
+    }
+    guard let token = os.env("VEXUI_DEVTOOLS_TOKEN"), token != "" else {
+        return
+    }
+    let s = Server(token: token, link: Link.socket())
+    guard let port = listen(s) else {
+        return
+    }
+    server = s
+    os.stdout.writeln("\u{1e}vxui \{\"devtools\":\{\"port\":{port},\"protocol\":{protocolVersion}\}\}")
+    os.stdout.flush()
+}
+
+/// Closes the server's socket, if it listens.
+internal fn stop() {
+    guard os.isDebug, let s = server else {
+        return
+    }
+    s.unsubscribeAll()
+    stopListening()
+    server = nil
+}
+
+/// Returns whether [given] is [expected], taking the same time for every
+/// [given] of the same length: every byte pair is compared, with no early
+/// exit.
+internal fn tokensMatch(given: string, expected: string) -> bool {
+    let a = given.toBytes()
+    let b = expected.toBytes()
+    if a.len != b.len {
+        return false
+    }
+    var diff = 0
+    for i in 0..a.len {
+        diff = diff | (a[i] ^ b[i])
+    }
+    return diff == 0
+}
+
+/// The answer to one request.
+internal enum Reply {
+    /// The request worked.
+    ok(result: json.Json)
+    /// The request failed with [code], such as `unknownNode`.
+    failed(code: string, message: string)
+}
+
+/// The DevTools server: checks the client's token, answers its requests and
+/// sends the events it subscribed to.
+internal struct Server {
+    /// The run's token, which the client's `hello` must carry.
+    let token: string
+    /// Where lines go.
+    let link: Link
+    /// Whether a client is connected.
+    internal private(set) connected = false
+    /// Whether the connected client sent the right token.
+    internal private(set) authorized = false
+    /// Raised for each connection, so a late check knows its own.
+    connection = 0
+    /// The streams the client subscribed to.
+    internal private(set) streams: [string] = []
+    /// What sends the subscribed events.
+    internal events: Events = Events()
+
+    /// Handles a call from the transport: a connection (0), a line (1) or a
+    /// disconnection (2).
+    internal fn handle(kind: int, line: string) {
+        if kind == 0 {
+            connect()
+        } else if kind == 1 {
+            receive(line)
+        } else {
+            disconnect()
+        }
+    }
+
+    /// Starts a connection, which must say `hello` within [helloMillis].
+    internal fn connect() {
+        connection += 1
+        connected = true
+        authorized = false
+        let mine = connection
+        let _ = expire(mine)
+    }
+
+    /// Ends the connection and its subscriptions.
+    internal fn disconnect() {
+        connected = false
+        authorized = false
+        unsubscribeAll()
+    }
+
+    /// Closes the connection [mine] when it hasn't said `hello` in time.
+    async fn expire(mine: int) {
+        await time.sleep(helloMillis)
+        if connected && connection == mine && !authorized {
+            refuse(nil, "timeout", "no hello within {helloMillis / 1000} seconds")
+        }
+    }
+
+    /// Sends an error and closes the connection.
+    fn refuse(id: json.Json?, code: string, message: string) {
+        link.send(errorLine(id, code, message))
+        link.hangUp()
+        disconnect()
+    }
+
+    /// Handles one line from the client.
+    internal fn receive(line: string) {
+        let request = try json.parse(line) catch {
+            if !authorized {
+                refuse(nil, "parse", "the first line must be a JSON hello")
+                return
+            }
+            link.send(errorLine(nil, "parse", "the line isn't JSON"))
+            return
+        }
+        let id = request.get("id")
+        let method = request.get("method")?.asString ?? ""
+        let params = request.get("params") ?? json.Json.object([:])
+        if !authorized {
+            guard method == "hello", let given = params.get("token")?.asString, tokensMatch(given, token) else {
+                refuse(id, "unauthorized", "the first request must be hello with the run's token")
+                return
+            }
+            authorized = true
+            link.authorize()
+            link.send(resultLine(id, helloResult()))
+            return
+        }
+        match answer(method, params) {
+            ok(result) => link.send(resultLine(id, result))
+            failed(code, message) => link.send(errorLine(id, code, message))
+        }
+    }
+
+    /// Returns the answer to [method] with [params] from an authorized
+    /// client.
+    internal fn answer(method: string, params: json.Json) -> Reply {
+        return match method {
+            "hello" => .ok(helloResult())
+            "tree.get" => treeGet(params)
+            "node.get" => nodeGet(params)
+            "subscribe" => subscribe(params, on: true)
+            "unsubscribe" => subscribe(params, on: false)
+            "rebuilds.reset" => resetRebuilds()
+            "state.get" => stateGet(params)
+            _ => .failed(code: "unknownMethod", message: "no method {method}")
+        }
+    }
+
+    /// Adds or removes the streams [params] lists.
+    fn subscribe(params: json.Json, on: bool) -> Reply {
+        guard let names = params.get("streams")?.asList else {
+            return .failed(code: "badParams", message: "streams must be a list")
+        }
+        for n in names {
+            guard let name = n.asString, isStream(name) else {
+                continue
+            }
+            streams.removeWhere { it == name }
+            if on {
+                streams.push(name)
+            }
+        }
+        events.follow(self)
+        return .ok(.object([:]))
+    }
+
+    /// Ends every subscription.
+    internal fn unsubscribeAll() {
+        streams = []
+        events.follow(self)
+    }
+
+    /// Returns whether the client subscribed to [name].
+    internal fn wants(name: string) -> bool => authorized && streams.contains(name)
+
+    /// Sends [event] to the client.
+    internal fn emit(event: json.Json) {
+        if connected && authorized {
+            link.send(json.write(event))
+        }
+    }
+
+    /// Returns the bytes sent and not yet taken by the client.
+    internal fn backlog() -> int => link.backlog()
+}
+
+/// Returns `hello`'s result.
+fn helloResult() -> json.Json => .object([
+    "protocol": .integer(protocolVersion),
+    "pid": .integer(getpid()),
+    "ui": .text(core.version),
+    "platform": .text(vxui_backend_name()),
+    "capabilities": .list(capabilities()),
+])
+
+/// Returns a response line with [result].
+fn resultLine(id: json.Json?, result: json.Json) -> string {
+    var fields: [string: json.Json] = ["result": result]
+    if let id {
+        fields["id"] = id
+    }
+    return json.write(.object(fields))
+}
+
+/// Returns an error line with [code] and [message].
+fn errorLine(id: json.Json?, code: string, message: string) -> string {
+    var fields: [string: json.Json] = ["error": .object(["code": .text(code), "message": .text(message)])]
+    if let id {
+        fields["id"] = id
+    }
+    return json.write(.object(fields))
+}
+
+/// Returns the collector's counters as `stats` reports them.
+fn heapFields() -> [string: json.Json] {
+    let s = runtime.stats()
+    return ["heapBytes": .integer(s.heapBytes), "liveBytes": .integer(s.liveBytes), "collections": .integer(s.collections)]
+}
+
+/// Returns the renderer of the attached window.
+fn attached() -> render.Renderer? => core.renderer

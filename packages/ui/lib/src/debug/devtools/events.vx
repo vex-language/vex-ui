@@ -1,0 +1,140 @@
+import "../../render"
+import "vex:json"
+import "vex:time"
+
+/// The most `frames` entries one batch holds; older ones are dropped and
+/// counted.
+const batchLimit = 600
+
+/// The bytes waiting for the client above which batches wait too.
+const backlogLimit = 1 << 20
+
+/// The milliseconds between `frames` batches, `stats` and `treeChanged`
+/// events at most.
+internal const framesMillis = 100
+internal const statsMillis = 1000
+internal const treeMillis = 250
+
+/// Sends the events a client subscribed to, batched and rate-limited, from
+/// the frames the renderer reports. Nothing runs while no app frame does.
+internal struct Events {
+    /// The frames not sent yet.
+    internal private(set) batch: [json.Json] = []
+    /// The frames dropped from batches since the last one sent.
+    internal private(set) dropped = 0
+    /// Whether a batch, a `stats` event or a `treeChanged` event is due.
+    framesDue = false
+    statsDue = false
+    treeDue = false
+    /// When the first frame was recorded, in nanoseconds.
+    startedAt = 0
+
+    /// Watches frames while [s] has a subscription, and stops when it has
+    /// none.
+    internal fn follow(s: Server) {
+        let any = s.wants("frames") || s.wants("stats") || s.wants("tree")
+        if !any {
+            render.frameObserver = nil
+            batch = []
+            dropped = 0
+            return
+        }
+        if startedAt == 0 {
+            startedAt = time.nanos()
+        }
+        render.frameObserver = fn(stats: render.FrameStats, at: int, structural: bool) { frameRan(s, stats, at, structural) }
+    }
+
+    /// Records an app frame for [s]'s subscriptions.
+    internal fn frameRan(s: Server, stats: render.FrameStats, at: int, structural: bool) {
+        if s.wants("frames") {
+            if batch.len >= batchLimit {
+                batch.remove(at: 0)
+                dropped += 1
+            }
+            batch.push(frameEntry(stats, at))
+            if !framesDue {
+                framesDue = true
+                let _ = later(framesMillis) { sendFrames(s) }
+            }
+        }
+        if s.wants("stats") && !statsDue {
+            statsDue = true
+            let _ = later(statsMillis) { sendStats(s) }
+        }
+        if s.wants("tree") && structural && !treeDue {
+            treeDue = true
+            let _ = later(treeMillis) { sendTree(s) }
+        }
+    }
+
+    /// Returns the `frames` entry of a frame with [stats] that ended at [at].
+    fn frameEntry(stats: render.FrameStats, at: int) -> json.Json => .object([
+        "n": .integer(render.frameLog.frames),
+        "at": millis(at - startedAt),
+        "build": millis(stats.buildNanos),
+        "diff": millis(stats.diffNanos),
+        "layout": millis(stats.layoutNanos),
+        "commit": millis(stats.commitNanos),
+        "total": millis(stats.totalNanos),
+        "rebuilt": .integer(stats.rebuilt),
+    ])
+
+    /// Sends the batch, or waits again while the client is behind.
+    internal fn sendFrames(s: Server) {
+        framesDue = false
+        if batch.isEmpty || !s.wants("frames") {
+            return
+        }
+        if s.backlog() > backlogLimit {
+            framesDue = true
+            let _ = later(framesMillis) { sendFrames(s) }
+            return
+        }
+        var fields: [string: json.Json] = ["event": .text("frames"), "frames": .list(batch)]
+        if dropped > 0 {
+            fields["dropped"] = .integer(dropped)
+        }
+        batch = []
+        dropped = 0
+        s.emit(.object(fields))
+    }
+
+    /// Sends the `stats` event.
+    internal fn sendStats(s: Server) {
+        statsDue = false
+        if !s.wants("stats") {
+            return
+        }
+        let now = time.nanos()
+        let log = render.frameLog
+        var fields: [string: json.Json] = [
+            "event": .text("stats"),
+            "fps": .integer(log.framesPerSecond(now)),
+            "renders": .integer(log.rendersPerSecond(now)),
+            "frameMs": millis(int(log.frameNanos)),
+            "layoutMs": millis(int(log.layoutNanos)),
+        ]
+        for k, v in heapFields() {
+            fields[k] = v
+        }
+        s.emit(.object(fields))
+    }
+
+    /// Sends the `treeChanged` event.
+    internal fn sendTree(s: Server) {
+        treeDue = false
+        if s.wants("tree") {
+            s.emit(.object(["event": .text("treeChanged"), "frame": .integer(render.frameLog.frames)]))
+        }
+    }
+}
+
+/// Runs [action] after [ms] milliseconds, as a task of the event loop.
+async fn later(ms: int, action: fn()) {
+    await time.sleep(ms)
+    action()
+}
+
+/// Returns [nanos] as milliseconds, to a thousandth.
+fn millis(nanos: int) -> json.Json => .number(float(nanos / 1000) / 1000.0)
