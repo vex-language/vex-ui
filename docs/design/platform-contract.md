@@ -195,9 +195,19 @@ The backend turns each native callback it was asked for (`event` records switch 
 
 - **One thread.** Every function in this contract, in both directions, runs on the platform's main thread, which is the main isolate's thread. Native views are touched only there.
 - **Callbacks into Vex** are plain `fn` callbacks, which the language stops the program for if called from another thread. A native callback that arrives elsewhere (a factory's SDK, a sensor) hops to the main thread first, with `dispatch_async(dispatch_get_main_queue(), ...)` or `Handler(Looper.getMainLooper()).post`.
-- **No re-entry.** A backend doesn't call into the core from `apply`, `measure_text`, `measure_control` or `request_frame`. The core calls `apply` only from the commit at the end of a frame or of an attach.
+- **No re-entry.** A backend doesn't call into the core from `apply`, `measure_text`, `measure_control` or `request_frame`. The core calls `apply` only from the commit at the end of a frame or of an attach. The list bind calls of ABI 2.0 are the one exception, under the re-entry guard below.
 - **No blocking.** Backend calls return promptly and never wait for another thread. Work that takes long runs on an isolate on the Vex side (U-104, `state-core.md`, Async work and isolates), never on a thread the backend starts to run Vex code.
 - **The run loop** belongs to the host. It calls `vex_poll` and honours its result, as the event model specifies (U-107).
+
+### Re-entry guard (ABI 2.0)
+
+From ABI 2.0 the backend calls the core synchronously from its list cell callbacks: `vxui_list_cell_type`, `vxui_list_bind` and `vxui_list_unbind` ([scrolling and lists](scrolling-and-lists.md), U-521). Platforms run those callbacks inside `reloadData`, `performBatchUpdates:`, `notifyItem…` and `layoutIfNeeded`, so three rules keep them out of the core's own calls:
+
+1. **Structural list changes after `apply` returns.** A backend queues each `listUpdate` record while it applies a buffer and applies the queue at the end of the batch, after the core call that produced the buffer (`vxui_frame`, `vxui_attach`, `vxui_list_bind`) has returned, never in the middle of `apply`.
+2. **The guard.** The core sets a flag while it is inside `apply`, `measure_text`, `measure_control` or `request_frame`. A `vxui_list_bind` while it is set stops the program in debug builds with a message naming the list, the item and the interrupted call; in release builds the bind is deferred until that call returns, its row's last height or the list's estimate is returned meanwhile, and the event is logged to the app's error handler.
+3. **Binds are synchronous layout only.** A bind runs `body` and layout for its row; it never awaits, runs a task or flushes a frame.
+
+The contract tests replay a stream with a `listUpdate` and check, on each backend, that no cell callback reaches the core before `apply` has returned; a headless test calls `vxui_list_bind` from inside `apply` to check the guard.
 
 ## What a backend must not do
 

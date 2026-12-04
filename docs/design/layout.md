@@ -134,7 +134,7 @@ Limits are finite: `.frameLimits(maxWidth: float.infinity)` is a debug error tha
 
 Padding proposes its proposal less the insets, and answers the child's size plus the insets. Insets are leading and trailing, never left and right.
 
-`.offset(x:y:)` moves a view after it has been placed, without changing its size or anyone else's frame; positive `x` points towards the trailing edge, positive `y` down. `.background { }` and `.overlay { }` (U-505) are proposed exactly the size of the view they decorate and don't change it.
+`.offset(x:y:)` moves a view after it has been placed, without changing its size or anyone else's frame; positive `x` points towards the trailing edge, positive `y` down. `.backgroundContent { }` and `.overlay { }` (U-505) are proposed exactly the size of the view they decorate and don't change it.
 
 ## 3. Text and native control sizes
 

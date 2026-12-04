@@ -15,7 +15,7 @@ Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 | `packages/ui/test/` | The tests, mirroring `lib/`: `test/src/core/` tests `lib/src/core` and sees its private names; `test/support/` holds the fixtures they share |
 | `packages/ui/runtime/` | The C runtime: patch buffer, decoder, native ids and backend entry points |
 | `packages/ui/platform/ios/`, `packages/ui/platform/android/` | The platform layers that apply patches to native views |
-| `examples/` | Example apps, each a project depending on `packages/ui` |
+| `examples/` | Example apps, each a project depending on `packages/ui` with a committed `ios/` project, run with `packages/ui/tools/vex-ui run --device <id> examples/counter` |
 | `editors/vscode/` | The Vex UI extension for Visual Studio Code: device picker, app commands and running apps ([README](editors/vscode/README.md)) |
 | `tools/` | Scripts for building and checking the framework |
 | `docs/design/` | Design documents |

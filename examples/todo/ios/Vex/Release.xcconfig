@@ -1,0 +1,22 @@
+// Settings for release and profile builds. Generated.xcconfig is written by
+// vex for this machine and build and is never committed: it holds the
+// version from package.toml and the minimum iOS from the SDK and the app's
+// [app] table.
+#include? "Generated.xcconfig"
+
+IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
+VEX_TEMPLATE_VERSION = 1
+
+// The Vex code ships as App.framework, which the "Embed Vex" phase copies
+// into the app, so a .vx change replaces only the framework. The static
+// library linked in the Frameworks phase isn't built here, and the
+// system libraries linked twice are silenced.
+VEX_LINK = framework
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) lib*.a
+OTHER_LDFLAGS = $(inherited) -Wl,-no_warn_duplicate_libraries
+
+// A value set here, after the include, replaces the generated one:
+// IPHONEOS_DEPLOYMENT_TARGET = 26.0
+// The version is set in the built Info.plist; to fix it yourself, write it
+// in Runner/Info.plist in place of $(MARKETING_VERSION) or
+// $(CURRENT_PROJECT_VERSION).

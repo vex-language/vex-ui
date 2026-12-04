@@ -1,0 +1,442 @@
+# Controls
+
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-507 to U-513.
+
+Buttons, toggles and checkboxes, sliders and steppers, pickers, date and time pickers, progress, menus and links. Each is the platform's own control. The shared rules, the ABI changes and the build slices are in [views and styling](views.md); colours, fonts, `disabled` and `tint` are [text and styling](text-and-styling.md)'s; icon names are [images](images.md)' (U-528).
+
+Every control here:
+
+- takes its look from `.style(...)`, the environment modifier that [views and styling](views.md) defines (Styles), and draws the platform's default look when none is set;
+- reads `isEnabled`, `tint`, the font and the theme from the environment, and sends `enabled`, `tint` and its font only when they differ from the defaults;
+- takes a binding for what the user changes, is a reader of it, writes it in the event's batch, and sends the value back when the binding refuses or adjusts it;
+- reports user changes with `valueChange` (new event), whose `value` field holds the new value or index;
+- is measured by description (`measure_control`) from its size-affecting properties, with the fixed headless sizes given below. A style left unset is not sent and not printed; headless sizes are those of the iOS look unless the test sets `ViewTester(root, platform: .android)`.
+
+## U-507 Buttons
+
+### API
+
+```swift
+pub struct Button: Primitive {
+    pub title: string
+    /// The icon shown before the title, or nil for none.
+    pub icon: IconName? = nil
+    pub action: async fn() throws
+
+    // Button.content(action:label:) as today.
+
+    /// Returns this button with [role], which colours it and places it in
+    /// dialogs and menus.
+    pub fn role(role: ButtonRole) -> Button
+    /// Returns this button showing only its icon, its title read by
+    /// assistive technologies.
+    pub fn iconOnly(on: bool = true) -> Button
+}
+
+/// What a button does, for its colour and its place in dialogs and menus.
+pub enum ButtonRole { normal, destructive, cancel }
+```
+
+```swift
+Button("Save") { await model.save() }.style(.filled)
+Button("Delete", icon: .trash) { remove() }.role(.destructive)
+Button("Share", icon: .share) { share() }.iconOnly()
+Button.content(action: openProfile) {
+    Image("avatar").resizable(mode: .fill).frame(width: 32, height: 32).clipShape(.circle)
+    Text(user.name)
+}
+.style(.plain)
+```
+
+- **Button looks** are the `Style` cases `text` (the title in the tint colour, no shape), `tinted` (a tinted shape, lighter than filled), `filled` (a shape in the tint colour, the title in the colour on it), `outlined` (a tint-coloured outline) and `plain` (the title or content as given, in the foreground colour, no tint and no shape, for buttons whose look comes from modifiers). `.style(...)` on a button styles it; on a container, every button below.
+- **The default**, with no style set, is the platform's: tinted text on iOS (`text`), and the Material 3 filled button on Android (`filled`). Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` with `.clipShape(.circle)` to keep its look.
+- `destructive` draws the title (or fill) in the palette's error colour; `cancel` changes nothing on its own and is read by dialogs and menus (U-605, U-513).
+- `filled`, `tinted` and `outlined` take their corner radius from the theme's `radius.small`; `clipShape` on the button overrides it.
+- `disabled()` and `tint()` come from the environment (U-505).
+
+### Platforms
+
+| Style | iOS | Android |
+|---|---|---|
+| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `MaterialButton` in `Widget.Material3.Button.TextButton` |
+| `tinted` | `tintedButtonConfiguration` | `Widget.Material3.Button.TonalButton` |
+| `filled` | `filledButtonConfiguration` | `Widget.Material3.Button` |
+| `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | `Widget.Material3.Button.OutlinedButton` |
+| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | `MaterialButton` with no background, ripple only |
+
+- **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android `setIcon` with `ICON_GRAVITY_TEXT_START`. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
+- **Content buttons.** iOS: the `UIButton` holds the content's views as today, with the style's background drawn behind them. Android's `MaterialButton` can't hold views, so a content button is a container instead: a `FrameLayout` whose foreground is `?attr/selectableItemBackground` and whose background is the style's `MaterialShapeDrawable`.
+- **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
+
+### Headless
+
+`button (Button) "Delete" icon=trash role=destructive on=tap 0,0 92x36`. Sizes: title width plus 24 by 36, plus 24 for an icon; `iconOnly` 44 by 44.
+
+### Accessibility
+
+Button role; label from the title, from the icon-only title, or for a content button the texts of its content in order, which the core joins and sends as `accessibilityLabel`. Disabled buttons are announced as dimmed.
+
+## U-508 Toggle and checkbox
+
+### API
+
+```swift
+/// A control that turns [isOn] on and off, labelled with [title].
+pub struct Toggle: Primitive {
+    pub title: string
+    pub isOn: Binding<bool>
+}
+```
+
+```swift
+Toggle("Wi-Fi", isOn: wifi)
+Toggle("Remember me", isOn: remember).style(.checkbox)
+```
+
+- One view with two looks, the `Style` cases `switch` (a sliding switch after the title, the default on both platforms) and `checkbox` (a box with a check mark before the title), since both edit a `bool` with a title. The switch puts its title on the leading side and the switch at the trailing edge, filling the width offered; the checkbox puts the box first and hugs its title.
+- An empty title draws the control alone; give it a label with U-810 then.
+
+### Platforms
+
+New native kind `toggle`:
+
+| | iOS | Android |
+|---|---|---|
+| switch | `VXUIToggle`: a view holding a `UILabel` and a `UISwitch` (`onTintColor` the tint), the label leading and the switch trailing | `MaterialSwitch` with its text, the switch at the end, `thumbTintList` and `trackTintList` from the tint |
+| checkbox | the same view with a `UIButton` showing the `checkmark.square.fill` or `square` symbol in the tint before the label, since UIKit has no checkbox | `MaterialCheckBox` with its text, `buttonTintList` from the tint |
+
+Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affects layout, `automatic`, a switch), `tint`, `enabled`. A flip sends `valueChange` with `value` 1 or 0; the core writes the binding and, when the binding kept its old value, sends `isOn` back.
+
+### Headless
+
+`toggle (Toggle) "Wi-Fi" isOn=true on=valueChange 0,0 390x31`. A switch fills the width offered (or the title's width plus 59 with none) and is 31 tall; a checkbox is the title's width plus 32 by 24. `tester.toggle(finder)` sends the flip.
+
+### Accessibility
+
+A switch is read as "Wi-Fi, switch, on" (iOS: the view is one element with the switch's traits and value, its label the title, flipped by a double tap; Android: the `MaterialSwitch` node). A checkbox is a toggle button on iOS (`UIAccessibilityTraitToggleButton`, iOS 17) and a checkbox on Android, each with its checked state.
+
+## U-509 Slider and stepper
+
+### API
+
+```swift
+/// A control that picks [value] between [min] and [max] by dragging.
+pub struct Slider: Primitive {
+    /// What the slider sets, read by assistive technologies but not drawn.
+    pub title: string
+    pub value: Binding<float>
+    pub min: float = 0
+    pub max: float = 1
+    /// The distance between allowed values, or nil for any value.
+    pub step: float? = nil
+
+    /// Returns this slider running [action] when the user lets go of it.
+    pub fn onRelease(action: fn()) -> Slider
+}
+
+/// A control that moves [value] through [range] by [step] with two buttons,
+/// labelled with [title].
+pub struct Stepper: Primitive {
+    pub title: string
+    pub value: Binding<int>
+    pub range: Range = 0..=100
+    pub step: int = 1
+}
+```
+
+```swift
+Slider("Volume", value: volume)
+Slider("Font size", value: size, min: 12, max: 32, step: 1).onRelease { prefs.save() }
+Stepper("Guests: {guests.value}", value: guests, range: 1..=12)
+```
+
+- The slider writes its binding continuously while dragged; `onRelease` runs once the drag ends, for work that should wait for the final value. A value outside the bounds, or between steps, is snapped by the core before it is written, and the snapped value is sent back.
+- The stepper's title is drawn and usually shows the value, as above; the buttons stop at the range's ends and are disabled there.
+
+### Platforms
+
+| | iOS | Android |
+|---|---|---|
+| `slider` | `UISlider` (`minimumTrackTintColor` the tint); continuous `valueChanged` events, and the release from `UIControlEventTouchUpInside` and `TouchUpOutside` | Material `Slider` with `valueFrom`, `valueTo` and `stepSize`, `setTrackActiveTintList` and `thumbTintList` from the tint; `OnSliderTouchListener` for the release |
+| `stepper` | `VXUIStepper`: a `UILabel` and a `UIStepper` (`minimumValue`, `maximumValue`, `stepValue`), title leading, stepper trailing | no platform stepper: a `LinearLayout` holding the title and two `MaterialButton`s in `Widget.Material3.Button.IconButton.Outlined` with remove and add icons |
+
+Properties: `value` (float), `minValue`, `maxValue` (float), `step` (float; 0 for none) for both kinds, none affecting layout; the stepper's `text` and font affect layout. `valueChange` carries the value; for a slider with the phases `began`, `changed` and `ended`, the last one running `onRelease`.
+
+### Headless
+
+`slider (Slider) maxValue=1 minValue=0 value=0.5 on=valueChange 0,0 390x31`: a slider fills the width offered (200 with none) and is 31 tall. `stepper (Stepper) "Guests: 2" maxValue=12 minValue=1 step=1 value=2 on=valueChange 0,0 390x32`: the title's width plus 102 with none, 32 tall. `tester.slide(finder, to: 0.8)` and `tester.increment(finder)` send the events.
+
+### Accessibility
+
+Both are adjustable: swiping up and down (iOS) or the volume keys and scroll actions (Android) move them by one step, or by a tenth of the range for a slider without steps, and announce the value. On iOS the stepper view is one adjustable element; on Android its two buttons are labelled "Decrease Guests: 2" and "Increase Guests: 2" from the title.
+
+## U-510 Pickers
+
+### API
+
+```swift
+/// A control that picks [selection] from [options], each shown by [label].
+pub struct Picker<T: Hashable>: Primitive {
+    pub title: string
+    pub selection: Binding<T>
+    pub options: [T]
+    pub label: fn(T) -> string
+}
+```
+
+```swift
+enum Sort { newest, oldest, title }
+
+Picker("Sort by", selection: sort, options: Sort.cases) { s in
+    match s {
+        newest => "Newest"
+        oldest => "Oldest"
+        title => "Title"
+    }
+}
+
+Picker("Show", selection: filter, options: [Filter.all, .open, .done], label: Filter.title).style(.segmented)
+Picker<string?>("Country", selection: country, options: [nil, ...countries]) { c in c ?? "None" }
+```
+
+- Generic over any `Hashable` value; `T` is inferred from the binding and options. An optional `T` gives a "none" option.
+- Labels are strings because every platform widget here shows text. Icons in options are for menus (U-513).
+- A selection that isn't among the options shows nothing selected, with a debug-build warning naming the picker.
+- Its looks are the `Style` cases `menu` (a button showing the selection, opening a menu of the options; the default), `segmented` (the options side by side, the selected one marked, for two to five short options) and `wheel` (a spinning wheel).
+
+### Platforms
+
+New native kind `picker`; the backend builds the widget for the style inside it and builds it again when the style changes.
+
+| Style | iOS | Android |
+|---|---|---|
+| `menu` | `UIButton` with a `UIMenu` of `UIAction`s, `showsMenuAsPrimaryAction` and `changesSelectionAsPrimaryAction`, so it shows the selected title | `MaterialButton` (outlined) showing the selection and a drop-down icon, opening a `PopupMenu` with one checkable group |
+| `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | `MaterialButtonToggleGroup` of outlined buttons with `singleSelection` and `selectionRequired` |
+| `wheel` | `UIPickerView` with one component | `NumberPicker` with `displayedValues` |
+
+Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
+
+### Headless
+
+`picker (Picker) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", in: finder)` sends the choice.
+
+### Accessibility
+
+Menu: a pop-up button labelled with the title, its value the selected option. Segmented: each segment a button, the selected one marked selected, read with its position ("Open, 2 of 3"). Wheel: adjustable, its value the option under the selection line.
+
+## U-511 Date and time pickers
+
+### API
+
+```swift
+/// A control that picks a moment, its date, its time, or both.
+pub struct DatePicker: Primitive {
+    pub title: string
+    pub selection: Binding<datetime.DateTime>
+    pub components: DateComponents = .date
+    /// The earliest moment allowed, or nil for no limit.
+    pub min: datetime.DateTime? = nil
+    /// The latest moment allowed, or nil for no limit.
+    pub max: datetime.DateTime? = nil
+}
+
+/// Which parts of a moment a [DatePicker] shows and sets.
+pub enum DateComponents { date, time, dateAndTime }
+
+```
+
+```swift
+DatePicker("Due", selection: due, min: datetime.now())
+DatePicker("Alarm", selection: alarm, components: .time).style(.wheel)
+```
+
+- Moments are local times (`datetime.local`); a date-only picker sets local midnight of the chosen day, and a time-only picker keeps the selection's date. A calendar date type is needed to do better (Language features missing).
+- Its looks are the `Style` cases `compact` (the title and the selection as a button that opens a calendar or clock; the default on both platforms), `inline` (a calendar or clock in place) and `wheel` (spinning wheels). `.style(.wheel)` on a container applies to its pickers and date pickers alike.
+
+### Platforms
+
+New native kind `datePicker`:
+
+| Style | iOS | Android |
+|---|---|---|
+| `compact` | `UIDatePicker`, `preferredDatePickerStyle` compact | a `MaterialButton` showing the selection formatted by the platform's `DateFormat`, opening `MaterialDatePicker` and then `MaterialTimePicker` as dialogs |
+| `inline` | `UIDatePicker`, inline | `CalendarView` for dates, `TimePicker` in clock mode for times, stacked for both |
+| `wheel` | `UIDatePicker`, wheels | `DatePicker` and `TimePicker` in spinner mode |
+
+`datePickerMode` follows `components` on iOS (`date`, `time`, `dateAndTime`). Properties: `text` (the title), `date`, `minDate`, `maxDate` (float, seconds since 1970 in UTC, which keeps microseconds for any date an app shows; `minDate` and `maxDate` NaN for none), `dateComponents` (enum, affects layout), `datePickerStyle` (enum, affects layout, `automatic`, compact), `tint`, `enabled`. A change sends `valueChange` with the seconds in `value`; the core makes the local `DateTime`.
+
+### Headless
+
+`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 dateComponents=date on=valueChange 0,0 ...`, the date printed as local ISO text. Sizes: compact, the title's width plus 128 by 36; inline 320 by 330 (date), 320 by 216 (time); wheel 320 by 216. `tester.pickDate(..., in: finder)` sends the change.
+
+### Accessibility
+
+Each platform's picker is accessible as built: buttons announcing the formatted date, adjustable wheels, calendar days as buttons. The title is the picker's label.
+
+## U-512 Progress
+
+### API
+
+```swift
+/// A view that shows work going on: how much of it is done when [value]
+/// is given, from 0 to 1, or that it is under way when nil.
+pub struct Progress: Primitive {
+    /// What is in progress, read by assistive technologies but not drawn.
+    pub title: string = ""
+    pub value: float? = nil
+}
+```
+
+```swift
+Progress()                                    // a spinner
+Progress("Uploading", value: upload.fraction)  // a bar
+Progress(value: 0.3).style(.spinner)          // a ring filling up
+```
+
+- Its looks are the `Style` cases `spinner` and `bar`; with none set it is a spinner without a value and a bar with one.
+- Values outside 0 to 1 are clamped.
+
+### Platforms
+
+New native kind `progress`; the backend builds the indicator for the style:
+
+| | iOS | Android |
+|---|---|---|
+| spinner, no value | `UIActivityIndicatorView`, medium, animating, `color` the tint | `CircularProgressIndicator`, indeterminate |
+| spinner, with value | `VXUIProgressRing`, a `CAShapeLayer` track and arc, since UIKit has no determinate spinner | `CircularProgressIndicator`, determinate |
+| bar | `UIProgressView`, `progressTintColor` the tint; indeterminate bars animate a moving segment in the same view | `LinearProgressIndicator`, determinate or indeterminate |
+
+Properties: `progress` (float, no, NaN for none), `progressStyle` (enum, affects layout, `automatic`), `text` (the title, no), `tint`.
+
+### Headless
+
+`progress (Progress) "Uploading" progress=0.4 0,0 390x4`. A spinner is 20 by 20; a bar fills the width offered (200 with none) and is 4 tall.
+
+### Accessibility
+
+A progress indicator labelled with its title; its value is the percentage, or "in progress" without one. Spinners keep spinning with Reduce Motion, as on both platforms.
+
+## U-513 Menus and links
+
+### API
+
+```swift
+/// A button showing [title] that opens a menu of [entries].
+pub struct Menu: Primitive, MenuEntry {
+    pub title: string
+    pub icon: IconName? = nil
+    pub entries: [MenuEntry]
+
+    /// Returns this menu's button showing only its icon.
+    pub fn iconOnly(on: bool = true) -> Menu
+}
+
+/// Something a menu shows: an item, a section, or a nested [Menu].
+pub sealed interface MenuEntry {}
+
+/// A menu entry that runs [action] when chosen.
+pub struct MenuItem: MenuEntry {
+    pub title: string
+    pub icon: IconName? = nil
+    pub action: async fn() throws
+
+    /// Returns this item with [role].
+    pub fn role(role: ButtonRole) -> MenuItem
+    /// Returns this item with a check mark when [on].
+    pub fn checked(on: bool = true) -> MenuItem
+    /// Returns this item shown dimmed and not chosen when [on].
+    pub fn disabled(on: bool = true) -> MenuItem
+}
+
+/// A group of entries, set apart from the others, with an optional title.
+pub struct MenuSection: MenuEntry {
+    pub title: string = ""
+    pub entries: [MenuEntry]
+}
+
+pub extension View {
+    /// Returns this view opening a menu of [entries] when long-pressed.
+    fn contextMenu(entries: [MenuEntry]) -> View
+}
+
+/// A control that opens [url] when tapped, showing [title].
+pub struct Link: Primitive {
+    pub title: string
+    pub url: string
+}
+
+/// Opens URLs for links and link spans: the platform's opener unless a view
+/// above sets another.
+pub struct UrlOpener: Equatable {
+    pub open: fn(string)
+}
+
+pub extension View {
+    /// Returns this view opening the URLs of its links with [opener].
+    fn urlOpener(opener: UrlOpener) -> View
+}
+```
+
+```swift
+Menu("More", icon: .more) {
+    MenuItem("Rename", icon: .edit) { renaming.value = true }
+    MenuItem("Pin", icon: .pin) { togglePin() }.checked(task.pinned)
+    MenuSection {
+        MenuItem("Delete", icon: .trash) { remove() }.role(.destructive)
+    }
+    Menu("Move to") {
+        for p in projects { MenuItem(p.name) { move(to: p) } }
+    }
+}
+.iconOnly()
+
+TaskRow(task: t).contextMenu {
+    MenuItem("Copy title", icon: .copy) { clipboard.copy(t.title) }
+}
+
+Link("Terms of service", url: "https://example.com/terms")
+```
+
+- Entries are their own types, not views, so a menu can hold only what a native menu shows and the compiler checks it. `Menu` is both a view and an entry, for submenus.
+- Entries are built when the menu's view is, and sent with it; the action that runs is the one in the latest view.
+- **Links and the opener.** `Link` and link spans call the environment's `UrlOpener`; the default sends the `openUrl` command (new `command` op) to the window, which the platform opens (iOS `UIApplication openURL:options:completionHandler:`, Android an `ACTION_VIEW` intent). Tests and apps set their own opener with `.urlOpener(...)` to keep links in the app; U-803 adds opening URLs from actions on the same command. A `Link` is drawn as a `text` button in the tint colour.
+
+### Platforms
+
+New native kind `menuButton`, and a `menu` property (bytes) that also goes on any kind with a context menu:
+
+| | iOS | Android |
+|---|---|---|
+| `menuButton` | `UIButton` with `menu` and `showsMenuAsPrimaryAction`; a plain configuration with the title and icon | `MaterialButton` opening a `PopupMenu` (icons shown with `setForceShowIcon`, API 29) |
+| sections | a `UIMenu` with `UIMenuOptionsDisplayInline` and its title | a menu group, with `setGroupDividerEnabled` (API 28) |
+| nested menus | a child `UIMenu` | a `SubMenu` |
+| checked, destructive, disabled | `UIMenuElementStateOn`, `UIMenuElementAttributesDestructive`, `Disabled` | `setCheckable` and `setChecked`, the title in the error colour, `setEnabled(false)` |
+| context menu | `UIContextMenuInteraction` on the view | a `PopupMenu` anchored to the view on long press |
+
+The `menu` bytes encode the tree depth first: for each entry its kind, title, icon name and flags. Choosing an entry sends `menuSelect` (new event, for `menuButton` and for every kind with a `menu`) with the entry's index in that order in `serial`; the core runs its action.
+
+### Headless
+
+```
+menuButton (Menu) "More" icon=more iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later]] on=menuSelect 0,0 44x44
+button (Link) "Terms of service" buttonStyle=text on=tap 0,0 152x36
+```
+
+Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled, `—` a section break, `>[...]` a submenu. `tester.chooseMenu("Delete", in: finder)` sends the selection; `tester.openedUrls` lists what the default test opener received.
+
+### Accessibility
+
+A menu button is a pop-up button (iOS `UIAccessibilityTraitButton` with the menu's own announcement; Android the "double tap to open menu" hint of `PopupMenu`); entries are read by the platform's menu. A context menu is offered as an accessibility action. A link has the link trait on iOS and the role description "Link" on Android.
+
+## Language features used
+
+- Generic structs as primitives (`Picker<T: Hashable>`), with `T` inferred from arguments; optionals of hashable types as options.
+- `Type.cases` for options, tear-offs for labels (`label: Filter.title`).
+- A sealed interface for menu entries, with builder blocks of its structs and `for` inside them; a struct implementing both `View` and `MenuEntry`.
+- `Range` for stepper bounds; `vex:datetime` moments and `fromUnixMicros` for dates.
+- Closures compared by identity in `Equatable` structs (`UrlOpener`), V-198.
+
+## Language features missing
+
+- **A calendar date** (Next; [views and styling](views.md)): `DatePicker` with `components: .date` stores local midnight as a moment, which names another day after a time zone change.
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `ButtonRole` and `DateComponents`, like `Style`, must be complete until it lands.

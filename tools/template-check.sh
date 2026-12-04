@@ -2,9 +2,10 @@
 # Checks the app template: creates an app from it with tools/create-app.sh,
 # checks the app's formatting, runs its tests and integration tests, builds
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
-# .vx edit reaches the app in both, and checks that git sees no build
-# outputs or machine-specific files. Needs a Mac with Xcode; installs and runs nothing
-# on a simulator.
+# .vx edit reaches the app in both, checks that git sees no build outputs
+# or machine-specific files, and checks that the examples' ios/ folders
+# match the template. Needs a Mac with Xcode; installs and runs nothing on a
+# simulator.
 #
 # Usage: tools/template-check.sh
 set -eu
@@ -106,6 +107,25 @@ if [ -n "$leaked" ]; then
 else
 	echo "$(echo "$untracked" | wc -l | tr -d ' ') files to commit, none generated"
 fi
+
+# The examples' committed ios/ folders are the template's, so a change to
+# the template must reach them too. Xcode leaves an empty swiftpm folder
+# in projects it has opened, which git doesn't see.
+step "examples' ios/ match the template"
+for example in "$root"/examples/*/ios; do
+	dir=$(dirname "$example")
+	name=$(basename "$dir")
+	id=$(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' "$example/Runner.xcodeproj/project.pbxproj" | head -n 1)
+	"$root/tools/create-app.sh" "$out/examples/$name" --name "$name" --id "$id" >/dev/null
+	if diff -r -x Generated.xcconfig -x 'lib*.a' -x '*.h' -x App.framework -x Stubs -x '.vex-*' -x xcuserdata -x swiftpm \
+		"$out/examples/$name/ios" "$example" >"$out/examples-$name.diff"; then
+		echo "examples/$name/ios matches the template"
+	else
+		echo "template-check: examples/$name/ios differs from the template; copy the template's ios/ into it:" >&2
+		head -n 20 "$out/examples-$name.diff" >&2
+		failed="$failed examples/$name"
+	fi
+done
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2

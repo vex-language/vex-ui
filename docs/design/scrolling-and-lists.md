@@ -1,0 +1,460 @@
+# Scrolling and lists
+
+Status: approved (2026-12-04), with the decisions in [views and styling](views.md). U-518 to U-525.
+
+Scroll views, grids, dividers and the safe area, and lists whose rows live in recycled native cells. The layout rules for `ScrollView`, `Grid`, `SizeReader` and the safe area are the [layout model](layout.md)'s (sections 2 and 5) and aren't repeated; this doc adds their remaining API, their native side and lists. The shared rules, the ABI changes and the build slices are in [views and styling](views.md).
+
+## U-518 Scroll views
+
+### API
+
+`ScrollView(axes: .vertical, showsIndicators: true) { ... }` as in the layout model, plus:
+
+```swift
+pub struct ScrollView: Primitive {
+    pub axes: Axes = .vertical
+    pub showsIndicators: bool = true
+    /// The position of this scroll view, for reading its offset and
+    /// scrolling it from actions; nil when nothing needs either.
+    pub position: ScrollPosition? = nil
+    pub children: [View]
+
+    /// Returns this scroll view hiding the keyboard as [mode] says.
+    pub fn dismissesKeyboard(mode: KeyboardDismissMode) -> ScrollView
+}
+
+/// Where a scroll view is scrolled to: read in body, changed in actions.
+///
+/// Kept in a field of the view that owns the scroll view, like a [State],
+/// so it lasts across rebuilds.
+pub struct ScrollPosition: AnyState {
+    /// The offset of the content's top leading corner from the visible
+    /// area's, in points; reading it makes the view update as it scrolls.
+    pub get offset -> Point
+
+    /// Scrolls until the view keyed [id] is visible, placed by [anchor].
+    pub fn scrollTo(id: AnyHashable, anchor: Alignment = .top, animated: bool = true)
+    /// Scrolls to the [edge] of the content.
+    pub fn scrollToEdge(edge: Edge, animated: bool = true)
+}
+
+/// When a scroll view hides the keyboard.
+pub enum KeyboardDismissMode { never, onDrag, interactive }
+```
+
+```swift
+struct Chat: View {
+    messages: [Message]
+    scroll = ScrollPosition()
+
+    fn body() -> View => ScrollView(position: scroll) {
+        Column(spacing: 8) {
+            ForEach(messages, id: fn(m) => m.id) { m in Bubble(m) }
+        }
+    }
+    .dismissesKeyboard(.interactive)
+    .onChange(of: messages.len) { _, _ in scroll.scrollToEdge(.bottom) }
+}
+```
+
+- **Scrolling to an item** finds the descendant keyed `id` (by `.id(...)` or a `ForEach` key), takes its frame from layout, which the core already has, works out the offset that places it by `anchor`, clamped to the content, and sends one `scrollTo` command. No platform code finds views.
+- **Reading the offset** is opt-in: only views that read `offset` in `body` rebuild while scrolling, and the `scroll` event is switched on only while something reads it.
+- **Keyboard avoidance.** A scroll view that reaches the bottom of the safe region adds the keyboard's overlap to its bottom content inset, so content can scroll above the keyboard (layout, section 5). When a text input inside it gains focus and its frame is behind the keyboard, the core scrolls it into view, the field's bottom 16 points above the keyboard, in the same frame as the keyboard's environment change.
+- `dismissesKeyboard` defaults to `never`, as both platforms do.
+
+### Platforms
+
+The `scroll` kind exists. New properties and commands:
+
+| Property | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|
+| `contentSize` | vector | no | 0x0 | `contentSize` | the size of its single content child, which it measures to that size |
+| `contentInset` | insets | no | 0,0,0,0 | `contentInset` and `verticalScrollIndicatorInsets` | `setPadding` with `clipToPadding` off |
+| `scrollAxes` | enum: vertical, horizontal, both | no | vertical | bounce and indicators per axis | a `NestedScrollView`, a `HorizontalScrollView`, or one inside the other for both |
+| `showsIndicators` | bool | no | true | `showsVerticalScrollIndicator`, `showsHorizontalScrollIndicator` | `setVerticalScrollBarEnabled`, `setHorizontalScrollBarEnabled` |
+| `keyboardDismiss` | enum | no | never | `keyboardDismissMode` | `onDrag` and `interactive` both hide the keyboard when a drag starts, since Android has no interactive dismissal |
+
+`command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases.
+
+### Headless
+
+`scroll (ScrollView) contentInset=0,0,336,0 contentSize=390x1480 offset=0,640 on=scroll 0,0 390x844`. `offset` is printed from the last `scrollTo` or scroll event, since the headless backend has no scrolling of its own. `tester.scroll(finder, to: Point(...))` sends a scroll event.
+
+### Accessibility
+
+Native: VoiceOver's three-finger scroll and TalkBack's scroll actions work, and moving the screen reader's focus to an element off screen scrolls it into view on both platforms.
+
+## U-519 Grids
+
+`Grid(columns: .fixed(2) | .adaptive(minWidth:), spacing:, rowSpacing:, alignment:) { ... }` is built as the layout model specifies, a layout with no native view of its own. Nothing is added to its API.
+
+- **Accessibility.** Children are read in row order, leading to trailing, which is their order in the tree.
+- **Headless.** No line of its own; its children print with their frames.
+- **Long collections.** `Grid` lays out every child, which suits tens of items. A photo grid of hundreds uses a list with columns, `List { ... }.columns(.adaptive(minWidth: 100))` (U-521), whose cells are recycled.
+
+## U-520 Divider, safe area and reading the size
+
+### API
+
+```swift
+/// A hairline separating views: horizontal in a column, vertical in a row.
+pub struct Divider: Primitive {}
+
+// Environment
+pub get displayScale -> float
+```
+
+```swift
+Column { Header(); Divider(); Content() }
+Row(spacing: 12) { Text("12 items"); Divider().frame(height: 16); Text("3 selected") }
+```
+
+- One device pixel thick (`1 / displayScale` points), filling the cross axis of the nearest enclosing `Row` or `Column`, as `Spacer` finds its axis; in the separator colour. Outside a row or column it is horizontal.
+- **Safe area.** `.ignoresSafeArea(edges:)` and `.ignoresKeyboard()` are built as the layout model specifies, and `Environment.current().safeArea` reads the insets.
+- **Reading the size.** `SizeReader { size in ... }` is built as the layout model specifies.
+- `displayScale` is the platform's scale, which layout already receives; the getter lets views draw hairlines of their own.
+
+### Platforms
+
+`Divider` is a layout leaf whose element owns a `container` with the separator background; no new kind. `ignoresSafeArea` and `SizeReader` are layout only.
+
+### Headless
+
+`container (Divider) background=semantic(7) 0,120 390x1` at scale 1. `ignoresSafeArea` shows in frames that reach the window's edges.
+
+### Accessibility
+
+A divider is hidden from assistive technologies.
+
+## U-521 Lists
+
+### API
+
+```swift
+/// A scrolling list of rows in recycled native cells: rows from [ForEach]
+/// are built only when they are shown, and identified by their keys.
+pub struct List: Primitive {
+    pub children: [View]
+
+    /// Returns this list laying its rows out in [columns], as a grid.
+    pub fn columns(columns: GridColumns) -> List
+    /// Returns this list with its position kept in [position], for
+    /// scrolling to a row by its key.
+    pub fn position(position: ScrollPosition) -> List
+    /// Returns this list keeping the state of the [count] rows shown most
+    /// recently after they scroll away; 0 keeps state only while on screen.
+    pub fn keepRowState(count: int) -> List
+}
+```
+
+```swift
+List {
+    ForEach(tasks, id: fn(t) => t.id) { t in
+        TaskRow(task: t)
+    }
+}
+
+List {
+    Section("Pinned") {
+        ForEach(pinned, id: fn(n) => n.id) { n in NoteRow(n) }
+    }
+    Section("All notes") {
+        ForEach(notes, id: fn(n) => n.id) { n in NoteRow(n) }
+    }
+}
+.style(.inset)
+
+List {
+    ForEach(photos, id: fn(p) => p.id) { p in
+        Image.url(p.thumbnail).resizable(mode: .fill).aspectRatio(1).clipShape(.rectangle)
+    }
+}
+.columns(.adaptive(minWidth: 100))
+```
+
+- **One form.** A list's children are rows, `ForEach`es and `Section`s. A `ForEach` in a list is not expanded: the list asks it for its count, the key of each item and the row of one item when it is shown, through an interface `ForEach` implements inside the package. Other children are rows that are always built (a few fixed rows, a header). `List` isn't generic, so the static rows and sections need no type arguments.
+- **Identity by key.** Each row's identity is its `ForEach` key, never its index; a fixed row's is its position among the fixed rows of its section. Keys are unique within a list, checked in debug builds as for siblings (U-219).
+- **Rows** are any views. Each is laid out by the core at the list's content width (less the style's insets) with no height limit, so rows size themselves; a row's tap target is the whole cell when its root has `onTap` (the platform's highlight shows), and controls inside a row keep their own taps.
+- **Looks** are the `Style` cases `plain` (rows from edge to edge with separators, headers pinned while their section scrolls; the default on both platforms), `inset` (each section's rows on a rounded card inset from the edges) and `grouped` (sections on cards from edge to edge, on the grouped background), set with `.style(...)` ([views and styling](views.md), Styles). `columns` uses the grid's column rules with the list's width; rows then fill their cell.
+
+### Recycling
+
+The design separates what a row *is* from where it is *drawn*:
+
+- **State by key.** Each key has its own element subtree, with its state, as any keyed child has. When its row scrolls off screen the element is *parked*: its `onDisappear` actions run and its tasks are cancelled, but its state is kept, so a row scrolled back shows what it showed. When it is shown again its `onAppear` actions and tasks start again. Parked rows past the 1,000 most recently shown are unmounted, least recently shown first, and lose their state; `.keepRowState(500)` changes the number for one list, and `.keepRowState(0)` unmounts each row as it leaves the screen. A key that leaves the data is unmounted at once.
+- **Native views by cell.** The platform hands out cells and reuses them. A cell keeps the native views of the last row it showed and the view tree that row was drawn from. When the platform binds a cell to another key, the core updates the cell's native views from the old row's view tree to the new row's (`patch(leaf, old:)` with the old row's views), so a cell showing one `TaskRow` that is reused for another receives only the properties that differ: a text and a colour, not new labels. The native ids move from the old row's elements to the new one's. Where the two trees differ in type, the views below the difference are destroyed and created, as for any update.
+- **Reuse groups.** Cells are reused only among rows of the same root view type, so a header row and a task row never trade cells. The platform asks the core for a row's group before it dequeues a cell for it.
+
+### Binding cells
+
+Cells are bound when the platform needs them, during its own layout pass, so the core answers synchronously and the cell is never shown blank:
+
+```c
+// Called by the backend from its cell callbacks, on the main thread.
+uint32_t vxui_list_cell_type(uint32_t list, int32_t section, int32_t item);
+double   vxui_list_bind(uint32_t list, uint32_t cell, int32_t section, int32_t item, double width);
+void     vxui_list_unbind(uint32_t list, uint32_t cell);
+```
+
+1. `vxui_list_cell_type` builds the item's row view (not its elements) and returns its reuse group: a number for its root type.
+2. The backend dequeues or creates a cell of that group. A new cell gets an id from the core in `vxui_list_bind`; the backend registers it as the `listCell` with that id.
+3. `vxui_list_bind` checks the re-entry guard (rule 2 below), then mounts or unparks the key's elements, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
+4. `vxui_list_unbind` (cell reuse, `prepareForReuse`, `onViewRecycled`) parks the key's elements and leaves the cell's native views as they are for the next bind.
+
+This is the one exception to the contract's "no re-entry" rule, allowed only under three rules, which are part of the ABI 2.0 contract ([platform contract](platform-contract.md), Re-entry guard):
+
+1. **Structural changes after `apply` returns.** UIKit and Android call cell callbacks synchronously inside `reloadData`, `performBatchUpdates:`, `notifyItem…` and `layoutIfNeeded`. So a backend never makes those calls while it applies a buffer: it queues each `listUpdate` it decodes and applies the queue at the end of the batch, after the call into the core that produced the buffer has returned (`vxui_frame`, `vxui_attach` or `vxui_list_bind`), outside any core call. On iOS, where the core calls `apply` from inside `vxui_frame`, the host's run loop observer applies the queue right after `vxui_frame` returns and before Core Animation commits; on Android, Kotlin decodes the buffer after `nativeFrame` has returned and applies the queue at the end of its decode loop. Property and frame records inside cells are applied in order as usual; only the calls that make the platform bind cells wait.
+2. **A re-entry guard in the core.** The core sets a flag while it is inside `apply`, `measure_text`, `measure_control` or `request_frame`. A `vxui_list_bind` that arrives while it is set stops the program in debug builds, naming the list, the item and the call it interrupted: `vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard)`. In release builds the bind is deferred and logged to the app's error handler: the call returns the row's last height, or the list's estimate, and the core binds the cell when the interrupted call has returned, sending its height in the next frame's `listUpdate` as a `resize`.
+3. **Binding is synchronous layout only.** `vxui_list_bind` runs the row's `body`s and lays it out, and nothing else: it never awaits, runs no task and flushes no frame. The row's `onAppear` actions and tasks are queued and run after the next frame's commit, like any effect. A row that needs data it doesn't have yet (an image from a URL, a record still loading) shows its placeholder in the bind and is updated in a later frame when the data arrives.
+
+A row that changes while bound (new item value, its own state) is updated in the next frame like any element, and a change in its height is sent as a `resize` in `listUpdate`.
+
+### Updating the data
+
+When the list's children change, the core compares the keys of each section with the ones it sent, using the keyed diff it already has (U-206), and sends one `listUpdate` record: the sections and items removed (old indexes), inserted (new indexes), moved, and resized, in the order both platforms apply batch updates. The first one sends every section's count. The platform animates the changes with its own animations; with Reduce Motion it applies them without.
+
+### Platforms
+
+New native kinds `list` (holding `listCell`s, which the platform creates) and `listCell`:
+
+| | iOS | Android |
+|---|---|---|
+| list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `RecyclerView` with `LinearLayoutManager`, or `GridLayoutManager` with columns; an adapter of the counts the core sent, applying `listUpdate` with `notifyItemRange…` and `notifyItemMoved` |
+| cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `ViewHolder` whose `ViewGroup` measures to the height the core gave and places children at their frames |
+| separators, insets, card corners | the list configuration's, inset to the row's leading text | `MaterialDividerItemDecoration` for `plain`; a decoration drawing the rounded card behind each section for `inset` and `grouped` |
+| scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `LinearSmoothScroller` to the index |
+
+Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
+
+### Headless
+
+The headless backend lays the list out itself, as a platform would, at fixed heights from the core's answers, and shows the rows of its visible area, as a real list binds them:
+
+```
+list (List) listStyle=inset sections=[2, 40] 0,0 390x844
+  listCell #section0 0,0 358x44
+    label (NoteRow) "Groceries" 16,12 120x20
+  ...
+```
+
+Cells print their section and item; only bound cells print. `tester.scroll(finder, to:)` binds and unbinds cells as the visible area moves, so tests can check parking: a row's `State` survives scrolling away and back, its `task` restarts. The view tester's `find` reaches unbound rows by key through `tester.scrollTo(key:, in:)`.
+
+### Tests
+
+On the headless backend, beside the view tests above:
+
+- rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
+- a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
+- `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
+- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@fatal(...)` once tests that expect a fatal error exist (V-622), and until then a script runs it and checks the exit status and message;
+- binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
+
+On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `notifyItem…` only after the core call returns, and that no cell callback reaches the core while the guard is set.
+
+### Accessibility
+
+The list is a collection (Android `CollectionInfo` with row and column counts, iOS the collection view's own). Each cell is one accessibility element combining its row's texts, unless the row holds controls, which stay separate elements. Rows report their position ("3 of 40") on Android; headers are headers.
+
+### Environment
+
+The list reads the tint, for selection. Its styles are drawn by each platform's own list, so unlike forms it doesn't read the theme's spacing and radii or `Environment.platform`.
+
+## U-522 Sections
+
+`Section(title:, footer:) { ... }` (defined with forms, [input](input.md), U-517) inside a `List` becomes one native section:
+
+- **Header and footer.** iOS: supplementary views with `UIListContentConfiguration.headerConfiguration` (`groupedHeaderConfiguration` for inset and grouped lists) and `footerConfiguration`; pinned in `plain` lists. Android: header and footer items in the adapter, a `TextView` in the `label` text style; in `plain` lists an item decoration draws the current section's header pinned at the top.
+- An empty title or footer shows none. Custom header views are left out of 1.0.
+- **Rows outside sections** form one section without a header.
+- **Headless.** `listHeader "Pinned"` and `listFooter "…"` lines before and after a section's cells.
+- **Accessibility.** Headers have the header trait and role, so screen-reader users can move between sections.
+
+## U-523 Swipe actions, delete and reorder
+
+### API
+
+```swift
+pub extension View {
+    /// Returns this list row with [actions] revealed by swiping from [edge].
+    fn swipeActions(edge: HorizontalEdge = .trailing, fullSwipe: bool = true, actions: [SwipeAction]) -> View
+}
+
+/// A button revealed by swiping a list row.
+pub struct SwipeAction {
+    pub title: string
+    pub icon: IconName? = nil
+    pub action: async fn() throws
+
+    /// Returns this action with [role]; a destructive one is red and removes
+    /// the row as it runs.
+    pub fn role(role: ButtonRole) -> SwipeAction
+    /// Returns this action drawn in [color].
+    pub fn tint(color: Color) -> SwipeAction
+}
+
+/// The leading or trailing side.
+pub enum HorizontalEdge { leading, trailing }
+
+pub extension ForEach {
+    /// Returns these rows deletable by the user, calling [action] with the
+    /// keys of the rows deleted.
+    fn onDelete(action: fn([K])) -> ForEach<T, K>
+    /// Returns these rows movable by the user, calling [action] with the key
+    /// of the row moved and its new index.
+    fn onMove(action: fn(K, int)) -> ForEach<T, K>
+}
+```
+
+```swift
+ForEach(tasks, id: fn(t) => t.id) { t in
+    TaskRow(task: t)
+        .swipeActions {
+            SwipeAction("Delete", icon: .trash) { remove(t) }.role(.destructive)
+            SwipeAction("Pin", icon: .pin) { pin(t) }.tint(.warning)
+        }
+        .swipeActions(edge: .leading) {
+            SwipeAction("Done", icon: .check) { complete(t) }.tint(.success)
+        }
+}
+.onDelete { keys in model.remove(keys) }
+.onMove { key, index in model.move(key, to: index) }
+```
+
+- Swipe actions are a modifier on the row view, read by the list when it binds the row; elsewhere they do nothing (a debug-build warning names the view).
+- `fullSwipe` runs the first action when the row is swiped all the way, as both platforms allow.
+- **Delete and move** belong to the data, so they are on `ForEach`: `onDelete` adds the platform's delete (a red "Delete" swipe action when the row has no trailing actions, and the delete control in edit mode); `onMove` adds the reorder handle in edit mode and long-press dragging. The list shows the change at once; the app updates its data in the action, and when it doesn't, the next frame's `listUpdate` moves the row back.
+- `HorizontalEdge` is new because `Edge` includes top and bottom.
+
+### Platforms
+
+| | iOS | Android |
+|---|---|---|
+| swipe actions | `leadingSwipeActionsConfigurationProvider` and `trailing…` returning `UIContextualAction`s read from the cell's `swipeActions` property | `ItemTouchHelper` with a swipe callback drawing the actions' buttons behind the row and running the tapped one |
+| delete | a destructive `UIContextualAction`; the `delete` cell accessory in edit mode | the same swipe handling; a delete button accessory in edit mode |
+| move | `reorderingHandlers` on the data source, the `reorder` accessory in edit mode | `ItemTouchHelper` drag, started by the handle in edit mode or a long press |
+
+New `listCell` properties: `swipeActions` (bytes: each action's edge, title, icon, colour, role, and the full-swipe flag), `deletable`, `movable` (bool). Events: `swipeAction` (the cell, the action's index in `serial`), `listEdit` (the list: a delete with the section and item in `start` and `end`, or a move with the old and new index paths).
+
+### Headless
+
+`listCell swipeActions=[trailing: Delete !, Pin; leading: Done] deletable=true movable=true on=swipeAction`. `tester.swipe(finder, action: "Delete")`, `tester.delete(finder)` and `tester.move(finder, to: 3)` send the events.
+
+### Accessibility
+
+Swipe actions, delete and move are offered as custom actions of the row on both platforms (iOS `accessibilityCustomActions`, Android `AccessibilityActionCompat`), so they need no swipe.
+
+## U-524 Pull to refresh and loading more
+
+### API
+
+```swift
+pub extension View {
+    /// Returns this list or scroll view refreshed by pulling it down, which
+    /// shows a spinner until [action] returns.
+    fn refreshable(action: async fn() throws) -> View
+}
+
+pub extension ForEach {
+    /// Returns these rows running [action] when a row within [threshold] of
+    /// the last one is shown, for loading the next page.
+    fn onReachEnd(threshold: int = 5, action: async fn() throws) -> ForEach<T, K>
+}
+```
+
+```swift
+List {
+    ForEach(feed.items, id: fn(i) => i.id) { i in FeedRow(i) }
+        .onReachEnd { await feed.loadMore() }
+    if feed.loading {
+        Progress().frame(height: 44).fill(axes: .horizontal)
+    }
+}
+.refreshable { await feed.reload() }
+```
+
+- `refreshable` applies to the nearest `List` or `ScrollView` it wraps. The action runs as a task of the list's element; the spinner hides when it returns or throws (the error goes to the app's error handler, as for any action).
+- `onReachEnd` runs once per data length: it runs again only after the items have grown, so a slow load isn't started twice and an empty last page stops it. It is the core's work, from the rows it binds; the platform does nothing for it.
+
+### Platforms
+
+`refreshable` (bool) on `scroll` and `list` switches on the `refresh` event: iOS a `UIRefreshControl` (`tintColor` the tint), Android a `SwipeRefreshLayout` around the scroll view or recycler (`setColorSchemeColors` from the tint). When the action ends the core sends `command endRefreshing`: `endRefreshing`, `setRefreshing(false)`.
+
+### Headless
+
+`list (List) refreshable=true refreshing=true on=refresh`, `refreshing` printed while the action runs. `tester.refresh(finder)` sends the event; `settle()` waits for the action.
+
+### Accessibility
+
+Pull to refresh is offered as an action on the list on iOS (the refresh control is an accessible element) and through the scroll-up action at the top on Android.
+
+## U-525 Selection and edit mode
+
+### API
+
+```swift
+pub struct List {
+    // ...
+
+    /// Returns this list where tapping a row selects it, holding the key of
+    /// the selected row in [binding], nil for none.
+    pub fn selection<K: Hashable>(binding: Binding<K?>) -> List
+    /// Returns this list where rows are selected and deselected in edit
+    /// mode, holding the keys selected in [binding].
+    pub fn multiSelection<K: Hashable>(binding: Binding<Set<K>>) -> List
+    /// Returns this list in edit mode while [binding] is true: showing
+    /// delete and reorder controls, and selection marks with [multiSelection].
+    pub fn editing(binding: Binding<bool>) -> List
+}
+```
+
+```swift
+struct Inbox: View {
+    selected = State(Set<int>())
+    editing = State(false)
+
+    fn body() -> View => Column {
+        Button(if editing.value { "Done" } else { "Select" }) { editing.value = !editing.value }
+        List {
+            ForEach(mail, id: fn(m) => m.id) { m in MailRow(m) }
+                .onDelete { ids in archive(ids) }
+        }
+        .multiSelection(selected)
+        .editing(editing)
+    }
+}
+```
+
+- Keys are the `ForEach` keys; a binding of another key type matches no row, with a debug-build warning. The type check is `as? K` on each key.
+- **Single selection** marks the tapped row selected (the platform's selected background) and writes its key. **Multiple selection** works in edit mode: each row shows the platform's check mark control, and a tap toggles it. Outside edit mode a multi-selection list's rows take taps as usual.
+- **Edit mode** shows delete controls for rows of a `ForEach` with `onDelete`, reorder handles for one with `onMove`, and check marks with `multiSelection`; swipe actions are off while editing, as on both platforms. The navigation bar's Edit button (U-606) will set the same binding.
+
+### Platforms
+
+| | iOS | Android |
+|---|---|---|
+| selection | `allowsSelection`, `selectItemAtIndexPath:animated:scrollPosition:` from the binding; `didSelectItemAtIndexPath:` sends `cellSelect` | the cell's activated state (`setActivated`) drawn by the row background; a click sends `cellSelect` |
+| multiple selection | `allowsMultipleSelectionDuringEditing`, the `multiselect` cell accessory | a `MaterialCheckBox` accessory the backend adds to each cell in edit mode |
+| edit mode | `editing` on the collection view and cells, with `delete` and `reorder` accessories | the backend adds the delete and drag handle accessories to each cell |
+
+Properties: `selectionMode` (enum: none, single, multiple), `editing` (bool) on `list`; `selected` (bool) on `listCell`. `cellSelect` (new event) carries the cell; the core maps it to the key and writes the binding, then sends `selected` for the cells whose state changed.
+
+### Headless
+
+`list (List) editing=true selectionMode=multiple`, `listCell selected=true`. `tester.tap(finder)` on a row selects it.
+
+### Accessibility
+
+Selected rows are announced as selected (iOS `UIAccessibilityTraitSelected`, Android `isSelected` with the collection item's selection state). Edit-mode controls are labelled by each platform ("Delete Groceries", "Reorder Groceries").
+
+## Language features used
+
+- Generic methods on a struct taking bindings of a type parameter and of sets of one (`.multiSelection<K: Hashable>(binding: Binding<Set<K>>)`), with `as? K` on `AnyHashable` keys; checked with the compiler at `VEX_COMMIT`.
+- Methods added to a generic struct from an extension (`extension ForEach`), returning the same generic type.
+- `AnyHashable` keys from any `Hashable` value at the call (`scrollTo(id: message.id)`), V-198.
+- `AnyState` for `ScrollPosition`, so its storage moves across rebuilds as `State`'s does (V-199).
+- Builder blocks of `SwipeAction`s; `Set` values.
+
+## Language features missing
+
+- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `KeyboardDismissMode` and `HorizontalEdge` must be complete until it lands.
+- **Tests that expect a fatal error (V-622, filed):** for the debug-build stop of the re-entry guard.
