@@ -1,8 +1,8 @@
 # Navigation
 
-Status: proposed (2026-12-04). U-601, covering U-602 to U-610.
+Status: approved (2026-12-04), with its public API and the review answers recorded under Decisions from review. U-601, covering U-602 to U-610.
 
-How a Vex UI app moves between screens: stacks of screens, tabs, sheets, alerts, toasts and toolbars drawn with the platform's own containers; back buttons and gestures; links from outside the app; and the app's place restored after the system ends its process. Views and elements are the [view model](view-model.md)'s; shared state is the [state package](state.md)'s, which already fixes that navigation is route values held in a store; links follow [security](security.md) (U-610); new native kinds and calls join [ABI 2.0](views.md#abi-20). Each part gives the public API, the UIKit and Android mapping, the headless printout, the tests and the language gaps. Choices open for review are marked **Proposal**; every new public name is listed under New public API.
+How a Vex UI app moves between screens: stacks of screens, tabs, sheets, alerts, toasts and toolbars drawn with the platform's own containers; back buttons and gestures; links from outside the app; and the app's place restored after the system ends its process. Views and elements are the [view model](view-model.md)'s; shared state is the [state package](state.md)'s, which already fixes that navigation is route values held in a store; links follow [security](security.md) (U-610); new native kinds and calls join [ABI 2.0](views.md#abi-20). Each part gives the public API, the UIKit and Android mapping, the headless printout, the tests and the language gaps. Every new public name is listed under New public API.
 
 ## Goals
 
@@ -71,7 +71,7 @@ pub struct App: View {
     fn body() -> View {
         let r = stores.router
         return TabView(selection: r.tab) {
-            Tab("Tasks", icon: .checklist, value: .tasks, badge: stores.tasks.openCount.value) {
+            Tab("Tasks", icon: .checklist, value: .tasks, badge: .count(stores.tasks.openCount.value)) {
                 NavigationStack(path: r.tasks, root: TaskListScreen(tasks: stores.tasks, router: r)) { route in
                     match route {
                         detail(id) => TaskDetailScreen(id: id, tasks: stores.tasks, router: r)
@@ -176,7 +176,9 @@ router.tasks.value = [.detail(id: 7), .edit(id: 7)]  // replace the whole stack
 - **Screens.** The root and each destination is a *screen*: a layout root whose size and safe area come from the platform, inside a `screen` native view. Modifiers inside a screen that set its title, title display, bar and toolbar items attach to the nearest enclosing screen, wherever they are in its tree; the outermost one wins, and two that conflict are a debug warning naming both lines. One outside any screen is a debug warning and does nothing.
 - **Why `navigationTitle`.** `Button`, `Menu` and `Tab` have `title` fields, so a `.title(...)` modifier would read as the view's own title; this one names where the title goes.
 - **Identity.** Each entry is keyed by its depth and its route, so a screen keeps its element, and with it its `State`, `Owned` stores and tasks, for as long as the routes from the bottom up to it are unchanged. Replacing the route at one depth replaces that screen; the same route pushed twice at two depths gives two screens. The root is keyed as an ordinary child.
-- **State kept per screen.** Covered screens stay mounted: their state, stores and tasks live on, and they keep updating when what they read changes, so going back never shows a frame of stale content. A popped screen is unmounted: its tasks are cancelled, its `Owned` stores released and their task scopes cancelled (V-868), and pushing the same route again starts afresh.
+- **State kept per screen.** Covered screens stay mounted: their state, stores and tasks live on. A popped screen is unmounted: its tasks are cancelled, its `Owned` stores released and their task scopes cancelled (V-868), and pushing the same route again starts afresh.
+- **Covered screens wait.** A covered screen doesn't run `body` while covered. When something it reads changes, its scopes are marked dirty and held; its tasks and stores keep running, so its data stays fresh and only `body` and diff work for a screen nobody sees is skipped. The held scopes are flushed just before the screen shows again: in the frame of a pop, of a switch to its tab, and at the start of a swipe-back or predictive back gesture, before the first frame of the reveal (Back, section 6). The same holds for screens in unselected tabs and under a sheet or cover.
+- **Shown and hidden.** Inside a stack, `.onAppear` runs each time the screen becomes the top one and `.onDisappear` each time it is covered or unmounted, driven by the stack; tabs and sheets do the same for their content. A screen refreshes on return by doing it in `.onAppear`. `.task` stays tied to the mount.
 - **The stack is its own reader.** The stack's element reads `path`; a write marks only it. In the flush it compares the new path with its entries: it calls `destination` for each new entry and mounts its screen, unmounts the entries that went, and leaves the others untouched, with no `body` run in them. When the stack's parent runs `body`, every live entry gets a new view from the new `destination` closure, as any child would; screens are `Pure`, as the docs teach, so that costs one field compare per screen.
 - **Layout.** A `NavigationStack` fills what it is offered and reaches under the safe area on every edge it touches, as the bars draw behind the status bar; its screens get their own size and safe area from the platform. `Environment.current().safeArea` inside a screen gives that screen's insets, and its root lays out inside them as the window's root does ([layout](layout.md), section 5). A stack inside a screen of another stack is a debug error naming both; a stack inside a sheet or a tab is the normal case.
 - **Animation.** A change that the user can see animates: one route added is a push, routes removed a pop to the new top, any other change goes to the new top as a push when it wasn't in the stack before and as a pop when it was. Nothing animates in the first frame, in a frame that replays the tree after attach, while the app isn't active, or for a restored or launch-link path. Phase 9 adds the controls (Transitions below).
@@ -202,7 +204,7 @@ void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 
 - `screen`, `tab` and `sheet` are screen-like kinds: like the root, id 0, their frames are set by the backend and never by a `frame` record; everything inside them is placed by Vex at the frames it sends.
 - The core lays a new screen out with `measure_screen`'s answer, which the backend computes from a sizing bar it keeps off screen. When the real geometry differs (rotation, a bar that changed, a sheet that settled at another height), the backend calls `vxui_screen_changed` and, when that happens inside the platform's own layout pass, `vxui_frame` right after it, as for a window resize, so no frame of the old layout shows ([platform contract](platform-contract.md), Environment).
-- **Large titles.** As content scrolls, a large title shrinks into the bar and the screen's top inset changes continuously. That change is not reported: the screen's top-level scroll view reaches under the bar ([layout](layout.md), section 5), and on iOS the backend lets UIKit inset that one scroll view itself (`contentInsetAdjustmentBehavior` automatic, registered with `setContentScrollView:forEdge:`), so the title collapses with the scroll at no frame cost. **Proposal**, to be confirmed by slice 1's simulator spike.
+- **Large titles.** As content scrolls, a large title shrinks into the bar and the screen's top inset changes continuously. That change is not reported: the screen's top-level scroll view reaches under the bar ([layout](layout.md), section 5), and on iOS the backend lets UIKit inset that one scroll view itself (`contentInsetAdjustmentBehavior` automatic, registered with `setContentScrollView:forEdge:`), so the title collapses with the scroll at no frame cost. Slice 1 starts with a simulator spike that confirms this before the rule is written into the layout doc.
 
 ### iOS
 
@@ -221,7 +223,7 @@ void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 
 ### Android
 
-**Proposal: a stack of views inside the one activity, not fragments.** `VexStack`, a `ViewGroup`, holds a `VexScreen` view per entry and shows the top one; each `VexScreen` holds a `MaterialToolbar` (the top app bar) above a `VexContainer` for its content.
+**A stack of views inside the one activity, not fragments.** `VexStack`, a `ViewGroup`, holds a `VexScreen` view per entry and shows the top one; each `VexScreen` holds a `MaterialToolbar` (the top app bar) above a `VexContainer` for its content.
 
 | Option | Verdict |
 |---|---|
@@ -235,7 +237,7 @@ void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 | `screen` | `VexScreen`: `MaterialToolbar` (small top app bar, 64 dp) and the content `VexContainer`; reports its geometry from its own layout |
 | entries | one transition per buffer after `apply`: Material shared axis X, 300 ms, forward for a push, backward for a pop |
 | `title` | `toolbar.title` |
-| `titleDisplay` | ignored: Android shows the small top app bar always. **Proposal**, see Open questions |
+| `titleDisplay` | ignored: Android shows the small top app bar for now; Material's collapsing medium and large bars come later |
 | `barHidden` | toolbar `GONE`, the screen's top inset drops to the status bar |
 | up button | `toolbar.navigationIcon` on screens above the root, `contentDescription` "Navigate up"; a tap pops and sends `pop` |
 | system back | the activity's back callback (Back, section 6) |
@@ -279,7 +281,7 @@ test "a swipe back pops the store's path" {
 }
 ```
 
-Cases for U-602: push, pop, pop to root, replace the top, replace the whole path, the same route at two depths, state kept on covered screens and dropped on pop, `Owned` released and tasks cancelled on pop, a covered screen updating when its store changes, titles from nested views, two conflicting titles warning, a stack inside a stack failing, no animation in the first frame.
+Cases for U-602: push, pop, pop to root, replace the top, replace the whole path, the same route at two depths, state kept on covered screens and dropped on pop, `Owned` released and tasks cancelled on pop, a covered screen running no `body` while its store changes and showing the new value when popped to, `.onAppear` and `.onDisappear` on cover and reveal, titles from nested views, two conflicting titles warning, a stack inside a stack failing, no animation in the first frame.
 
 ### Language gaps
 
@@ -396,16 +398,24 @@ pub struct Tab<T: Hashable> {
     pub icon: IconName
     /// The value [TabView.selection] holds while this tab is shown.
     pub value: T
-    /// The number shown on the tab, or 0 for none.
-    pub badge: int = 0
+    /// The badge shown on the tab, or nil for none.
+    pub badge: Badge? = nil
     /// Returns the tab's content, built when the tab is first shown.
     pub content: fn() -> View
+}
+
+/// A mark on a tab that asks for attention.
+pub enum Badge: Hashable {
+    /// A number; 0 shows no badge.
+    count(n: int)
+    /// A dot with no number.
+    dot
 }
 ```
 
 The model's `App` above shows the usage: each tab holds its own `NavigationStack`, with its own path in the router, so each keeps its own history.
 
-- **Lazy, then kept.** A tab's content is built the first time it is selected and stays mounted afterwards, with its stack, its state and its tasks; unselected tabs keep updating, as covered screens do. Switching to a visited tab runs no `body`: the tab view reads `selection` itself, as the stack reads its path.
+- **Lazy, then kept.** A tab's content is built the first time it is selected and stays mounted afterwards, with its stack, its state and its tasks; unselected tabs wait as covered screens do, and are flushed in the frame that selects them. Switching to a visited tab runs no `body`: the tab view reads `selection` itself, as the stack reads its path.
 - **Re-selecting** the shown tab pops its stack to the root, as both platforms do, and scrolls the root's top-level scroll view to the top when already there. The pop is sent back as the stack's `pop`, so the store follows.
 - **Selection** written by the app shows that tab; a value no tab has is a debug error and leaves the selection unchanged in release builds. At most five tabs on phones, the platforms' limit; more is a debug error.
 - A tab's content is a screen-like root: its safe area includes the tab bar.
@@ -416,7 +426,7 @@ The model's `App` above shows the usage: each tab holds its own `NavigationStack
 |---|---|---|
 | `tabs` | `UITabBarController` with `UITab`s (iOS 18), `tabBarController:didSelectTab:previousTab:` sends `select` | `VexTabs`: content above a Material 3 `BottomNavigationView`; `setOnItemSelectedListener` sends `select`, `setOnItemReselectedListener` pops the tab's stack |
 | `tab` | a `UITab` with title, symbol image and a `VXUIScreenController` built on first selection | a menu item with title and icon, its content `VexContainer` |
-| `badge` | `badgeValue`, nil for 0 | `getOrCreateBadge(id).number`, removed for 0 |
+| `badge` | `badgeValue`: the number, an empty string for `dot`, nil for none or 0 | `getOrCreateBadge(id)`: `number` for `count`, no number for `dot`, removed for none or 0 |
 | re-select | UIKit pops to root itself; the stack sends `pop` | the backend pops the tab's stack natively and the stack sends `pop` |
 
 ### Headless
@@ -429,15 +439,17 @@ tabs (TabView) selected=0 0,0 390x844
   tab "Settings" icon=settings unvisited 0,0 390x844
 ```
 
+A dot prints as `badge=dot`.
+
 Tab bar 49 points above the bottom inset (iOS look), 80 dp (Android look). `tester.selectTab("Settings")` taps it; content of unselected tabs is skipped by finders.
 
 ### Tests
 
-First selection builds the content once; switching back runs no `body`; a badge changing alone sends one `set`; re-selecting pops to the root and writes the path; selection written from a link; a sixth tab failing.
+First selection builds the content once; switching back runs no `body`; a badge changing alone sends one `set`, and `dot` prints; re-selecting pops to the root and writes the path; selection written from a link; a sixth tab failing.
 
 ### Language gaps
 
-None. Checked with the compiler at `VEX_COMMIT`: `TabView(selection: AppTab.tasks) { Tab("Tasks", value: .tasks, badge: open) { ... } }` infers `Tab<AppTab>` in the builder block and `.tasks` from it.
+None. Checked with the compiler at `VEX_COMMIT`: `TabView(selection: AppTab.tasks) { Tab("Tasks", value: .tasks, badge: .count(open)) { ... } }` infers `Tab<AppTab>` in the builder block and `.tasks` from it.
 
 ## 4. Sheets and full-screen covers (U-604)
 
@@ -488,7 +500,7 @@ pub enum SheetDetent: Hashable {
 
 | Vex | iOS | Android |
 |---|---|---|
-| `sheet` | a `VXUIScreenController` presented with `UIModalPresentationPageSheet` from the top-most presented controller | **Proposal:** a layer of `VexRootView`: a `CoordinatorLayout` with a scrim and the sheet's `VexContainer` under a `BottomSheetBehavior` |
+| `sheet` | a `VXUIScreenController` presented with `UIModalPresentationPageSheet` from the top-most presented controller | a layer of `VexRootView`: a `CoordinatorLayout` with a scrim and the sheet's `VexContainer` under a `BottomSheetBehavior` |
 | detents | `sheetPresentationController.detents`: `medium`, `large`, and custom detents for `height` and `fraction`; `prefersGrabberVisible` with more than one | `halfExpandedRatio` for `medium`, `peekHeight` for one `height` or `fraction`, expanded for `large`, `skipCollapsed` without a small one; a `BottomSheetDragHandleView` with more than one; more than three is a debug error |
 | pulled down | `presentationControllerDidDismiss:` sends `dismiss` | `STATE_HIDDEN` reached by a drag sends `dismiss` |
 | cover | `UIModalPresentationFullScreen` | a full-height `VexContainer` layer sliding up, Material's full-screen dialog motion |
@@ -657,12 +669,16 @@ One `OnBackPressedCallback` on the activity's dispatcher, enabled while `back` i
 
 | Callback | Intercepted | A stack target | A sheet target |
 |---|---|---|---|
-| `handleOnBackStarted` | `back` began | starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `BottomSheetBehavior.startBackProgress` |
+| `handleOnBackStarted` | `back` began | sends `reveal`, then starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `BottomSheetBehavior.startBackProgress` |
 | `handleOnBackProgressed` | `back` changed, `value` the progress | moves the preview | `updateBackProgress` |
 | `handleOnBackCancelled` | `back` cancelled | animates back | `cancelBackProgress` |
 | `handleOnBackPressed` | `back` ended: the handler runs | pops natively, sends `pop` | `handleBackInvoked`, sends `dismiss` |
 
 API 29 to 33, which have no back progress for apps, and three-button navigation call only `handleOnBackPressed`. The handler's action runs only on `ended`; the progress phases are for Phase 9's custom animations.
+
+### Revealing a covered screen
+
+A gesture shows the screen below from its first frame, so that screen's held scopes must be flushed before the platform draws it. When a swipe-back or predictive back gesture starts on a stack (not intercepted), the backend sends `reveal` on the `navStack` with `value` the depth about to show, before it starts the transition; the core flushes that screen's held scopes and commits in the same event, so the reveal's first frame shows current content. iOS sends it when the interactive pop begins (the stack's `transitionCoordinator` appears in `navigationController:willShowViewController:animated:`); Android sends it from `handleOnBackStarted` before the preview starts. An abandoned gesture leaves the screen covered and up to date. Pops the app writes and tab switches need no event: the core flushes in the frame that makes the change.
 
 ### Store updates from native pops
 
@@ -674,7 +690,7 @@ The root's line shows `backTarget=12` or `backTarget=12 intercepted`. `tester.ba
 
 ### Tests
 
-Back pops, then dismisses, then does nothing; an enabled `.onBack` catches the back button, the swipe, the pull-down and system back, and a disabled one doesn't; an abandoned swipe changes nothing; a completed swipe writes the path; the target updates when a sheet appears.
+Back pops, then dismisses, then does nothing; a predictive back or swipe that starts after a store write the covered screen reads reveals the new content in its first frame, with that screen's `body` run once in the `reveal` frame and not before; an enabled `.onBack` catches the back button, the swipe, the pull-down and system back, and a disabled one doesn't; an abandoned swipe changes nothing; a completed swipe writes the path; the target updates when a sheet appears.
 
 ### Language gaps
 
@@ -774,14 +790,14 @@ fn main() throws {
 8. **Checked at start.** A malformed pattern (an empty capture name, two captures of one name, more than 16 segments) or two patterns of the same shape stop the program when `app` is called; a capture the parse never reads is a debug error the first time that pattern matches.
 9. **Nothing from the link reaches a screen** except through the destination value, so a type name or a raw segment can never choose code to run.
 
-The matcher decodes with `vex:http`'s `decodeComponent`; since vex-lang f411282 a program links no C of `vex:net` while nothing calls it.
+The matcher decodes with `strings.percentDecode` in its component form, once that lands in vex-lang; until then it uses `vex:http`'s `decodeComponent`, and since vex-lang f411282 a program links no C of `vex:net` while nothing calls it.
 
 ### Platforms
 
 | | iOS | Android |
 |---|---|---|
 | Launch | `scene:willConnectToSession:options:`: `URLContexts` (schemes) and `userActivities` of type `NSUserActivityTypeBrowsingWeb` (verified links), given to `vxui_open_link` before `vxui_attach` | the launching intent's `ACTION_VIEW` data, given before attach, only when the activity isn't being restored, since a restored activity is handed the same intent again |
-| Running | `scene:openURLContexts:`, `scene:continueUserActivity:` | `onNewIntent`. **Proposal:** the template sets `launchMode="singleTask"`, so links reach the running activity; this settles the [Android layer](android.md)'s open question on several windows |
+| Running | `scene:openURLContexts:`, `scene:continueUserActivity:` | `onNewIntent`; the template sets `launchMode="singleTask"`, so links reach the running activity; this settles the [Android layer](android.md)'s open question on several windows |
 | Registering | the app's `Info.plist` (`CFBundleURLTypes`) and Associated Domains, which the user edits in Xcode | intent filters on `MainActivity`, `autoVerify` for App Links; `MainActivity` stays the only exported activity |
 
 ```c
@@ -802,7 +818,7 @@ Verified links are preferred, as security says: the docs and `vex` set-up steer 
 - **The matcher, U-610:** malformed URLs, over-long URLs and parameters, percent-encoded separators and double encoding, Unicode in segments and hosts, `.` and `..`, empty segments, ports and user information, `http`, unknown hosts and schemes, duplicate query items, integers with signs, spaces and leading zeros, out of range, a capture shadowed by a query item, and the most-literal rule. Each unknown link reaches `onUnknownLink` and opens nothing.
 - **Flows:** a launch link showing its screens in the first frame; a link while a sheet is shown; a link to another tab; a link during restoration.
 - **On devices:** `simctl openurl` and `adb shell am start -W -a android.intent.action.VIEW -d <url>` with the app closed and running.
-- **Fuzzing:** a fuzz target for the matcher, waiting on fuzzing for Vex code (Language features missing, 1).
+- **Fuzzing:** U-610 ships the validation with table tests of the cases above first; the fuzz target for the matcher follows when `fuzz` blocks land, and U-610's fuzz item stays open until then.
 
 ### Language gaps
 
@@ -881,7 +897,7 @@ Phase 6 uses each platform's own motion and decides only whether a change animat
 - **The animation flag per change.** Every structural change of a `navStack`, `tabs`, `sheet` or `alert` animates unless the buffer carries the `skipAnimation` command for it. Phase 9's transaction API (U-905) decides that flag for a write made inside it, so `withoutAnimation { router.tasks.value = [] }` or its approved equivalent turns a pop into a jump with no change here.
 - **Custom transitions.** The `skipAnimation` command becomes `transition` with an enum value; Phase 9 adds cases such as a zoom from a source view (iOS 18's zoom transition, Android's shared element motion) and a screen modifier to choose one.
 - **Back progress.** The `back` event's phases and progress already reach the core; Phase 9 hands them to custom animations on intercepted screens.
-- **Sheets.** Detent changes and the current detent are reported by `vxui_screen_changed`; a detent binding and its animation are Phase 9's (Open questions).
+- **Sheets.** Detent changes and the current detent are reported by `vxui_screen_changed`; a detent binding and its animation are Phase 9's.
 - Reduce Motion: platform transitions follow the system setting on each platform; Phase 9's own animations read `VXUI_ENV_REDUCE_MOTION`.
 
 ## 10. Testing summary
@@ -891,7 +907,7 @@ New view tester calls, in `package:ui/testing`, each sending what a backend woul
 | Call | Does |
 |---|---|
 | `back()` | what the back target does: the iOS back button or pull-down, or Android system back |
-| `swipeBack(progress: [float] = [0.3, 0.6], completes: bool = true)` | the iOS edge swipe or Android predictive back, completed or abandoned |
+| `swipeBack(progress: [float] = [0.3, 0.6], completes: bool = true)` | the iOS edge swipe or Android predictive back, completed or abandoned; sends `reveal` first, as a backend does |
 | `selectTab(title)` | taps a tab |
 | `dismissSheet()` | pulls the frontmost sheet down |
 | `tapBarItem(title)`, `barItem(title)` | taps a toolbar item; a finder for a toolbar menu, for `chooseMenu` |
@@ -906,7 +922,7 @@ The integration suite for "Phase 6 done" (U-1206's runner): the tasks example wi
 
 ## 11. DevTools
 
-**Proposal, protocol additions** (DevTools protocol v1 rules: new methods and events, listed in `capabilities`):
+**Protocol additions** (DevTools protocol v1 rules: new methods and events, listed in `capabilities`):
 
 | Method or event | Does |
 |---|---|
@@ -924,7 +940,7 @@ The integration suite for "Phase 6 done" (U-1206's runner): the tasks example wi
 |---|---|---|
 | Screen changes | UIKit announces the new screen and moves focus to it on push, pop and presentation | the new screen's `accessibilityPaneTitle` is its title, so TalkBack announces it; focus moves to its toolbar title; covered screens get `importantForAccessibility` `noHideDescendants` |
 | Back | the back button, labelled with the previous title; the escape gesture | the up button, "Navigate up"; system back |
-| Tabs | tab bar items with their selected state and badge, read by UIKit | navigation bar items, selected state, and the badge's content description from its number |
+| Tabs | tab bar items with their selected state and badge, read by UIKit | navigation bar items, selected state, and the badge's content description from its number, or "new" for a dot |
 | Bar items | the item's title as its label when it shows an icon | the same, as `contentDescription` |
 | Sheets and covers | modal to VoiceOver by UIKit; the grabber is adjustable | content below hidden; the drag handle's actions expand, collapse and dismiss |
 | Alerts | the platform's | the platform's |
@@ -938,7 +954,7 @@ The integration suite for "Phase 6 done" (U-1206's runner): the tasks example wi
 
 Navigation's contract changes join ABI 2.0, as the [views decisions](views.md#decisions) have Phase 5's do: in every backend, in the pull request of the slice that adds them.
 
-**Proposal:** the struct member `measure_screen`, `vxui_screen_geometry` and the four calls into the core are declared in ABI 2.0's first slice, with Phase 5's struct changes. A struct change is a major one, so declaring them now means a v0.4 release between the phases can't force a 3.0; until navigation's slice 1 the backends answer `measure_screen` with the container's geometry and nothing calls the others. The kinds, properties, events and commands are added entries: they go into 2.0 while no SDK release has been cut since 2.0 began, and arrive as 2.1, the contract's minor bump, if v0.4 ships first.
+The struct member `measure_screen`, `vxui_screen_geometry` and the four calls into the core are declared in ABI 2.0's first slice, with Phase 5's struct changes. A struct change is a major one, so declaring them now means a v0.4 release between the phases can't force a 3.0; until navigation's slice 1 the backends answer `measure_screen` with the container's geometry and nothing calls the others. The kinds, properties, events and commands are added entries: they go into 2.0 while no SDK release has been cut since 2.0 began, and arrive as 2.1, the contract's minor bump, if v0.4 ships first.
 
 | Kind of entry | New entries |
 |---|---|
@@ -946,8 +962,8 @@ Navigation's contract changes join ABI 2.0, as the [views decisions](views.md#de
 | Backend function | `measure_screen` in `vxui_backend` |
 | Calls into the core | `vxui_screen_changed`, `vxui_open_link`, `vxui_restore`, `vxui_save` |
 | Native kinds | `navStack`, `screen`, `tabs`, `tab`, `sheet`, `alert`, `toast` |
-| Properties | `screen`: `title` (string, layout), `titleDisplay` (enum, layout), `barHidden` (bool, layout), `barItems` (bytes, layout); `tabs`: `selected` (int); `tab`: `title`, `icon`, `badge` (int); `sheet`: `sheetStyle` (enum: sheet, cover), `detents` (bytes); `alert`: `title`, `message`, `dialogStyle` (enum: alert, confirmation), `actions` (bytes); `toast`: `text`, `actionTitle`; the root, id 0: `backTarget` (int), `backIntercepted` (bool). Layout-affecting ones feed `measure_screen` |
-| Events | `pop` (`navStack`, `value` the entries left), `select` (`tabs`, `value` the index), `dismiss` (`sheet`), `barSelect` (`screen`, `serial`), `dialogAction` (`alert`, `serial`), `toastAction` (`toast`); `back` (id 0) with phases and progress, extending the Android layer's entry |
+| Properties | `screen`: `title` (string, layout), `titleDisplay` (enum, layout), `barHidden` (bool, layout), `barItems` (bytes, layout); `tabs`: `selected` (int); `tab`: `title`, `icon`, `badge` (int, -1 for a dot); `sheet`: `sheetStyle` (enum: sheet, cover), `detents` (bytes); `alert`: `title`, `message`, `dialogStyle` (enum: alert, confirmation), `actions` (bytes); `toast`: `text`, `actionTitle`; the root, id 0: `backTarget` (int), `backIntercepted` (bool). Layout-affecting ones feed `measure_screen` |
+| Events | `pop` (`navStack`, `value` the entries left), `reveal` (`navStack`, `value` the depth about to show), `select` (`tabs`, `value` the index), `dismiss` (`sheet`), `barSelect` (`screen`, `serial`), `dialogAction` (`alert`, `serial`), `toastAction` (`toast`); `back` (id 0) with phases and progress, extending the Android layer's entry |
 | Commands | `skipAnimation` on `navStack`, `tabs`, `sheet` and `alert` |
 | Environment flag | `VXUI_ENV_SCREEN_READER` |
 
@@ -969,7 +985,8 @@ The stack and the tab view read their bindings themselves; entries and tabs that
 | N6 | 1,000 push and pop cycles of a screen with an `Owned` store and a `.task` | live heap back within 5% of the start; every store released, every task cancelled |
 | N7 | Match a 200-byte URL against 30 patterns | at most 5 µs; allocations only for decoded segments |
 | N8 | Save 10 restorable cells holding a 10-route path | at most 0.5 ms; archive under 2 KB |
-| N9 | A store change read by a covered screen | that screen's readers only; no records for screens above it |
+| N9 | A store change read by a covered screen | 0 `body` runs while covered; its scopes held; flushed in the frame that reveals it |
+| N10 | A stack 10 deep, one store write that every screen reads | only the top screen runs `body`; records for the top screen only |
 
 On devices, U-310's measurement script gains the time from a tap that pushes a 200-view screen to the commit that starts the transition: within one display frame on the iPhone 16 simulator and a mid-range emulator.
 
@@ -991,7 +1008,7 @@ Each slice works on headless and iOS with tests through the view tester; its tas
 | 4. Tabs | U-603 | A tabbed app with a stack per tab and badges |
 | 5. Sheets | U-604 | Sheets with detents and their own stacks; full-screen covers |
 | 6. Dialogs and toasts | U-605 | Confirmations, choices and notices |
-| 7. Links | U-608, U-610 (the fuzz target when the language has fuzzing) | Deep links and notification links into any tab |
+| 7. Links | U-608, U-610 with table tests (the fuzz target when `fuzz` blocks land); building a URL from a destination, its API proposed with the slice | Deep links and notification links into any tab |
 | 8. Restoration | U-609, after U-702 (`Cell`) and `VEX_COMMIT` past #280 | Apps that come back where they were |
 | 9. DevTools | the navigation panel, a Phase 10 task | The stack and route inspector |
 
@@ -1001,25 +1018,27 @@ Examples use `State` paths until Phase 7's `Cell` lands, then move to the router
 
 Each needs the owner's approval before it is built:
 
-- `package:ui`: `NavigationStack`, `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
+- `package:ui`: `NavigationStack`, `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
 - `package:ui/state`: `restorable`.
 - `package:ui/testing`: `back`, `swipeBack`, `selectTab`, `dismissSheet`, `tapBarItem`, `barItem`, `chooseDialogButton`, `dismissDialog`, `tapToastAction`, `openLink`, `saveState`, `ViewTester(restoring:)`.
 - DevTools protocol: `nav.get`, the `nav` stream and `navigation` event.
 - Template: `launchMode="singleTask"` and `enableOnBackInvokedCallback` in the Android manifest; the restoration activity type in `Info.plist`.
 
-## Open questions
+## Decisions from review
 
-1. **Android stack.** A view stack in the activity, as proposed, or fragments (Navigation stack, Android)?
-2. **Large titles on Android.** Material 3's medium and large top app bars collapse with scrolling too; this design shows the small bar always on Android and keeps `large` for iOS, as Android shadows are elevation only. Adopt the collapsing bars later?
-3. **Covered screens and unselected tabs keep updating.** Simple and never stale, at the cost of `body` runs nobody sees. A later option could hold their dirty scopes until they show again.
-4. **A binding for the sheet's detent,** so an app can read or move it, or leave it to Phase 9.
-5. **Badges.** A number only, as proposed, or also a dot and short text (both platforms have them)?
-6. **URLs from destinations,** for sharing: a second closure per pattern that formats it, checked against the parse in tests, or left to string interpolation in the app.
-7. **Restoration size,** 64 KB for the archive, and whether `restorable` belongs in `package:ui/state` (it needs `Cell`) or its own module.
-8. **Large title collapse on iOS** handled by UIKit insetting the screen's top-level scroll view, to be confirmed by slice 1's spike before the rule is written into the layout doc.
-9. **Unknown query items** ignored, as proposed, or rejected.
-10. **Declaring the navigation calls in ABI 2.0's first slice** (ABI 2.0 additions), before Phase 5 ships, so the backend struct changes once.
-11. **A screen shown again.** `onAppear` runs once per mount, so a covered screen doesn't learn that it is on top again. Add a modifier for it (refresh on return), or have screens read their data from stores that refresh themselves?
+The questions put with the proposal, as answered at approval:
+
+1. **Android stack.** A stack of plain views in the one activity, not fragments.
+2. **Large titles on Android.** Small top app bars now; Material's collapsing medium and large bars come later.
+3. **Covered screens.** They don't run `body` while covered: their scopes are held and flushed just before they show again, on pop, on tab switch and at the start of a swipe or predictive back gesture (Navigation stack, Covered screens wait; Back, Revealing a covered screen). Tasks and stores keep running.
+4. **Detent binding.** Phase 9.
+5. **Badges.** `badge: .count(n)` or `.dot`.
+6. **URLs from destinations.** Part of the links slice, with its API proposed then.
+7. **Restoration.** The archive is capped at 64 KB, and `restorable` lives in `package:ui/state`.
+8. **Large titles on iOS.** UIKit insets the screen's top-level scroll view, confirmed by a spike at the start of slice 1.
+9. **Unknown query items** are ignored.
+10. **ABI.** `measure_screen`, `vxui_screen_geometry` and the calls into the core are declared in ABI 2.0's first slice.
+11. **A screen shown again** learns it through `.onAppear` and `.onDisappear`, driven by the stack.
 
 ## Alternatives
 
@@ -1047,21 +1066,21 @@ Each needs the owner's approval before it is built:
 
 For `../VEX/BACKLOG.md`. Nothing in this design works around them.
 
-1. **Fuzz targets for Vex code (new; before 1.0, U-610).** U-610 asks for a fuzz target for the link matcher, which is Vex code; `vex test` has no fuzzing, and `fuzz "links" { data in ... }` gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'" at `VEX_COMMIT`. Needed: fuzz blocks taking `Bytes`, run by `vex test --fuzz [-time <seconds>]` with coverage-guided mutation under the address and undefined behaviour sanitizers, a corpus folder beside the test file seeded from it, and failing inputs saved as files that replay as plain tests in every `vex test`. Until then the matcher's malformed-input cases are plain tests and U-610's fuzz item stays open.
-2. **Enums that can grow (already filed, before 1.0).** `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration` and `LinkError` join the list of enums that must be complete until it lands.
-3. **Percent-decoding in `vex:strings` (new; later, small).** The matcher decodes with `vex:http`'s `decodeComponent`, a networking module's helper; a `strings.percentDecode(s) -> string?` and `percentEncode` would be its natural home for apps and packages that parse links or form data without HTTP.
+1. **Enums that can grow (in progress in vex-lang).** Once they land, mark `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration` and `LinkError` as able to grow (and `Badge`, added at review); until then they are complete enums.
+2. **`strings.percentEncode` and `strings.percentDecode` (in progress in vex-lang),** with a choice between a URL component and a full URL. The matcher switches from `vex:http`'s `decodeComponent` to `percentDecode` in its component form when it lands.
+3. **Fuzz blocks (queued).** `fuzz "name" { ... }` run by `vex test --fuzz`; at `VEX_COMMIT` a `fuzz` block gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'". U-610 ships its validation with table tests first; its fuzz item stays open until fuzz blocks land.
 
 Toolchain, not a gap: `VEX_COMMIT` moves past vex-lang 0009074 (#280, `Codable` value structs inline) before slice 8.
 
 ## Differences from the website
 
-The site's [navigation](https://ui.vexlang.org/docs/ui/navigation) and [deep links](https://ui.vexlang.org/docs/platform/deep-links) pages sketch an earlier shape. For the website session to correct once this is approved:
+The site's [navigation](https://ui.vexlang.org/docs/ui/navigation) and [deep links](https://ui.vexlang.org/docs/platform/deep-links) pages sketch an earlier shape. For the website session to correct:
 
 - **Destinations.** The site's `NavigationLink(destination: fn() => Screen(...))` builds screens from closures; here screens come from route values in a store and a tap calls a store method (`router.push(.detail(id:))`). There is no `NavigationLink`.
 - **Navigating from code.** `navigate(to:)`, `back()` and `Navigator.current` with `push`, `pop`, `popToRoot` and `replace` don't exist; they are writes to the path.
 - **Titles.** `NavigationStack(title:)` is gone: the root screen sets `.navigationTitle`. `.titleDisplayMode` is `.titleDisplay`.
 - **Android stack.** The site says a fragment back stack; this design uses a view stack in the activity, with the Material toolbar as the site says.
-- **Tabs.** `TabView(selection:)` takes a required binding of the app's tab enum, and each `Tab` has a `value:`; `icon` is an `IconName`, not a string; `badge` is a number, not optional text.
+- **Tabs.** `TabView(selection:)` takes a required binding of the app's tab enum, and each `Tab` has a `value:`; `icon` is an `IconName`, not a string; `badge` is `.count(n)` or `.dot`, not optional text.
 - **Toolbars.** No `ToolbarItem(placement:) { view }` wrapper: `.toolbar(.leading) { Button(...) }` takes `Button`s and `Menu`s, not views.
 - **Sheets.** `.sheet(isPresented:)` is `.sheet(item:)`; `back()` doesn't dismiss, nil does. On Android a sheet is a bottom sheet layer in the activity's window, not a `BottomSheetDialog`.
 - **Alerts.** `.alert(title, isPresented:, message:) { AlertAction(...) }` is `.alert(item:) { Dialog(title, message:) { Button(...).role(...) } }`; `confirmationDialog` takes the same `Dialog`.
