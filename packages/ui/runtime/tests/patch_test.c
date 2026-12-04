@@ -38,7 +38,8 @@ static void test_every_op_round_trips(void) {
     vxui_set_event(b, 3, VXUI_EVENT_tap, true);
     vxui_set_event(b, 3, VXUI_EVENT_tap, false);
     vxui_intern(b, 1, "zoom");
-    CHECK(vxui_buffer_count(b) == 17);
+    vxui_command_string(b, 0, VXUI_COMMAND_openUrl, "https://example.com");
+    CHECK(vxui_buffer_count(b) == 18);
 
     vxui_decoder d;
     CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
@@ -107,6 +108,10 @@ static void test_every_op_round_trips(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     seen[r.op] = true;
     CHECK(r.op == VXUI_OP_intern && r.id == 0 && r.arg == 1 && strcmp(r.as.str.data, "zoom") == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_command && r.id == 0 && r.arg == VXUI_COMMAND_openUrl && r.value == VXUI_VALUE_string);
 
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
@@ -282,8 +287,90 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(999) == NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
-    CHECK(VXUI_ABI == 0x10004u);
+    CHECK(VXUI_ABI == 0x20000u);
+    CHECK(vxui_prop_lookup(VXUI_PROP_spans)->value == VXUI_VALUE_bytes);
+    CHECK(vxui_prop_lookup(VXUI_PROP_spans)->since == 0x20000);
+    CHECK(vxui_prop_lookup(VXUI_PROP_lineLimit)->kinds == (1u << VXUI_KIND_label));
+    CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_truncation)->initial, "tail") == 0);
+    CHECK(vxui_value_fits(VXUI_VALUE_color, VXUI_VALUE_dynamicColor));
+    CHECK(vxui_value_fits(VXUI_VALUE_int, VXUI_VALUE_int) && !vxui_value_fits(VXUI_VALUE_dynamicColor, VXUI_VALUE_color));
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_truncation, VXUI_CASE_truncation_middle), "middle") == 0);
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_textAlignment, 0), "leading") == 0);
+    CHECK(vxui_case_name(VXUI_PROP_textAlignment, 3) == NULL && vxui_case_name(VXUI_PROP_text, 0) == NULL);
+    CHECK(strcmp(vxui_command_name(VXUI_COMMAND_openUrl), "openUrl") == 0 && vxui_command_name(0) == NULL);
+    CHECK(vxui_event_kinds(VXUI_EVENT_link) == (1u << VXUI_KIND_label));
+    CHECK(VXUI_COLOR_onAccent == 14 && VXUI_SPAN_link == 512);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);
+}
+
+// Checks dynamic colours and commands through the writer, decoder and reader.
+static void test_dynamic_color_and_command(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_color light = {1, 0.5f, 0, 1, 0}, dark = {0, 0, 0, 0.5f, VXUI_COLOR_label};
+    vxui_set_dynamic_color(b, 1, VXUI_PROP_background, light, dark);
+    vxui_command_string(b, 0, VXUI_COMMAND_openUrl, "https://example.com");
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    vxui_decoded r;
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_set && r.value == VXUI_VALUE_dynamicColor && r.size == 56);
+    CHECK(r.as.dynamic.light.g == 0.5f && r.as.dynamic.dark.a == 0.5f && r.as.dynamic.dark.semantic == VXUI_COLOR_label);
+    CHECK(r.as.color.r == 1);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_command && r.id == 0 && r.arg == VXUI_COMMAND_openUrl);
+    CHECK(strcmp(r.as.str.data, "https://example.com") == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+
+    vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_color(x).r == 1 && vxui_reader_dark_color(x).semantic == VXUI_COLOR_label);
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_dark_color(x).semantic == 0);
+    vxui_reader_free(x);
+    vxui_buffer_free(b);
+}
+
+// Checks that spans written are read back, and that malformed ones are found.
+static void test_spans(void) {
+    vxui_spans *s = vxui_spans_new();
+    CHECK(vxui_spans_size(s) == 4 && vxui_spans_count(vxui_spans_data(s), 4, 0) == 0);
+    vxui_span plain = {.start = 0, .end = 3};
+    vxui_span bold = {.start = 3, .end = 8, .set = VXUI_SPAN_size | VXUI_SPAN_weight | VXUI_SPAN_italic, .weight = 700, .size = 20.5};
+    vxui_span link = {.start = 8, .end = 12, .set = VXUI_SPAN_family | VXUI_SPAN_color | VXUI_SPAN_darkColor | VXUI_SPAN_link | VXUI_SPAN_underline};
+    link.color = (vxui_color){1, 0, 0, 1, 0};
+    link.dark_color = (vxui_color){0, 0, 0, 1, VXUI_COLOR_accent};
+    vxui_spans_add(s, plain, NULL);
+    vxui_spans_add(s, bold, NULL);
+    vxui_spans_add(s, link, "Inter");
+    const uint8_t *p = vxui_spans_data(s);
+    int64_t n = vxui_spans_size(s);
+    CHECK(n == 4 + 12 + (12 + 8 + 4) + (12 + 12 + 20 + 20));
+    CHECK(vxui_spans_count(p, n, 12) == 3);
+    CHECK(vxui_spans_count(p, n, 11) == -1);
+    CHECK(vxui_spans_count(p, n, -1) == 3);
+    CHECK(vxui_spans_count(p, n - 1, -1) == -1);
+    vxui_span a = vxui_spans_get(p, n, 0);
+    CHECK(a.start == 0 && a.end == 3 && a.set == 0);
+    vxui_span b = vxui_spans_get(p, n, 1);
+    CHECK(b.set == (VXUI_SPAN_size | VXUI_SPAN_weight | VXUI_SPAN_italic) && b.size == 20.5 && b.weight == 700);
+    vxui_span c = vxui_spans_get(p, n, 2);
+    CHECK(c.color.r == 1 && c.dark_color.semantic == VXUI_COLOR_accent && (c.set & VXUI_SPAN_link));
+    CHECK(strcmp(vxui_spans_family(p, n, 2), "Inter") == 0 && vxui_spans_family(p, n, 1) == NULL);
+    CHECK(vxui_spans_get(p, n, 3).set == 0 && vxui_spans_family(p, n, -1) == NULL);
+
+    // A family bit without a family, or a dark colour without a colour, is dropped.
+    vxui_spans_reset(s);
+    vxui_span odd = {.start = 0, .end = 1, .set = VXUI_SPAN_family | VXUI_SPAN_darkColor};
+    vxui_spans_add(s, odd, NULL);
+    CHECK(vxui_spans_get(vxui_spans_data(s), vxui_spans_size(s), 0).set == 0);
+
+    // Out of order and unknown bits.
+    uint8_t bad[28] = {2, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0};
+    CHECK(vxui_spans_count(bad, sizeof bad, -1) == -1);
+    uint8_t unknown[16] = {1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x80};
+    CHECK(vxui_spans_count(unknown, sizeof unknown, -1) == -1);
+    CHECK(vxui_spans_count(NULL, 0, -1) == -1);
+    vxui_spans_free(s);
 }
 
 int main(void) {
@@ -293,5 +380,7 @@ int main(void) {
     RUN(test_reset_and_growth);
     RUN(test_reader);
     RUN(test_tables);
+    RUN(test_dynamic_color_and_command);
+    RUN(test_spans);
     return finish();
 }

@@ -153,6 +153,18 @@ void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c) {
     put32(p + 16, c.semantic);
 }
 
+void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color light, vxui_color dark) {
+    uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_dynamicColor, 0, id, prop, 40);
+    const vxui_color *c[2] = {&light, &dark};
+    for (int i = 0; i < 2; i++, p += 20) {
+        memcpy(p, &c[i]->r, 4);
+        memcpy(p + 4, &c[i]->g, 4);
+        memcpy(p + 8, &c[i]->b, 4);
+        memcpy(p + 12, &c[i]->a, 4);
+        put32(p + 16, c[i]->semantic);
+    }
+}
+
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *data, int64_t len) {
     if (len < 0 || (uint64_t)len > UINT32_MAX) fail("patch bytes too long");
     uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_bytes, 0, id, prop, 4 + (size_t)len);
@@ -184,4 +196,8 @@ void vxui_set_event(vxui_buffer *b, uint32_t id, uint16_t kind, bool on) {
 
 void vxui_intern(vxui_buffer *b, uint32_t number, const char *name) {
     append_string(b, VXUI_OP_intern, 0, number, name, strlen(name));
+}
+
+void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const char *s) {
+    append_string(b, VXUI_OP_command, id, command, s, strlen(s));
 }

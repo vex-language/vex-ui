@@ -34,7 +34,7 @@ internal let layoutDirectionKey = EnvironmentKey(layout.LayoutDirection.leftToRi
 let textScaleKey = EnvironmentKey(1.0)
 let safeAreaKey = EnvironmentKey(layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
 let phaseKey = EnvironmentKey(core.AppPhase.active)
-internal let fontKey = EnvironmentKey(layout.Font())
+internal let fontKey = EnvironmentKey(layout.Font(textStyle: .body))
 internal let foregroundColorKey = EnvironmentKey<render.Color?>(nil)
 
 /// The values a view reads from the views around it: the window's, as the
@@ -87,6 +87,13 @@ pub struct Environment {
 
     /// The colour of text, or nil for the platform's text colour.
     pub get foregroundColor -> render.Color? => value(foregroundColorKey)
+
+    /// The size of each text style at the user's text size, as the platform
+    /// reports them.
+    ///
+    /// Reading them records no reader: when they change, the renderer
+    /// updates every native view, since each one that shows text reads them.
+    internal get textStyleSizes -> layout.TextStyleSizes => platformValues.textStyleSizes.value
 }
 
 /// The values set at one place in the view tree, in front of those of the
@@ -168,6 +175,7 @@ internal struct PlatformValues {
     textScale: Entry<float> = Entry(value: 1.0)
     internal safeArea: Entry<layout.EdgeInsets> = Entry(value: layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     internal phase: Entry<core.AppPhase> = Entry(value: .active)
+    internal textStyleSizes: Entry<layout.TextStyleSizes> = Entry(value: layout.TextStyleSizes.headless())
     /// The window's scope, which holds the entries above.
     scope: EnvironmentScope = EnvironmentScope()
 
@@ -189,6 +197,7 @@ internal struct PlatformValues {
         locale.set(tag)
         layoutDirection.set(if rtl { .rightToLeft } else { .leftToRight })
         textScale.set(env.textScale)
+        textStyleSizes.set(layout.TextStyleSizes.reported(render.vxui_backend_name(), sizes: env.textStyleSizes, textScale: env.textScale))
         safeArea.set(layout.EdgeInsets(
             top: env.safeTop,
             leading: if rtl { env.safeRight } else { env.safeLeft },

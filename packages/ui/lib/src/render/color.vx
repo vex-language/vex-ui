@@ -10,8 +10,11 @@ pub struct Color: Equatable {
     /// How opaque the colour is, from 0 (transparent) to 1 (opaque).
     pub alpha: float = 1
     /// The [SemanticColor] the platform resolves in place of the components,
-    /// or 0 for a fixed colour.
+    /// or 0 for a fixed colour; [alpha] multiplies the alpha it resolves to.
     semantic = 0
+    /// The colour shown in dark mode in place of this one, for a colour made
+    /// with [Color.dynamic].
+    internal dark: Color? = nil
 
     /// The colour of primary text.
     pub static let primary = Color.resolved(.label)
@@ -33,6 +36,14 @@ pub struct Color: Equatable {
     pub static let success = Color.resolved(.success)
     /// The colour of states that need attention but aren't errors.
     pub static let warning = Color.resolved(.warning)
+    /// The colour of fills behind controls, such as a search field or a track.
+    pub static let fill = Color.resolved(.fill)
+    /// The colour of the background of grouped lists and forms.
+    pub static let groupedBackground = Color.resolved(.groupedBackground)
+    /// The colour of rows and cards on [groupedBackground].
+    pub static let groupedSurface = Color.resolved(.groupedSurface)
+    /// The colour of text and icons on the accent colour.
+    pub static let onAccent = Color.resolved(.onAccent)
     /// Opaque white, the same in light and dark mode.
     pub static let white = Color(red: 1, green: 1, blue: 1)
     /// Opaque black, the same in light and dark mode.
@@ -47,9 +58,27 @@ pub struct Color: Equatable {
         blue: float(value & 255) / 255.0
     )
 
+    /// Returns this colour with its opacity multiplied by [amount].
+    pub fn opacity(amount: float) -> Color => self.copy(alpha: alpha * amount, dark: dark?.opacity(amount))
+
+    /// Returns a colour that is [light] in light mode and [dark] in dark mode,
+    /// resolved by the platform with no rebuild.
+    pub static fn dynamic(light: Color, dark: Color) -> Color => light.copy(dark: dark.dark ?? dark)
+
     /// Returns the semantic colour [s].
     static fn resolved(s: SemanticColor) -> Color => Color(red: 0, green: 0, blue: 0, semantic: s.rawValue)
 }
 
-/// Returns [c] as a patch record carries it.
+/// Returns [c] as a patch record carries it; the light colour of a dynamic
+/// one.
 internal fn patchColor(c: Color) -> PatchColor => PatchColor(r: c.red, g: c.green, b: c.blue, a: c.alpha, semantic: c.semantic)
+
+/// Appends to [out] a set of the colour property [prop] of [id] to [c], as a
+/// dynamic colour when it is one.
+internal fn setColor(out: PatchBuffer, id: int, prop: Prop, c: Color) {
+    if let d = c.dark {
+        vxui_set_dynamic_color(out, id, prop, patchColor(c), patchColor(d))
+    } else {
+        vxui_set_color(out, id, prop, patchColor(c))
+    }
+}

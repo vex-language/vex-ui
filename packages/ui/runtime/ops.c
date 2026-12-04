@@ -78,3 +78,23 @@ const vxui_prop_info *vxui_prop_lookup(uint16_t prop) {
 bool vxui_abi_compatible(uint32_t backend, uint32_t core) {
     return (backend >> 16) == (core >> 16) && (backend & 0xffffu) >= (core & 0xffffu);
 }
+
+bool vxui_value_fits(uint8_t prop, uint8_t value) {
+    return prop == value || (prop == VXUI_VALUE_color && value == VXUI_VALUE_dynamicColor);
+}
+
+const char *vxui_case_name(uint16_t prop, uint32_t c) {
+#define VXUI_CASE(property, name, number, since) \
+    if (prop == VXUI_PROP_##property && c == (number)) return #name;
+#include "ops.def"
+    return NULL;
+}
+
+const char *vxui_command_name(uint32_t command) {
+    switch (command) {
+#define VXUI_COMMAND(name, number, since) \
+    case (number): return #name;
+#include "ops.def"
+    default: return NULL;
+    }
+}

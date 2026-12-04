@@ -1,16 +1,131 @@
 import "../render"
 import "vex:math"
 
-/// A resolved font, as text measurement sees it.
+/// A font: a text style or a fixed size, with an optional weight, design,
+/// slant and family.
 pub struct Font: Hashable {
-    /// The font size, in points.
+    /// The size in points, for a font with no [textStyle].
     pub size: float = 16
-    /// How thick the strokes are.
-    pub weight: FontWeight = .regular
-    /// The family of the system font: standard, serif, rounded, or
-    /// monospaced, with every character the same width.
-    pub design: FontDesign = .standard
+    /// How thick the strokes are, or nil for the style's own weight.
+    pub weight: FontWeight? = nil
+    /// The family of the system font, or nil for the style's own.
+    pub design: FontDesign? = nil
+    /// Whether the letters slant.
+    pub italic: bool = false
+    /// The family of a font bundled with the app, or nil for the system font.
+    pub family: string? = nil
+    /// The text style whose size, weight and family this font takes, scaled
+    /// with the user's text size; nil for a fixed [size].
+    pub textStyle: TextStyle? = nil
+    /// The text style a fixed [size] scales with, or nil to keep it fixed.
+    pub relativeTo: TextStyle? = .body
+
+    /// The largest text, for a screen's opening title.
+    pub static let display = Font(textStyle: .display)
+    /// The text of a screen's headline.
+    pub static let headline = Font(textStyle: .headline)
+    /// The text of a section's title.
+    pub static let title = Font(textStyle: .title)
+    /// The text of a subtitle, or of a row's emphasised line.
+    pub static let subtitle = Font(textStyle: .subtitle)
+    /// The text of paragraphs and of most rows.
+    pub static let body = Font(textStyle: .body)
+    /// The text of a callout, slightly smaller than body text.
+    pub static let callout = Font(textStyle: .callout)
+    /// The text of labels and controls.
+    pub static let label = Font(textStyle: .label)
+    /// The text of footnotes.
+    pub static let footnote = Font(textStyle: .footnote)
+    /// The smallest text, for captions.
+    pub static let caption = Font(textStyle: .caption)
 }
+
+/// The roles text plays on a screen, each sized by the platform for the
+/// user's text size.
+pub enum TextStyle {
+    display
+    headline
+    title
+    subtitle
+    body
+    callout
+    label
+    footnote
+    caption
+
+    /// The style's position in the platform's text style sizes.
+    internal get index -> int => match self {
+        display => 0
+        headline => 1
+        title => 2
+        subtitle => 3
+        body => 4
+        callout => 5
+        label => 6
+        footnote => 7
+        caption => 8
+    }
+
+    /// The weight the style takes when its font sets none.
+    internal get defaultWeight -> FontWeight => match self {
+        subtitle => .semibold
+        label => .medium
+        _ => .regular
+    }
+}
+
+/// The font every backend shows when no font property is set: 16 points,
+/// regular, in the standard system font.
+internal let plainFont = Font(weight: .regular, design: .standard, relativeTo: nil)
+
+/// The size of each [TextStyle] at the user's text size, and at the
+/// platform's default size, which fonts are resolved with.
+internal struct TextStyleSizes: Equatable {
+    /// Returns the headless backend's sizes at text scale 1.
+    internal static fn headless() -> TextStyleSizes => TextStyleSizes(sizes: headlessSizes(), defaults: headlessSizes())
+
+    /// The sizes at the user's text size, by [TextStyle.index].
+    internal sizes: [float]
+    /// The sizes at the platform's default text size, by [TextStyle.index].
+    internal defaults: [float]
+
+    /// Returns the sizes the platform named [platform] reports, or for an
+    /// environment that reports none, its defaults scaled by [textScale].
+    internal static fn reported(platform: string, sizes: [float], textScale: float) -> TextStyleSizes {
+        let defaults = defaultSizes(platform)
+        let complete = sizes.len == defaults.len && sizes.all { it > 0 }
+        if complete {
+            return TextStyleSizes(sizes: sizes, defaults: defaults)
+        }
+        return TextStyleSizes(sizes: defaults.map { it * textScale }, defaults: defaults)
+    }
+
+    /// Returns [font] with every part decided: a fixed size, a weight and a
+    /// design, and no text style to scale with.
+    internal fn resolve(font: Font) -> Font {
+        var size = font.size
+        var weight = font.weight ?? .regular
+        if let style = font.textStyle {
+            size = sizes[style.index]
+            weight = font.weight ?? style.defaultWeight
+        } else if let style = font.relativeTo {
+            size = font.size * sizes[style.index] / defaults[style.index]
+        }
+        return Font(size: size, weight: weight, design: font.design ?? .standard, italic: font.italic, family: font.family, relativeTo: nil)
+    }
+}
+
+/// Returns the size of each [TextStyle] at the default text size of the
+/// platform named [platform]; the headless backend's for any other.
+internal fn defaultSizes(platform: string) -> [float] => match platform {
+    "ios" => [34.0, 28.0, 22.0, 17.0, 17.0, 16.0, 15.0, 13.0, 12.0]
+    "android" => [36.0, 24.0, 22.0, 16.0, 16.0, 14.0, 14.0, 12.0, 11.0]
+    _ => headlessSizes()
+}
+
+/// Returns the size of each [TextStyle] on the headless backend at text
+/// scale 1.
+internal fn headlessSizes() -> [float] => [34.0, 28.0, 22.0, 17.0, 16.0, 15.0, 14.0, 13.0, 12.0]
 
 /// How thick a font's strokes are, from the thinnest to the heaviest.
 pub enum FontWeight {
@@ -95,6 +210,9 @@ pub struct TextRequest: Hashable {
     pub lineLimit: int? = nil
     /// The width to wrap at, or `nil` for one line per paragraph.
     pub width: float? = nil
+    /// The runs of the text with styles of their own, encoded as the patch
+    /// buffer's `spans` property holds them, or nil for one style.
+    internal spans: Bytes? = nil
 }
 
 /// The size and baselines of measured text.
@@ -128,7 +246,73 @@ internal struct FixedMetrics: Measurer {
     internal assets: [string: Size] = [:]
 
     /// Returns the fixed metrics of [request].
+    ///
+    /// A character of a span that sets a size advances half that size, and
+    /// a line is 1.25 times its largest character, its baseline that size
+    /// below its top.
     internal fn text(request: TextRequest) -> TextMetrics {
+        if request.spans == nil {
+            return plainText(request)
+        }
+        let sizes = spanSizes(request)
+        var widths: [float] = []
+        var tallest: [float] = []
+        var at = 0
+        for paragraph in request.text.split("\n") {
+            var width = -1.0
+            var tall = 0.0
+            for word in paragraph.split(" ") {
+                var w = 0.0
+                var t = 0.0
+                for c in word.chars() {
+                    let size = sizes(at)
+                    w += size / 2.0
+                    t = math.max(t, size)
+                    at += c.toBytes().len
+                }
+                let space = sizes(at) / 2.0
+                at += 1
+                if width < 0.0 {
+                    width = w
+                    tall = t
+                    continue
+                }
+                if let limit = request.width, width + space + w > limit {
+                    widths.push(width)
+                    tallest.push(tall)
+                    width = w
+                    tall = t
+                } else {
+                    width += space + w
+                    tall = math.max(tall, t)
+                }
+            }
+            widths.push(math.max(width, 0.0))
+            tallest.push(if tall > 0.0 { tall } else { request.font.size })
+        }
+        if let limit = request.lineLimit, limit > 0, widths.len > limit {
+            widths = widths.slice(0, limit)
+            tallest = tallest.slice(0, limit)
+            if let width = request.width { widths[limit - 1] = width }
+        }
+        var widest = 0.0
+        for w in widths { widest = math.max(widest, w) }
+        var height = 0.0
+        var last = 0.0
+        for t in tallest {
+            last = height + t
+            height += t * 1.25
+        }
+        return TextMetrics(
+            size: Size(width: widest, height: height),
+            firstBaseline: tallest[0],
+            lastBaseline: last,
+            lineCount: widths.len
+        )
+    }
+
+    /// Returns the fixed metrics of [request], all in one font.
+    fn plainText(request: TextRequest) -> TextMetrics {
         let advance = request.font.size / 2.0
         let lineHeight = request.font.size * 1.25
         var lines: [int] = []
@@ -166,6 +350,32 @@ internal struct FixedMetrics: Measurer {
         )
     }
 
+    /// Returns a function giving the font size at each UTF-8 offset of
+    /// [request]'s text: its font's, or that of the span over the offset
+    /// that sets one.
+    fn spanSizes(request: TextRequest) -> fn(int) -> float {
+        let base = request.font.size
+        guard let data = request.spans else {
+            return fn(at: int) -> float => base
+        }
+        var runs: [(int, int, float)] = []
+        let count = render.vxui_spans_count(data, -1)
+        for i in 0..math.max(count, 0) {
+            let s = render.vxui_spans_get(data, i)
+            if (s.set & (1 << render.SpanBit.size.rawValue)) != 0 {
+                runs.push((s.start, s.end, s.size))
+            }
+        }
+        return fn(at: int) -> float {
+            for (start, end, size) in runs {
+                if at >= start && at < end {
+                    return size
+                }
+            }
+            return base
+        }
+    }
+
     /// Returns the fixed size of a control of [kind] described by [props].
     internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
         let font = fontOf(props)
@@ -194,7 +404,7 @@ internal struct FixedMetrics: Measurer {
 /// Returns the font the size-affecting properties [props] of a control
 /// describe.
 internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
-    var font = Font()
+    var font = plainFont
     if let v = props[.fontSize], v case floatValue(size) {
         font.size = size
     }
@@ -203,6 +413,13 @@ internal fn fontOf(props: [render.Prop: render.PlatformValue]) -> Font {
     }
     if let v = props[.fontDesign], v case intValue(n) {
         font.design = FontDesign.from(n)
+    }
+    if let v = props[.italic], v case boolValue(on) {
+        font.italic = on
+    }
+    let family = stringOf(props[.fontFamily])
+    if family != "" {
+        font.family = family
     }
     return font
 }
@@ -302,12 +519,14 @@ internal struct TextLayout: NodeLayout {
     internal font: Font = Font()
     /// The most lines shown, or `nil` for no limit.
     internal lineLimit: int? = nil
+    /// The runs with styles of their own, encoded, or nil for one style.
+    internal spans: Bytes? = nil
     /// The cache the text is measured through.
     internal cache: TextCache
 
     /// Returns the text's size wrapped at the proposed width, and its baselines.
     internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
-        let m = cache.measure(TextRequest(text: text, font: font, lineLimit: lineLimit, width: proposal.width))
+        let m = cache.measure(TextRequest(text: text, font: font, lineLimit: lineLimit, width: proposal.width, spans: spans))
         return Measured(size: m.size, firstBaseline: m.firstBaseline, lastBaseline: m.lastBaseline)
     }
 

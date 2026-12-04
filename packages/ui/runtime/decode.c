@@ -93,6 +93,14 @@ bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len) {
     return d->error == NULL;
 }
 
+static void read_color(vxui_color *c, const uint8_t *p) {
+    memcpy(&c->r, p, 4);
+    memcpy(&c->g, p + 4, 4);
+    memcpy(&c->b, p + 8, 4);
+    memcpy(&c->a, p + 12, 4);
+    c->semantic = get32(p + 16);
+}
+
 // Checks and decodes a value payload of [n] bytes at [p] into [r].
 static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const uint8_t *p, size_t n) {
     switch (r->value) {
@@ -122,11 +130,12 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
     case VXUI_VALUE_color:
         if (n != 24) return fail(d, "colour payload not 24 bytes");
         if (!zeroes(p + 20, 4)) return fail(d, "padding not 0");
-        memcpy(&r->as.color.r, p, 4);
-        memcpy(&r->as.color.g, p + 4, 4);
-        memcpy(&r->as.color.b, p + 8, 4);
-        memcpy(&r->as.color.a, p + 12, 4);
-        r->as.color.semantic = get32(p + 16);
+        read_color(&r->as.color, p);
+        return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_dynamicColor:
+        if (n != 40) return fail(d, "dynamic colour payload not 40 bytes");
+        read_color(&r->as.dynamic.light, p);
+        read_color(&r->as.dynamic.dark, p + 20);
         return VXUI_DECODE_RECORD;
     case VXUI_VALUE_range:
         if (n != 16) return fail(d, "range payload not 16 bytes");
@@ -184,6 +193,7 @@ static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const
         }
         if (r->op == VXUI_OP_set && r->value == VXUI_VALUE_none) return fail(d, "set with no value");
         if (r->op == VXUI_OP_intern && r->value != VXUI_VALUE_string) return fail(d, "intern without a name");
+        if (r->op == VXUI_OP_command && r->arg == 0) return fail(d, "command 0");
         return decode_value(d, r, p, n);
     default:
         return VXUI_DECODE_UNKNOWN;
@@ -283,7 +293,12 @@ uint32_t vxui_reader_anchor(const vxui_reader *r) {
 
 vxui_color vxui_reader_color(const vxui_reader *r) {
     vxui_color none = {0, 0, 0, 0, 0};
-    return r->r.value == VXUI_VALUE_color ? r->r.as.color : none;
+    return r->r.value == VXUI_VALUE_color || r->r.value == VXUI_VALUE_dynamicColor ? r->r.as.color : none;
+}
+
+vxui_color vxui_reader_dark_color(const vxui_reader *r) {
+    vxui_color none = {0, 0, 0, 0, 0};
+    return r->r.value == VXUI_VALUE_dynamicColor ? r->r.as.dynamic.dark : none;
 }
 
 vxui_rect vxui_reader_rect(const vxui_reader *r) {

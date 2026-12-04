@@ -19,7 +19,7 @@ struct Background: core.Primitive, core.Parent, render.Paint {
         if let old, let o = old as? Background, o.color == color {
             return
         }
-        render.vxui_set_color(out, id, .background, render.patchColor(color))
+        render.setColor(out, id, .background, color)
     }
 }
 

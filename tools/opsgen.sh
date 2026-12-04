@@ -36,6 +36,13 @@ function add(name, label, number, doc) {
 	else if (macro == "VXUI_EVENT") add("EventKind", a[1], a[2], doc)
 	else if (macro == "VXUI_PHASE") add("Phase", a[1], a[2], doc)
 	else if (macro == "VXUI_COLOR") add("SemanticColor", a[1], a[2], doc)
+	else if (macro == "VXUI_COMMAND") add("Command", a[1], a[2], doc)
+	else if (macro == "VXUI_CASE") {
+		e = toupper(substr(a[1], 1, 1)) substr(a[1], 2) "Case"
+		if (!(e in caseDocs)) { caseDocs[e] = a[1]; caseOrder[++caseCount] = e }
+		add(e, a[2], a[3], doc)
+	}
+	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2], doc)
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	doc = ""
 	next
@@ -60,5 +67,13 @@ END {
 	flush("Phase", "uint8", "/// The phase of a continuous event.")
 	print ""
 	flush("SemanticColor", "uint32", "/// A colour the platform resolves, so it follows light and dark.")
+	print ""
+	flush("Command", "uint32", "/// A one-off action of a command record.")
+	for (i = 1; i <= caseCount; i++) {
+		print ""
+		flush(caseOrder[i], "uint32", "/// The cases of the [Prop." caseDocs[caseOrder[i]] "] property.")
+	}
+	print ""
+	flush("SpanBit", "uint32", "/// The bit numbers of the attributes of an encoded span.")
 }
 ' "$root/packages/ui/runtime/ops.def"

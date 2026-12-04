@@ -32,7 +32,9 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
 static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
     (void)ctx;
     (void)text;
-    vxui_text_metrics m = {r->size * (double)len, r->size, 0.8 * r->size, 0.8 * r->size, 1};
+    // Spans count as one more line, so tests see them arrive.
+    int32_t lines = r->spans != NULL && r->spans_len > 0 ? 2 : 1;
+    vxui_text_metrics m = {r->size * (double)len, r->size * lines, 0.8 * r->size, 0.8 * r->size, lines};
     return m;
 }
 
@@ -120,7 +122,7 @@ static void test_noop_before_attach(void) {
     vxui_commit(b);
     CHECK(vxui_buffer_count(b) == 0);
     vxui_text_request r = {.size = 17};
-    CHECK(vxui_measure_text(r, "abc", 3).width == 0);
+    CHECK(vxui_measure_text(r, "abc", 3, NULL, 0).width == 0);
     vxui_request_frame();
     CHECK(vxui_frame_requested());
     vxui_frame(0.5); // no handler yet: only clears the request
@@ -135,6 +137,8 @@ static void test_abi_compatible(void) {
     CHECK(!vxui_abi_compatible(0x10000, 0x10001));
     CHECK(!vxui_abi_compatible(0x20000, 0x10000));
     CHECK(!vxui_abi_compatible(0x10005, 0x20000));
+    CHECK(vxui_abi_compatible(0x20000, 0x20000));
+    CHECK(!vxui_abi_compatible(0x10004, VXUI_ABI));
 }
 
 // Attaches the test backend and runs frames, events and a detach through it.
@@ -183,7 +187,10 @@ static void test_attach_frames_events_detach(void) {
     CHECK(seen.events == 3 && seen.event_ids[2] == 77 && strcmp(seen.last_text, "queued") == 0);
 
     vxui_text_request r = {.size = 10};
-    CHECK(vxui_measure_text(r, "abcd", 4).width == 40);
+    CHECK(vxui_measure_text(r, "abcd", 4, NULL, 0).width == 40);
+    const uint8_t none[4] = {0};
+    CHECK(vxui_measure_text(r, "abcd", 4, none, 4).line_count == 2);
+    CHECK(vxui_measure_text(r, "abcd", 4, none, 0).line_count == 1);
     vxui_size proposal = {100, -1};
     vxui_size s = vxui_measure_control(VXUI_KIND_button, NULL, 0, proposal);
     CHECK(s.width == 100 + VXUI_KIND_button && s.height == 0);

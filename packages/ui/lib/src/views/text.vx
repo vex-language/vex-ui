@@ -1,25 +1,268 @@
 import "../core"
 import "../layout"
+import "../reactive"
 import "../render"
 
 /// A view that shows read-only text, wrapped to the width it is offered.
-pub struct Text: core.Primitive, core.Located, render.NativePrimitive {
+pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Handler {
     /// The text shown, with lines separated by `\n`.
     pub content: string
     /// Where the text was created.
     internal origin: SourceLocation? = #callerLocation
+    /// The options set by this struct's methods, or nil when none is.
+    options: TextOptions? = nil
+
+    /// Returns this text shown on at most [count] lines, or on as many as
+    /// it needs when nil.
+    pub fn lineLimit(count: int?) -> Text => self.copy(options: opts.copy(maxLines: count))
+
+    /// Returns this text with its lines aligned by [alignment].
+    pub fn alignment(alignment: TextAlignment) -> Text => self.copy(options: opts.copy(lineAlignment: alignment))
+
+    /// Returns this text cut, where it doesn't fit, at [truncation].
+    pub fn truncation(truncation: Truncation) -> Text => self.copy(options: opts.copy(cut: truncation))
+
+    /// Returns this text letting the user select and copy it.
+    pub fn selectable(on: bool = true) -> Text => self.copy(options: opts.copy(canSelect: on))
+
+    /// Returns text made of [spans], each with its own style.
+    pub static fn spans(spans: [Span], internal at: SourceLocation = #callerLocation) -> Text =>
+        Text(content: spans.map { it.content }.join(""), origin: at, options: TextOptions(runs: spans))
+
+    /// The options of this text, the defaults when none is set.
+    get opts -> TextOptions => options ?? TextOptions()
+
+    /// The runs of [content] with styles of their own.
+    get runs -> [Span] => options?.runs ?? []
 
     get nativeKind -> render.NativeKind => .label
 
-    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.TextLayout(text: content, font: leaf.style.font, cache: leaf.text)
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => layout.TextLayout(
+        text: content,
+        font: leaf.style.font,
+        lineLimit: options?.maxLines,
+        spans: measuredSpans(leaf.style),
+        cache: leaf.text
+    )
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
-        let resized = render.patchStyle(leaf)
-        let before = if let old { (old as? Text)?.content ?? "" } else { "" }
-        if before == content {
+        var resized = render.patchStyle(leaf)
+        let o = if let old { old as? Text } else { nil }
+        let id = leaf.id
+        if content != (o?.content ?? "") {
+            render.vxui_set_string(leaf.out, id, .text, content)
+            resized = true
+        }
+        let now = options
+        let was = o?.options
+        if now == nil && was == nil {
             return resized
         }
-        render.vxui_set_string(leaf.out, leaf.id, .text, content)
-        return true
+        let a = now ?? TextOptions()
+        let b = was ?? TextOptions()
+        if a.maxLines != b.maxLines {
+            render.vxui_set_int(leaf.out, id, .lineLimit, a.maxLines ?? 0)
+            resized = true
+        }
+        if a.lineAlignment != b.lineAlignment {
+            render.vxui_set_enum(leaf.out, id, .textAlignment, a.lineAlignment.patchCase.rawValue)
+        }
+        if a.cut != b.cut {
+            render.vxui_set_enum(leaf.out, id, .truncation, a.cut.patchCase.rawValue)
+        }
+        if a.canSelect != b.canSelect {
+            render.vxui_set_bool(leaf.out, id, .selectable, a.canSelect)
+        }
+        let spans = encodeSpans(a.runs, style: leaf.style, whole: false)
+        let before = encodeSpans(b.runs, style: leaf.sentStyle ?? render.Style(), whole: false)
+        if spans != before {
+            render.vxui_set_bytes(leaf.out, id, .spans, spans ?? Bytes())
+            resized = true
+        }
+        return resized
     }
+
+    fn events() -> [render.EventKind] {
+        let links = runs.any { it.url != nil || it.action != nil }
+        return if links { [.link] } else { [] }
+    }
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let i = event.serial
+        guard i >= 0 && i < runs.len else {
+            return
+        }
+        let span = runs[i]
+        if let action = span.action {
+            element.start(action)
+        } else if let url = span.url {
+            var opener = platformOpener
+            reactive.reading(element) { opener = reactive.Environment.current().value(urlOpenerKey) }
+            opener.open(url)
+        }
+    }
+
+    /// Returns the spans the text is measured with in [style]: its own, and
+    /// a family that its font sets, which measuring takes only from spans.
+    fn measuredSpans(style: render.Style) -> Bytes? {
+        if style.font.family == nil {
+            return encodeSpans(runs, style: style, whole: false)
+        }
+        let all = if runs.isEmpty { [Span(content)] } else { runs }
+        return encodeSpans(all, style: style, whole: true)
+    }
+}
+
+/// The options of a [Text] beyond its content, kept apart so that text
+/// without them costs nothing more.
+struct TextOptions {
+    /// The most lines shown, or nil for as many as it needs.
+    maxLines: int? = nil
+    /// How the lines line up.
+    lineAlignment: TextAlignment = .leading
+    /// Where text that doesn't fit is cut.
+    cut: Truncation = .tail
+    /// Whether the user can select and copy the text.
+    canSelect = false
+    /// The runs of the content with styles of their own, for [Text.spans].
+    runs: [Span] = []
+}
+
+/// How the lines of a text line up, flipping in right-to-left layouts.
+pub enum TextAlignment {
+    leading
+    center
+    trailing
+
+    /// The case of the `textAlignment` property for this alignment.
+    internal get patchCase -> render.TextAlignmentCase => match self {
+        leading => .leading
+        center => .center
+        trailing => .trailing
+    }
+}
+
+/// Where a text that doesn't fit is cut, shown with an ellipsis.
+pub enum Truncation {
+    head
+    middle
+    tail
+
+    /// The case of the `truncation` property for this truncation.
+    internal get patchCase -> render.TruncationCase => match self {
+        head => .head
+        middle => .middle
+        tail => .tail
+    }
+}
+
+/// A run of text with its own style, inside [Text.spans].
+///
+/// A span takes the text's font and colour for anything it doesn't set; a
+/// link is drawn in the tint colour unless it sets a colour.
+pub struct Span {
+    /// The text of the run.
+    pub content: string
+    /// The run's font, or nil for the text's.
+    spanFont: layout.Font? = nil
+    /// The run's colour, or nil for the text's.
+    spanColor: render.Color? = nil
+    /// Whether the run is underlined.
+    underlined = false
+    /// Whether the run is struck through.
+    struck = false
+    /// The URL the run opens when tapped.
+    url: string? = nil
+    /// Runs when the run is tapped, in place of opening [url].
+    action: (async fn() throws)? = nil
+
+    /// Returns this run in [font].
+    pub fn font(font: layout.Font) -> Span => self.copy(spanFont: font)
+
+    /// Returns this run in [color].
+    pub fn foregroundColor(color: render.Color) -> Span => self.copy(spanColor: color)
+
+    /// Returns this run underlined.
+    pub fn underline(on: bool = true) -> Span => self.copy(underlined: on)
+
+    /// Returns this run struck through.
+    pub fn strikethrough(on: bool = true) -> Span => self.copy(struck: on)
+
+    /// Returns this run as a link that opens [url] when tapped.
+    pub fn link(url: string) -> Span => self.copy(url: url)
+
+    /// Returns this run as a link that runs [action] when tapped.
+    pub fn onTap(action: async fn() throws) -> Span => self.copy(action: action)
+}
+
+/// The writer spans are encoded with, made on first use.
+var spansWriterStore: render.SpansWriter? = nil
+
+/// Returns the writer spans are encoded with.
+fn spansWriter() -> render.SpansWriter {
+    if let w = spansWriterStore {
+        return w
+    }
+    let w = render.vxui_spans_new()
+    spansWriterStore = w
+    return w
+}
+
+/// Returns [spans] encoded for the `spans` property, their fonts resolved
+/// with [style]'s sizes, or nil when none sets anything. With [whole], a
+/// span that sets no font is given [style]'s.
+fn encodeSpans(spans: [Span], style: render.Style, whole: bool) -> Bytes? {
+    if spans.isEmpty {
+        return nil
+    }
+    let bit = fn(b: render.SpanBit) -> int => 1 << b.rawValue
+    let writer = spansWriter()
+    render.vxui_spans_reset(writer)
+    var at = 0
+    var any = false
+    for s in spans {
+        let end = at + s.content.toBytes().len
+        var set = 0
+        var span = render.NativeSpan(start: at, end: end)
+        var family: string? = nil
+        let font: layout.Font? = if let f = s.spanFont { style.sizes.resolve(f) } else if whole { style.font } else { nil }
+        if let f = font {
+            set |= bit(.size) | bit(.weight) | bit(.design)
+            span.size = f.size
+            span.weight = (f.weight ?? .regular).number
+            span.design = (f.design ?? .standard).number
+            if f.italic {
+                set |= bit(.italic)
+            }
+            if let name = f.family {
+                set |= bit(.family)
+                family = name
+            }
+        }
+        if let c = s.spanColor {
+            set |= bit(.color)
+            span.color = render.patchColor(c)
+            if let d = c.dark {
+                set |= bit(.darkColor)
+                span.darkColor = render.patchColor(d)
+            }
+        }
+        if s.underlined {
+            set |= bit(.underline)
+        }
+        if s.struck {
+            set |= bit(.strikethrough)
+        }
+        if s.url != nil || s.action != nil {
+            set |= bit(.link)
+        }
+        span.set = set
+        any = any || set != 0
+        render.vxui_spans_add(writer, span, family)
+        at = end
+    }
+    if !any {
+        return nil
+    }
+    return render.vxui_spans_data(writer).copyBytes(render.vxui_spans_size(writer))
 }
