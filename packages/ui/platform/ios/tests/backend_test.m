@@ -10,6 +10,24 @@
 static UIView *root;
 static vxui_buffer *buf;
 
+// The core as the host would give it to the backend: this app links the C
+// runtime without a Vex program or the host, so the table holds the
+// runtime's calls and none of the program's.
+static const vxui_entry runtime_core = {
+    .version = VXUI_ENTRY_VERSION,
+    .abi = VXUI_ABI,
+    .attach = vxui_attach,
+    .environment_changed = vxui_environment_changed,
+    .send_event = vxui_send_event,
+    .frame = vxui_frame,
+    .detach = vxui_detach,
+    .frame_requested = vxui_frame_requested,
+};
+
+const vxui_entry *vxui_ios_core(void) {
+    return &runtime_core;
+}
+
 // Returns the id of index [index] and generation [generation].
 static uint32_t id_of(uint32_t index, uint32_t generation) {
     return index | (generation << 24);
