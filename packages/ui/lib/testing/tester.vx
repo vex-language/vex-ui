@@ -4,13 +4,19 @@ import "../src/render"
 import "vex:math"
 import "vex:time"
 
-/// Drives a view on the headless backend as a user would, for tests: finds
-/// views, taps them, enters text and runs frames.
+/// Drives a view on a test backend as a user would, for tests: finds views,
+/// taps them, enters text and runs frames.
 ///
 /// Creating a tester makes [root] the app's root view and attaches
 /// [backend], which mounts it and applies the first frame. Actions go
 /// through the same event path a platform backend uses, and each runs the
 /// frame it asks for, so the tree shows their result at once.
+///
+/// The backend is the platform's own views inside a test host, such as the
+/// one `vex-ui test --device` runs on a simulator, and the headless backend
+/// everywhere else. A test that passes a [HeadlessBackend] runs headless on
+/// every device, for one that depends on fixed text metrics, the headless
+/// window or the exact records of a frame.
 ///
 /// ```
 /// let tester = ViewTester(TaskList())
@@ -24,9 +30,9 @@ pub struct ViewTester {
     /// The configuration [root] runs with; the debug badge is off unless it
     /// turns it on.
     pub let config: ui.AppConfig = ui.AppConfig(debugBanner: false)
-    /// The backend [root] is mounted on, for its window settings, its frame
-    /// records and its native tree.
-    pub let backend: HeadlessBackend = HeadlessBackend()
+    /// The backend [root] is mounted on, for its frame records and its
+    /// native tree.
+    pub let backend: TestBackend = defaultBackend()
     /// The most frames [settle] runs before it decides the views never
     /// settle.
     pub settleLimit = 1000
@@ -130,7 +136,7 @@ pub struct ViewTester {
     pub fn typeText(text: string, into: Finder) {
         let n = only(into, op: "typeText", event: "textChange")
         for c in text.chars() {
-            let shown = unquoted(n.props["text"] ?? "\"\"")
+            let shown = unquoted((backend.node(n.id) ?? n).props["text"] ?? "\"\"")
             backend.enterText(shown + c, into: n.id)
             backend.pump()
         }
@@ -147,18 +153,21 @@ pub struct ViewTester {
         return unquoted(t)
     }
 
-    /// Returns the native tree as the headless backend prints it.
+    /// Returns the native tree in the headless printed form.
     pub fn printout() -> string => backend.printout()
 
     /// Returns the native view of the one view [finder] finds, stopping the
     /// program with the message of [problem] when there is none.
-    fn only(finder: Finder, op: string, event: string? = nil) -> HeadlessNode {
+    fn only(finder: Finder, op: string, event: string? = nil) -> NativeNode {
         if let p = problem(finder, op: op, event: event) {
             panic(p)
         }
         var ids: [int] = []
         nativesOf(finder.matches()[0], ids)
-        return backend.node(ids[0]) ?? backend.window
+        guard let n = backend.node(ids[0]) else {
+            panic("{op}: the native view of {finder} isn't live\n{printout()}")
+        }
+        return n
     }
 
     /// Returns why [op] can't act on what [finder] finds, followed by the
@@ -292,7 +301,7 @@ pub struct Finder {
 
 /// Returns the accessibility label of [n] in its printed form: its own, or
 /// the placeholder of a text field without one.
-fn labelOf(n: HeadlessNode) -> string? {
+fn labelOf(n: NativeNode) -> string? {
     if let l = n.props["accessibilityLabel"] {
         return l
     }

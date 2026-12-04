@@ -28,14 +28,31 @@ test("uses only menu ids the editor knows", () => {
   for (const id of Object.keys(manifest.contributes.menus)) assert.ok(menuIds.has(id), `unknown menu id ${id}`);
 });
 
-test("puts only Hot Reload in the debug toolbar, beside its own Restart", () => {
+test("puts Hot Reload beside Restart and Open DevTools after Stop in the debug toolbar", () => {
   const items = manifest.contributes.menus["debug/toolBar"];
   assert.deepEqual(
     items.map((item) => item.command),
-    ["vexui.hotReload"],
+    ["vexui.hotReload", "vexui.openDevTools"],
   );
-  // Step Out is at 40 and Restart at 60 in the editor's own toolbar.
+  // Step Out is at 40, Restart at 60 and Stop last in the editor's own toolbar.
   assert.equal(items[0].group, "navigation@58");
+  assert.equal(items[1].group, "navigation@100");
+  assert.equal(items[1].when, "debugType == 'vex-ui'");
+});
+
+test("gives Open DevTools its blue icons, the palette and an enablement", () => {
+  const command = manifest.contributes.commands.find((c) => c.command === "vexui.openDevTools");
+  assert.match(fs.readFileSync(new URL(command.icon.dark, root), "utf8"), /#75BEFF/);
+  assert.match(fs.readFileSync(new URL(command.icon.light, root), "utf8"), /fill="#/);
+  assert.match(command.enablement, /vexui\.devtoolsAvailable/);
+  assert.ok(manifest.contributes.menus.commandPalette.some((m) => m.command === "vexui.openDevTools"));
+  assert.equal(manifest.contributes.configuration.properties["vexui.devtools.openOnLaunch"].default, false);
+});
+
+test("ships the panel's script and styles", () => {
+  for (const file of ["media/devtools.js", "media/devtools.css"]) assert.ok(fs.existsSync(new URL(file, root)), file);
+  const ignored = fs.readFileSync(new URL(".vscodeignore", root), "utf8");
+  assert.doesNotMatch(ignored, /^media/m);
 });
 
 test("gives Hot Reload its orange icons", () => {

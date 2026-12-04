@@ -169,7 +169,8 @@ test "settle returns at once when nothing is waiting" {
 
 test "pump runs a frame only when one was asked for" {
     let count = State(0)
-    let tester = ViewTester(Clicker(count: count))
+    // On a platform the new count's width changes its frame too.
+    let tester = ViewTester(Clicker(count: count), backend: HeadlessBackend())
     expect(!tester.pump())
     count.value = 1
     expect(tester.pump())
@@ -180,7 +181,7 @@ test "a finder that finds nothing is reported with the tree" {
     let count = State(0)
     let tester = ViewTester(Clicker(count: count))
     let p = tester.problem(tester.find(text: "Remove"), op: "tap", event: "tap") ?? ""
-    expect(p.startsWith("tap: find(text: \"Remove\") found no view\nwindow 390x844"))
+    expect(p.startsWith("tap: find(text: \"Remove\") found no view\nwindow "))
     expect(p.contains("button (Button) \"Add\""))
 }
 

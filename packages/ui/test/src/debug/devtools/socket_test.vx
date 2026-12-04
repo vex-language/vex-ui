@@ -109,18 +109,20 @@ test "a listening server with no client runs no frame and keeps no timer" {
         return
     }
     let clock = time.testClock()
-    let tester = ViewTester(Hello())
+    // The headless backend counts the frames the core asks for.
+    let backend = HeadlessBackend()
+    let tester = ViewTester(Hello(), backend: backend)
     let s = Server(token: "0123456789abcdef0123456789abcdef", link: Link.socket())
     guard let _ = listen(s) else {
         panic("couldn't listen on 127.0.0.1")
     }
     run(tester.settle())
-    let frames = tester.backend.frames
-    let requests = tester.backend.requests
+    let frames = backend.frames
+    let requests = backend.requests
     clock.advance(10000)
     vxui_devtools_poll()
-    expect(tester.backend.frames == frames)
-    expect(tester.backend.requests == requests)
+    expect(backend.frames == frames)
+    expect(backend.requests == requests)
     expect(render.frameObserver == nil)
     stopListening()
     tester.backend.shutdown()

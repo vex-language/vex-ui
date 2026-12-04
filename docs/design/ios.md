@@ -233,7 +233,7 @@ ios/
 
 ### The view tests (U-309)
 
-A test runner app, not XCTest: `vex-ui test --device <simulator>` builds each test module into a library with `vex_test_main`, links it into a host app (the app's own Runner when the project has `ios/`), runs it on the simulator and reports in `vex test`'s format. Inside, `ViewTester` uses the UIKit backend by default, reading views back through `dump.m`. The design, waiting for approval, is in [testing](testing.md), On the iOS Simulator.
+A test runner app, not XCTest: `vex-ui test --device <simulator>` builds each test module into a library with `vex_test_main`, links it into a host app (the app's own Runner when the project has `ios/`), runs it on the simulator and reports in `vex test`'s format. Inside, `ViewTester` uses the UIKit backend by default, reading views back through `dump.m` and checking every frame against the records. `tools/ios-check.sh` runs it on the examples and `package:ui/testing`'s tests. The design is in [testing](testing.md), On the iOS Simulator.
 
 ## Size, launch time and memory (U-310)
 

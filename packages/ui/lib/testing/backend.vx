@@ -1,0 +1,48 @@
+/// A backend a [ViewTester] mounts its view on: the headless backend, or a
+/// platform's own views inside its test host.
+///
+/// Its native views are read in the headless printed form on every
+/// backend, so finders, actions and messages work the same on each.
+pub interface TestBackend {
+    /// The number of patch buffers applied; a frame that changes nothing
+    /// sends none.
+    get frames -> int
+    /// The records of the last buffer applied, one line each, as the
+    /// headless backend prints them.
+    get lastFrame -> [string]
+    /// The URLs the app asked the platform to open, oldest first.
+    get openedUrls -> [string]
+
+    /// Attaches this backend, which mounts the app's root view and applies
+    /// its first frame.
+    fn attach()
+    /// Runs a frame if the core asked for one; returns whether it did.
+    fn pump() -> bool
+    /// Taps the native view [id], through the event path a user's tap takes.
+    fn tap(id: int)
+    /// Replaces the text of the text field [into] with [text], with the
+    /// cursor at its end, as one edit by the user.
+    fn enterText(text: string, into: int)
+    /// Taps the link span [index] of the label [id], through the event path
+    /// a user's tap on it takes.
+    fn tapLink(index: int, id: int)
+    /// Returns the live native view [id], or nil when there is none; id 0 is
+    /// the window.
+    fn node(id: int) -> NativeNode?
+    /// Returns the native tree as text: a line for the window, then one line
+    /// per native view, indented under its parent.
+    fn printout() -> string
+    /// Detaches this backend, as when the window goes, and releases it.
+    fn detach()
+    /// Unmounts the app's views and releases this backend.
+    fn shutdown()
+}
+
+/// Returns the backend a tester uses unless it is given one: the platform's
+/// own inside a test host, and the headless backend everywhere else.
+fn defaultBackend() -> TestBackend {
+    if vxui_test_host_present() {
+        return PlatformBackend()
+    }
+    return HeadlessBackend()
+}

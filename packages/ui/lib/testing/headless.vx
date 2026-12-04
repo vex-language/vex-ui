@@ -4,8 +4,8 @@ import "../src/core"
 import "../src/layout"
 import "../src/render"
 
-/// A native view of the headless backend.
-pub struct HeadlessNode {
+/// A native view as a test backend reads it back, in the printed form.
+pub struct NativeNode {
     /// The view's id, with its generation; 0 for the window.
     pub let id: int
     /// The native kind, as the patch buffer names it.
@@ -17,7 +17,7 @@ pub struct HeadlessNode {
     /// The frame relative to the parent, once one is set.
     pub private(set) frame: ui.Rect? = nil
     /// The parent, or nil for the window and a view not inserted yet.
-    pub private(set) parent: HeadlessNode? = nil
+    pub private(set) parent: NativeNode? = nil
     /// The serial of a text field's latest edit by the user.
     serial = 0
     /// The edit serial the core last saw, from its textSerial property.
@@ -28,19 +28,19 @@ pub struct HeadlessNode {
     internal spanBytes = Bytes()
     /// The first and last children, and the siblings before and after this
     /// view, linked so a view is inserted or taken out in constant time.
-    first: HeadlessNode? = nil
-    last: HeadlessNode? = nil
-    previous: HeadlessNode? = nil
-    next: HeadlessNode? = nil
+    first: NativeNode? = nil
+    last: NativeNode? = nil
+    previous: NativeNode? = nil
+    next: NativeNode? = nil
     /// The children as a list, built when first read after a change.
-    listed: [HeadlessNode]? = nil
+    listed: [NativeNode]? = nil
 
     /// The children, in order.
-    pub get children -> [HeadlessNode] {
+    pub get children -> [NativeNode] {
         if let l = listed {
             return l
         }
-        var out: [HeadlessNode] = []
+        var out: [NativeNode] = []
         var c = first
         while let n = c {
             out.push(n)
@@ -52,7 +52,7 @@ pub struct HeadlessNode {
 
     /// Makes [child] a child of this view, before [anchor], or last when
     /// [anchor] is nil.
-    fn adopt(child: HeadlessNode, anchor: HeadlessNode?) {
+    fn adopt(child: NativeNode, anchor: NativeNode?) {
         if let anchor {
             child.previous = anchor.previous
             child.next = anchor
@@ -77,7 +77,7 @@ pub struct HeadlessNode {
     }
 
     /// Takes [child] out of this view's children.
-    fn drop(child: HeadlessNode) {
+    fn drop(child: NativeNode) {
         if let p = child.previous {
             p.next = child.next
         } else {
@@ -98,6 +98,15 @@ pub struct HeadlessNode {
     fn setFrame(f: ui.Rect) {
         frame = f
     }
+
+    /// Replaces the text with [text], with the cursor at its end, as one
+    /// edit by the user.
+    fn edit(text: string) {
+        let end = text.toBytes().len
+        serial += 1
+        props["text"] = quoted(text)
+        props["selection"] = "{end}..{end}"
+    }
 }
 
 /// A backend that keeps its native views as a tree in memory and prints it
@@ -106,7 +115,7 @@ pub struct HeadlessNode {
 /// It decodes each patch buffer with the shared C decoder, checks every
 /// record against the tree, and measures text with [layout.FixedMetrics], so
 /// frames are the same on every machine.
-pub struct HeadlessBackend {
+pub struct HeadlessBackend: TestBackend {
     /// The window's width.
     pub width = 390.0
     /// The window's height.
@@ -135,7 +144,7 @@ pub struct HeadlessBackend {
     /// measures zero.
     pub assets: [string: ui.Size] = [:]
     /// The window, the native view with id 0 that holds the others.
-    pub private(set) window: HeadlessNode = HeadlessNode(id: 0, kind: "window")
+    pub private(set) window: NativeNode = NativeNode(id: 0, kind: "window")
     /// The number of patch buffers applied; a frame that changes nothing
     /// sends none.
     pub private(set) frames = 0
@@ -144,14 +153,18 @@ pub struct HeadlessBackend {
     /// The records of the last buffer applied, one line each.
     pub private(set) lastFrame: [string] = []
     /// The URLs the core asked the platform to open, oldest first.
-    internal private(set) openedUrls: [string] = []
+    pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
-    nodes: [HeadlessNode?] = []
+    nodes: [NativeNode?] = []
     metrics: layout.FixedMetrics = layout.FixedMetrics()
 
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.
+    ///
+    /// A backend an earlier test left attached is detached first, since
+    /// tests in a test host share one process.
     pub fn attach() {
+        vxui_detach()
         metrics.assets = assets
         vxui_headless_attach(
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
@@ -240,10 +253,8 @@ pub struct HeadlessBackend {
         if n.kind != "textField" || !n.events.contains("textChange") {
             panic("{title(n)} takes no text")
         }
+        n.edit(text)
         let end = text.toBytes().len
-        n.serial += 1
-        n.props["text"] = quoted(text)
-        n.props["selection"] = "{end}..{end}"
         let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
         send(event, text: text)
     }
@@ -252,7 +263,7 @@ pub struct HeadlessBackend {
     /// path a platform backend uses.
     ///
     /// Stops the program, naming the view, when it doesn't take link taps.
-    internal fn tapLink(index: int, id: int) {
+    pub fn tapLink(index: int, id: int) {
         let n = existing(id, op: "tap")
         if !n.events.contains("link") {
             panic("{title(n)} has no links")
@@ -267,7 +278,7 @@ pub struct HeadlessBackend {
     }
 
     /// Returns the live native view [id], or nil when there is none.
-    pub fn node(id: int) -> HeadlessNode? {
+    pub fn node(id: int) -> NativeNode? {
         if id == 0 {
             return window
         }
@@ -292,49 +303,8 @@ pub struct HeadlessBackend {
     /// name, the events switched on, and its frame relative to its parent.
     pub fn printout() -> string {
         let dir = if direction == .rightToLeft { "rtl" } else { "ltr" }
-        var lines = [
-            "window {number(width)}x{number(height)} scale {number(scale)} {dir} safe {number(safeTop)},{number(safeLeft)},{number(safeBottom)},{number(safeRight)}",
-        ]
-        for c in window.children {
-            describe(c, depth: 1, lines: lines)
-        }
-        return lines.join("\n")
-    }
-
-    /// Adds the line of [n] and those of its descendants to [lines].
-    fn describe(n: HeadlessNode, depth: int, lines: [string]) {
-        var line = "  ".repeat(depth) + n.kind
-        if let name = ui.viewTypeName(n.id) {
-            line += " ({name})"
-        }
-        for t in core.testIdsOf(n.id) {
-            line += " #{t}"
-        }
-        if let t = n.props["text"] {
-            line += " {t}"
-        }
-        var names: [string] = []
-        for name in n.props.keys {
-            if name != "text" {
-                names.push(name)
-            }
-        }
-        names.sort()
-        for name in names {
-            line += " {name}={n.props[name] ?? ""}"
-        }
-        if n.events.len > 0 {
-            let events = n.events.copy()
-            events.sort()
-            line += " on={events.join(",")}"
-        }
-        if let f = n.frame {
-            line += " {number(f.origin.x)},{number(f.origin.y)} {number(f.size.width)}x{number(f.size.height)}"
-        }
-        lines.push(line)
-        for c in n.children {
-            describe(c, depth: depth + 1, lines: lines)
-        }
+        let header = "window {number(width)}x{number(height)} scale {number(scale)} {dir} safe {number(safeTop)},{number(safeLeft)},{number(safeBottom)},{number(safeRight)}"
+        return printTree(header, window, types: true).join("\n")
     }
 
     /// Applies the [len] bytes of patch records at [data] to the tree.
@@ -368,7 +338,7 @@ pub struct HeadlessBackend {
             if node(h.id) != nil {
                 panic("headless: create of {h.id}, which is live")
             }
-            let n = HeadlessNode(id: h.id, kind: kind)
+            let n = NativeNode(id: h.id, kind: kind)
             if kind == "platform" {
                 n.props["factory"] = quoted(vxui_reader_string(r))
             }
@@ -441,7 +411,7 @@ pub struct HeadlessBackend {
 
     /// Inserts [child] into [parent], or moves it there when [moving], before
     /// the child [anchor], or last when [anchor] is 0.
-    fn place(child: HeadlessNode, parent: HeadlessNode, anchor: int, moving: bool) {
+    fn place(child: NativeNode, parent: NativeNode, anchor: int, moving: bool) {
         let op = if moving { "move" } else { "insert" }
         if moving {
             guard child.parent === parent else {
@@ -463,7 +433,7 @@ pub struct HeadlessBackend {
 
     /// Returns the live native view [id], stopping the program when [op]
     /// names one that isn't live.
-    fn existing(id: int, op: string) -> HeadlessNode {
+    fn existing(id: int, op: string) -> NativeNode {
         guard let n = node(id) else {
             panic("headless: {op} of {id}, which isn't live")
         }
@@ -471,7 +441,7 @@ pub struct HeadlessBackend {
     }
 
     /// Removes [n] and its descendants from the table of live views.
-    fn forget(n: HeadlessNode) {
+    fn forget(n: NativeNode) {
         nodes[n.id & 0xffffff] = nil
         for c in n.children {
             forget(c)
@@ -555,7 +525,7 @@ pub struct HeadlessBackend {
 
 /// Returns how messages name [n]: the view type that produced it, or its
 /// native kind, and its text when it has one.
-fn title(n: HeadlessNode) -> string {
+fn title(n: NativeNode) -> string {
     var name = ui.viewTypeName(n.id) ?? n.kind
     if let t = n.props["text"] {
         name += " {t}"
@@ -633,4 +603,60 @@ fn number(v: float) -> string {
         return "{int(v)}"
     }
     return "{v}"
+}
+
+/// Returns the lines of the native tree under [window]: [header], then one
+/// line per native view, indented under its parent.
+///
+/// Each view's line gives its native kind, with [types] the view type that
+/// produced it and the test ids marking it, its text, its other properties
+/// sorted by name, the events switched on, and its frame relative to its
+/// parent. Without [types] it is the line a platform reads back from its
+/// views, where a view never given a frame has an empty one at the origin.
+fn printTree(header: string, window: NativeNode, types: bool) -> [string] {
+    var lines = [header]
+    for c in window.children {
+        describe(c, depth: 1, types: types, lines: lines)
+    }
+    return lines
+}
+
+/// Adds the line of [n] and those of its descendants to [lines].
+fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
+    var line = "  ".repeat(depth) + n.kind
+    if types {
+        if let name = ui.viewTypeName(n.id) {
+            line += " ({name})"
+        }
+        for t in core.testIdsOf(n.id) {
+            line += " #{t}"
+        }
+    }
+    if let t = n.props["text"] {
+        line += " {t}"
+    }
+    var names: [string] = []
+    for name in n.props.keys {
+        if name != "text" {
+            names.push(name)
+        }
+    }
+    names.sort()
+    for name in names {
+        line += " {name}={n.props[name] ?? ""}"
+    }
+    if n.events.len > 0 {
+        let events = n.events.copy()
+        events.sort()
+        line += " on={events.join(",")}"
+    }
+    if let f = n.frame {
+        line += " {number(f.origin.x)},{number(f.origin.y)} {number(f.size.width)}x{number(f.size.height)}"
+    } else if !types {
+        line += " 0,0 0x0"
+    }
+    lines.push(line)
+    for c in n.children {
+        describe(c, depth: depth + 1, types: types, lines: lines)
+    }
 }

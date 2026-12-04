@@ -73,9 +73,9 @@ pub struct Palette: Equatable {
     /// changes it.
     internal fn resolve(c: Color) -> Color {
         if let d = c.dark {
-            let light = resolve(c.copy(dark: nil))
+            let light = resolve(c.copy(darkId: 0))
             let dark = resolve(d)
-            if light == c.copy(dark: nil) && dark == d {
+            if light == c.copy(darkId: 0) && dark == d {
                 return c
             }
             return Color.dynamic(light: light, dark: dark)
@@ -84,7 +84,7 @@ pub struct Palette: Equatable {
             return c
         }
         // A role at its default is the semantic colour itself.
-        guard let mine = role(c.semantic), mine.semantic != c.semantic || mine.alpha != 1.0 || mine.dark != nil else {
+        guard let mine = role(c.semantic), mine.semantic != c.semantic || mine.alpha != 1.0 || mine.darkId != 0 else {
             return c
         }
         return mine.opacity(c.alpha)
@@ -169,7 +169,7 @@ internal fn themed(font: layout.Font, typography: Typography) -> layout.Font {
         weight: font.weight ?? base.weight,
         design: font.design ?? base.design,
         italic: font.italic || base.italic,
-        family: font.family ?? base.family,
+        family: if font.family == "" { base.family } else { font.family },
         textStyle: base.textStyle,
         relativeTo: base.relativeTo
     )

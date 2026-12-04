@@ -46,6 +46,7 @@ export type RunEvent =
   | { event: "diagnostic"; id?: number; severity?: "error" | "warning"; message: string; file?: string; line?: number; column?: number }
   | { event: "reloadFailed"; id?: number; reason?: string; errors?: number; message?: string }
   | { event: "reloaded"; id?: number; kind?: "reload" | "restart"; fallback?: string; pid?: number; ms?: Record<string, number> }
+  | { event: "devtools"; uri: string; token: string; protocol?: number }
   | { event: "log"; stream: "stdout" | "stderr" | "oslog"; text: string; timestamp?: string }
   | { event: "exited"; code?: number; signal?: string; stopped?: boolean; reason?: string }
   | { event: "error"; message: string; file?: string; line?: number; column?: number; details?: string };

@@ -46,7 +46,7 @@ test "a shape takes the whole size offered" {
 test "a changed outline sends only what changed" {
     let round = State(false)
     let t = ViewTester(OutlineSwitch(round: round))
-    let id = t.backend.window.children[0].id
+    let id = topId(t)
     round.value = true
     t.pump()
     expect(t.backend.lastFrame == ["set {id} outline roundedRectangle", "set {id} outlineRadius 6"])
@@ -147,7 +147,7 @@ test "a disabled view turns off the controls and taps below it" {
     let l = lines(t)
     expect(l[0].startsWith("  button (Button) \"Go\" enabled=false on=tap "), l[0])
     expect(!l[1].contains("on=tap") && !l[2].contains("on=tap"), "{l}")
-    t.backend.tap(t.backend.window.children[0].id)
+    t.backend.tap(topId(t))
     t.pump()
     expect(count.value == 0)
     off.value = false
@@ -308,7 +308,7 @@ test "opacity and hiding send only what changed" {
     let opacity = State(1.0)
     let hide = State(false)
     let t = ViewTester(Fading(opacity: opacity, hide: hide))
-    let id = t.backend.window.children[0].id
+    let id = topId(t)
     expect(lines(t)[0] == "  label (Text) \"a\" 191,419 8x20")
     opacity.value = 0.25
     t.pump()
@@ -351,4 +351,12 @@ test "a palette colour over a dynamic colour's parts resolves each" {
 test "a shape can be filled and stroked" {
     let t = ViewTester(Shape(.capsule, fill: .fill).stroke(.separator).frame(width: 40, height: 20))
     expect(lines(t)[0].startsWith("  shape (Shape) fill=semantic(11) outline=capsule strokeColor=semantic(7) strokeWidth=1 "), lines(t)[0])
+}
+
+/// Returns the id of the first native view in [t]'s window.
+fn topId(t: ViewTester) -> int {
+    guard let window = t.backend.node(0) else {
+        return 0
+    }
+    return window.children[0].id
 }

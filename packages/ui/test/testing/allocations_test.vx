@@ -26,6 +26,7 @@ struct CountList: View {
 struct MountedRows {
     items: State<[int]>
     backend: HeadlessBackend
+    warmed = false
 
     static fn mount(n: int) -> MountedRows {
         rowCounts = [for i in 0..n State(0)]
@@ -38,6 +39,15 @@ struct MountedRows {
 
     /// Returns the objects allocated by [change] and the frame after it.
     fn allocations(change: fn()) -> int {
+        // Tests in a test host share one process, where earlier tests leave
+        // shared tables to grow and garbage to collect: a first change
+        // grows them, and a collection before counting keeps one out.
+        if !warmed {
+            warmed = true
+            change()
+            backend.pump()
+        }
+        runtime.collect()
         let before = runtime.stats()
         change()
         backend.pump()

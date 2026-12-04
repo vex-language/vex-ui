@@ -795,12 +795,22 @@ static void event(const vxui_decoded *r) {
     vxui_ios_switch_event(views[r->id & VXUI_ID_INDEX], s->kind, (uint16_t)r->arg, on);
 }
 
+static void (*url_handler)(NSString *url);
+
+void vxui_ios_set_url_handler(void (*handler)(NSString *url)) {
+    url_handler = handler;
+}
+
 static void command(const vxui_decoded *r) {
     if (r->arg != VXUI_COMMAND_openUrl) {
         unknown(r, "unknown command");
         return;
     }
     if (r->id != 0 || r->value != VXUI_VALUE_string) fail(r, "openUrl needs the window and a string");
+    if (url_handler != NULL) {
+        url_handler(string_of(r));
+        return;
+    }
     NSURL *url = [NSURL URLWithString:string_of(r)];
     if (url != nil) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }

@@ -1,0 +1,69 @@
+// The test host a platform registers, reached from package:ui/testing. It
+// is portable C, so the Vex code that calls it builds for every target; only
+// a platform's test host registers one.
+#include "platform.h"
+
+void vex_release(void *ctx);
+
+// Calls Vex closures, whose functions are compiled with Vex's own copies of
+// the types, so the function sanitizer would report them.
+#if defined(__clang__)
+#define CALLS_VEX __attribute__((no_sanitize("function")))
+#else
+#define CALLS_VEX
+#endif
+
+typedef void (*applied_fn)(void *ctx, const uint8_t *buf, int64_t len);
+
+static const vxui_test_host *host;
+static applied_fn on_applied;
+static void *applied_ctx;
+
+void vxui_test_host_register(const vxui_test_host *h) {
+    host = h;
+}
+
+// Returns whether a test host is registered.
+bool vxui_test_host_present(void) {
+    return host != NULL;
+}
+
+CALLS_VEX static void applied(const uint8_t *buf, size_t len) {
+    if (on_applied != NULL) on_applied(applied_ctx, buf, (int64_t)len);
+}
+
+// Attaches the core to the host's test window; each buffer applied goes to
+// the closure [f].
+void vxui_test_host_attach(applied_fn f, void *ctx) {
+    if (applied_ctx != NULL) vex_release(applied_ctx);
+    on_applied = f;
+    applied_ctx = ctx;
+    host->attach(applied);
+}
+
+// Taps the view [id]; returns false when it has no tap handler.
+bool vxui_test_host_tap(int64_t id) {
+    return host->tap((uint32_t)id);
+}
+
+// Enters the [len] bytes of [text] into the text field [id]; returns false
+// when it takes no text.
+bool vxui_test_host_enter_text(int64_t id, const char *text, int64_t len) {
+    return host->enter_text((uint32_t)id, text, len > 0 ? (size_t)len : 0);
+}
+
+// Taps the link span [index] of the label [id]; returns false when it has no
+// such link.
+bool vxui_test_host_tap_link(int64_t id, int64_t index) {
+    return host->tap_link((uint32_t)id, index);
+}
+
+// Returns the views read back, each line after the view's id and a tab.
+const char *vxui_test_host_read_back(void) {
+    return host->read_back();
+}
+
+// Returns the URLs the platform was asked to open, one per line.
+const char *vxui_test_host_opened_urls(void) {
+    return host->opened_urls();
+}

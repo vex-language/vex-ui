@@ -6,19 +6,19 @@ import "../reactive"
 /// tint and whether it takes input.
 internal struct Style: Equatable {
     /// The font of the leaf's text, resolved.
-    internal font: layout.Font = layout.plainFont
+    internal let font: layout.Font = layout.plainFont
     /// The colour of the leaf's text, through the theme's palette, or nil
     /// for the default.
-    internal color: Color? = nil
+    internal let color: Color? = nil
     /// The text style sizes the leaf's fonts are resolved with.
-    internal sizes: layout.TextStyleSizes = startSizes
+    internal let sizes: layout.TextStyleSizes = startSizes
     /// The theme the leaf's colours and fonts go through.
-    internal theme: Theme = defaultTheme
+    internal let theme: Theme = defaultTheme
     /// The colour of the leaf's accents, through the theme's palette, or nil
     /// for the platform's accent.
-    internal tint: Color? = nil
+    internal let tint: Color? = nil
     /// Whether the leaf takes input.
-    internal enabled = true
+    internal let enabled = true
 
     /// Returns [font] resolved with this style's theme and sizes.
     internal fn resolveFont(font: layout.Font) -> layout.Font => sizes.resolve(themed(font, typography: theme.typography))
@@ -86,7 +86,7 @@ var resolvedFonts: [layout.Font: layout.Font] = [:]
 
 /// Returns [font] resolved with [sizes] and [typography].
 fn resolved(font: layout.Font, sizes: layout.TextStyleSizes, typography: Typography) -> layout.Font {
-    if let w = resolvedWith, w === sizes, resolvedTypography == typography {
+    if let w = resolvedWith, w === sizes || w == sizes, resolvedTypography == typography {
         if let f = resolvedFonts[font] {
             return f
         }
@@ -157,7 +157,7 @@ internal fn patchStyle(leaf: Leaf) -> bool {
         vxui_set_bool(leaf.out, leaf.id, .italic, font.italic)
     }
     if was.family != font.family {
-        vxui_set_string(leaf.out, leaf.id, .fontFamily, font.family ?? "")
+        vxui_set_string(leaf.out, leaf.id, .fontFamily, font.family)
     }
     return was != font
 }
@@ -192,8 +192,8 @@ internal fn addFont(props: [Prop: PlatformValue], leaf: Leaf) {
     if font.italic {
         props[.italic] = .boolValue(true)
     }
-    if let family = font.family {
-        props[.fontFamily] = .stringValue(family)
+    if font.family != "" {
+        props[.fontFamily] = .stringValue(font.family)
     }
 }
 

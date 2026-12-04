@@ -13,20 +13,21 @@ Fonts, text options, colours, the theme, visual modifiers and shapes. The shared
 /// slant and family.
 pub struct Font: Hashable {
     /// The size in points, for a font with no [textStyle].
-    pub size: float = 16
+    pub let size: float = 16
     /// How thick the strokes are, or nil for the style's own weight.
-    pub weight: FontWeight? = nil
+    pub let weight: FontWeight? = nil
     /// The family of the system font, or nil for the style's own.
-    pub design: FontDesign? = nil
+    pub let design: FontDesign? = nil
     /// Whether the letters slant.
-    pub italic: bool = false
-    /// The family of a font bundled with the app, or nil for the system font.
-    pub family: string? = nil
+    pub let italic: bool = false
+    /// The family of a font bundled with the app, or "" for the system font;
+    /// not optional, so the font stays a 64-byte value struct.
+    pub let family: string = ""
     /// The text style whose size, weight and family this font takes, scaled
     /// with the user's text size; nil for a fixed [size].
-    pub textStyle: TextStyle? = nil
+    pub let textStyle: TextStyle? = nil
     /// The text style a fixed [size] scales with, or nil to keep it fixed.
-    pub relativeTo: TextStyle? = .body
+    pub let relativeTo: TextStyle? = .body
 
     /// The largest text, for a screen's opening title.
     pub static let display = Font(textStyle: .display)
@@ -499,4 +500,4 @@ Reads the foreground colour, for its default fill, and the theme's palette for s
 
 - **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `TextStyle`, `TextAlignment`, `Truncation` and `Outline` must be complete until it lands.
 
-`Font` grows past the 64 bytes that keep a struct inline (an optional `string` family and two optional text styles), so fonts are allocated like other structs. That costs an allocation per font made, not per frame, since leaves compare fonts and keep the one sent; it needs nothing from the language.
+`Font` is an all-`let` value struct of exactly 64 bytes: a float size, an italic flag, a `string` family (`""` for the system font, since an optional string would take 8 more bytes) and four optional enums. It is stored inline and changed through `copy(...)`, so making or changing one allocates nothing. `Color` stays inline too: a dynamic colour refers to its dark side by a number into a table of the dark colours made, each kept once.

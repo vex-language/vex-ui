@@ -1,4 +1,5 @@
 import "vex:math"
+import "vex:runtime"
 
 /// Returns a cache over the headless fixed metrics.
 fn headless(scale: float = 1) -> TextCache => TextCache(measurer: FixedMetrics(), scale: scale)
@@ -106,4 +107,26 @@ test "text in a narrow row wraps and stays on whole numbers" {
         }
     }
     expect(date.windowFrame.origin.y == 0.0, "first baselines line up")
+}
+
+test "reading a control's font leaves the plain font as it was" {
+    let font = fontOf([.fontWeight: .intValue(700), .fontDesign: .intValue(1), .italic: .boolValue(true), .fontSize: .floatValue(20)])
+    expect(font.weight == .bold && font.design == .serif && font.italic && font.size == 20.0)
+    expect(plainFont == Font(weight: .regular, design: .standard, relativeTo: nil))
+}
+
+/// Returns [font] with its weight changed, through a function so the copy
+/// isn't folded away.
+fn bolder(font: Font, by: int) -> Font => font.copy(weight: FontWeight.from(400 + by % 5 * 100), italic: by % 2 == 0)
+
+test "a font is a value struct, made and changed without allocating" {
+    let start = Font(size: 12, family: "Inter", textStyle: .title)
+    var sum = 0.0
+    let before = runtime.stats()
+    for i in 0..1000 {
+        let f = bolder(start, by: i)
+        sum += f.size + (if f.italic { 1.0 } else { 0.0 })
+    }
+    expect(runtime.stats().since(before).allocations == 0)
+    expect(sum == 12500.0)
 }
