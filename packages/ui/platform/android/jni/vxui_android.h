@@ -46,6 +46,9 @@ void vxui_android_begin(void);
 // Ends the crossing begun last; returns the patch bytes Kotlin applies.
 int32_t vxui_android_end(void);
 
+// Passes a frame the core asked for on to Kotlin; called on the main
+// thread's own stack after each call into the core.
+void vxui_android_flush(void);
 // Returns the Android backend.
 const vxui_backend *vxui_android_backend(void);
 

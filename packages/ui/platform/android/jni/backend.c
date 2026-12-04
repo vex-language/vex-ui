@@ -29,6 +29,8 @@ static area patch, scratch;
 // Whether Kotlin is inside a native call that applies the patches after it
 // returns.
 static bool crossing;
+// Whether the core asked for a frame that Kotlin hasn't been told about.
+static bool frame_wanted;
 
 bool vxui_android_debug(void) {
     return STOP_ON_UNKNOWN;
@@ -163,8 +165,17 @@ static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props,
     return s;
 }
 
+// Records that the core wants a frame. Actions run on Vex task stacks,
+// where a call into Java looks like a stack overflow to the runtime, so
+// the request reaches Kotlin later, from [vxui_android_flush].
 static void request_frame(void *ctx) {
     (void)ctx;
+    frame_wanted = true;
+}
+
+void vxui_android_flush(void) {
+    if (!frame_wanted) return;
+    frame_wanted = false;
     JNIEnv *env = vxui_android_env;
     (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.request_frame);
     vxui_android_check("Native.requestFrame");
