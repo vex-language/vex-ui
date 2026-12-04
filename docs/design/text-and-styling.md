@@ -225,7 +225,7 @@ Column { ... }.background(Color.dynamic(light: .hex(0xFFF7ED), dark: .hex(0x4314
 
 ### Platforms
 
-- **New semantic colours** in `ops.def`, numbered 11 to 14: `fill` (iOS `systemFillColor`, Android `colorSurfaceContainerHighest`), `groupedBackground` (`systemGroupedBackgroundColor`, `colorSurfaceContainerLow`), `groupedSurface` (`secondarySystemGroupedBackgroundColor`, `colorSurfaceContainer`), `onAccent` (white, `colorOnPrimary`). The existing ones map as the [iOS layer](ios.md) lists; on Android to the Material 3 roles of the app's theme (`colorOnSurface`, `colorOnSurfaceVariant`, `colorOutline`, `colorSurface`, `colorOutlineVariant`, `colorPrimary`, `colorError`).
+- **New semantic colours** in `ops.def`, numbered 11 to 14: `fill` (iOS `systemFillColor`), `groupedBackground` (`systemGroupedBackgroundColor`), `groupedSurface` (`secondarySystemGroupedBackgroundColor`), `onAccent` (white). The existing ones map as the [iOS layer](ios.md) lists; on Android every semantic colour resolves through the platform theme's attributes, as the [Android layer](android.md) tables them (Colours).
 - **`dynamicColor`** (new value kind): two colours. iOS makes one `UIColor` with `colorWithDynamicProvider:`. Android has no dynamic colour objects, so the backend keeps the views that hold a semantic or dynamic colour and sets them again when the configuration's `uiMode` changes: the one change a backend makes outside `apply`, since the platform changed the appearance, not the app.
 - **Alpha on semantic colours.** The `color` payload's alpha, which semantic colours sent as 1 until now, multiplies the resolved colour's alpha: a meaning added in a minor version, compatible with every buffer sent before.
 
@@ -400,7 +400,7 @@ Section("Danger zone") { Button("Delete account") { } }.tint(.error)
 
 | Property | Kinds | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|---|
-| `borderColor`, `borderWidth` | all but `debugBadge` | color, float | no | clear, 0 | `layer.borderColor`, `borderWidth` | the stroke of the view's `MaterialShapeDrawable` background, which also draws its fill and corner radius |
+| `borderColor`, `borderWidth` | all but `debugBadge` | color, float | no | clear, 0 | `layer.borderColor`, `borderWidth` | the stroke of the view's `GradientDrawable` background, which also draws its fill and corner radius |
 | `shadowColor`, `shadowRadius`, `shadowOffset` | all but `debugBadge` | color, float, vector | no | clear, 0, 0x0 | `layer.shadowColor`, `shadowRadius` (half the blur), `shadowOffset`, `shadowOpacity` 1, `shadowPath` whenever the outline is known: the view's own `clipOutline`, or for a shadow promoted to a container of its own, that of the clipped view filling it; with no outline, no path, so the shadow follows the content and UIKit renders it offscreen on each frame, which is costly in lists | `elevation` equal to the radius, `outlineSpotShadowColor` and `outlineAmbientShadowColor` (API 28); offsets ignored, since Android places its light itself |
 | `alpha` | the kinds that take `hidden` | float | no | 1 | `alpha` | `setAlpha` |
 | `clipOutline` | the kinds that take `hidden` | enum: none, rectangle, roundedRectangle, circle, capsule | no | none | `clipsToBounds`; `layer.cornerRadius` with continuous corners for rounded rectangles; a `CAShapeLayer` mask for circle and capsule | `setClipToOutline` with an `OutlineProvider` (rect, round rect, oval, round rect of half the shorter side) |
@@ -473,7 +473,7 @@ New native kind `shape`, which takes no children:
 
 | Property | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|
-| `outline` | enum: rectangle, roundedRectangle, circle, capsule | no | rectangle | `VXUIShapeView` with a `CAShapeLayer` whose path is rebuilt from the bounds on each frame | a `View` whose background is a `MaterialShapeDrawable` (rectangles and rounded rectangles with `setCornerSize`, capsules with a relative corner size of 50%) or a `GradientDrawable` with `OVAL` for circles |
+| `outline` | enum: rectangle, roundedRectangle, circle, capsule | no | rectangle | `VXUIShapeView` with a `CAShapeLayer` whose path is rebuilt from the bounds on each frame | a `View` whose background is a `GradientDrawable`: rectangles and rounded rectangles with `cornerRadius`, capsules with a radius of half the shorter side, `OVAL` in a centred square for circles |
 | `outlineRadius` | float | no | 0 | the rounded rectangle's radius, continuous corners | `setCornerSize` |
 | `fill` | color | no | primary | `fillColor` | `setFillColor` |
 | `strokeColor`, `strokeWidth` | color, float | no | clear, 0 | `strokeColor`, `lineWidth`, the path inset by half the width | `setStroke` |

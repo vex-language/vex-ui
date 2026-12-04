@@ -4,7 +4,9 @@
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
 # .vx edit reaches the app in both, builds its Gradle project's debug APK
 # when the Android SDK, an NDK and a vex that builds for Android are there
-# (Gradle needs JDK 17 or later: JAVA_HOME, else the java on PATH),
+# (Gradle needs JDK 17 or later: JAVA_HOME, else the java on PATH) and
+# checks that its release build brings no Material Components and only the
+# AndroidX libraries on the allowlist,
 # checks that git sees no build outputs or machine-specific files, and
 # checks that the examples' ios/ folders match the template. Needs a Mac
 # with Xcode; installs and runs nothing on a simulator or emulator.
@@ -173,6 +175,40 @@ elif cp -R "$root/packages/ui" "$readonly_ui" && chmod -R a-w "$readonly_ui" &&
 else
 	grep -E '^e: |error:|What went wrong' -A 5 "$out/gradle.log" >&2 || tail -n 30 "$out/gradle.log" >&2
 	failed="$failed gradle"
+fi
+
+# The release build's libraries: no Material Components, and only the
+# AndroidX artifacts the host needs (androidx.activity, androidx.core) and
+# the ones they bring.
+step "release dependencies"
+androidx_allowed="activity:activity annotation:annotation annotation:annotation-experimental
+annotation:annotation-jvm arch.core:core-common arch.core:core-runtime collection:collection
+collection:collection-jvm compose.runtime:runtime-annotation compose.runtime:runtime-annotation-android
+concurrent:concurrent-futures core:core core:core-ktx core:core-viewtree interpolator:interpolator
+lifecycle:lifecycle-common lifecycle:lifecycle-livedata-core lifecycle:lifecycle-runtime
+lifecycle:lifecycle-viewmodel lifecycle:lifecycle-viewmodel-savedstate navigationevent:navigationevent
+navigationevent:navigationevent-android profileinstaller:profileinstaller savedstate:savedstate
+startup:startup-runtime tracing:tracing versionedparcelable:versionedparcelable"
+if [ ! -f "$out/gradle.log" ] || grep -q 'What went wrong' "$out/gradle.log"; then
+	echo "skipped: no Gradle build"
+elif (cd android && ./gradlew -q :app:dependencies --configuration releaseRuntimeClasspath) >"$out/deps.log" 2>&1; then
+	artifacts=$(grep -oE -- '--- [A-Za-z0-9._-]+:[A-Za-z0-9._-]+' "$out/deps.log" | cut -c 5- | sort -u)
+	stray=
+	for a in $artifacts; do
+		case "$a" in
+		com.google.android.material:*) stray="$stray $a" ;;
+		androidx.*) echo "$androidx_allowed" | tr ' ' '\n' | grep -qxF "${a#androidx.}" || stray="$stray $a" ;;
+		esac
+	done
+	if [ -n "$stray" ]; then
+		echo "template-check: the release build brings libraries outside the allowlist:$stray" >&2
+		failed="$failed dependencies"
+	else
+		echo "$(echo "$artifacts" | wc -l | tr -d ' ') libraries, none outside the allowlist"
+	fi
+else
+	tail -n 20 "$out/deps.log" >&2
+	failed="$failed dependencies"
 fi
 
 step "git ignores generated files"

@@ -82,7 +82,7 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 - **Submit.** In a single-line field the `submit` event runs the nearest `onSubmit` action and the field keeps the focus, so the action decides where it goes. Without an action, the return key inserts nothing and the field gives up the focus, which hides the keyboard, on both platforms; its focus binding is set to nil. A text editor never submits: return always inserts a line, an `onSubmit` above it is ignored, and it keeps the focus.
 - **Return key label.** With no `submitLabel` the return key shows the platform's default label. The ABI sends that as the `automatic` case, which has no public spelling: `SubmitLabel` lists only the labels an app chooses.
 - **Defaults** are the platform's: text keyboard, the return key, sentence capitalisation, correction on, no limit.
-- **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and a Material 3 filled-box field on Android.
+- **Field looks** are the `Style` cases `bordered` (an outline around the text) and `borderless` (the text alone, for fields whose look comes from around them, such as form rows), set with `.style(...)` like every look ([views and styling](views.md), Styles). Unset, a field is a rounded-rect field on iOS and the platform's `EditText` look on Android.
 
 ### Platforms
 

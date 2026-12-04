@@ -49,7 +49,7 @@ Button.content(action: openProfile) {
 ```
 
 - **Button looks** are the `Style` cases `text` (the title in the tint colour, no shape), `tinted` (a tinted shape, lighter than filled), `filled` (a shape in the tint colour, the title in the colour on it), `outlined` (a tint-coloured outline) and `plain` (the title or content as given, in the foreground colour, no tint and no shape, for buttons whose look comes from modifiers). `.style(...)` on a button styles it; on a container, every button below.
-- **The default**, with no style set, is the platform's: tinted text on iOS (`text`), and the Material 3 filled button on Android (`filled`). Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` with `.clipShape(.circle)` to keep its look.
+- **The default**, with no style set, is the platform's: tinted text on iOS (`text`), and a filled capsule on Android (`filled`), drawn by the backend. Today's buttons draw in the label colour; the template's `+` button sets its colours and shape explicitly, so it becomes `.style(.plain)` with `.clipShape(.circle)` to keep its look.
 - `destructive` draws the title (or fill) in the palette's error colour; `cancel` changes nothing on its own and is read by dialogs and menus (U-605, U-513).
 - **Corners.** `filled`, `tinted` and `outlined` take their corner from, in order: a `clipShape` on the button, whose outline is the shape, the background's own corner dropped; the theme's `radius.small` when the theme sets it, any value, 6 included; the platform's own corner, when `radius.small` is nil, as in the default theme. The radius goes to the button as the `buttonRadius` property (float, no, NaN for the platform's corner), sent only while the theme sets one; the clip goes as the clip shape's own properties, and the platform puts it first.
 - `disabled()` and `tint()` come from the environment (U-505).
@@ -58,16 +58,18 @@ Button.content(action: openProfile) {
 
 | Style | iOS | Android |
 |---|---|---|
-| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `MaterialButton` in `Widget.Material3.Button.TextButton` |
-| `tinted` | `tintedButtonConfiguration` | `Widget.Material3.Button.TonalButton` |
-| `filled` | `filledButtonConfiguration` | `Widget.Material3.Button` |
-| `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | `Widget.Material3.Button.OutlinedButton` |
-| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | `MaterialButton` with no background, ripple only |
+| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `VexButton` (an unstyled `android.widget.Button`), the title in the tint, a ripple only |
+| `tinted` | `tintedButtonConfiguration` | the shape in the tint at 16% |
+| `filled` | `filledButtonConfiguration` | the shape in the tint, the title `onAccent` |
+| `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | the shape with a 1 dp stroke in the tint |
+| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | no background of its own, the title in `label`, a ripple only |
+
+On Android every look is a `GradientDrawable` of the shape under a `RippleDrawable` masked by the same shape ([Android layer](android.md), Buttons); no Material Components library is used.
 
 - **Icon baseline.** An `Icon`, alone or in a `Label`, has its baseline 0.8 of its height down (`iconBaseline`), a chosen ratio about where text of the icon's font sits, so baseline alignment lines it up with text beside it ([images](images.md)).
-- **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android `setIcon` with `ICON_GRAVITY_TEXT_START`. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
-- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `MaterialButton` can't hold views, so a content button is a container instead: a `FrameLayout` whose foreground is `?attr/selectableItemBackground` and whose background is the style's `MaterialShapeDrawable`.
-- **Touch area.** A button or control whose frame is less than 44 points on a side takes touches in an area grown evenly around it to 44 points; its frame and drawing stay as laid out, so layout reserves no extra space. On iOS a toggle, slider or stepper hands the touches of that area to its switch, box, track or buttons. The area reaches only as far as the parent's bounds, where touches go, and a later sibling over it takes them first.
+- **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android a compound drawable at the start of the title (`setCompoundDrawablesRelative`) with 6 dp of padding. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
+- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `Button` can't hold views, so a content button is a container instead: a `VexContainer` whose background is the style's drawn look, the same `RippleDrawable` over a `GradientDrawable`.
+- **Touch area.** A button or control whose frame is less than 44 points on a side takes touches in an area grown evenly around it to 44 points (48 dp on Android); its frame and drawing stay as laid out, so layout reserves no extra space. On iOS a toggle, slider or stepper hands the touches of that area to its switch, box, track or buttons. The area reaches only as far as the parent's bounds, where touches go, and a later sibling over it takes them first.
 - **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
 
 ### Headless
@@ -106,8 +108,8 @@ New native kind `toggle`:
 
 | | iOS | Android |
 |---|---|---|
-| switch | `VXUIToggle`: a view holding a `UILabel` and a `UISwitch` (`onTintColor` the tint), the label leading and the switch trailing | `MaterialSwitch` with its text, the switch at the end, `thumbTintList` and `trackTintList` from the tint |
-| checkbox | the same view with a `UIButton` showing the `checkmark.square.fill` or `square` symbol in the tint before the label, since UIKit has no checkbox | `MaterialCheckBox` with its text, `buttonTintList` from the tint |
+| switch | `VXUIToggle`: a view holding a `UILabel` and a `UISwitch` (`onTintColor` the tint), the label leading and the switch trailing | `android.widget.Switch` with its text, the switch at the end, `thumbTintList` and `trackTintList` from the tint |
+| checkbox | the same view with a `UIButton` showing the `checkmark.square.fill` or `square` symbol in the tint before the label, since UIKit has no checkbox | `android.widget.CheckBox` with its text, `buttonTintList` from the tint |
 
 Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affects layout, `automatic`, a switch), `tint`, `enabled`. A flip sends `valueChange` with `value` 1 or 0; the core writes the binding and, when the binding kept its old value, sends `isOn` back.
 
@@ -117,7 +119,7 @@ Properties: `text`, font, `isOn` (bool, no, `false`), `toggleStyle` (enum, affec
 
 ### Accessibility
 
-A switch is read as "Wi-Fi, switch, on" (iOS: the view is one element with the switch's traits and value, its label the title, flipped by a double tap; Android: the `MaterialSwitch` node). A checkbox is a toggle button on iOS (`UIAccessibilityTraitToggleButton`, iOS 17) and a checkbox on Android, each with its checked state. Its value is "1" or "0" on iOS, as the system's switch gives, and a double tap flips it.
+A switch is read as "Wi-Fi, switch, on" (iOS: the view is one element with the switch's traits and value, its label the title, flipped by a double tap; Android: the `Switch` node, its `stateDescription` on or off). A checkbox is a toggle button on iOS (`UIAccessibilityTraitToggleButton`, iOS 17) and a checkbox on Android, each with its checked state. Its value is "1" or "0" on iOS, as the system's switch gives, and a double tap flips it.
 
 ## U-509 Slider and stepper
 
@@ -161,8 +163,8 @@ Stepper("Guests: {guests.value}", value: guests, range: 1..=12)
 
 | | iOS | Android |
 |---|---|---|
-| `slider` | `UISlider` (`minimumTrackTintColor` the tint); continuous `valueChanged` events, and the release from `UIControlEventTouchUpInside` and `TouchUpOutside` | Material `Slider` with `valueFrom`, `valueTo` and `stepSize`, `setTrackActiveTintList` and `thumbTintList` from the tint; `OnSliderTouchListener` for the release |
-| `stepper` | `VXUIStepper`: a `UILabel` and a `UIStepper` (`minimumValue`, `maximumValue`, `stepValue`), title leading, stepper trailing | no platform stepper: a `LinearLayout` holding the title and two `MaterialButton`s in `Widget.Material3.Button.IconButton.Outlined` with remove and add icons |
+| `slider` | `UISlider` (`minimumTrackTintColor` the tint); continuous `valueChanged` events, and the release from `UIControlEventTouchUpInside` and `TouchUpOutside` | `android.widget.SeekBar`, the range mapped onto integer steps of `max`, `progressTintList` and `thumbTintList` from the tint; `OnSeekBarChangeListener`'s `onStopTrackingTouch` for the release |
+| `stepper` | `VXUIStepper`: a `UILabel` and a `UIStepper` (`minimumValue`, `maximumValue`, `stepValue`), title leading, stepper trailing | no platform stepper: a `VexContainer` holding the title and two `VexButton`s, `outlined` capsules showing remove and add icons |
 
 Properties: `value` (float), `minValue`, `maxValue` (float), `step` (float; 0 for none) for both kinds, none affecting layout, sent whole when the control is made, but a step of 0; the slider's title as `accessibilityLabel`; the stepper's `text` and font affect layout. `valueChange` carries the value; for a slider with the phases `began`, `changed` and `ended`, the last one running `onRelease`.
 
@@ -214,8 +216,8 @@ New native kind `picker`; the backend builds the widget for the style inside it 
 
 | Style | iOS | Android |
 |---|---|---|
-| `menu` | `UIButton` with a `UIMenu` of `UIAction`s, `showsMenuAsPrimaryAction` and `changesSelectionAsPrimaryAction`, so it shows the selected title | `MaterialButton` (outlined) showing the selection and a drop-down icon, opening a `PopupMenu` with one checkable group |
-| `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | `MaterialButtonToggleGroup` of outlined buttons with `singleSelection` and `selectionRequired` |
+| `menu` | `UIButton` with a `UIMenu` of `UIAction`s, `showsMenuAsPrimaryAction` and `changesSelectionAsPrimaryAction`, so it shows the selected title | a `VexButton` (outlined) showing the selection and a drop-down icon, opening a `PopupMenu` with one checkable group |
+| `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | a row of `VexButton`s drawn as one outlined segmented shape, the selected one tinted, one always selected |
 | `wheel` | `UIPickerView` with one component | `NumberPicker` with `displayedValues` |
 
 Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
@@ -263,7 +265,7 @@ New native kind `datePicker`:
 
 | Style | iOS | Android |
 |---|---|---|
-| `compact` | `UIDatePicker`, `preferredDatePickerStyle` compact | a `MaterialButton` showing the selection formatted by the platform's `DateFormat`, opening `MaterialDatePicker` and then `MaterialTimePicker` as dialogs |
+| `compact` | `UIDatePicker`, `preferredDatePickerStyle` compact | a `VexButton` showing the selection formatted by the platform's `DateFormat`, opening `DatePickerDialog` and then `TimePickerDialog` |
 | `inline` | `UIDatePicker`, inline | `CalendarView` for dates, `TimePicker` in clock mode for times, stacked for both |
 | `wheel` | `UIDatePicker`, wheels | `DatePicker` and `TimePicker` in spinner mode |
 
@@ -411,7 +413,7 @@ New native kind `menuButton`, and a `menu` property (bytes) that also goes on an
 
 | | iOS | Android |
 |---|---|---|
-| `menuButton` | `UIButton` with `menu` and `showsMenuAsPrimaryAction`; a plain configuration with the title and icon | `MaterialButton` opening a `PopupMenu` (icons shown with `setForceShowIcon`, API 29) |
+| `menuButton` | `UIButton` with `menu` and `showsMenuAsPrimaryAction`; a plain configuration with the title and icon | a `VexButton` opening a `PopupMenu` (icons shown with `setForceShowIcon`, API 29) |
 | sections | a `UIMenu` with `UIMenuOptionsDisplayInline` and its title | a menu group, with `setGroupDividerEnabled` (API 28) |
 | nested menus | a child `UIMenu` | a `SubMenu` |
 | checked, destructive, disabled | `UIMenuElementStateOn`, `UIMenuElementAttributesDestructive`, `Disabled` | `setCheckable` and `setChecked`, the title in the error colour, `setEnabled(false)` |

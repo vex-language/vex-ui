@@ -159,13 +159,15 @@ The same fields reach the core as on iOS, and the same ones stop there for now: 
 
 The id table is an `Array<View?>` indexed by the id's index, beside an `IntArray` of the full ids for the generation checks, both growing by doubling. Each backend view is one of the layer's own subclasses, which holds its full id in a field, so a listener finds the id from the view it is given with no adaptor object per view and without `setTag` or `setId`, which belong to apps and to Android. `destroy` removes the view from its parent and clears its slot and those of its descendants; nothing else holds a view.
 
-Views are created with a `ContextThemeWrapper` over the activity with `Theme.Material3.DayNight.NoActionBar`, so `MaterialButton` gets the Material theme it requires and every view follows light and dark, whatever theme the app gives its window.
+Views are created with a `ContextThemeWrapper` over the activity with the platform's `Theme.DeviceDefault.DayNight`, so every view follows light and dark and the device maker's text colours and accent, whatever theme the app gives its window. The theme exists from API 29, which is `package:ui`'s floor (`android-min = 29` in its `package.toml`, enforced by the Gradle plugin), so no older fallback is needed; the template's `Theme.App` uses the same parent.
+
+**No Material Components.** The backend uses only the platform's own widgets (`android.widget.*`) and draws every look itself from Vex UI's styles, theme, tint and clip shape. The Material Components library (`com.google.android.material`) is not a dependency: in a release APK it was about three quarters of the size (Release size below), and its defaults (insets, minimum sizes, shapes, state layers) fought the core's styling. It may come back later as an opt-in package; nothing in the backend depends on it. AndroidX is limited to `androidx.activity` and `androidx.core` and what they bring, which `tools/template-check.sh` checks against an allowlist on every run.
 
 | Native kind | Android view | Created with |
 |---|---|---|
 | `container` | `VexContainer`, a `ViewGroup` that places children at their frames | no padding, `clipChildren` and `clipToPadding` off |
 | `label` | `VexText`, a `TextView` | 16 dp, the `label` colour, no line limit, start alignment, end ellipsis, `includeFontPadding` off |
-| `button` | `VexButton`, a `MaterialButton` in the text button style | 16 dp title, foreground `label`, no capitals, the style's ripple and minimum touch height |
+| `button` | `VexButton`, an `android.widget.Button` created with no style, its look drawn by the backend (Buttons below) | 16 dp title, no capitals, the `automatic` look, a 48 dp touch area |
 | `image` | `VexImage`, an `ImageView` | `FIT_CENTER`, not clickable unless tap or long press is on |
 | `textField` | `VexField`, an `EditText` | single line, `imeOptions` done, 16 dp, the `label` colour, the shared listeners |
 | `scroll` | `VexScroll`, a `ViewGroup` with an `OverScroller` and edge effects on both axes | children placed relative to its content; the full behaviour is U-518's |
@@ -179,34 +181,97 @@ Every view gets the defaults `ops.def` lists in `create`. Text sizes are set in 
 | Property | Applied as |
 |---|---|
 | `text` | `setText`; for a field, dropped when the field's edit serial is past its `textSerial`, equal to what it shows, or while it has a composing region |
-| `background` | `setBackgroundColor`; on a button `backgroundTintList`, which keeps its ripple |
+| `background` | `setBackgroundColor`; on a button the bottom layer of its drawn look, under the shape and the ripple |
 | `hidden` | `visibility` `INVISIBLE` or `VISIBLE`; the frame stays |
 | `color` | `setTextColor` |
 | `enabled` | `isEnabled` |
-| `accessibilityLabel` | `contentDescription`, null when empty |
+| `accessibilityLabel` | `contentDescription`, null when empty; a button's falls back to its title |
 | `placeholder` | `hint` |
 | `asset` | the drawable resource of that name in the app's `android/` project, else of the name lowercased with characters a resource name can't hold as underscores (`VexMark` finds `vexmark`), as iOS reads the asset catalogue of `ios/`; the assets pipeline replaces both (U-529) |
 | `url` | stored; loading images from the network is U-527's |
 | `textSerial` | stored on the field, for the `text` check |
 | `selection` | `setSelection`, UTF-8 offsets turned into UTF-16 indexes and moved back to a character boundary |
 | `fontSize`, `fontWeight`, `fontDesign` | One `Typeface` from the three, kept on the view: `Typeface.create(family, weight, italic)` with `sans-serif` for standard and rounded, `serif` and `monospace`, as the [debug badge](debug-banner.md) design maps them |
-| `cornerRadius` | an outline provider giving a rounded rectangle of at most half the shorter side, with `clipToOutline` while above 0; Android rebuilds the outline when the size changes |
+| `clipOutline`, `cornerRadius` | `VexOutline`, an outline provider giving the frame, a rounded rectangle of at most half the shorter side, the centred circle or a capsule, with `clipToOutline` while the case isn't `none`; Android rebuilds the outline when the size changes. A circle is always square, so the platform can clip to it from API 29 |
+| `alpha` | `alpha` |
+| `tint`, `buttonStyle`, `role`, `buttonRadius` | on a button, the drawn look (Buttons below) |
 
-**Colours.** A fixed colour is `Color.valueOf(r, g, b, a, ColorSpace.get(EXTENDED_SRGB)).toArgb()`, clamped to sRGB, since views take 8-bit colours. A semantic colour maps to a Material 3 colour role of the views' theme:
+**Colours.** A fixed colour is `Color.valueOf(r, g, b, a, ColorSpace.get(EXTENDED_SRGB)).toArgb()`, clamped to sRGB, since views take 8-bit colours. A semantic colour resolves through the views' themed context, so the platform theme decides it in light and dark:
 
-| Semantic | Role |
+| Semantic | Android |
 |---|---|
-| `label` | `colorOnSurface` |
-| `secondaryLabel` | `colorOnSurfaceVariant` |
-| `tertiaryLabel` | `colorOutline` |
-| `background` | `colorSurface` |
-| `surface` | `colorSurfaceContainer` |
-| `separator` | `colorOutlineVariant` |
-| `accent` | `colorPrimary` |
-| `error` | `colorError` |
-| `success`, `warning` | fixed green and orange pairs for light and dark, since Material has no such roles |
+| `label` | `android.R.attr.textColorPrimary` |
+| `secondaryLabel` | `textColorSecondary` |
+| `tertiaryLabel` | `textColorTertiary` |
+| `background` | `colorBackground` |
+| `groupedBackground` | `label` over `background` at 4% |
+| `surface`, `groupedSurface` | `label` over `background` at 6% in light, 10% in dark |
+| `fill` | `label` over `background` at 12% in light, 18% in dark |
+| `separator` | `label` at 12% opacity (`listDivider` is a drawable, not a colour) |
+| `accent` | API 31 and later: the system's dynamic colour, `android.R.color.system_accent1_600` in light and `system_accent1_200` in dark. Before 31: the theme's `colorAccent`, the device maker's default accent |
+| `onAccent` | white; `system_accent1_800` in dark on API 31 and later, so the title stays readable on the lighter dark accent |
+| `error` | `colorError` (API 26) |
+| `success`, `warning` | fixed green and orange pairs for light and dark, since the platform has no such colours |
+
+The platform theme has no surface or fill colours, so those mix the theme's own text and background colours; they follow whatever the device maker sets for both.
 
 Android views don't change colour by themselves when the night mode changes with the activity kept, as UIKit's dynamic colours do. The backend keeps, for each view, which of its colour properties are semantic (one small `Int` per view), and on a `uiMode` change it makes a new themed context for the new configuration and applies those colours again, before the environment is reported. That is what the views show, not app state, so the contract's rule against backend state holds; no frame is needed for colours, as on iOS.
+
+### Buttons
+
+A button is a `VexButton`, an `android.widget.Button` made with no default style (`Button(context, null, 0, 0)`), so it brings no background, padding, minimum size, capitals or elevation animator of its own. The backend draws its look as a `RippleDrawable` over the look's content:
+
+| Look | Content | Title |
+|---|---|---|
+| `automatic`, `filled` | a `GradientDrawable` of the shape in the tint | `onAccent` |
+| `tinted` | the shape in the tint at 16% | the tint |
+| `outlined` | the shape with a 1 dp stroke in the tint, no fill | the tint |
+| `text` | nothing | the tint |
+| `plain` | nothing | `label` |
+
+- **The default.** `automatic` is `filled` on Android, as the core documents it, with 24 dp of padding at the sides and 40 dp of height; `text` has 12 dp at the sides; `plain` adds 12 dp at the sides and 6 dp above and below, and no minimum height.
+- **Shape.** A clip shape on the button is its shape; else, for the looks with a shape and for `text`'s ripple, a rounded rectangle of `buttonRadius`, or a capsule when it is NaN, the platform's corner. `plain` with no clip shape uses its frame.
+- **Colours.** The tint is `tint` when set, else `error` for the destructive role, else `accent`. A colour set with `color` replaces the title's. The background colour, when set, is the bottom layer, so `plain` with a background and a clip shape, as the template's round buttons are, draws a filled circle.
+- **Press and focus.** The ripple's colour is the title's at 16% and its mask is the shape, so the press never leaves it; a clip shape clips it as well. A `plain` button with no background or clip shape of its own, such as the template's round buttons, whose background and circle are on a parent container, draws an unbounded ripple projected onto the nearest ancestor with a background, sized in `onLayout` to reach that ancestor's farthest corner, so it fills and is clipped by the ancestor's shape rather than the button's smaller frame. Disabled buttons draw their title, shape and background at 38%.
+- **Touch area.** A button smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, while its frame and drawing stay as laid out, as iOS does at 44 points ([controls](controls.md), Touch area): a `VexContainer` whose child frames don't hold a touch going down gives the gesture to the topmost enabled button whose grown area does, at the nearest point of its frame. The area reaches only as far as the container's bounds, and a later sibling's frame takes the touch first.
+- **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) doesn't exist yet; it prints `traits=button` like iOS when it lands.
+
+### Controls to come
+
+The slice 3 controls (U-402) use platform widgets too, styled from the tint like the button:
+
+| Kind | Android widget |
+|---|---|
+| `toggle`, switch | `android.widget.Switch` with its title, `thumbTintList` and `trackTintList` from the tint |
+| `toggle`, checkbox | `android.widget.CheckBox` with its title, `buttonTintList` from the tint |
+| `slider` | `android.widget.SeekBar`, `progressTintList` and `thumbTintList` from the tint, the range mapped onto integer steps |
+| `stepper` | a `VexContainer` composing the title and two `VexButton`s (`outlined`, capsule) showing − and + |
+| `progress` | `android.widget.ProgressBar`, the spinner indeterminate, the bar in `progressHorizontal` style with `progressTintList` from the tint |
+
+Each reads its state to assistive technologies with `stateDescription` (API 30 and later, `setStateDescription` in `Views.kt`): "on" or "off", the slider's value as the core formats it, the stepper's value. On API 29 the platform reads the widget's own checked state or progress instead.
+
+### Release size
+
+The template app, release build with R8 (`isMinifyEnabled`), signed, before (`main` at 5400288, with Material Components) and after, in bytes. "All ABIs" is the universal APK; "ARM64" packs only `arm64-v8a`, about what a phone downloads from a split; `gzip -9` of the APK stands in for the compressed download.
+
+| Build | Before | After | Change |
+|---|---:|---:|---:|
+| All ABIs | 3,966,547 | 1,731,532 | −56% |
+| All ABIs, `isShrinkResources` | 2,715,676 | 1,659,748 | −39% |
+| ARM64 | 3,032,522 (gzip 1,313,049) | 793,411 (gzip 367,962) | −74% |
+| ARM64, `isShrinkResources` | 1,777,555 (gzip 775,355) | 725,723 (gzip 333,158) | −59% |
+
+ARM64 parts, after (before): `libapp.so` 435,968 (434,640), `classes.dex` 167,184 (929,952), `resources.arsc` 53,372 (1,096,268), `res/` 78,285 (357,483), signatures 13,442 (76,649). With `isShrinkResources`: dex 167,236 (377,848), `resources.arsc` 7,764 (534,120), `res/` 61,742 (260,810).
+
+What remains besides `libapp.so` is mostly AndroidX: the same app with `androidx.activity` and `androidx.core` replaced by platform calls measured 576,026 bytes for ARM64 with `isShrinkResources`, a dex of 32,840. Those two libraries cost about 150 KB; they stay for now for edge-to-edge and predictive back compatibility (Open questions).
+
+Start and memory on a Samsung SM-S938B (API 37, dark mode), the ARM64 APK without `isShrinkResources`, each freshly installed: cold start is `am start -W` after `am force-stop`, hot start `am start -W` after the home key, median of 10 `TotalTime`s; memory is `dumpsys meminfo` total PSS two seconds after the last cold start.
+
+| | Before | After |
+|---|---:|---:|
+| Cold start | 116.5 ms (two runs: 116.5, 116.5) | 109 ms (two runs: 108.5, 109) |
+| Hot start | 17.5 ms | 17 ms |
+| PSS | 66.7 to 67.1 MB | 63.8 to 64.9 MB |
 
 ### Applying a buffer and frames
 
@@ -304,7 +369,7 @@ Applied from `app/build.gradle.kts`, the plugin:
 
 - **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
-- **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, the AndroidX and Material dependencies it needs (`androidx.activity`, `androidx.core`, `com.google.android.material`), at versions pinned in the plugin, and `proguard-rules.pro` as a rules file of every build type.
+- **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, the AndroidX dependencies it needs (`androidx.activity`, `androidx.core`), at versions pinned in the plugin, and `proguard-rules.pro` as a rules file of every build type.
 - **Sets `ndkVersion`** from `ndk.version`.
 
 Gradle's outputs stay out of `android/`: the template's `build.gradle.kts` puts every project's build folder under the app's `build/android/`, so the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`, which `vex build --target android --format apk` copies to `build/android/<name>.apk` (tool.md). `vex run` installs it with `adb install -r` and starts it with `adb shell am start -n <id>/.MainActivity`.
@@ -345,7 +410,7 @@ The same runner design as iOS: `vex test --device <emulator>` builds the project
 | A `Choreographer` callback every vsync | Callbacks and crossings while idle; frames are posted only when requested. |
 | Pumping from a Kotlin `Handler` | A JNI crossing for every timer; the `timerfd` and the wake descriptor on the native `ALooper` cost none. |
 | Text measured with `StaticLayout` directly | It has to repeat every `TextView` setting by hand and drifts from what the view draws at line limits and with fallback line spacing; the sizing `TextView` is right by construction, as the sizing label is on iOS. |
-| Plain `android.widget.Button` | The backlog names `MaterialButton`, which gives the current Material look, ripple, colour roles and touch target; the themed context removes the need for the app's theme to be a Material one. |
+| `MaterialButton` and the Material Components library | First built that way. The library was about three quarters of the release APK (about 1 MB of `resources.arsc` and 700 KB of dex against 340 KB of `libapp.so`), its insets, minimum size and shape fought the core's clip shapes (the press highlight drew a pill inside round buttons), and its look overrides the device maker's. Platform widgets cost nothing and follow the device; the looks are drawn by the backend instead. |
 | Absorbing `requestLayout` in containers | Leaves text views with stale line layouts unless the backend lays them out itself on every change; letting it through applies the same frames once per vsync. |
 | A library module for the host, published as an `.aar` | Needs its own module in the plugin's build and a release process for the `.aar`; source folders compiled with the app need neither. |
 | Committing the Gradle wrapper jar into each app | The template's `.gitignore` already keeps it out, so apps don't carry a binary; `vex` writes it with the other generated files. |
@@ -367,7 +432,8 @@ For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets thr
 
 ## Open questions
 
-- **Material dependency.** `com.google.android.material` adds about a megabyte to every app before shrinking. The alternative is a plain `Button` styled to match, at the cost of the Material look; the backlog's choice of `MaterialButton` is kept here.
+- **AndroidX.** `androidx.activity` and `androidx.core` cost about 150 KB of the release APK (Release size). Edge-to-edge, window insets and back can be written against the platform with API checks (`setDecorFitsSystemWindows` from API 30, system UI flags on 29; `OnBackInvokedCallback` from API 33, `onBackPressed` before); whether to drop them before U-607 builds predictive back is open.
+- **Material as an opt-in package.** A later package could bring Material looks for apps that want them, as a style, without the backend depending on it.
 - **Asset lookup.** Drawable resources by name need `Resources.getIdentifier`, which Android discourages and resource shrinking can break. U-529's pipeline may replace both platforms' lookups sooner than planned.
 - **Several windows.** Whether a second `VexActivity` should take over the window (as proposed) or the template should default to `singleTask`.
 - **NDK floor.** Which NDK major the toolchain check (U-1210) requires; this design needs only one with API 29 sysroots and 16 KB page support, r27 or later.
