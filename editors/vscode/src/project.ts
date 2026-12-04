@@ -42,6 +42,11 @@ export function isAppProject(root: string): boolean {
 
 /** Returns the `path` of the `ui` dependency in [manifest], as written. */
 export function uiDependencyPath(manifest: string): string | undefined {
+  return dependencyPath(manifest, "ui");
+}
+
+/** Returns the `path` of the dependency [name] in [manifest], as written. */
+export function dependencyPath(manifest: string, name: string): string | undefined {
   let section = "";
   let tablePath: string | undefined;
   for (const raw of manifest.split(/\r?\n/)) {
@@ -52,10 +57,10 @@ export function uiDependencyPath(manifest: string): string | undefined {
       continue;
     }
     if (section === "dependencies") {
-      const inline = /^ui\s*=\s*\{(.*)\}$/.exec(line);
+      const inline = new RegExp(`^${name}\\s*=\\s*\\{(.*)\\}$`).exec(line);
       const p = inline && /\bpath\s*=\s*"([^"]*)"/.exec(inline[1]);
       if (p) return p[1];
-    } else if (section === "dependencies.ui") {
+    } else if (section === `dependencies.${name}`) {
       const p = /^path\s*=\s*"([^"]*)"$/.exec(line);
       if (p) tablePath = p[1];
     }
@@ -67,6 +72,13 @@ export function uiDependencyPath(manifest: string): string | undefined {
 export function uiPackageDir(root: string): string | undefined {
   const manifest = readManifest(root);
   const dep = manifest && uiDependencyPath(manifest);
+  return dep ? path.resolve(root, expandHome(dep)) : undefined;
+}
+
+/** Returns the absolute folder of the package [name] that the project in [root] depends on by path. */
+export function dependencyDir(root: string, name: string): string | undefined {
+  const manifest = readManifest(root);
+  const dep = manifest && dependencyPath(manifest, name);
   return dep ? path.resolve(root, expandHome(dep)) : undefined;
 }
 

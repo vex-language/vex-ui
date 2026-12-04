@@ -62,6 +62,9 @@ export interface RunHost {
 /** The custom debug request the extension's commands send to ask a session for a reload or restart. */
 export const RELOAD_REQUEST = "vexui.reload";
 
+/** The custom debug event that tells the extension where the app's DevTools server listens. */
+export const DEVTOOLS_EVENT = "vexui.devtools";
+
 /** The text shown when a reload had to restart the app, losing its state. */
 export const RESTART_NOTE = "Hot restart";
 
@@ -268,6 +271,11 @@ export class RunSession {
           isLocalProcess: false,
           startMethod: "launch",
         });
+        return;
+      case "devtools":
+        if (typeof event.uri === "string" && typeof event.token === "string") {
+          this.event(DEVTOOLS_EVENT, { uri: event.uri, token: event.token, protocol: event.protocol });
+        }
         return;
       case "log":
         this.output(event.stream === "stderr" ? "stderr" : event.stream === "oslog" ? "console" : "stdout", `${event.text}\n`);

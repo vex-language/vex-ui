@@ -1,8 +1,8 @@
 {
   "name": "vex-ui",
   "displayName": "Vex UI",
-  "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, and reload them on save.",
-  "version": "0.1.3",
+  "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, reload them on save, and inspect them with DevTools.",
+  "version": "0.2.0",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
@@ -72,6 +72,12 @@
           "default": true,
           "scope": "resource",
           "markdownDescription": "Reload the running app when a `.vx` file is saved. Until reload keeps the app's state, this restarts the app with the new code."
+        },
+        "vexui.devtools.openOnLaunch": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Open DevTools when a debug run's app starts."
         }
       }
     },
@@ -113,6 +119,22 @@
         "category": "Vex UI",
         "icon": "$(debug-restart)",
         "enablement": "inDebugMode && debugType == 'vex-ui'"
+      },
+      {
+        "command": "vexui.openDevTools",
+        "title": "Open DevTools",
+        "category": "Vex UI",
+        "icon": {
+          "light": "images/devtools-light.svg",
+          "dark": "images/devtools-dark.svg"
+        },
+        "enablement": "inDebugMode && debugType == 'vex-ui' && vexui.devtoolsAvailable"
+      },
+      {
+        "command": "vexui.revealInDevTools",
+        "title": "Reveal in DevTools",
+        "category": "Vex UI",
+        "enablement": "inDebugMode && debugType == 'vex-ui' && vexui.devtoolsAvailable"
       }
     ],
     "menus": {
@@ -136,6 +158,14 @@
         {
           "command": "vexui.hotRestart",
           "when": "inDebugMode && debugType == 'vex-ui'"
+        },
+        {
+          "command": "vexui.openDevTools",
+          "when": "inDebugMode && debugType == 'vex-ui'"
+        },
+        {
+          "command": "vexui.revealInDevTools",
+          "when": "inDebugMode && debugType == 'vex-ui' && editorLangId == vex"
         }
       ],
       "debug/toolBar": [
@@ -143,6 +173,11 @@
           "command": "vexui.hotReload",
           "when": "debugType == 'vex-ui'",
           "group": "navigation@58"
+        },
+        {
+          "command": "vexui.openDevTools",
+          "when": "debugType == 'vex-ui'",
+          "group": "navigation@100"
         }
       ],
       "editor/title": [
@@ -167,6 +202,13 @@
           "command": "vexui.hotRestart",
           "when": "view == workbench.debug.callStackView && inDebugMode && debugType == 'vex-ui'",
           "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "vexui.revealInDevTools",
+          "when": "inDebugMode && debugType == 'vex-ui' && resourceExtname == .vx",
+          "group": "navigation@90"
         }
       ]
     },
