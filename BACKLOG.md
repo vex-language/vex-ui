@@ -197,18 +197,18 @@ Parts of the tasks above that U-312 and U-1014 need first, done on headless and 
 
 ## Phase 6: Navigation (v0.5)
 
-Goal: multi-screen apps that behave natively on each platform. (was V-600)
+Goal: multi-screen apps that behave natively on each platform. (was V-600) The design is [navigation](docs/design/navigation.md), which orders the tasks into nine build slices.
 
-- [ ] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration (M)
-- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) (XL)
-- [ ] **U-603** Tabs with badges, each tab keeping its own stack (L)
-- [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks (L)
-- [ ] **U-605** Alerts, confirmation dialogs and toasts (M)
-- [ ] **U-606** Toolbars and bar buttons (M)
-- [ ] **U-607** Android back handling and predictive back; iOS swipe-back (M)
-- [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications (L)
-- [ ] **U-609** State restoration after the system ends the app in the background (L)
-- [ ] **U-610** Incoming link validation, with U-608: only declared routes, typed and length-limited parameters, unknown links to `onUnknownLink`, no action on open, verified links in the docs, a fuzz target for the matcher (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [x] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration ([design](docs/design/navigation.md)) (M)
+- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
+- [ ] **U-603** Tabs with badges, each tab keeping its own stack ([design](docs/design/navigation.md)) (L)
+- [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks ([design](docs/design/navigation.md)) (L)
+- [ ] **U-605** Alerts, confirmation dialogs and toasts ([design](docs/design/navigation.md)) (M)
+- [ ] **U-606** Toolbars and bar buttons ([design](docs/design/navigation.md)) (M)
+- [ ] **U-607** Android back handling and predictive back; iOS swipe-back ([design](docs/design/navigation.md)) (M)
+- [ ] **U-608** Routes: URL patterns mapped to screens, used by deep links and notifications ([design](docs/design/navigation.md)) (L)
+- [ ] **U-609** State restoration after the system ends the app in the background ([design](docs/design/navigation.md)) (L)
+- [ ] **U-610** Incoming link validation, with U-608: only declared routes, typed and length-limited parameters, unknown links to `onUnknownLink`, no action on open, verified links in the docs, a fuzz target for the matcher (blocks 1.0) ([design](docs/design/security.md), [navigation](docs/design/navigation.md)) (M)
 
 **Phase 6 done when:** a tabbed app with stacks, sheets and deep links passes integration tests on both platforms.
 
