@@ -726,6 +726,45 @@ static void test_paint(void) {
     detach();
 }
 
+static void test_shadow_paths(void) {
+    attach();
+    // A clipped view with a shadow, a shadow container around a clipped
+    // view, and a shadow with no outline.
+    vxui_color shadow = {0, 0, 0, 0.2f, 0};
+    vxui_create(buf, 1, VXUI_KIND_label);
+    vxui_set_enum(buf, 1, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_roundedRectangle);
+    vxui_set_float(buf, 1, VXUI_PROP_cornerRadius, 12);
+    vxui_set_color(buf, 1, VXUI_PROP_shadowColor, shadow);
+    vxui_create(buf, 2, VXUI_KIND_container);
+    vxui_set_color(buf, 2, VXUI_PROP_shadowColor, shadow);
+    vxui_create(buf, 3, VXUI_KIND_label);
+    vxui_set_enum(buf, 3, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_circle);
+    vxui_create(buf, 4, VXUI_KIND_label);
+    vxui_set_color(buf, 4, VXUI_PROP_shadowColor, shadow);
+    vxui_insert(buf, 3, 2, 0);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_insert(buf, 4, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 100, 40);
+    vxui_set_frame(buf, 2, 0, 50, 40, 40);
+    vxui_set_frame(buf, 3, 0, 0, 40, 40);
+    vxui_set_frame(buf, 4, 0, 100, 40, 20);
+    vxui_commit(buf);
+    CGPathRef own = vxui_ios_view(1).layer.shadowPath;
+    CHECK(own != NULL && same_rect(CGPathGetBoundingBox(own), CGRectMake(0, 0, 100, 40)));
+    CGPathRef around = vxui_ios_view(2).layer.shadowPath;
+    CHECK(around != NULL && same_rect(CGPathGetBoundingBox(around), CGRectMake(0, 0, 40, 40)));
+    CHECK(vxui_ios_view(4).layer.shadowPath == NULL);
+
+    // The path follows a new frame, and goes when the child stops clipping.
+    vxui_set_frame(buf, 1, 0, 0, 120, 40);
+    vxui_set_enum(buf, 3, VXUI_PROP_clipOutline, VXUI_CASE_clipOutline_none);
+    vxui_commit(buf);
+    CHECK(same_rect(CGPathGetBoundingBox(vxui_ios_view(1).layer.shadowPath), CGRectMake(0, 0, 120, 40)));
+    CHECK(vxui_ios_view(2).layer.shadowPath == NULL);
+    detach();
+}
+
 static void test_shape(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_shape);
@@ -867,6 +906,7 @@ static void run(void) {
     RUN(test_spans_and_links);
     RUN(test_paint);
     RUN(test_shape);
+    RUN(test_shadow_paths);
     exit(finish());
 }
 

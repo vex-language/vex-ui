@@ -300,6 +300,41 @@ static VXUIPaint *paint_of(UIView *v) {
     return p;
 }
 
+// Returns the outline [v] is clipped to, for its bounds, or nil when it isn't
+// clipped.
+static UIBezierPath *clip_path(UIView *v) {
+    CGRect b = {CGPointZero, v.bounds.size};
+    CGFloat half = MIN(b.size.width, b.size.height) / 2;
+    switch (vxui_ios_paint(v).clipOutline) {
+    case VXUI_CASE_clipOutline_rectangle:
+        return [UIBezierPath bezierPathWithRect:b];
+    case VXUI_CASE_clipOutline_roundedRectangle:
+        return [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:MIN(vxui_ios_corner_radius(v), half)];
+    case VXUI_CASE_clipOutline_capsule:
+        return [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:half];
+    case VXUI_CASE_clipOutline_circle:
+        return [UIBezierPath bezierPathWithOvalInRect:CGRectMake(CGRectGetMidX(b) - half, CGRectGetMidY(b) - half,
+                                                                  2 * half, 2 * half)];
+    default:
+        return nil;
+    }
+}
+
+// Gives the shadow of [v] a path when its outline is known: its own clip, or
+// that of its one child filling it, as around a clipped view whose shadow has
+// a container of its own. A shadow without a path follows the content and
+// is rendered offscreen on every frame.
+static void update_shadow_path(UIView *v) {
+    VXUIPaint *p = vxui_ios_paint(v);
+    if (p.shadowColor == nil) return;
+    UIBezierPath *path = clip_path(v);
+    if (path == nil && v.subviews.count == 1) {
+        UIView *only = v.subviews[0];
+        if (CGRectEqualToRect(only.frame, (CGRect){CGPointZero, v.bounds.size})) path = clip_path(only);
+    }
+    v.layer.shadowPath = path.CGPath;
+}
+
 // Clips [v] to its outline for its bounds: radii are limited to half the
 // shorter side, and a circle in a frame that isn't square takes a mask.
 static void clip(UIView *v) {
@@ -321,6 +356,8 @@ static void clip(UIView *v) {
     } else {
         v.layer.mask = nil;
     }
+    update_shadow_path(v);
+    if (v.superview != nil) update_shadow_path(v.superview);
 }
 
 // Returns [c] with its title in [font].
@@ -609,6 +646,7 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         paint_of(v).shadowColor = color_of(r);
         v.layer.shadowOpacity = 1;
         resolve_layer_colors(v);
+        update_shadow_path(v);
         break;
     case VXUI_PROP_shadowRadius:
         paint_of(v).shadowRadius = r->as.f;
@@ -703,11 +741,12 @@ static void place(const vxui_decoded *r) {
     if (r->op == VXUI_OP_move && child.superview != parent) fail(r, "the view isn't a child of the parent");
     if (r->as.anchor == 0) {
         [parent addSubview:child];
-        return;
+    } else {
+        UIView *anchor = live(r, r->as.anchor);
+        if (anchor.superview != parent) fail(r, "the anchor isn't a child of the parent");
+        [parent insertSubview:child belowSubview:anchor];
     }
-    UIView *anchor = live(r, r->as.anchor);
-    if (anchor.superview != parent) fail(r, "the anchor isn't a child of the parent");
-    [parent insertSubview:child belowSubview:anchor];
+    update_shadow_path(parent);
 }
 
 static void set(const vxui_decoded *r) {
@@ -733,7 +772,12 @@ static void frame(UIView *v, vxui_rect f) {
     v.bounds = b;
     CGPoint a = v.layer.anchorPoint;
     v.center = CGPointMake(f.x + f.width * a.x, f.y + f.height * a.y);
-    if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) clip(v);
+    if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) {
+        clip(v);
+    } else {
+        update_shadow_path(v);
+        if (v.superview != nil) update_shadow_path(v.superview);
+    }
 }
 
 static void event(const vxui_decoded *r) {
@@ -768,8 +812,10 @@ static void apply_record(const vxui_decoded *r) {
         break;
     case VXUI_OP_destroy: {
         UIView *v = live(r, r->id);
+        UIView *parent = v.superview;
         [v removeFromSuperview];
         forget(v);
+        if (parent != nil) update_shadow_path(parent);
         break;
     }
     case VXUI_OP_insert:
