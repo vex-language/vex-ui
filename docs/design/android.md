@@ -232,7 +232,7 @@ A button is a `VexButton`, an `android.widget.Button` made with no default style
 - **The default.** `automatic` is `filled` on Android, as the core documents it, with 24 dp of padding at the sides and 40 dp of height; `text` has 12 dp at the sides; `plain` adds 12 dp at the sides and 6 dp above and below, and no minimum height.
 - **Shape.** A clip shape on the button is its shape; else, for the looks with a shape and for `text`'s ripple, a rounded rectangle of `buttonRadius`, or a capsule when it is NaN, the platform's corner. `plain` with no clip shape uses its frame.
 - **Colours.** The tint is `tint` when set, else `error` for the destructive role, else `accent`. A colour set with `color` replaces the title's. The background colour, when set, is the bottom layer, so `plain` with a background and a clip shape, as the template's round buttons are, draws a filled circle.
-- **Press and focus.** The ripple's colour is the title's at 16% and its mask is the shape, so the press never leaves it; a clip shape clips it as well. Disabled buttons draw their title, shape and background at 38%.
+- **Press and focus.** The ripple's colour is the title's at 16% and its mask is the shape, so the press never leaves it; a clip shape clips it as well. A `plain` button with no background or clip shape of its own, such as the template's round buttons, whose background and circle are on a parent container, draws an unbounded ripple projected onto the nearest ancestor with a background, sized in `onLayout` to reach that ancestor's farthest corner, so it fills and is clipped by the ancestor's shape rather than the button's smaller frame. Disabled buttons draw their title, shape and background at 38%.
 - **Touch area.** A button smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, while its frame and drawing stay as laid out, as iOS does at 44 points ([controls](controls.md), Touch area): a `VexContainer` whose child frames don't hold a touch going down gives the gesture to the topmost enabled button whose grown area does, at the nearest point of its frame. The area reaches only as far as the container's bounds, and a later sibling's frame takes the touch first.
 - **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) doesn't exist yet; it prints `traits=button` like iOS when it lands.
 
@@ -258,12 +258,20 @@ The template app, release build with R8 (`isMinifyEnabled`), signed, before (`ma
 |---|---:|---:|---:|
 | All ABIs | 3,966,547 | 1,731,532 | −56% |
 | All ABIs, `isShrinkResources` | 2,715,676 | 1,659,748 | −39% |
-| ARM64 | 3,032,522 (gzip 1,313,049) | 793,411 (gzip 367,695) | −74% |
-| ARM64, `isShrinkResources` | 1,777,555 (gzip 775,355) | 725,723 (gzip 332,909) | −59% |
+| ARM64 | 3,032,522 (gzip 1,313,049) | 793,411 (gzip 367,962) | −74% |
+| ARM64, `isShrinkResources` | 1,777,555 (gzip 775,355) | 725,723 (gzip 333,158) | −59% |
 
-ARM64 parts, after (before): `libapp.so` 435,968 (434,640), `classes.dex` 166,704 (929,952), `resources.arsc` 53,372 (1,096,268), `res/` 78,285 (357,483), signatures 13,442 (76,649). With `isShrinkResources`: dex 166,760 (377,848), `resources.arsc` 7,764 (534,120), `res/` 61,742 (260,810).
+ARM64 parts, after (before): `libapp.so` 435,968 (434,640), `classes.dex` 167,184 (929,952), `resources.arsc` 53,372 (1,096,268), `res/` 78,285 (357,483), signatures 13,442 (76,649). With `isShrinkResources`: dex 167,236 (377,848), `resources.arsc` 7,764 (534,120), `res/` 61,742 (260,810).
 
 What remains besides `libapp.so` is mostly AndroidX: the same app with `androidx.activity` and `androidx.core` replaced by platform calls measured 576,026 bytes for ARM64 with `isShrinkResources`, a dex of 32,840. Those two libraries cost about 150 KB; they stay for now for edge-to-edge and predictive back compatibility (Open questions).
+
+Start and memory on a Samsung SM-S938B (API 37, dark mode), the ARM64 APK without `isShrinkResources`, each freshly installed: cold start is `am start -W` after `am force-stop`, hot start `am start -W` after the home key, median of 10 `TotalTime`s; memory is `dumpsys meminfo` total PSS two seconds after the last cold start.
+
+| | Before | After |
+|---|---:|---:|
+| Cold start | 116.5 ms (two runs: 116.5, 116.5) | 109 ms (two runs: 108.5, 109) |
+| Hot start | 17.5 ms | 17 ms |
+| PSS | 66.7 to 67.1 MB | 63.8 to 64.9 MB |
 
 ### Applying a buffer and frames
 

@@ -169,6 +169,20 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
         isFocusable = true
         gravity = Gravity.CENTER
     }
+
+    // Sizes a ripple drawn on the parent to reach the parent's farthest
+    // corner, so it fills the parent's shape.
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val ripple = background as? RippleDrawable ?: return
+        val p = parent as? View
+        if (!projects(this) || p == null) return
+        val cx = left + (right - left) / 2.0
+        val cy = top + (bottom - top) / 2.0
+        val dx = maxOf(cx, p.width - cx)
+        val dy = maxOf(cy, p.height - cy)
+        ripple.radius = kotlin.math.ceil(kotlin.math.hypot(dx, dy)).toInt()
+    }
 }
 
 // An image, scaled to fit its frame.
@@ -277,6 +291,13 @@ private fun shapeOf(v: VexButton): GradientDrawable {
     return g
 }
 
+// Returns whether the ripple of [v] is drawn on its nearest ancestor with
+// a background, so it follows that ancestor's shape: a plain button with
+// no background or clip shape of its own, such as one inside a shaped
+// background.
+private fun projects(v: VexButton): Boolean =
+    v.look == ButtonStyleCase.PLAIN && v.fill == null && clipShape(v) == ClipOutlineCase.NONE
+
 // Draws the button's look: its background colour, the look's shape in the
 // tint, the title colour, and a ripple bounded by the shape for its pressed
 // and focused states.
@@ -311,8 +332,9 @@ internal fun buttonBackground(v: VexButton) {
         1 -> layers[0]
         else -> LayerDrawable(layers.toTypedArray())
     }
-    val mask = shapeOf(v).apply { setColor(Color.WHITE) }
+    val mask = if (projects(v)) null else shapeOf(v).apply { setColor(Color.WHITE) }
     v.background = RippleDrawable(ColorStateList.valueOf(fade(ink, 16)), content, mask)
+    v.requestLayout()
     val h = ((if (shaped(look)) 24 else 12) * density).toInt()
     val pv = ((if (look == ButtonStyleCase.PLAIN) 6 else 10) * density).toInt()
     v.setPadding(h, pv, h, pv)
