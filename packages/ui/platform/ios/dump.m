@@ -89,13 +89,31 @@ static NSString *case_name(uint16_t prop, uint32_t c) {
     return name != NULL ? @(name) : [NSString stringWithFormat:@"%u", c];
 }
 
+// Returns a bullet for each character of [s], as a secure field shows it.
+static NSString *masked(NSString *s) {
+    NSMutableString *out = [NSMutableString string];
+    [s enumerateSubstringsInRange:NSMakeRange(0, s.length)
+                          options:NSStringEnumerationByComposedCharacterSequences
+                       usingBlock:^(NSString *c, NSRange r, NSRange e, BOOL *stop) {
+                           (void)c;
+                           (void)r;
+                           (void)e;
+                           (void)stop;
+                           [out appendString:@"\u2022"];
+                       }];
+    return out;
+}
+
 static NSString *text_of(UIView *v, uint16_t kind) {
     if (kind == VXUI_KIND_label) return ((VXUILabel *)v).plain;
     if (kind == VXUI_KIND_button) return ((VXUIButton *)v).title;
     if (kind == VXUI_KIND_toggle) return ((VXUIToggle *)v).title;
     if (kind == VXUI_KIND_stepper) return ((VXUIStepper *)v).title;
     if (kind == VXUI_KIND_progress) return ((VXUIProgress *)v).title;
-    return ((UITextField *)v).text;
+    if (kind == VXUI_KIND_textEditor) return ((UITextView *)v).text;
+    UITextField *f = (UITextField *)v;
+    // A secure field's text is never read back plainly.
+    return f.secureTextEntry ? masked(f.text ?: @"") : f.text;
 }
 
 // Returns the colour of the text of [v] of [kind], or nil for the primary
@@ -107,6 +125,7 @@ static UIColor *text_color(UIView *v, uint16_t kind) {
     case VXUI_KIND_toggle: return ((VXUIToggle *)v).titleColor;
     case VXUI_KIND_stepper: return ((VXUIStepper *)v).titleColor;
     case VXUI_KIND_image: return ((VXUIImageView *)v).symbolColor;
+    case VXUI_KIND_textEditor: return ((UITextView *)v).textColor;
     default: return ((UITextField *)v).textColor;
     }
 }
@@ -135,21 +154,23 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_color:
         return color(text_color(v, kind) ?: [UIColor labelColor]);
     case VXUI_PROP_enabled:
+        if (kind == VXUI_KIND_textEditor) return ((VXUITextView *)v).enabled ? @"true" : @"false";
         return ((UIControl *)v).enabled ? @"true" : @"false";
     case VXUI_PROP_accessibilityLabel:
         return quoted(v.accessibilityLabel);
     case VXUI_PROP_placeholder:
+        if (kind == VXUI_KIND_textEditor) return quoted(((VXUITextView *)v).placeholder);
         return quoted(((UITextField *)v).placeholder);
     case VXUI_PROP_asset:
         return quoted(((VXUIImageView *)v).asset);
     case VXUI_PROP_url:
         return quoted(((VXUIImageView *)v).url);
     case VXUI_PROP_textSerial:
-        return [NSString stringWithFormat:@"%lld", (long long)((VXUITextField *)v).textSerial];
+        return [NSString stringWithFormat:@"%lld", (long long)((UIView<VXUITextInput> *)v).textSerial];
     case VXUI_PROP_selection: {
-        UITextField *f = (UITextField *)v;
+        UIView<UITextInput> *f = (UIView<UITextInput> *)v;
         UITextRange *r = f.selectedTextRange;
-        NSString *t = f.text ?: @"";
+        NSString *t = vxui_ios_input_text(f);
         NSInteger start = r != nil ? [f offsetFromPosition:f.beginningOfDocument toPosition:r.start] : 0;
         NSInteger end = r != nil ? [f offsetFromPosition:f.beginningOfDocument toPosition:r.end] : 0;
         return [NSString stringWithFormat:@"%lld..%lld", (long long)vxui_ios_utf8_offset(t, (NSUInteger)start),
@@ -159,6 +180,7 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         if (kind == VXUI_KIND_label) return number(((VXUILabel *)v).plainFont.pointSize);
         if (kind == VXUI_KIND_button) return number(((VXUIButton *)v).fontSize);
         if (kind == VXUI_KIND_textField) return number(((UITextField *)v).font.pointSize);
+        if (kind == VXUI_KIND_textEditor) return number(((UITextView *)v).font.pointSize);
         double size;
         int64_t weight, design;
         vxui_ios_text_style(v, &size, &weight, &design);
@@ -247,6 +269,44 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return case_name(prop, ((VXUIProgress *)v).look);
     case VXUI_PROP_buttonRadius:
         return number(((VXUIButton *)v).radius);
+    case VXUI_PROP_keyboardType: {
+        UIKeyboardType k = ((UIView<UITextInputTraits> *)v).keyboardType;
+        return case_name(prop, k == UIKeyboardTypeNumberPad      ? VXUI_CASE_keyboardType_number
+                               : k == UIKeyboardTypeDecimalPad   ? VXUI_CASE_keyboardType_decimal
+                               : k == UIKeyboardTypePhonePad     ? VXUI_CASE_keyboardType_phone
+                               : k == UIKeyboardTypeEmailAddress ? VXUI_CASE_keyboardType_email
+                               : k == UIKeyboardTypeURL          ? VXUI_CASE_keyboardType_url
+                                                                 : VXUI_CASE_keyboardType_text);
+    }
+    case VXUI_PROP_submitLabel: {
+        UIReturnKeyType k = ((UIView<UITextInputTraits> *)v).returnKeyType;
+        return case_name(prop, k == UIReturnKeyDone     ? VXUI_CASE_submitLabel_done
+                               : k == UIReturnKeyGo     ? VXUI_CASE_submitLabel_go
+                               : k == UIReturnKeyNext   ? VXUI_CASE_submitLabel_next
+                               : k == UIReturnKeySearch ? VXUI_CASE_submitLabel_search
+                               : k == UIReturnKeySend   ? VXUI_CASE_submitLabel_send
+                                                        : VXUI_CASE_submitLabel_automatic);
+    }
+    case VXUI_PROP_contentType:
+        return quoted(((UIView<UITextInputTraits> *)v).textContentType);
+    case VXUI_PROP_capitalization: {
+        UITextAutocapitalizationType a = kind == VXUI_KIND_textField
+                                             ? ((VXUITextField *)v).askedCapitalization
+                                             : ((UIView<UITextInputTraits> *)v).autocapitalizationType;
+        return case_name(prop, a == UITextAutocapitalizationTypeNone            ? VXUI_CASE_capitalization_none
+                               : a == UITextAutocapitalizationTypeWords         ? VXUI_CASE_capitalization_words
+                               : a == UITextAutocapitalizationTypeAllCharacters ? VXUI_CASE_capitalization_characters
+                                                                                : VXUI_CASE_capitalization_sentences);
+    }
+    case VXUI_PROP_autocorrection: {
+        UITextAutocorrectionType a = kind == VXUI_KIND_textField ? ((VXUITextField *)v).askedCorrection
+                                                                 : ((UIView<UITextInputTraits> *)v).autocorrectionType;
+        return a == UITextAutocorrectionTypeNo ? @"false" : @"true";
+    }
+    case VXUI_PROP_fieldStyle:
+        return case_name(prop, ((VXUITextField *)v).look);
+    case VXUI_PROP_secure:
+        return ((UITextField *)v).secureTextEntry ? @"true" : @"false";
     default:
         return @"?";
     }
@@ -299,9 +359,10 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     for (int i = 0; i < depth; i++) [line appendString:@"  "];
     [line appendString:@(vxui_kind_name(kind))];
     uint64_t props = vxui_ios_props_set(id);
-    // A field the user edited shows its text and cursor, as the headless
+    // An input the user edited shows its text and cursor, as the headless
     // backend's does, though the core never set them.
-    if (kind == VXUI_KIND_textField && ((VXUITextField *)v).serial > 0) {
+    bool input = vxui_ios_is_input(v);
+    if (input && ((UIView<VXUITextInput> *)v).serial > 0) {
         props |= (1ull << VXUI_PROP_text) | (1ull << VXUI_PROP_selection);
     }
     if (props & (1ull << VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
@@ -313,6 +374,7 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     }
     NSString *read = traits(v, kind);
     if (read != nil) [rest addObject:[NSString stringWithFormat:@"traits=%@", read]];
+    if (input && v.isFirstResponder) [rest addObject:@"focused=true"];
     [rest sortUsingSelector:@selector(compare:)];
     for (NSString *s in rest) [line appendFormat:@" %@", s];
     NSMutableArray<NSString *> *events = [NSMutableArray array];

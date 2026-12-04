@@ -264,7 +264,102 @@ static UIImageSymbolWeight symbol_weight(int64_t w) {
 @end
 
 @implementation VXUITextField
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _askedCorrection = UITextAutocorrectionTypeDefault;
+        _askedCapitalization = UITextAutocapitalizationTypeSentences;
+    }
+    return self;
+}
+
+- (void)setSecure:(BOOL)secure {
+    self.secureTextEntry = secure;
+    bool off = secure || self.askedCorrection == UITextAutocorrectionTypeNo;
+    self.autocorrectionType = secure ? UITextAutocorrectionTypeNo : self.askedCorrection;
+    self.spellCheckingType = off ? UITextSpellCheckingTypeNo : UITextSpellCheckingTypeDefault;
+    self.autocapitalizationType = secure ? UITextAutocapitalizationTypeNone : self.askedCapitalization;
+}
+
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    (void)event;
+    return vxui_ios_in_target(self, p);
+}
 @end
+
+@implementation VXUITextView
+- (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)container {
+    self = [super initWithFrame:frame textContainer:container];
+    if (self) {
+        self.textContainerInset = UIEdgeInsetsZero;
+        self.textContainer.lineFragmentPadding = 0;
+        self.backgroundColor = nil;
+        self.alwaysBounceVertical = NO;
+        _enabled = YES;
+        _placeholder = @"";
+        _placeholderLabel = [UILabel new];
+        _placeholderLabel.textColor = [UIColor placeholderTextColor];
+        _placeholderLabel.numberOfLines = 0;
+        _placeholderLabel.isAccessibilityElement = NO;
+        [self addSubview:_placeholderLabel];
+        self.font = [UIFont systemFontOfSize:16];
+        self.textColor = [UIColor labelColor];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width;
+    _placeholderLabel.frame = CGRectMake(0, 0, w, [_placeholderLabel sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
+}
+
+- (void)setFont:(UIFont *)font {
+    [super setFont:font];
+    _placeholderLabel.font = font;
+    [self setNeedsLayout];
+}
+
+- (void)setText:(NSString *)text {
+    [super setText:text];
+    [self refreshPlaceholder];
+}
+
+- (void)setPlaceholder:(NSString *)placeholder {
+    _placeholder = [placeholder copy];
+    _placeholderLabel.text = placeholder;
+    [self refreshPlaceholder];
+    [self setNeedsLayout];
+}
+
+- (void)refreshPlaceholder {
+    _placeholderLabel.hidden = self.text.length > 0;
+}
+
+- (void)setEnabled:(BOOL)enabled {
+    _enabled = enabled;
+    self.editable = enabled;
+}
+
+// Labelled by its placeholder unless a label is set, as a field is.
+- (NSString *)accessibilityLabel {
+    return [super accessibilityLabel] ?: (self.placeholder.length > 0 ? self.placeholder : nil);
+}
+
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    (void)event;
+    return vxui_ios_in_target(self, p);
+}
+@end
+
+NSString *vxui_ios_input_text(UIView *v) {
+    if ([v isKindOfClass:[UITextView class]]) return ((UITextView *)v).text ?: @"";
+    return ((UITextField *)v).text ?: @"";
+}
+
+bool vxui_ios_is_input(UIView *v) {
+    return [v isKindOfClass:[VXUITextField class]] || [v isKindOfClass:[VXUITextView class]];
+}
 
 // What the table knows about a live view besides the view itself.
 typedef struct {
@@ -562,6 +657,8 @@ UIView *vxui_ios_make(uint16_t kind) {
         return [VXUIStepper new];
     case VXUI_KIND_progress:
         return [VXUIProgress new];
+    case VXUI_KIND_textEditor:
+        return [[VXUITextView alloc] initWithFrame:CGRectZero textContainer:nil];
     default:
         return nil;
     }
@@ -669,8 +766,8 @@ int64_t vxui_ios_utf8_offset(NSString *s, NSUInteger index) {
     return (int64_t)[[s substringToIndex:index] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
 }
 
-static void set_selection(UITextField *f, vxui_range r) {
-    NSString *text = f.text ?: @"";
+static void set_selection(UIView<UITextInput> *f, vxui_range r) {
+    NSString *text = vxui_ios_input_text(f);
     NSUInteger start = vxui_ios_utf16_index(text, r.start);
     NSUInteger end = vxui_ios_utf16_index(text, r.end < r.start ? r.start : r.end);
     UITextPosition *from = [f positionFromPosition:f.beginningOfDocument offset:(NSInteger)start];
@@ -680,6 +777,60 @@ static void set_selection(UITextField *f, vxui_range r) {
 
 static NSString *string_of(const vxui_decoded *r) {
     return [[NSString alloc] initWithBytes:r->as.str.data length:r->as.str.len encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+static const UIKeyboardType keyboard_types[] = {UIKeyboardTypeDefault,   UIKeyboardTypeNumberPad,
+                                                UIKeyboardTypeDecimalPad, UIKeyboardTypePhonePad,
+                                                UIKeyboardTypeEmailAddress, UIKeyboardTypeURL};
+static const UIReturnKeyType return_keys[] = {UIReturnKeyDefault, UIReturnKeyDone,   UIReturnKeyGo,
+                                              UIReturnKeyNext,    UIReturnKeySearch, UIReturnKeySend};
+static const UITextAutocapitalizationType capitalizations[] = {
+    UITextAutocapitalizationTypeSentences, UITextAutocapitalizationTypeNone, UITextAutocapitalizationTypeWords,
+    UITextAutocapitalizationTypeAllCharacters};
+
+// Applies the keyboard or text entry setting of the record [r] to the text
+// input [v] of [kind], showing it at once on a keyboard already up.
+static void set_input_trait(UIView *v, uint16_t kind, const vxui_decoded *r) {
+    UIView<UITextInputTraits> *t = (UIView<UITextInputTraits> *)v;
+    VXUITextField *f = kind == VXUI_KIND_textField ? (VXUITextField *)v : nil;
+    uint32_t c = r->as.e;
+    switch (r->arg) {
+    case VXUI_PROP_keyboardType:
+        t.keyboardType = c < 6 ? keyboard_types[c] : UIKeyboardTypeDefault;
+        break;
+    case VXUI_PROP_submitLabel:
+        t.returnKeyType = c < 6 ? return_keys[c] : UIReturnKeyDefault;
+        break;
+    case VXUI_PROP_contentType: {
+        NSString *s = string_of(r);
+        t.textContentType = s.length > 0 ? s : nil;
+        break;
+    }
+    case VXUI_PROP_capitalization: {
+        UITextAutocapitalizationType a = c < 4 ? capitalizations[c] : UITextAutocapitalizationTypeSentences;
+        if (f != nil) {
+            f.askedCapitalization = a;
+            [f setSecure:f.secureTextEntry];
+        } else {
+            t.autocapitalizationType = a;
+        }
+        break;
+    }
+    case VXUI_PROP_autocorrection: {
+        UITextAutocorrectionType a = r->as.b ? UITextAutocorrectionTypeDefault : UITextAutocorrectionTypeNo;
+        if (f != nil) {
+            f.askedCorrection = a;
+            [f setSecure:f.secureTextEntry];
+        } else {
+            t.autocorrectionType = a;
+            t.spellCheckingType = r->as.b ? UITextSpellCheckingTypeDefault : UITextSpellCheckingTypeNo;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    if (v.isFirstResponder) [v reloadInputViews];
 }
 
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
@@ -700,6 +851,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             ((VXUIStepper *)v).title = s;
         } else if (kind == VXUI_KIND_progress) {
             ((VXUIProgress *)v).title = s;
+        } else if (kind == VXUI_KIND_textEditor) {
+            VXUITextView *t = (VXUITextView *)v;
+            if (t.serial <= t.textSerial && t.markedTextRange == nil && ![t.text isEqualToString:s]) t.text = s;
         } else {
             VXUITextField *f = (VXUITextField *)v;
             // A field edited since the core's last look keeps the user's text.
@@ -733,13 +887,19 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             VXUIImageView *i = (VXUIImageView *)v;
             i.symbolColor = c;
             [i refreshSymbol];
+        } else if (kind == VXUI_KIND_textEditor) {
+            ((UITextView *)v).textColor = c;
         } else {
             ((UITextField *)v).textColor = c;
         }
         break;
     }
     case VXUI_PROP_enabled:
-        ((UIControl *)v).enabled = r->as.b;
+        if (kind == VXUI_KIND_textEditor) {
+            ((VXUITextView *)v).enabled = r->as.b;
+        } else {
+            ((UIControl *)v).enabled = r->as.b;
+        }
         break;
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
@@ -752,7 +912,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         break;
     }
     case VXUI_PROP_placeholder:
-        ((UITextField *)v).placeholder = string_of(r);
+        if (kind == VXUI_KIND_textEditor) {
+            ((VXUITextView *)v).placeholder = string_of(r);
+        } else {
+            ((UITextField *)v).placeholder = string_of(r);
+        }
         break;
     case VXUI_PROP_asset: {
         VXUIImageView *i = (VXUIImageView *)v;
@@ -764,10 +928,26 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         ((VXUIImageView *)v).url = string_of(r);
         break;
     case VXUI_PROP_textSerial:
-        ((VXUITextField *)v).textSerial = r->as.i;
+        ((UIView<VXUITextInput> *)v).textSerial = r->as.i;
         break;
     case VXUI_PROP_selection:
-        set_selection((UITextField *)v, r->as.range);
+        set_selection((UIView<UITextInput> *)v, r->as.range);
+        break;
+    case VXUI_PROP_keyboardType:
+    case VXUI_PROP_submitLabel:
+    case VXUI_PROP_contentType:
+    case VXUI_PROP_capitalization:
+    case VXUI_PROP_autocorrection:
+        set_input_trait(v, kind, r);
+        break;
+    case VXUI_PROP_fieldStyle: {
+        VXUITextField *f = (VXUITextField *)v;
+        f.look = r->as.e;
+        f.borderStyle = r->as.e == VXUI_CASE_fieldStyle_borderless ? UITextBorderStyleNone : UITextBorderStyleRoundedRect;
+        break;
+    }
+    case VXUI_PROP_secure:
+        [(VXUITextField *)v setSecure:r->as.b];
         break;
     case VXUI_PROP_fontSize:
     case VXUI_PROP_fontWeight:
@@ -797,6 +977,8 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             [v setNeedsLayout];
         } else if (kind == VXUI_KIND_image) {
             [(VXUIImageView *)v refreshSymbol];
+        } else if (kind == VXUI_KIND_textEditor) {
+            ((UITextView *)v).font = font;
         } else {
             ((UITextField *)v).font = font;
         }
@@ -963,6 +1145,7 @@ static void create(const vxui_decoded *r) {
     views[i] = v;
     slots[i] = (slot){r->id, kind, 0, 0};
     if (kind == VXUI_KIND_textField) vxui_ios_watch_field((UITextField *)v);
+    if (kind == VXUI_KIND_textEditor) vxui_ios_watch_text_view((UITextView *)v);
 }
 
 static void place(const vxui_decoded *r) {
@@ -1033,7 +1216,29 @@ void vxui_ios_set_url_handler(void (*handler)(NSString *url)) {
     url_handler = handler;
 }
 
+// The focus changes of the buffer being applied, run once its views are
+// in place and its transaction committed, so the keyboard moves as it does
+// for a user's tap.
+static NSMutableArray<void (^)(void)> *focus_changes;
+
 static void command(const vxui_decoded *r) {
+    if (r->arg == VXUI_COMMAND_focus || r->arg == VXUI_COMMAND_blur) {
+        UIView *v = r->id == 0 ? root : live(r, r->id);
+        if (r->id != 0 && !vxui_ios_is_input(v)) return;
+        bool focus = r->arg == VXUI_COMMAND_focus;
+        if (focus && r->id == 0) fail(r, "focus needs a text input");
+        if (focus_changes == nil) focus_changes = [NSMutableArray array];
+        [focus_changes addObject:^{
+            if (focus) {
+                [v becomeFirstResponder];
+            } else if (v == root) {
+                [v endEditing:YES];
+            } else {
+                [v resignFirstResponder];
+            }
+        }];
+        return;
+    }
     if (r->arg != VXUI_COMMAND_openUrl) {
         unknown(r, "unknown command");
         return;
@@ -1114,6 +1319,12 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
         }
     }];
     [CATransaction commit];
+    // Still applying, so the focus moves report no events of their own.
+    if (focus_changes.count > 0) {
+        NSArray<void (^)(void)> *changes = focus_changes;
+        focus_changes = nil;
+        for (void (^change)(void) in changes) change();
+    }
     applying = false;
 }
 

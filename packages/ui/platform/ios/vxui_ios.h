@@ -152,13 +152,49 @@
 - (void)refresh;
 @end
 
-// A text field with the serial of the user's latest edit, the serial the
+// A text input with the serial of the user's latest edit, the serial the
 // core last saw, and whether an input method holds uncommitted text.
-@interface VXUITextField : UITextField
+@protocol VXUITextInput <UITextInput>
 @property(nonatomic) int64_t serial;
 @property(nonatomic) int64_t textSerial;
 @property(nonatomic) BOOL composing;
 @end
+
+// A single-line text input that takes touches within the smallest touch
+// area around a shorter frame.
+@interface VXUITextField : UITextField <VXUITextInput>
+@property(nonatomic) int64_t serial;
+@property(nonatomic) int64_t textSerial;
+@property(nonatomic) BOOL composing;
+// The look, as the fieldStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// The correction and capitalisation the core asked for, which a secure
+// field turns off.
+@property(nonatomic) UITextAutocorrectionType askedCorrection;
+@property(nonatomic) UITextAutocapitalizationType askedCapitalization;
+// Turns secure entry on or off, with the correction and capitalisation it
+// allows.
+- (void)setSecure:(BOOL)secure;
+@end
+
+// A text input editing many lines, with no insets and a placeholder shown
+// while it is empty; it takes touches as a [VXUITextField] does.
+@interface VXUITextView : UITextView <VXUITextInput>
+@property(nonatomic) int64_t serial;
+@property(nonatomic) int64_t textSerial;
+@property(nonatomic) BOOL composing;
+@property(nonatomic, readonly) UILabel *placeholderLabel;
+@property(nonatomic, copy) NSString *placeholder;
+// Whether the user can edit it, as the enabled property sets it.
+@property(nonatomic) BOOL enabled;
+// Shows the placeholder only while the text is empty.
+- (void)refreshPlaceholder;
+@end
+
+// Returns the text of the text input [v], a field or a text view.
+NSString *vxui_ios_input_text(UIView *v);
+// Returns whether [v] is a text input: a field or a text view.
+bool vxui_ios_is_input(UIView *v);
 
 // Starts the Vex program and then the app, whose window gets the backend;
 // returns only when the app ends. The host project's main calls it.
@@ -222,10 +258,18 @@ void vxui_ios_mark_set(uint32_t id, uint16_t prop);
 // Changes the value of the control [v] to [value] in [phase] as the user
 // does, as a test does; returns false when it takes no changes.
 bool vxui_ios_change_value(UIView *v, double value, uint8_t phase);
-// Replaces the text of the field [v] with [text], cursor at the end, and
-// sends its editing-changed action, as a test does; returns false when it
-// isn't a text field taking edits.
+// Replaces the text of the text input [v] with [text], cursor at the end,
+// and reports the edit, as a test does, focusing it first as a user's tap
+// does; returns false when it isn't a text input taking edits.
 bool vxui_ios_enter_text(UIView *v, NSString *text);
+// Gives the text input [v] the keyboard focus, as a user's tap does;
+// returns false when it isn't a text input.
+bool vxui_ios_focus(UIView *v);
+// Presses the return key of the text field [v] as the keyboard does;
+// returns false when it isn't a text field.
+bool vxui_ios_submit(UIView *v);
+// Makes the shared delegate receive the callbacks of the text view [t].
+void vxui_ios_watch_text_view(UITextView *t);
 
 // Returns a new view of [kind] showing every property's default, or nil
 // when the kind is unknown.
