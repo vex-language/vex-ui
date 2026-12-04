@@ -1,6 +1,6 @@
 # DevTools
 
-Status: proposed (2026-12-04), for approval. U-1008, U-1009, U-1012, with U-1010's frame timeline.
+Status: approved with conditions (2026-12-04), amended to meet them. U-1008, U-1009, U-1012, with U-1010's frame timeline.
 
 Tools that look inside an app while it runs from the editor: its view tree with each view's properties and frame, a highlight on the device for the selected view, frame timings, the framework's log, the environment, and later each view's state, what it depends on, and the events that changed it. This doc fixes how the tools reach a running debug app, the protocol they speak, where their interface lives, the editor's button and commands, what stays out of release builds, and the order to build it in. Choices open for review are marked **Proposal**; new public names are collected under New public API.
 
@@ -21,38 +21,38 @@ Tools that look inside an app while it runs from the editor: its view tree with 
 
 ## Transport
 
-**Proposal: the debug app serves the protocol itself, on a loopback TCP port, as JSON lines. The CLI sets it up and tells the editor where it is; the editor connects directly.**
+**The debug app serves the protocol itself, on a loopback TCP port, as JSON lines. The CLI sets it up and tells the editor where it is; the editor connects directly.**
 
 ```
-VS Code extension host ──TCP 127.0.0.1:<port>, JSON lines──▶ app (debug build, package:ui DevTools server)
+VS Code extension host ──TCP 127.0.0.1:<port>, JSON lines──▶ app (debug build: debug C socket, package:ui DevTools server)
         ▲                                                         │
         │ run --json: {"event":"devtools","uri":…,"token":…}       │ console: \x1evxui {"devtools":{"port":…}}
         └──────────────────────── vex-ui run (CLI) ◀──────────────┘
 ```
 
-1. In `debug` mode the CLI makes a token, 32 random bytes from `crypto.randomBytes` as hex, and launches the app with `VEXUI_DEVTOOLS_TOKEN` set: `SIMCTL_CHILD_VEXUI_DEVTOOLS_TOKEN` for `simctl launch`, the environment of the child for the headless reload host. It never prints the token in the log or for people.
-2. At start, when the variable is set and `os.isDebug` holds, `package:ui` opens a listener with `net.listen("127.0.0.1", 0)` on the main isolate, letting the system choose the port, and prints `\x1evxui {"devtools":{"port":53122,"protocol":1}}`.
+1. In `debug` mode the CLI makes a token of 128 random bits, new for each run and written as 32 hex digits, and launches the app with `VEXUI_DEVTOOLS_TOKEN` set: `SIMCTL_CHILD_VEXUI_DEVTOOLS_TOKEN` for `simctl launch`, the environment of the child for the headless reload host. It never prints the token in the log or for people. The bits come from `getentropy`, through an `extern fn` in the CLI: `vex:random` isn't cryptographically strong (its docs say it isn't for keys), and `vex:crypto` is kept out of this path (Release size). The app never makes a token; it only compares one.
+2. At start, when the variable is set and `os.isDebug` holds, the app opens a listener on `127.0.0.1` with port 0, letting the system choose the port, and prints `\x1evxui {"devtools":{"port":53122,"protocol":1}}`. Without the variable it opens nothing.
 3. The CLI reads that note from the console it already streams and emits a `devtools` event, after setting up any port forwarding the device needs, so the address is always one on this Mac.
 4. The extension connects with Node's `net` and sends `hello` with the token. After a restart or a reload the app prints a new note, the CLI emits a new `devtools` event, and the extension reconnects.
 
-A simulator app shares the Mac's network stack, so its `127.0.0.1` is the Mac's and the port is reachable with no forwarding. The headless reload host (U-1019) is a Mac process. Android emulators and phones get `adb forward tcp:0 tcp:<port>` from the CLI (Phase 4). iPhones need a tunnel to the phone's loopback; see Open questions.
+A simulator app shares the Mac's loopback, so its `127.0.0.1` is the Mac's and the port is reachable with no forwarding: the first version works there and on the headless reload host (U-1019), a Mac process. Physical devices need port forwarding, added later by the CLI: iPhones through a `devicectl` or usbmux tunnel to the phone's loopback port, Android emulators and phones through `adb forward tcp:0 tcp:<port>` (Phase 4). The protocol and the editor don't change; the `devtools` event just names the forwarded port.
 
 ### Why this transport
 
 | Option | Verdict |
 |---|---|
-| **App serves loopback TCP, JSON lines** | **Chosen.** Two-way, streaming and fast; `vex:net` has listeners today; works the same on simulators, headless and (with forwarding) Android; the CLI stays a setup step and isn't in the data path, so a large tree costs one copy |
+| **App serves loopback TCP, JSON lines** | **Chosen.** Two-way, streaming and fast; plain POSIX sockets, no library; works the same on simulators, headless and (with forwarding) Android; the CLI stays a setup step and isn't in the data path, so a large tree costs one copy |
 | App serves a WebSocket | Needed only by a browser page. `vex:net` has no WebSocket or HTTP server, so `package:ui` would carry its own handshake and framing. A plain socket also can't be reached by a web page in a browser, which removes a whole class of drive-by connections |
 | CLI relays over the console and the control channel | App to CLI is the console, shared with the app's log and line-limited; CLI to app is the control file of hot reload, which is simulator-only and polled by a folder watch. A tree of thousands of nodes as one console line, and a request round trip through a file, are both poor |
 | Files, as hot reload's `state.json` | No streaming, a write and a read per message, simulator-only |
 
 ### Security
 
-- **Loopback only.** The listener binds `127.0.0.1`, never every interface, so nothing on the network sees it and iOS shows no local-network prompt.
-- **Debug only.** Release builds compile none of it (Debug-only guarantees).
-- **A token per run.** The first message must be `hello` with the run's token, compared with `crypto.equal`, within 2 seconds of connecting; anything else closes the connection. The token keeps out other processes and users on the same Mac, which share the simulator's loopback.
-- **Opt-in by launch.** Without `VEXUI_DEVTOOLS_TOKEN`, as when the app is started from Xcode or the home screen, no port is opened at all.
-- **One client.** A second successful `hello` replaces the first, which gets `{"event":"replaced"}` and is closed, so reopening the panel just works.
+- **Loopback only.** The listener binds `127.0.0.1` and nothing else, never every interface, so nothing on the network sees it and iOS shows no local-network prompt.
+- **Debug only.** The server is compiled only under `os.isDebug` in Vex and `VEX_DEBUG` in C; release builds contain none of it (Debug-only guarantees).
+- **A token per run.** 128 random bits, new for each run. The first message must be `hello` with it, within 2 seconds of connecting; anything else closes the connection. The comparison takes the same time whatever the token sent: lengths are checked first (a length isn't secret), then every byte pair is XORed into one accumulator with no early exit, in a few lines of Vex, so no crypto module is needed. The token keeps out other processes and users on the same Mac, which share the simulator's loopback.
+- **Refused without a token.** Without `VEXUI_DEVTOOLS_TOKEN`, as when the app is started from Xcode or the home screen, no port is opened at all.
+- **One client at a time.** While a client is connected, further connections are refused: closed at once with `{"error":{"code":"busy"}}`. The extension closes its connection when the panel closes or the session ends, and reconnects when the panel opens again, so reopening the panel just works.
 - **The webview never holds the socket or the token.** The extension host connects; the panel talks to the extension host through webview messages under a strict content security policy.
 
 ## Protocol
@@ -111,7 +111,6 @@ JSON lines with the rules of the run protocol: UTF-8, one object per line, no ra
 | `log` | `seq`, `level` (`error`, `warning`, `info`), `message`, `source` (`onAppear of Profile`), `origin`, `trace`, `at` | Subscribed to `logs` |
 | `environmentChanged` | the values that changed | Subscribed to `env` |
 | `picked` | `node` | While `pick.set` is on |
-| `replaced` | | To a client that another `hello` replaced |
 
 - **What isn't sent.** The app's own `print` output already reaches the editor as the run's `log` events; the Logs panel merges those with the framework's entries by time, so nothing is sent twice.
 - **Back-pressure.** Writes are awaited. While one is outstanding, further `frames` batches are merged into the next and `treeChanged` notices collapse into one, so a slow panel slows nothing in the app; a `frames` batch says how many frames it merged in `dropped`.
@@ -138,7 +137,7 @@ JSON lines with the rules of the run protocol: UTF-8, one object per line, no ra
 - **Inspector** (U-1022, U-1023). The element tree on the left: composed views in the default colour, native ones with their kind, folded modifiers hidden behind a toggle and listed under the view they fold into, each row with its rebuild count when above zero. Selecting a row shows its details on the right: the view value, native properties, modifiers, layout (a box diagram of size and padding), and a link to its origin. Selecting also highlights the view on the device with a translucent blue rectangle (`#3B82F6` at 30%) over its frame, which follows the view as it moves. A toolbar toggles layout bounds of every native view on the device, and refreshes.
 - **Performance** (U-1022, the frame timeline of U-1010). A bar per app frame, stacked by stage (build, diff, layout, commit), with a line at the display's frame budget (16.7 ms at 60 Hz); the live numbers of the debug banner above it (frame time, fps, renders per second, layout time, heap); a table of the selected range's frames, sortable by total. Pause and clear. Frames run only when something changed, so an idle app draws no bars and says `idle`, as the banner does.
 - **Logs** (U-1024). The run's output and the framework's entries in one list, filterable by level and text; errors show their source, their trace, and their `.vx` lines as links.
-- **State** (U-1026). The selected view's `State` fields with their values, types and versions, and the rebuild count; a missed `update` shows as a value that changed while the version didn't. The environment the view sees sits here too (U-1024).
+- **State** (U-1026). The selected view's `State` fields with their values, types and versions, and the rebuild count; a missed `update` shows as a value that changed while the version didn't. Fields are named by the field names `Fields<T>` gains in debug builds (gap 2, approved and in progress): `count` rather than `state 1`. Until that lands, U-1026 ships with positions (`state 1 · int · 3`) and the protocol's `name` field is left out, so the panel picks names up with no protocol change; the [errors](errors.md) messages switch to names at the same time. The environment the view sees sits here too (U-1024).
 
 ### Later
 
@@ -192,21 +191,33 @@ The Performance panel is a tab of its own; the mockup shows it docked below the 
 ### Jump to source
 
 - A node's `origin` and each modifier's link open the file at the line and column in the editor. `file` in a `SourceLocation` is relative to the project folder; `package:<name>/…` resolves through the app's `package.toml` path dependencies, as the extension already finds the CLI.
-- **What has an origin today:** primitive views, `ForEach` rows (the `ForEach`'s line), views keyed with `.id(...)` (that call's line) and `State` (where it was created). **What doesn't:** composed views made by the app, such as `Counter(title:)` in a parent's `body`, since `package:ui` can't add a field to an app's struct. For them the panel links to the nearest descendant with an origin, which lies in the composed view's own `body`, and marks the link as such. A real creation site needs the language (gap 1).
+- **What has an origin today:** primitive views, `ForEach` rows (the `ForEach`'s line), views keyed with `.id(...)` (that call's line) and `State` (where it was created). **What doesn't:** composed views made by the app, such as `Counter(title:)` in a parent's `body`, since `package:ui` can't add a field to an app's struct.
+- **In three steps,** following the language work vex-lang approved (gap 1):
+  1. **Now:** a composed view links to the nearest descendant with an origin, which lies in its own `body`, marked as such.
+  2. **With `Type.declaredAt`** (the declaration's location, `nil` in release builds): every node gets `declaredAt`, and a composed view's link goes to `struct Counter` itself. The protocol adds the field to `Node`; the panel prefers `origin`, then `declaredAt`, then the descendant. This is U-1025's main part.
+  3. **With creation-site fields,** after their own design in vex-lang: `View` asks for one, every composed view gets an `origin` of where its parent's `body` made it, and the panel shows both links, "made at" and "declared at". A later task once the feature exists.
 - The other direction, from the cursor in a `.vx` file to the view in the tree, comes after: the panel matches the cursor's line against origins it has seen (a command "Reveal in DevTools").
 
 ## Debug-only guarantees
 
-- **Release.** Every line of the server, the log buffer and the highlight layer sits behind `if os.isDebug { … }`, a constant, so a release build compiles none of it, as the debug banner does. `profile` runs build `Release`, so they have no DevTools either (Open questions). A test in `tools/check.sh` builds the template app in release and checks that the library holds none of the server's strings (`vxui-devtools`, `"method"`).
+- **Release.** Every line of the server, the log buffer and the highlight layer sits behind `if os.isDebug { … }`, a constant, so a release build compiles none of it, as the debug banner does; the socket's C file is inside `#ifdef VEX_DEBUG`, as parts of the iOS host already are. `profile` runs build `Release`, so they have no DevTools either (Open questions). A test in `tools/check.sh` builds the template app in release and checks that the library holds none of the server's strings (`vxui-devtools`, `"method"`) and no `vxui_devtools_` symbol, and that its size is within 1 KB of the same build without the DevTools sources.
+
+### Release size
+
+Importing a module links its C packages and system frameworks into every build, even when it is reached only under `if os.isDebug`: `vex:crypto` took a release build from 72 KB to 187 KB in vex-lang's measurement. A fix is queued in vex-lang. Until it lands:
+
+- **No `vex:crypto` in the app.** The token is made by the CLI with `getentropy` and compared in Vex (Security).
+- **No `vex:net` in the app.** The socket is a small debug-only C file, `runtime/devtools.c` in the package's `[c]` sources: `socket`, `bind` to `127.0.0.1`, `listen`, `accept`, non-blocking `read` and `write`, splitting input into lines and buffering output, all inside `#ifdef VEX_DEBUG`, using only the C library, so a release build gets an empty object. The host watches the listening and connected descriptors on its own run loop, as the reload loader watches its folder: a `DISPATCH_SOURCE_TYPE_READ` source on the main queue in the iOS host, the poll loop of the headless reload host. When one is readable, between frames and on the main thread, it calls `vxui_devtools_poll()`, which accepts, reads, and hands each complete line to Vex through an `export fn`; Vex answers through an `extern fn vxui_devtools_send`. Nothing runs and nothing is woken while no descriptor is readable.
+- **One seam.** Vex sees the transport only through `src/debug/devtools/transport.vx` (`start(token)`, lines in, `send`, `close`). Once vex-lang's fix lands, that file may switch to `vex:net`, and be the only one in the package to import it; the protocol, the server and the hosts' callers don't change.
 - **Started only by the CLI.** Without `VEXUI_DEVTOOLS_TOKEN` nothing is opened: no listener, no buffer.
-- **Not connected.** One listening socket with a pending accept, which keeps no timer and doesn't wake the event loop, so an idle app stays idle and `vex_poll` reports nothing to wait for. Frame timing is the banner's existing clock reads; rebuild counts are an increment per rebuild in every build already. The only other work is the log ring buffer: the last 500 framework errors and warnings, appended when one happens.
+- **Not connected.** One listening socket the host's run loop watches, which keeps no timer and wakes nothing until a client connects, so an idle app stays idle and `vex_poll` reports nothing to wait for. Frame timing is the banner's existing clock reads; rebuild counts are an increment per rebuild in every build already. The only other work is the log ring buffer: the last 500 framework errors and warnings, appended when one happens.
 - **Connected, not subscribed.** Nothing is pushed; requests are answered when made.
 - **Its own frames don't count.** The highlight and bounds layer is a marked subtree in the debug root wrapper, beside the banner, excluded from `FrameStats`, `fps` and `renders` the way the banner's frames are. It isn't in `tree.get`. Its native view lets touches pass through (an internal property, below).
 - **Checked by tests,** on headless: with the server listening and no client, `settle()` then 10 seconds of test clock runs no frame and leaves no task or timer; a pump with nothing dirty allocates nothing; with `frames` subscribed, an app frame adds at most one bounded batch.
 
 ## Inside the framework
 
-- **Where.** `packages/ui/lib/src/debug/devtools/`: `server.vx` (listener, hello, dispatch), `tree.vx` (nodes from the element tree, reusing `debugTree`'s walk and the headless property formatter), `frames.vx` (subscriptions over `FrameStats`), `highlight.vx` (the layer's views), `logs.vx` (the ring buffer, fed by the reporting path of [errors](errors.md)). Nothing in it is public; `lastFrame()` stays internal unless the owner wants it public with U-1010 ([debug banner](debug-banner.md) proposed that).
+- **Where.** `packages/ui/lib/src/debug/devtools/`: `transport.vx` (the seam over `runtime/devtools.c`), `server.vx` (hello, the token check, dispatch), `tree.vx` (nodes from the element tree, reusing `debugTree`'s walk and the headless property formatter), `frames.vx` (subscriptions over `FrameStats`), `highlight.vx` (the layer's views), `logs.vx` (the ring buffer, fed by the reporting path of [errors](errors.md)). Nothing in it is public; `lastFrame()` stays internal unless the owner wants it public with U-1010 ([debug banner](debug-banner.md) proposed that).
 - **Highlight.** Ordinary views in the debug wrapper's `Stack`: a rectangle sized with `frame` and moved with `offset` to the node's window frame, so it runs on headless and its tests read the printed tree. Its container must not take touches: **Proposal:** an internal property `passesTouches` (`bool`, default false, not affecting layout) in `ops.def` for `container`, ABI 1.4; iOS sets `userInteractionEnabled = NO`, headless prints `passesTouches`. Bounds of every view use the same layer with outlines, which need a border: the internal properties `borderWidth` and `borderColor` in the same ABI step, kept internal until U-505 decides the public `border` modifier.
 - **Reload.** The server lives in the reloadable library (U-1017), so it stops with the old library and the new one opens a new port; nothing of it crosses `vxui_entry`.
 
@@ -217,8 +228,8 @@ The Performance panel is a tab of its own; the mockup shows it docked below the 
 | **U-1022** DevTools first version | The server with `hello`, `tree.get`, `node.get` (view, native properties, modifiers), `subscribe` for `frames`, `stats` and `tree`; the CLI's token, environment and `devtools` event; the extension's command, toolbar button, status item and panel with the Inspector tree and details and the Performance panel | L | U-1015 (done) |
 | **U-1023** Highlight and layout | `node.select` with the device highlight, `overlay.set` bounds, the layout section, `passesTouches` and border properties (ABI 1.4) on headless and iOS | M | U-1022 |
 | **U-1024** Logs and environment | The framework's log buffer and `log` events, merged with the run's output; `env.get` and `environmentChanged`; links to `.vx` lines in traces | M | U-1022 |
-| **U-1025** Jump to source | Origins as links, the nearest-descendant fallback, "Reveal in DevTools"; composed views' creation sites when gap 1 is filled | S | U-1022 |
-| **U-1026** State and rebuild counts | `state.get` with values, types and versions, rebuild counts in the tree with a reset, field names when gap 2 is filled | M | U-1022 |
+| **U-1025** Jump to source | Origins as links, `declaredAt` for composed views, the nearest-descendant fallback until then, "Reveal in DevTools" | S | U-1022, `Type.declaredAt` (gap 1a) |
+| **U-1026** State and rebuild counts | `state.get` with values, types and versions, by name once gap 2 lands, by position before; rebuild counts in the tree with a reset | M | U-1022, field names (gap 2) for names |
 | **U-1027** Dependency graph | `deps.get` from the sources' reader lists and tracking scopes; the graph around the selection | M | U-1026 |
 | **U-1028** Event log and stepping back | `events` stream with handler, writes and dropped events; recording on request; stepping back through `vex:runtime/reload` snapshots | L | U-1026, V-500's snapshots |
 | **U-1029** Pick on device | `pick.set` and `picked` | S | U-1023, touch locations (U-902) |
@@ -227,15 +238,15 @@ U-1008 is done when U-1022, U-1023, U-1024 and U-1029 are; U-1009 when U-1026 to
 
 ### The first pull request (U-1022)
 
-- **Framework.** The server and its protocol for `hello`, `tree.get`, `node.get` without layout, `subscribe` (`frames`, `stats`, `tree`), started only under the CLI's token in debug builds; the tests of Debug-only guarantees; protocol tests that drive the dispatcher with a `ViewTester` tree and no socket, plus one test that connects over loopback.
-- **CLI.** The token and its environment variable on simulator and headless-host launches, reading the host note, the `devtools` event, with unit tests of each.
+- **Framework.** `runtime/devtools.c` and the hosts' descriptor watch (iOS, headless reload host), the server and its protocol for `hello`, `tree.get`, `node.get` without layout, `subscribe` (`frames`, `stats`, `tree`), started only under the CLI's token in debug builds; the tests of Debug-only guarantees; protocol tests that drive the dispatcher with a `ViewTester` tree and no socket, plus one test that connects over loopback.
+- **CLI.** The 128-bit token from `getentropy` and its environment variable on simulator and headless-host launches, reading the host note, the `devtools` event, with unit tests of each.
 - **Extension.** `vexui.openDevTools` with the blue toolbar button and the status item; the socket client in the extension host; the webview with the Inspector (tree, details) and Performance (frame bars, live numbers, frame table) panels; tests that feed a fake server recorded answers.
 - **Out of it:** the device highlight, layout section, Logs, State, environment, jump to source, and every Later item.
 
 ## Testing
 
 - **Protocol on headless.** The dispatcher is a function from a request and the element tree to a response, tested with `ViewTester` trees: node shapes, `depth` and the node limit, `more`, `treeChanged` after mounts but not after property-only frames, batching and merging of `frames`.
-- **Socket.** One test per run of `vex test` listens on loopback, connects, checks that a wrong token, a late `hello` and a request before `hello` are refused, and that a second client replaces the first.
+- **Socket.** One test per run of `vex test` listens on loopback, connects, checks that a wrong token, a late `hello` and a request before `hello` are refused, that a second client is refused with `busy` while the first is connected and accepted once it has gone, and that the token comparison reads every byte whatever the input.
 - **Highlight.** The layer's printed tree for a selected node, following it after a frame that moves it, and absent from `tree.get` and from stats.
 - **CLI.** Reading the note out of the console, the event's JSON, the token never appearing in `log` events or stderr.
 - **Extension.** A fake server answering with recorded lines; the button's enablement from `devtools` events; reconnect after a restart.
@@ -253,14 +264,18 @@ All need the owner's approval:
 
 ## Language features used
 
-- `vex:net` listeners and sockets on the event loop, bound to `127.0.0.1` with port 0; `vex:crypto` (`randomBytes`, `equal`) for the token; `vex:json`.
+- POSIX sockets in debug-only C, bound to `127.0.0.1` with port 0, reached through `extern fn` and `export fn`; `getentropy` through an `extern fn` in the CLI; `vex:json`. Not `vex:net` or `vex:crypto` in the app until imports reached only under `os.isDebug` stop linking into release builds (Release size).
 - `os.isDebug` removing the code behind it from release builds; `x.runtimeType.name` and struct printing for node types and view values; `Fields<AnyState>` for a view's states; `SourceLocation` for origins; `vex:runtime/reload` snapshots for stepping back (U-1028).
 
 ## Language features missing
 
 For `../VEX/BACKLOG.md`:
 
-1. **Creation sites of structs an interface asks for (new).** A framework can record where its own structs are made with `origin: SourceLocation = #callerLocation`, but not where an app's struct that implements its interface is made, so DevTools can't jump from `Counter` in the tree to the `Counter(title:)` call in the parent's `body`. Needed, in debug builds at least: a way for an interface to give every implementing struct a hidden creation-site field, read through the interface. A smaller step that would still help: the declaration's location on a `Type` (`view.runtimeType.declaredAt`), to jump to `struct Counter`.
+Gaps 1 and 2 are approved by vex-lang and starting.
+
+1. **Where an app's views come from.** A framework can record where its own structs are made with `origin: SourceLocation = #callerLocation`, but not where an app's struct that implements its interface is made, nor where it is declared.
+   - **(a) First: `Type.declaredAt`,** a `SourceLocation?` of the type's declaration, static, `nil` in release builds. U-1025 builds on it.
+   - **(b) Later: a creation-site field** an interface asks every implementing struct for, after its own design in vex-lang. Jump to source gains "made at" with it.
 
    ```swift
    interface View { fn body() -> View }
@@ -275,7 +290,7 @@ For `../VEX/BACKLOG.md`:
    fn main() { show(Counter(title: "a")) }
    ```
 
-2. **Field names in `Fields<T>` (new).** `fields()` lists the values by position only, so the State panel, like the [errors](errors.md) messages (`state field 1 of Counter`), can't say `count`. Needed: the names alongside, such as `fieldNames() -> [string]` generated with `fields()`, compile-time constant strings.
+2. **Field names in `Fields<T>`, in debug builds at least.** `fields()` lists the values by position only, so the State panel, like the [errors](errors.md) messages (`state field 1 of Counter`), can't say `count`. U-1026 uses the names once they exist and positions before.
 
    ```swift
    struct Counter: View { count = State.of(0); fn body() -> View => Text("{count.value}") }
@@ -283,7 +298,7 @@ For `../VEX/BACKLOG.md`:
    println(Counter().fields().len)
    ```
 
-3. **Imports used only under `os.isDebug` (to verify).** The server imports `vex:net` and `vex:crypto`, used only inside `if os.isDebug`. A release build must link nothing for them (no Security framework or OpenSSL on their account). To be checked on the template app when U-1022 is built; filed if a release build still links them.
+3. **Imports reached only under `os.isDebug` link into release builds** (measured by vex-lang: `vex:crypto` took a release build from 72 KB to 187 KB; a fix is queued there). DevTools avoids both modules in the app until it lands (Release size).
 
 Not needed: a WebSocket or HTTP server in `vex:net` or `vex:http` for the chosen transport. They become needed only for a browser page served by the CLI or the app (Open questions).
 
@@ -291,11 +306,10 @@ Not needed: a WebSocket or HTTP server in `vex:net` or `vex:http` for the chosen
 
 1. **Profile runs.** Should `profile` builds keep the Performance panel (frames and stats only, at release speed) behind its own flag, or stay without DevTools as proposed?
 2. **Browser page.** Is a page served by the CLI wanted for terminal users and other editors, or does the JetBrains plugin embed the same panel? Either way it needs an HTTP and WebSocket server, in the CLI (a relay) or in `vex:http`.
-3. **Phones.** iPhones need a tunnel from the Mac to the app's loopback port. Options: the device tunnel CoreDevice keeps for `devicectl`, with the app listening on the tunnel's interface (which brings the local-network prompt), or a relay over the console (one-way). Leave phones out of the first versions?
+3. **Phones.** Port forwarding through `devicectl` or usbmux, as Transport says: which one, and in which task? Phones are out of the first versions.
 4. **Editing from the panel.** Changing a `State` value, or the environment (dark mode, text scale, locale) from the panel, is a small addition to the protocol (`state.set`, `env.override`) and very useful. In scope for U-1024 and U-1026?
 5. **Where the panel opens.** Beside the editor, as proposed, or as a view in the bottom panel area next to the Debug Console?
 6. **The icon.** The `inspect` glyph in `#75BEFF` as proposed, or the plain theme-coloured codicon, which needs no SVG files?
-7. **One client** at a time, as proposed, or several (editor and a browser page together)?
 
 ## Alternatives
 
