@@ -117,7 +117,8 @@ The id table is an `NSMutableArray` of views indexed by the id's index, holding 
 | `label` | `UILabel` | 16-point system font, `labelColor`, no line limit, natural alignment, tail truncation |
 | `button` | `VXUIButton`, a `UIButton` that keeps its title, font, colour, look, role and icon and builds its `UIButtonConfiguration` from them | the plain configuration with the tint as its foreground, title font 16 points |
 | `image` | `VXUIImageView`, a `UIImageView` that keeps its asset, address and symbol | `scaleAspectFit`, user interaction on only with a tap or long press |
-| `textField` | `UITextField` | rounded border style, 16-point system font, `labelColor`, the shared delegate |
+| `textField` | `VXUITextField`, a `UITextField` that keeps its edit serials, its look and the correction and capitalisation asked for, which secure entry turns off | rounded border style, 16-point system font, `labelColor`, the shared delegate |
+| `textEditor` | `VXUITextView`, a `UITextView` with `textContainerInset` zero and `lineFragmentPadding` 0, a `UILabel` placeholder shown while it is empty, and the edit serials of a field | 16-point system font, `labelColor`, no background, the shared delegate |
 | `scroll` | `UIScrollView` | `contentInsetAdjustmentBehavior` never; children placed relative to its content |
 | `platform` | the registered factory's view (U-1102) | until factories exist, a `create` of it stops the program |
 | `shape` | `VXUIShapeView`, a `UIView` whose layer is a `CAShapeLayer` | rectangle outline filled with `labelColor`, user interaction off |
@@ -160,6 +161,12 @@ Every view gets the defaults `ops.def` lists in `create`, and `translatesAutores
 | `isOn`, `toggleStyle` | the switch's `on` or the checkbox's symbol, and which of the two is shown; the switch's `onTintColor` takes `tint` |
 | `value`, `minValue`, `maxValue`, `step` | a slider's `value`, `minimumValue`, `maximumValue`, its step used for the adjustments of assistive technologies; a stepper's `UIStepper` bounds, set so its least value stays below its greatest, and `stepValue` |
 | `progress`, `progressStyle` | the indicator built again when its kind changes, then the ring's arc or the bar's `progress` |
+| `keyboardType`, `submitLabel` | `keyboardType` and `returnKeyType`, as [text input](input.md) lists them; a keyboard already up reloads its input views |
+| `contentType` | `textContentType`, nil when empty |
+| `capitalization`, `autocorrection` | `autocapitalizationType`, `autocorrectionType` and `spellCheckingType`; a secure field keeps them asked for but applies them off |
+| `fieldStyle` | `borderStyle`: `RoundedRect` for automatic and bordered, `None` for borderless |
+| `secure` | `secureTextEntry`; the read-back prints a `•` for each composed character in place of the text |
+| `placeholder`, `enabled` on a text editor | the placeholder label, which is also its accessibility label unless one is set, and `editable` |
 
 Buttons, toggles, sliders and steppers set `isAccessibilityElement` and `accessibilityTraits` themselves, since UIKit fills them in for its controls only while assistive technologies run, and the read-back prints them as `traits=`: button; switch, a button with the system's switch trait while it runs; button and toggle button for a checkbox; adjustable, with a slider's value as a percentage and a stepper's as its number, and `accessibilityIncrement` and `accessibilityDecrement` moving them by a step and sending `valueChange`; updates frequently for progress.
 
@@ -194,6 +201,11 @@ Answers are finite and not negative, in points; the core caches and rounds them.
 - Nothing is sent while `applying` is set, so programmatic text, selection and focus changes never come back as events.
 - Each user edit increments the field's edit serial, sent as `serial` on `textChange` and `selectionChange`; a `set text` arriving with an older `textSerial` is dropped, and the edit already on its way settles the value ([event model](events.md), No echo loops). A `set text` equal to what the field shows, or arriving while an input method holds marked text, isn't applied either, since assigning `text` moves the cursor and cancels the composition.
 - UTF-16 ranges become UTF-8 byte offsets before they are sent; `time` is `CACurrentMediaTime()`; long press phases map to `began`, `changed`, `ended` and `cancelled`.
+- A text editor reports through `UITextViewDelegate`: `textViewDidChange:` (`textChange`, with the field's serial and composing rules), `textViewDidChangeSelection:` and editing begin and end (`focus`).
+- The return key of a field with no `submit` handler resigns first responder, so it hides the keyboard as it does on Android; with one, it sends `submit` and keeps the keyboard.
+- `focus` and `blur` commands become `becomeFirstResponder` and `resignFirstResponder` on a text input, and a `blur` on the window `endEditing:`; a command on a view that isn't a text input is ignored. They run after the buffer's transaction commits, still under `applying`, so the core hears nothing of them; the keyboard notifications they cause are reported once the buffer is applied.
+- A field or editor shorter than 44 points takes touches in the area grown to 44 around it (`vxui_ios_in_target`).
+- The read-back prints `focused=true` on the first responder and `keyboard=N` on the window line while the keyboard is up.
 
 ## Building an app
 

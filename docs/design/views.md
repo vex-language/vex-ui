@@ -78,7 +78,7 @@ List { ... }.style(.inset)
 
 - **One enum, one method.** Vex has no overloading, and `.filled` can only be found where an enum or struct is expected, not an interface of several style enums, so the looks of every control are cases of one `Style`. Each case belongs to the families that have that look: `text`, `tinted`, `filled`, `outlined` and `plain` to buttons; `switch` and `checkbox` to toggles; `menu`, `segmented` and `wheel` to pickers, and `wheel`, `compact` and `inline` to date pickers; `spinner` and `bar` to progress; `bordered` and `borderless` to text fields; `plain`, `inset` and `grouped` to lists.
 - **One environment value per family.** `.style(.filled)` writes the button family's value only, so a container can set a button style and a toggle style without one replacing the other. Each control reads its family's value; a case that belongs to no family below it does nothing.
-- **Unset means the platform's default**, which is what an app gets with no `.style` anywhere: on iOS tinted text buttons, switches, menu pickers, compact date pickers, rounded fields and plain lists; on Android the Material 3 defaults (filled buttons, switches, exposed drop-down pickers, compact date pickers, filled-box fields, plain lists). Progress without a style is a spinner without a value and a bar with one.
+- **Unset means the platform's default**, which is what an app gets with no `.style` anywhere: on iOS tinted text buttons, switches, menu pickers, compact date pickers, rounded fields and plain lists; on Android the backend's own defaults on platform widgets (filled buttons, switches, drop-down pickers, compact date pickers, underlined fields, plain lists). Progress without a style is a spinner without a value and a bar with one.
 - Styles are not methods of each struct: one mechanism serves single views and subtrees.
 
 ## Environment additions
@@ -209,7 +209,7 @@ The approver's answers of 2026-12-04 to this doc's open questions, worked into t
 9. **Images from URLs load in Vex** (`vex:http`) with a bounded cache of encoded bytes in Vex; the backend keeps the decoded cache, bounded by bytes and keyed by the core's image id; downloads run in a task scope owned by the loader.
 10. **Android icons** are vector drawables generated at build time for the icon names the app uses only.
 11. **Asset options** go in an `[assets]` table of `package.toml`; a separate file only if the table grows too large to read well.
-12. **Platform defaults**: iOS has 17-point body text and tinted text buttons; Android the Material 3 defaults.
+12. **Platform defaults**: iOS has 17-point body text and tinted text buttons; Android the backend's defaults on platform widgets.
 13. **Shorthands left out** of 1.0: `List.of(items, id:) { row }`, a bool form of `.focused`, custom section header views.
 
 ## Language features used

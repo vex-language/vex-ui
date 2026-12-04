@@ -424,8 +424,16 @@ internal struct FixedMetrics: Measurer {
             textField => {
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
                 let hint = text(TextRequest(text: stringOf(props[.placeholder]), font: font)).size
-                let width = proposal.width ?? math.max(line.width, hint.width) + 16
-                return Measured(size: Size(width: width, height: line.height + 16))
+                // A borderless field is its text alone.
+                let inset = if caseOf(props[.fieldStyle]) == render.FieldStyleCase.borderless.rawValue { 0.0 } else { 16.0 }
+                let width = proposal.width ?? math.max(line.width, hint.width) + inset
+                return Measured(size: Size(width: width, height: line.height + inset))
+            }
+            textEditor => {
+                let lines = text(TextRequest(text: stringOf(props[.text]), font: font, width: proposal.width)).size
+                let hint = text(TextRequest(text: stringOf(props[.placeholder]), font: font)).size
+                let width = proposal.width ?? math.max(lines.width, hint.width)
+                return Measured(size: Size(width: width, height: math.max(lines.height, font.size * 1.25)))
             }
             image => {
                 if props[.symbol] != nil {

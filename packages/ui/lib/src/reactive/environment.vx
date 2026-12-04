@@ -34,6 +34,7 @@ internal let layoutDirectionKey = EnvironmentKey(layout.LayoutDirection.leftToRi
 let textScaleKey = EnvironmentKey(1.0)
 let safeAreaKey = EnvironmentKey(layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
 let phaseKey = EnvironmentKey(core.AppPhase.active)
+let keyboardHeightKey = EnvironmentKey(0.0)
 internal let fontKey = EnvironmentKey(layout.Font.body)
 internal let foregroundColorKey = EnvironmentKey<render.Color?>(nil)
 internal let themeKey = EnvironmentKey(render.defaultTheme)
@@ -86,6 +87,10 @@ pub struct Environment {
 
     /// Whether the app is active, inactive or in the background.
     pub get phase -> core.AppPhase => value(phaseKey)
+
+    /// How far the keyboard overlaps the window from its bottom edge, or 0
+    /// while it is hidden, for views that place themselves above it.
+    pub get keyboardHeight -> float => value(keyboardHeightKey)
 
     /// The font of text.
     pub get font -> layout.Font => value(fontKey)
@@ -203,6 +208,7 @@ internal struct PlatformValues {
     textScale: Entry<float> = Entry(value: 1.0)
     internal safeArea: Entry<layout.EdgeInsets> = Entry(value: layout.EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     internal phase: Entry<core.AppPhase> = Entry(value: .active)
+    keyboardHeight: Entry<float> = Entry(value: 0.0)
     internal textStyleSizes: Entry<layout.TextStyleSizes> = Entry(value: layout.TextStyleSizes.headless())
     /// The window's scope, which holds the entries above.
     scope: EnvironmentScope = EnvironmentScope()
@@ -214,6 +220,7 @@ internal struct PlatformValues {
         scope.entries[textScaleKey.id] = textScale
         scope.entries[safeAreaKey.id] = safeArea
         scope.entries[phaseKey.id] = phase
+        scope.entries[keyboardHeightKey.id] = keyboardHeight
     }
 
     /// Takes the values of [env] and [tag], rebuilding the readers of those
@@ -225,6 +232,7 @@ internal struct PlatformValues {
         locale.set(tag)
         layoutDirection.set(if rtl { .rightToLeft } else { .leftToRight })
         textScale.set(env.textScale)
+        keyboardHeight.set(env.keyboard)
         textStyleSizes.set(layout.TextStyleSizes.reported(render.vxui_backend_name(), sizes: env.textStyleSizes, textScale: env.textScale))
         safeArea.set(layout.EdgeInsets(
             top: env.safeTop,

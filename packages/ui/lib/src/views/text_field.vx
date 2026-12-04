@@ -11,18 +11,39 @@ import "../render"
 /// cursor next to the text around it. While an input method composes text,
 /// the binding receives it too, and a change it makes waits until the
 /// composition ends.
-pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
+///
+/// The keyboard and text entry are set with environment modifiers such as
+/// [core.View.keyboard] and [core.View.submitLabel], and the field's look
+/// with [core.View.style]: `.bordered` or `.borderless`.
+pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
     /// The text shown, dimmed, while the field is empty.
     pub placeholder: string
     /// The text edited.
     pub text: reactive.Binding<string>
     /// Where the field was created.
     internal origin: SourceLocation? = #callerLocation
+    /// Whether the field hides what is typed.
+    hidesText = false
     /// The value of [text] read for this view.
     value = ""
+    /// The input settings read for this view.
+    settings = InputSettings()
+    /// The return key action read for this view.
+    submit: (async fn() throws)? = nil
+
+    /// Returns a field that hides what is typed, showing [placeholder]
+    /// while empty.
+    ///
+    /// It offers autofill for a password unless a nearer
+    /// [core.View.contentType] sets another kind, and corrects and
+    /// capitalises nothing.
+    pub static fn secure(placeholder: string, text: reactive.Binding<string>) -> TextField =>
+        TextField(placeholder: placeholder, text: text, origin: nil, hidesText: true)
 
     fn read() {
         value = text.value
+        settings = readInput(secure: hidesText)
+        submit = readSubmit()
     }
 
     get nativeKind -> render.NativeKind => .textField
@@ -31,6 +52,8 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
 
     get takesInput -> bool => true
 
+    get lookKey -> reactive.EnvironmentKey<int> => fieldLookKey
+
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
         if value != "" {
@@ -38,6 +61,9 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
         }
         if placeholder != "" {
             props[.placeholder] = .stringValue(placeholder)
+        }
+        if leaf.style.look != 0 {
+            props[.fieldStyle] = .intValue(leaf.style.look)
         }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .textField, props: props, measurer: leaf.measurer)
@@ -52,56 +78,136 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
         let shown = fieldState(element)
         var resized = render.patchStyle(leaf)
         render.patchControl(leaf)
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .fieldStyle, look)
+            resized = true
+        }
+        let was = if let old { (old as? TextField)?.hidesText ?? false } else { false }
+        // Sent before the text, which a secure field never shows plainly.
+        if was != hidesText {
+            render.vxui_set_bool(out, id, .secure, hidesText)
+        }
         let hint = if let old { (old as? TextField)?.placeholder ?? "" } else { "" }
         if hint != placeholder {
             render.vxui_set_string(out, id, .placeholder, placeholder)
             resized = true
         }
-        // Replacing text under an open composition would cancel it, so a
-        // change waits until the composition ends.
-        if value != shown.text && !shown.composing {
-            if shown.serial != shown.sentSerial {
-                render.vxui_set_int(out, id, .textSerial, shown.serial)
-                shown.sentSerial = shown.serial
-            }
-            render.vxui_set_string(out, id, .text, value)
-            if old != nil {
-                let cursor = moveCursor(shown.text, next: value, cursor: shown.end)
-                render.vxui_set_range(out, id, .selection, cursor, cursor)
-                shown.start = cursor
-                shown.end = cursor
-            }
-            shown.text = value
+        // A secure field leaves correction and capitalisation to the
+        // platform, which turns them off.
+        patchInput(leaf, shown, next: if hidesText { settings.copy(capitalization: 0, autocorrection: true) } else { settings })
+        if patchText(leaf, shown, value: value, first: old == nil) {
             resized = true
         }
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.textChange, .selectionChange, .composition]
+    fn events() -> [render.EventKind] {
+        if settings.submits {
+            return [.textChange, .selectionChange, .composition, .submit]
+        }
+        return [.textChange, .selectionChange, .composition]
+    }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
-        let shown = fieldState(element)
-        if event.kind == render.EventKind.composition.rawValue {
-            shown.composing = event.phase == render.Phase.began.rawValue || event.phase == render.Phase.changed.rawValue
-            if !shown.composing {
-                reactive.invalidate(element)
+        if event.kind == render.EventKind.submit.rawValue {
+            if let s = submit {
+                element.start(s)
             }
             return
         }
-        shown.start = event.start
-        shown.end = event.end
-        guard event.kind == render.EventKind.textChange.rawValue else {
-            return
-        }
-        shown.text = text ?? ""
-        shown.serial = event.serial
-        shown.composing = (event.flags & composingFlag) != 0
-        self.text.value = shown.text
-        if self.text.value != shown.text {
-            reactive.invalidate(element)
-        }
+        handleEdit(event, text: text, element: element, binding: self.text, limit: settings.maxLength)
     }
 }
+
+/// Appends to [Leaf.out] the input settings in [next] that differ from those
+/// [shown] holds as sent, and keeps them as sent.
+fn patchInput(leaf: render.Leaf, shown: FieldState, next: InputSettings) {
+    let was = shown.settings
+    if was == next {
+        return
+    }
+    let out = leaf.out
+    let id = leaf.id
+    if was.keyboard != next.keyboard {
+        render.vxui_set_enum(out, id, .keyboardType, next.keyboard)
+    }
+    if was.submitLabel != next.submitLabel {
+        render.vxui_set_enum(out, id, .submitLabel, next.submitLabel)
+    }
+    if was.capitalization != next.capitalization {
+        render.vxui_set_enum(out, id, .capitalization, next.capitalization)
+    }
+    if was.contentType != next.contentType {
+        render.vxui_set_string(out, id, .contentType, next.contentType)
+    }
+    if was.autocorrection != next.autocorrection {
+        render.vxui_set_bool(out, id, .autocorrection, next.autocorrection)
+    }
+    shown.settings = next
+}
+
+/// Appends to [Leaf.out] [value] as the text of a text input when it
+/// differs from what [shown] says the input shows, with the cursor moved by
+/// the rule of [moveCursor] unless the input is new, [first]; returns
+/// whether it did.
+///
+/// Replacing text under an open composition would cancel it, so a change
+/// waits until the composition ends.
+fn patchText(leaf: render.Leaf, shown: FieldState, value: string, first: bool) -> bool {
+    if value == shown.text || shown.composing {
+        return false
+    }
+    let out = leaf.out
+    let id = leaf.id
+    if shown.serial != shown.sentSerial {
+        render.vxui_set_int(out, id, .textSerial, shown.serial)
+        shown.sentSerial = shown.serial
+    }
+    render.vxui_set_string(out, id, .text, value)
+    if !first {
+        let cursor = moveCursor(shown.text, next: value, cursor: shown.end)
+        render.vxui_set_range(out, id, .selection, cursor, cursor)
+        shown.start = cursor
+        shown.end = cursor
+    }
+    shown.text = value
+    return true
+}
+
+/// Takes [event] of a text input's native view, with [text] when it
+/// carries one, writing [binding] with the edited text cut to [limit]
+/// characters, or uncut for -1; [element] is the input's.
+fn handleEdit(event: render.NativeEvent, text: string?, element: core.Element, binding: reactive.Binding<string>, limit: int) {
+    let shown = fieldState(element)
+    if event.kind == render.EventKind.composition.rawValue {
+        shown.composing = event.phase == render.Phase.began.rawValue || event.phase == render.Phase.changed.rawValue
+        if !shown.composing {
+            // The cut waited for the composition to end.
+            if limit >= 0 && shown.text.graphemeCount > limit {
+                binding.value = cut(shown.text, limit: limit)
+            }
+            reactive.invalidate(element)
+        }
+        return
+    }
+    shown.start = event.start
+    shown.end = event.end
+    guard event.kind == render.EventKind.textChange.rawValue else {
+        return
+    }
+    shown.text = text ?? ""
+    shown.serial = event.serial
+    shown.composing = (event.flags & composingFlag) != 0
+    let over = !shown.composing && limit >= 0 && shown.text.graphemeCount > limit
+    binding.value = if over { cut(shown.text, limit: limit) } else { shown.text }
+    if binding.value != shown.text {
+        reactive.invalidate(element)
+    }
+}
+
+/// Returns the first [limit] characters of [text], as the user sees them.
+fn cut(text: string, limit: int) -> string => text.graphemes().slice(0, limit).join("")
 
 /// What a text field's element keeps about its native field.
 struct FieldState: core.NativeState {
@@ -116,6 +222,10 @@ struct FieldState: core.NativeState {
     sentSerial = 0
     /// Whether the field's input method holds uncommitted text.
     composing = false
+    /// The input settings sent to the field.
+    settings = InputSettings()
+    /// The text an editor was last measured with.
+    laidOut = ""
 }
 
 /// The flag of a textChange event sent while a composition is open.

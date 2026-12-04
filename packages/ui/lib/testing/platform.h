@@ -32,6 +32,17 @@ typedef struct {
     // on when not 0 for a toggle, the number for a slider or stepper;
     // returns false when it takes no changes.
     bool (*change_value)(uint32_t id, double value, uint8_t phase);
+    // Gives the live text input [id] the keyboard focus as a user's tap
+    // does, reporting the focus it takes and the focus another input loses;
+    // returns false when it takes no focus.
+    bool (*focus)(uint32_t id);
+    // Presses the return key of the live text field [id] as the platform
+    // delivers it; returns false when it has none.
+    bool (*submit)(uint32_t id);
+    // Reports the keyboard overlapping the window by [height] from its
+    // bottom edge, or hidden for 0, as the platform does: the keyboard
+    // event, then the environment.
+    void (*show_keyboard)(double height);
     // Returns the native tree read back from the views, one line per view
     // in the headless printed form without view types, each after the
     // view's id and a tab. The text lasts until the next call.

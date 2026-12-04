@@ -79,11 +79,13 @@ internal extern enum NativeKind: uint16 {
     stepper = 12
     /// A view that shows work going on, as a spinner or a bar.
     progress = 13
+    /// An editable text over many lines, growing with its text and scrolling once its frame is shorter.
+    textEditor = 14
 }
 
 /// A property of a native view.
 internal extern enum Prop: uint16 {
-    /// The text a label, button, text field, toggle or stepper shows, or the title of a progress indicator.
+    /// The text a label, button, text field, text editor, toggle or stepper shows, or the title of a progress indicator.
     text = 1
     /// The background colour.
     background = 2
@@ -181,6 +183,20 @@ internal extern enum Prop: uint16 {
     progressStyle = 48
     /// clip outline on the button takes its place.
     buttonRadius = 49
+    /// The keyboard a text input shows, of the keyboardType cases.
+    keyboardType = 50
+    /// What the return key of a text field says it does, of the submitLabel cases.
+    submitLabel = 51
+    /// The platform's name of the kind of value a text input holds, for autofill; empty for none.
+    contentType = 52
+    /// How a text input capitalises what is typed, of the capitalization cases.
+    capitalization = 53
+    /// Whether a text input corrects and checks the spelling of what is typed.
+    autocorrection = 54
+    /// The look of a text field, of the fieldStyle cases.
+    fieldStyle = 55
+    /// Whether a text field hides what is typed; correction and capitalisation are then off whatever is set.
+    secure = 56
 }
 
 /// A kind of event a backend sends.
@@ -259,6 +275,10 @@ internal extern enum SemanticColor: uint32 {
 internal extern enum Command: uint32 {
     /// Opens the URL in the string payload with the platform's handler for it; sent to the window.
     openUrl = 1
+    /// Gives the text input [id] the keyboard focus, showing the keyboard; no payload.
+    focus = 2
+    /// Takes the keyboard focus from the text input [id], or from any text input for the window, hiding the keyboard; no payload.
+    blur = 3
 }
 
 /// The cases of the [Prop.textAlignment] property.
@@ -351,6 +371,60 @@ internal extern enum ProgressStyleCase: uint32 {
     spinner = 1
     /// A bar filling the width offered, moving to and fro without a progress.
     bar = 2
+}
+
+/// The cases of the [Prop.keyboardType] property.
+internal extern enum KeyboardTypeCase: uint32 {
+    /// The platform's keyboard for text.
+    text = 0
+    /// Digits only.
+    number = 1
+    /// Digits and the decimal separator.
+    decimal = 2
+    /// A phone dial pad.
+    phone = 3
+    /// Text with the at sign and the dot at hand.
+    email = 4
+    /// Text with the slash and the dot at hand.
+    url = 5
+}
+
+/// The cases of the [Prop.submitLabel] property.
+internal extern enum SubmitLabelCase: uint32 {
+    /// The platform's own return key.
+    automatic = 0
+    /// Done.
+    done = 1
+    /// Go.
+    go = 2
+    /// Next.
+    next = 3
+    /// Search.
+    search = 4
+    /// Send.
+    send = 5
+}
+
+/// The cases of the [Prop.capitalization] property.
+internal extern enum CapitalizationCase: uint32 {
+    /// The first letter of each sentence.
+    sentences = 0
+    /// Nothing is capitalised.
+    none = 1
+    /// The first letter of each word.
+    words = 2
+    /// Every letter.
+    characters = 3
+}
+
+/// The cases of the [Prop.fieldStyle] property.
+internal extern enum FieldStyleCase: uint32 {
+    /// The platform's own field: a rounded rectangle on iOS, a filled box on Android.
+    automatic = 0
+    /// An outline around the text.
+    bordered = 1
+    /// The text alone, for fields whose look comes from around them.
+    borderless = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

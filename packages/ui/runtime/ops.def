@@ -125,41 +125,43 @@ VXUI_KIND(slider, SLIDER, 11, 0x20000)
 VXUI_KIND(stepper, STEPPER, 12, 0x20000)
 // A view that shows work going on, as a spinner or a bar.
 VXUI_KIND(progress, PROGRESS, 13, 0x20000)
+// An editable text over many lines, growing with its text and scrolling once its frame is shorter.
+VXUI_KIND(textEditor, TEXT_EDITOR, 14, 0x20000)
 
-// The text a label, button, text field, toggle or stepper shows, or the title of a progress indicator.
-VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD | TOGGLE | STEPPER | PROGRESS, 1, "", 0x10000)
+// The text a label, button, text field, text editor, toggle or stepper shows, or the title of a progress indicator.
+VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PROGRESS, 1, "", 0x10000)
 // The background colour.
-VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x10000)
+VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x10000)
 // Whether the view is hidden; a hidden view keeps its frame.
-VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "false", 0x10000)
+VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "false", 0x10000)
 // The foreground colour of text, or of an icon.
-VXUI_PROP(color, 4, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 0, "label", 0x10000)
+VXUI_PROP(color, 4, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 0, "label", 0x10000)
 // Whether a control accepts input.
-VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD | TOGGLE | SLIDER | STEPPER, 0, "true", 0x10000)
+VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | SLIDER | STEPPER, 0, "true", 0x10000)
 // The label read by assistive technologies.
-VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "", 0x10000)
+VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "", 0x10000)
 // The text a field shows, dimmed, while it is empty.
-VXUI_PROP(placeholder, 7, string, TEXT_FIELD, 1, "", 0x10001)
+VXUI_PROP(placeholder, 7, string, TEXT_FIELD | TEXT_EDITOR, 1, "", 0x10001)
 // The name of the asset an image shows.
 VXUI_PROP(asset, 8, string, IMAGE, 1, "", 0x10001)
 // The address of an image loaded from the network.
 VXUI_PROP(url, 9, string, IMAGE, 1, "", 0x10001)
 // The edit serial of the field's text the core last saw; a field edited since drops the next text set.
-VXUI_PROP(textSerial, 10, int, TEXT_FIELD, 0, "0", 0x10001)
+VXUI_PROP(textSerial, 10, int, TEXT_FIELD | TEXT_EDITOR, 0, "0", 0x10001)
 // The selection of a field, as UTF-8 offsets; equal ends place the cursor.
-VXUI_PROP(selection, 11, range, TEXT_FIELD, 0, "0,0", 0x10001)
+VXUI_PROP(selection, 11, range, TEXT_FIELD | TEXT_EDITOR, 0, "0,0", 0x10001)
 // The size of the font of text or of an icon, in points or dp, text scale applied.
-VXUI_PROP(fontSize, 12, float, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 1, "16", 0x10001)
+VXUI_PROP(fontSize, 12, float, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 1, "16", 0x10001)
 // The radius of the corners of a view clipped to a rounded rectangle by clipOutline.
-VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x10003)
+VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x10003)
 // The weight of the font of text, 100 (ultra light) to 900 (black) in steps of 100.
-VXUI_PROP(fontWeight, 14, int, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 1, "400", 0x10003)
+VXUI_PROP(fontWeight, 14, int, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 1, "400", 0x10003)
 // The design of the system font of text: standard 0, serif 1, rounded 2, monospaced 3.
-VXUI_PROP(fontDesign, 15, int, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 1, "0", 0x10003)
+VXUI_PROP(fontDesign, 15, int, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 1, "0", 0x10003)
 // Whether the letters of text slant.
-VXUI_PROP(italic, 16, bool, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 1, "false", 0x20000)
+VXUI_PROP(italic, 16, bool, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 1, "false", 0x20000)
 // The family of a font bundled with the app or installed on the system; empty for the system font.
-VXUI_PROP(fontFamily, 17, string, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | STEPPER, 1, "", 0x20000)
+VXUI_PROP(fontFamily, 17, string, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER, 1, "", 0x20000)
 // The most lines a label shows; 0 for as many as it needs.
 VXUI_PROP(lineLimit, 18, int, LABEL, 1, "0", 0x20000)
 // How the lines of a label line up, flipping in right-to-left layouts.
@@ -171,21 +173,21 @@ VXUI_PROP(selectable, 21, bool, LABEL, 0, "false", 0x20000)
 // The runs of a label's text with styles of their own, encoded as the VXUI_SPAN entries describe; empty for one style.
 VXUI_PROP(spans, 22, bytes, LABEL, 1, "", 0x20000)
 // The colour of a border drawn inside the view's edges, following its clip outline.
-VXUI_PROP(borderColor, 23, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x20000)
+VXUI_PROP(borderColor, 23, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x20000)
 // The width of the view's border, in points or dp.
-VXUI_PROP(borderWidth, 24, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x20000)
+VXUI_PROP(borderWidth, 24, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x20000)
 // The colour of the shadow the view casts, its alpha the shadow's opacity.
-VXUI_PROP(shadowColor, 25, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x20000)
+VXUI_PROP(shadowColor, 25, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "clear", 0x20000)
 // How far the view's shadow is blurred, in points or dp; Android sets it as the elevation.
-VXUI_PROP(shadowRadius, 26, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x20000)
+VXUI_PROP(shadowRadius, 26, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0", 0x20000)
 // How far the view's shadow is moved, x then y; Android ignores it.
-VXUI_PROP(shadowOffset, 27, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0x0", 0x20000)
+VXUI_PROP(shadowOffset, 27, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "0x0", 0x20000)
 // How opaque the view and its content are drawn, from 0 to 1.
-VXUI_PROP(alpha, 28, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "1", 0x20000)
+VXUI_PROP(alpha, 28, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "1", 0x20000)
 // The outline the view's content, background and border are clipped to.
-VXUI_PROP(clipOutline, 29, enum, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "none", 0x20000)
+VXUI_PROP(clipOutline, 29, enum, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "none", 0x20000)
 // The colour of a control's accents, a label's links and selection.
-VXUI_PROP(tint, 30, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "accent", 0x20000)
+VXUI_PROP(tint, 30, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | SLIDER | STEPPER | PROGRESS, 0, "accent", 0x20000)
 // The outline a shape draws.
 VXUI_PROP(outline, 31, enum, SHAPE, 0, "rectangle", 0x20000)
 // The radius of the corners of a shape whose outline is a rounded rectangle.
@@ -225,25 +227,39 @@ VXUI_PROP(progressStyle, 48, enum, PROGRESS, 1, "automatic", 0x20000)
 // The corner radius of a button's shape, or nan for the platform's own; a
 // clip outline on the button takes its place.
 VXUI_PROP(buttonRadius, 49, float, BUTTON, 0, "nan", 0x20000)
+// The keyboard a text input shows, of the keyboardType cases.
+VXUI_PROP(keyboardType, 50, enum, TEXT_FIELD | TEXT_EDITOR, 0, "text", 0x20000)
+// What the return key of a text field says it does, of the submitLabel cases.
+VXUI_PROP(submitLabel, 51, enum, TEXT_FIELD, 0, "automatic", 0x20000)
+// The platform's name of the kind of value a text input holds, for autofill; empty for none.
+VXUI_PROP(contentType, 52, string, TEXT_FIELD | TEXT_EDITOR, 0, "", 0x20000)
+// How a text input capitalises what is typed, of the capitalization cases.
+VXUI_PROP(capitalization, 53, enum, TEXT_FIELD | TEXT_EDITOR, 0, "sentences", 0x20000)
+// Whether a text input corrects and checks the spelling of what is typed.
+VXUI_PROP(autocorrection, 54, bool, TEXT_FIELD | TEXT_EDITOR, 0, "true", 0x20000)
+// The look of a text field, of the fieldStyle cases.
+VXUI_PROP(fieldStyle, 55, enum, TEXT_FIELD, 1, "automatic", 0x20000)
+// Whether a text field hides what is typed; correction and capitalisation are then off whatever is set.
+VXUI_PROP(secure, 56, bool, TEXT_FIELD, 0, "false", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
 // A long press, with phases.
 VXUI_EVENT(longPress, 2, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
 // The text of a field changed; carries the whole text.
-VXUI_EVENT(textChange, 3, TEXT_FIELD, 0x10000)
+VXUI_EVENT(textChange, 3, TEXT_FIELD | TEXT_EDITOR, 0x10000)
 // The selection of a field changed.
-VXUI_EVENT(selectionChange, 4, TEXT_FIELD, 0x10000)
+VXUI_EVENT(selectionChange, 4, TEXT_FIELD | TEXT_EDITOR, 0x10000)
 // The return key was pressed in a field.
 VXUI_EVENT(submit, 5, TEXT_FIELD, 0x10000)
 // The view gained focus (began) or lost it (ended).
-VXUI_EVENT(focus, 6, TEXT_FIELD, 0x10000)
+VXUI_EVENT(focus, 6, TEXT_FIELD | TEXT_EDITOR, 0x10000)
 // The scroll offset changed, with phases.
 VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
 // An event of a platform view, named by an interned number.
 VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
 // A field's input method began, changed or ended uncommitted text; carries its range.
-VXUI_EVENT(composition, 9, TEXT_FIELD, 0x10001)
+VXUI_EVENT(composition, 9, TEXT_FIELD | TEXT_EDITOR, 0x10001)
 // The keyboard is about to show (began), move (changed) or hide (ended), sent to id 0 before the environment that holds its overlap: value is the overlap, dx the duration in seconds and flags the platform's animation curve.
 VXUI_EVENT(keyboard, 10, 0, 0x10002)
 // A link span of a label was tapped; serial is the span's index.
@@ -291,6 +307,10 @@ VXUI_COLOR(onAccent, 14, 0x20000)
 
 // Opens the URL in the string payload with the platform's handler for it; sent to the window.
 VXUI_COMMAND(openUrl, 1, 0x20000)
+// Gives the text input [id] the keyboard focus, showing the keyboard; no payload.
+VXUI_COMMAND(focus, 2, 0x20000)
+// Takes the keyboard focus from the text input [id], or from any text input for the window, hiding the keyboard; no payload.
+VXUI_COMMAND(blur, 3, 0x20000)
 
 // The lines line up on the leading edge.
 VXUI_CASE(textAlignment, leading, 0, 0x20000)
@@ -352,6 +372,44 @@ VXUI_CASE(progressStyle, automatic, 0, 0x20000)
 VXUI_CASE(progressStyle, spinner, 1, 0x20000)
 // A bar filling the width offered, moving to and fro without a progress.
 VXUI_CASE(progressStyle, bar, 2, 0x20000)
+// The platform's keyboard for text.
+VXUI_CASE(keyboardType, text, 0, 0x20000)
+// Digits only.
+VXUI_CASE(keyboardType, number, 1, 0x20000)
+// Digits and the decimal separator.
+VXUI_CASE(keyboardType, decimal, 2, 0x20000)
+// A phone dial pad.
+VXUI_CASE(keyboardType, phone, 3, 0x20000)
+// Text with the at sign and the dot at hand.
+VXUI_CASE(keyboardType, email, 4, 0x20000)
+// Text with the slash and the dot at hand.
+VXUI_CASE(keyboardType, url, 5, 0x20000)
+// The platform's own return key.
+VXUI_CASE(submitLabel, automatic, 0, 0x20000)
+// Done.
+VXUI_CASE(submitLabel, done, 1, 0x20000)
+// Go.
+VXUI_CASE(submitLabel, go, 2, 0x20000)
+// Next.
+VXUI_CASE(submitLabel, next, 3, 0x20000)
+// Search.
+VXUI_CASE(submitLabel, search, 4, 0x20000)
+// Send.
+VXUI_CASE(submitLabel, send, 5, 0x20000)
+// The first letter of each sentence.
+VXUI_CASE(capitalization, sentences, 0, 0x20000)
+// Nothing is capitalised.
+VXUI_CASE(capitalization, none, 1, 0x20000)
+// The first letter of each word.
+VXUI_CASE(capitalization, words, 2, 0x20000)
+// Every letter.
+VXUI_CASE(capitalization, characters, 3, 0x20000)
+// The platform's own field: a rounded rectangle on iOS, a filled box on Android.
+VXUI_CASE(fieldStyle, automatic, 0, 0x20000)
+// An outline around the text.
+VXUI_CASE(fieldStyle, bordered, 1, 0x20000)
+// The text alone, for fields whose look comes from around them.
+VXUI_CASE(fieldStyle, borderless, 2, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

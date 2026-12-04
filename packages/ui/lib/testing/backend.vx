@@ -20,9 +20,16 @@ pub interface TestBackend {
     fn pump() -> bool
     /// Taps the native view [id], through the event path a user's tap takes.
     fn tap(id: int)
-    /// Replaces the text of the text field [into] with [text], with the
-    /// cursor at its end, as one edit by the user.
+    /// Replaces the text of the text input [into] with [text], with the
+    /// cursor at its end, as one edit by the user, focusing it first.
     fn enterText(text: string, into: int)
+    /// Gives the text input [id] the keyboard focus, as a user's tap does.
+    fn focus(id: int)
+    /// Presses the return key of the text field [id].
+    fn submit(id: int)
+    /// Shows the keyboard overlapping the window by [height], or hides it
+    /// for 0, reporting it as the platform does.
+    fn showKeyboard(height: float)
     /// Taps the link span [index] of the label [id], through the event path
     /// a user's tap on it takes.
     fn tapLink(index: int, id: int)

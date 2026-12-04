@@ -90,9 +90,61 @@ vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, c
     return m;
 }
 
+// Measures a text editor described by the set records at [props]: its text
+// wrapped at the width offered, at least one line tall, on one sizing view
+// set up afresh each time.
+static vxui_size measure_editor(const uint8_t *props, size_t len, vxui_size proposal) {
+    static UITextView *sizer;
+    static UILabel *hint;
+    if (sizer == nil) {
+        sizer = (UITextView *)vxui_ios_make(VXUI_KIND_textEditor);
+        hint = [UILabel new];
+    }
+    double size = 16;
+    int64_t weight = 400, design = 0;
+    bool italic = false;
+    NSString *family = nil, *text = @"", *placeholder = @"";
+    vxui_decoder d;
+    if (vxui_decoder_init(&d, props, len)) {
+        vxui_decoded r;
+        while (vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD) {
+            if (r.op != VXUI_OP_set) continue;
+            NSString *s = r.value == VXUI_VALUE_string
+                              ? [[NSString alloc] initWithBytes:r.as.str.data length:r.as.str.len encoding:NSUTF8StringEncoding]
+                              : nil;
+            switch (r.arg) {
+            case VXUI_PROP_text: text = s ?: @""; break;
+            case VXUI_PROP_placeholder: placeholder = s ?: @""; break;
+            case VXUI_PROP_fontSize: size = r.as.f; break;
+            case VXUI_PROP_fontWeight: weight = r.as.i; break;
+            case VXUI_PROP_fontDesign: design = r.as.i; break;
+            case VXUI_PROP_italic: italic = r.as.b; break;
+            case VXUI_PROP_fontFamily: family = s.length > 0 ? s : nil; break;
+            default: break;
+            }
+        }
+    }
+    UIFont *font = vxui_ios_font(size, family, (uint16_t)weight, italic, (uint8_t)design);
+    sizer.font = font;
+    sizer.text = text;
+    bool hasWidth = proposal.width >= 0;
+    CGSize fit = [sizer sizeThatFits:CGSizeMake(hasWidth ? proposal.width : CGFLOAT_MAX, CGFLOAT_MAX)];
+    double width = fit.width;
+    if (hasWidth) {
+        width = proposal.width;
+    } else if (placeholder.length > 0) {
+        hint.font = font;
+        hint.text = placeholder;
+        width = fmax(width, [hint sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width);
+    }
+    vxui_size out = {length_of(width), fmax(length_of(fit.height), ceil(font.lineHeight))};
+    return out;
+}
+
 vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
     (void)ctx;
     vxui_size none = {0, 0};
+    if (kind == VXUI_KIND_textEditor) return measure_editor(props, len, proposal);
     UIView *v = vxui_ios_make(kind);
     if (v == nil) return none;
     vxui_decoder d;
