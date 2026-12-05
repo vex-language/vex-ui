@@ -255,7 +255,6 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     } else {
         _button = [UIButton buttonWithConfiguration:[UIButtonConfiguration plainButtonConfiguration] primaryAction:nil];
         _button.showsMenuAsPrimaryAction = YES;
-        _button.changesSelectionAsPrimaryAction = YES;
         _button.isAccessibilityElement = NO;
         [self addSubview:_button];
     }
@@ -299,7 +298,12 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
             if ((NSInteger)i == self.chosen) a.state = UIMenuElementStateOn;
             [actions addObject:a];
         }
+        // The platform marks the chosen option itself only while one is,
+        // and stops the app for a menu with none.
+        bool chosen = self.chosen >= 0 && self.chosen < (NSInteger)self.options.count;
+        _button.changesSelectionAsPrimaryAction = NO;
         _button.menu = [UIMenu menuWithChildren:actions];
+        _button.changesSelectionAsPrimaryAction = chosen;
         _button.enabled = self.enabled;
     }
     [self setNeedsLayout];

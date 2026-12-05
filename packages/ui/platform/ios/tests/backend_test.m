@@ -927,6 +927,13 @@ static void menu_entry(NSMutableData *out, uint8_t kind, uint8_t flags, uint16_t
     [out appendBytes:icon length:strlen(icon) + 1];
 }
 
+// Returns how many context menu interactions [v] has.
+static int context_menus(UIView *v) {
+    int n = 0;
+    for (id<UIInteraction> i in v.interactions) n += [(NSObject *)i isKindOfClass:[UIContextMenuInteraction class]];
+    return n;
+}
+
 static void test_pickers_and_menus(void) {
     attach();
     vxui_set_event_sink(sink, NULL);
@@ -1017,7 +1024,7 @@ static void test_pickers_and_menus(void) {
     CHECK([move.title isEqualToString:@"Move to"] && move.children.count == 2);
     CHECK(((UIAction *)move.children[1]).attributes & UIMenuElementAttributesDisabled);
     UIView *row = vxui_ios_view(6);
-    CHECK(row.userInteractionEnabled && row.interactions.count == 1);
+    CHECK(row.userInteractionEnabled && context_menus(row) == 1);
     VXUIButton *link = (VXUIButton *)vxui_ios_view(7);
     CHECK(link.accessibilityTraits & UIAccessibilityTraitLink);
 
@@ -1048,7 +1055,7 @@ static void test_pickers_and_menus(void) {
     vxui_set_int(buf, 1, VXUI_PROP_selectedIndex, 0);
     vxui_set_bytes(buf, 6, VXUI_PROP_menu, NULL, 0);
     vxui_commit(buf);
-    CHECK(received_count == 4 && p.chosen == 0 && row.interactions.count == 0 && !row.userInteractionEnabled);
+    CHECK(received_count == 4 && p.chosen == 0 && context_menus(row) == 0 && !row.userInteractionEnabled);
     vxui_set_event_sink(NULL, NULL);
     detach();
 }
