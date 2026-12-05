@@ -155,9 +155,12 @@ Benchmarks (U-220, U-712, U-1305) measure, with stored baselines:
 - rebuild, diff and layout for 100, 1,000 and 10,000 views, and one change in a 10,000-row list;
 - allocations per frame for a single label update;
 - frame time of 100 shadowed rows scrolling on device, which shows whether shadows keep their paths;
+- frames over budget under tap stress on device (P1 in [performance](performance.md)): 100 taps at about 50 a second on the template counter, with 0 frames over budget as a release gate;
 - launch time, memory and app size of the sample apps on device.
 
 A change that makes a benchmark more than 10 per cent worse says why in its pull request.
+
+`tools/android-frames.sh app.apk` runs the tap stress on the one phone adb sees (never an emulator): it installs the app, taps its `+` after a fresh start in each of `--runs` runs (5 by default), reads `dumpsys gfxinfo framestats` throughout, uninstalls the app, and prints the frames per tap, the frames over budget and the 50th, 90th and 99th percentile frame, UI thread and render thread times. `--out dir` keeps each run's files and `--from dir` reports on them again without a phone. It exits with status 1 when a frame was over budget. It needs a phone, so CI doesn't run it; FrameTimeline in a Perfetto trace stays the gate ([performance](performance.md), section 1).
 
 `tools/bench.sh` runs the core benchmarks in `packages/ui/bench` with `vex run`, as a release program, and prints for each the median, 90th percentile, fastest and slowest of several runs, in milliseconds, and the median objects allocated per run, counted by `vex:runtime`; `tools/bench.sh --debug` builds them for a profiler. `tools/check.sh` type-checks them with the package.
 
