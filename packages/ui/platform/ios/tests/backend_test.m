@@ -1039,6 +1039,21 @@ static void test_pickers_and_menus(void) {
     CHECK(row.userInteractionEnabled && context_menus(row) == 1);
     VXUIButton *link = (VXUIButton *)vxui_ios_view(7);
     CHECK(link.accessibilityTraits & UIAccessibilityTraitLink);
+    // A flush button's title starts at its leading edge.
+    CGFloat inset = link.configuration.contentInsets.leading;
+    CGFloat wide = [link sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width;
+    link.flush = YES;
+    [link restyle];
+    CHECK(inset > 0 && link.configuration.contentInsets.leading == 0 && link.configuration.contentInsets.trailing == 0);
+    CHECK(same([link sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, wide - 2 * inset));
+    link.flush = NO;
+    [link restyle];
+    // A compact date picker draws its title on the leading edge and the
+    // picker on the trailing edge.
+    dp.frame = CGRectMake(0, 0, 326, 36);
+    [dp layoutIfNeeded];
+    CHECK(!dp.label.hidden && dp.label.frame.size.width >= [dp.label sizeThatFits:CGSizeZero].width);
+    CHECK(dp.picker.frame.origin.x > dp.label.frame.origin.x && same(CGRectGetMaxX(dp.picker.frame), 326));
 
     NSString *t = tree();
     CHECK([t hasPrefix:@"  picker \"Sort by\" options=[\"Newest\",\"Oldest\",\"Title\"] selectedIndex=1 traits=button on=valueChange "]);
