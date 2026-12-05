@@ -6,6 +6,8 @@
 
 #include <android/log.h>
 #include <android/looper.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,9 +17,11 @@
 #define TAG "vex"
 
 // The bytes of an environment in the scratch buffer: nine doubles, four
-// bytes, the flags, then the locale's length and its UTF-8 bytes.
-#define ENV_LOCALE 80
-#define ENV_SIZE 84
+// bytes, the flags, the size of each text style as a double, then the
+// locale's length and its UTF-8 bytes.
+#define ENV_SIZES 80
+#define ENV_LOCALE (ENV_SIZES + 8 * VXUI_TEXT_STYLES)
+#define ENV_SIZE (ENV_LOCALE + 4)
 
 JNIEnv *vxui_android_env;
 jclass vxui_android_native;
@@ -26,7 +30,54 @@ vxui_android_methods vxui_android_calls;
 // The build of the program the host drives.
 static const vxui_entry *core;
 static bool started;
+static bool testing;
 static int timer = -1;
+static pthread_t main_thread;
+
+// A call waiting for the main thread, and the pipe that wakes it for one.
+static int call_pipe[2] = {-1, -1};
+static pthread_mutex_t call_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t call_done = PTHREAD_COND_INITIALIZER;
+static void (*call_fn)(void *);
+static void *call_arg;
+
+bool vxui_android_testing(void) {
+    return testing;
+}
+
+void vxui_android_on_main(void (*fn)(void *arg), void *arg) {
+    if (pthread_equal(pthread_self(), main_thread)) {
+        fn(arg);
+        return;
+    }
+    pthread_mutex_lock(&call_lock);
+    call_fn = fn;
+    call_arg = arg;
+    char b = 0;
+    if (write(call_pipe[1], &b, 1) != 1) vxui_android_stop("waking the main thread failed");
+    while (call_fn != NULL) pthread_cond_wait(&call_done, &call_lock);
+    pthread_mutex_unlock(&call_lock);
+}
+
+// Runs the call waiting for the main thread.
+static int call_ready(int fd, int events, void *data) {
+    (void)events;
+    (void)data;
+    char b;
+    while (read(fd, &b, 1) > 0) {
+    }
+    pthread_mutex_lock(&call_lock);
+    void (*fn)(void *) = call_fn;
+    void *arg = call_arg;
+    pthread_mutex_unlock(&call_lock);
+    if (fn == NULL) return 1;
+    fn(arg);
+    pthread_mutex_lock(&call_lock);
+    call_fn = NULL;
+    pthread_cond_signal(&call_done);
+    pthread_mutex_unlock(&call_lock);
+    return 1;
+}
 
 _Noreturn void vxui_android_stop(const char *format, ...) {
     va_list args;
@@ -76,8 +127,7 @@ static int woken(int fd, int events, void *data) {
     return 1;
 }
 
-// Reads the environment and locale Kotlin wrote into the scratch buffer.
-static const char *read_environment(vxui_environment *e) {
+const char *vxui_android_read_environment(vxui_environment *e) {
     const uint8_t *p = vxui_android_scratch(ENV_SIZE);
     memset(e, 0, sizeof *e);
     double d[9];
@@ -96,6 +146,7 @@ static const char *read_environment(vxui_environment *e) {
     e->direction = p[74];
     e->phase = p[75];
     memcpy(&e->flags, p + 76, sizeof e->flags);
+    memcpy(e->text_style_sizes, p + ENV_SIZES, sizeof e->text_style_sizes);
     int32_t n;
     memcpy(&n, p + ENV_LOCALE, sizeof n);
     static char locale[64];
@@ -105,23 +156,31 @@ static const char *read_environment(vxui_environment *e) {
     return locale;
 }
 
-// Starts the program once per process; returns 1 when the library is a
-// debug build.
+// Starts the program once per process; returns its flags: 1 when the
+// library is a debug build, 2 when it is a test library, whose tests run in
+// place of a program.
 static jint native_start(JNIEnv *env, jclass cls, jint abi) {
     (void)cls;
     if ((uint32_t)abi != VXUI_ABI) {
         vxui_android_stop("the Kotlin layer is for ABI %u.%u and the library for %u.%u: build the app again",
                           (uint32_t)abi >> 16, (uint32_t)abi & 0xffff, VXUI_ABI_MAJOR, VXUI_ABI_MINOR);
     }
-    jint flags = vxui_android_debug() ? 1 : 0;
+    core = vxui_entry_get();
+    testing = core->start == NULL;
+    jint flags = (vxui_android_debug() ? 1 : 0) | (testing ? 2 : 0);
     if (started) return flags;
     started = true;
+    main_thread = pthread_self();
     vxui_android_env = env;
     vxui_android_buffers_init();
-    core = vxui_entry_get();
-    core->start();
     ALooper *looper = ALooper_forThread();
     if (looper == NULL) vxui_android_stop("Native.start ran on a thread with no Looper");
+    if (testing) {
+        if (pipe2(call_pipe, O_NONBLOCK | O_CLOEXEC) != 0) vxui_android_stop("no pipe for calls on the main thread");
+        ALooper_addFd(looper, call_pipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, call_ready, NULL);
+        return flags;
+    }
+    core->start();
     timer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     if (timer < 0) vxui_android_stop("no timerfd for the Vex loop");
     ALooper_addFd(looper, timer, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, timer_fired, NULL);
@@ -135,7 +194,7 @@ static jint native_attach(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
     vxui_environment e;
-    const char *locale = read_environment(&e);
+    const char *locale = vxui_android_read_environment(&e);
     vxui_android_begin();
     core->attach(vxui_android_backend(), &e, locale);
     pump();
@@ -146,7 +205,7 @@ static void native_environment(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
     vxui_environment e;
-    const char *locale = read_environment(&e);
+    const char *locale = vxui_android_read_environment(&e);
     core->environment_changed(&e, locale);
     pump();
 }
@@ -161,6 +220,43 @@ static jint native_frame(JNIEnv *env, jclass cls, jlong nanos) {
         pump();
     }
     return vxui_android_end();
+}
+
+// The events the views sent while tests run, which the tests' thread
+// delivers, since the core runs there.
+typedef struct {
+    vxui_event e;
+    char *text;
+    size_t len;
+} queued_event;
+
+static queued_event *queued;
+static size_t queued_count, queued_capacity;
+
+static void queue_event(const vxui_event *e, const char *text, size_t len) {
+    if (queued_count == queued_capacity) {
+        queued_capacity = queued_capacity == 0 ? 8 : queued_capacity * 2;
+        queued = realloc(queued, queued_capacity * sizeof *queued);
+        if (queued == NULL) vxui_android_stop("out of memory for events");
+    }
+    queued_event *q = &queued[queued_count++];
+    q->e = *e;
+    q->len = len;
+    q->text = NULL;
+    if (text != NULL) {
+        q->text = malloc(len + 1);
+        if (q->text == NULL) vxui_android_stop("out of memory for an event's text");
+        memcpy(q->text, text, len);
+        q->text[len] = 0;
+    }
+}
+
+void vxui_android_deliver_events(void) {
+    for (size_t i = 0; i < queued_count; i++) {
+        core->send_event(&queued[i].e, queued[i].text, queued[i].len);
+        free(queued[i].text);
+    }
+    queued_count = 0;
 }
 
 static jint native_event(JNIEnv *env, jclass cls, jint id, jint kind, jint phase, jint flags, jdouble x, jdouble y,
@@ -185,6 +281,10 @@ static jint native_event(JNIEnv *env, jclass cls, jint id, jint kind, jint phase
     e.time = (double)nanos / 1e9;
     const char *text = NULL;
     if (text_length >= 0) text = (const char *)vxui_android_scratch((size_t)text_length);
+    if (testing) {
+        queue_event(&e, text, text_length >= 0 ? (size_t)text_length : 0);
+        return 0;
+    }
     vxui_android_begin();
     core->send_event(&e, text, text_length >= 0 ? (size_t)text_length : 0);
     pump();
@@ -197,6 +297,21 @@ static void native_reserve(JNIEnv *env, jclass cls, jint size) {
     (void)env;
     (void)cls;
     if (size > 0) vxui_android_scratch((size_t)size);
+}
+
+static void native_run_tests(JNIEnv *env, jclass cls, jobjectArray args) {
+    (void)cls;
+    jsize n = (*env)->GetArrayLength(env, args);
+    char **argv = calloc((size_t)n + 1, sizeof *argv);
+    if (argv == NULL) vxui_android_stop("out of memory for the tests' arguments");
+    for (jsize i = 0; i < n; i++) {
+        jstring s = (*env)->GetObjectArrayElement(env, args, i);
+        const char *c = (*env)->GetStringUTFChars(env, s, NULL);
+        argv[i] = strdup(c);
+        (*env)->ReleaseStringUTFChars(env, s, c);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    vxui_android_run_tests((int)n, argv);
 }
 
 static void native_detach(JNIEnv *env, jclass cls) {
@@ -227,6 +342,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         {"event", "(IIIIDDDDDJJJJI)I", (void *)native_event},
         {"reserve", "(I)V", (void *)native_reserve},
         {"detach", "()V", (void *)native_detach},
+        {"runTests", "([Ljava/lang/String;)V", (void *)native_run_tests},
     };
     if ((*env)->RegisterNatives(env, vxui_android_native, methods, sizeof methods / sizeof methods[0]) != 0) {
         vxui_android_stop("registering the methods of org.vexlang.ui.Native failed");
@@ -237,5 +353,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     vxui_android_calls.measure_text = method(env, "measureText", "(I)V");
     vxui_android_calls.measure_control = method(env, "measureControl", "(IIDD)V");
     vxui_android_calls.release = method(env, "release", "()V");
+    vxui_android_calls.test_attach = method(env, "testAttach", "()V");
+    vxui_android_calls.test_environment = method(env, "testEnvironment", "(D)V");
+    vxui_android_calls.test_tap = method(env, "testTap", "(I)Z");
+    vxui_android_calls.test_tap_link = method(env, "testTapLink", "(II)Z");
+    vxui_android_calls.test_read_back = method(env, "testReadBack", "()[B");
+    vxui_android_calls.test_opened_urls = method(env, "testOpenedUrls", "()[B");
     return JNI_VERSION_1_6;
 }

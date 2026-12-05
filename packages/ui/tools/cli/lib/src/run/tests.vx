@@ -158,19 +158,19 @@ pub async fn test(out: protocol.Output, opts: TestOptions) -> int {
 async fn testOn(s: Session, opts: TestOptions) throws -> int {
     let d = try await findDevice(opts.device)
     if d.platform == "headless" {
-        throw Error("tests run headless with vex test; vex-ui test runs them on a simulator")
+        throw Error("tests run headless with vex test; vex-ui test runs them on a simulator or an Android device")
     }
-    if d.platform == "android" {
-        throw Error("tests can't run on Android until the Android layer is built (Phase 4)")
-    }
-    if d.kind != "simulator" {
-        throw Error("tests run on iOS simulators; {d.name} is a device")
+    if d.platform != "android" && d.kind != "simulator" {
+        throw Error("tests run on iOS simulators and Android devices; {d.name} is an iOS device")
     }
     let path = absolute(opts.program)
     guard let project = projectOf(path) else {
         throw Error("{path} is in no project: no package.toml at or above it")
     }
     s.toolchain = try await toolchainFor(project)
+    if d.platform == "android" {
+        return try await testOnAndroid(s, opts, d, project, if path == project { "." } else { path.substring(project.len + 1, path.len) })
+    }
     let booted = try await devices.bootSimulator(s.out, d)
     if s.stopSignal() != nil {
         return 1

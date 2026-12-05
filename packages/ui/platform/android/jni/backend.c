@@ -14,9 +14,9 @@
 #define STOP_ON_UNKNOWN 0
 #endif
 
-// The bytes requests take at the start of the scratch buffer before their
-// text or properties.
-#define TEXT_REQUEST 40
+// The bytes a text request takes at the start of the scratch buffer before
+// its text, which its spans follow at the next multiple of 8.
+#define TEXT_REQUEST 48
 
 typedef struct {
     uint8_t *data;
@@ -94,8 +94,7 @@ static void stop_at(const vxui_decoded *r, const char *message) {
 // Checks every record of the [len] bytes at [buf] with the shared decoder,
 // so Kotlin reads only well-formed buffers, and appends them to the patch
 // buffer. Outside a crossing, Kotlin applies them at once.
-static void apply(void *ctx, const uint8_t *buf, size_t len) {
-    (void)ctx;
+static void apply_now(const uint8_t *buf, size_t len) {
     vxui_decoder d;
     if (!vxui_decoder_init(&d, buf, len)) vxui_android_stop("malformed patch buffer: %s", d.error);
     vxui_decoded r;
@@ -131,9 +130,10 @@ static double get_f64(const uint8_t *p) {
 
 // Writes the request and the text into the scratch buffer and lets Kotlin
 // measure them with a sizing text view, which writes the metrics back.
-static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
-    (void)ctx;
-    uint8_t *p = vxui_android_scratch(TEXT_REQUEST + len);
+static vxui_text_metrics measure_text_now(const vxui_text_request *r, const char *text, size_t len) {
+    size_t spans_at = TEXT_REQUEST + ((len + 7) & ~(size_t)7);
+    uint32_t spans_len = r->spans != NULL ? r->spans_len : 0;
+    uint8_t *p = vxui_android_scratch(spans_at + spans_len);
     put_f64(p, r->size);
     put_f64(p + 8, r->width);
     put_i32(p + 16, (int32_t)r->family);
@@ -142,7 +142,9 @@ static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, con
     put_i32(p + 28, r->wraps);
     put_i32(p + 32, r->line_limit);
     put_i32(p + 36, r->design);
+    put_i32(p + 40, (int32_t)spans_len);
     if (len > 0) memcpy(p + TEXT_REQUEST, text, len);
+    if (spans_len > 0) memcpy(p + spans_at, r->spans, spans_len);
     JNIEnv *env = vxui_android_env;
     (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.measure_text, (jint)len);
     vxui_android_check("Native.measureText");
@@ -153,8 +155,7 @@ static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, con
 
 // Writes the description into the scratch buffer and lets Kotlin measure a
 // sizing view of [kind], which writes the size back.
-static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
-    (void)ctx;
+static vxui_size measure_control_now(uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
     uint8_t *p = vxui_android_scratch(len < 16 ? 16 : len);
     if (len > 0) memcpy(p, props, len);
     JNIEnv *env = vxui_android_env;
@@ -181,11 +182,73 @@ void vxui_android_flush(void) {
     vxui_android_check("Native.requestFrame");
 }
 
-static void release(void *ctx) {
-    (void)ctx;
+static void release_now(void *arg) {
+    (void)arg;
     JNIEnv *env = vxui_android_env;
     (*env)->CallStaticVoidMethod(env, vxui_android_native, vxui_android_calls.release);
     vxui_android_check("Native.release");
+}
+
+// The calls the core makes, each run on the main thread, where Kotlin and
+// the views are; the view tests make them from a thread of their own.
+
+typedef struct {
+    const uint8_t *buf;
+    size_t len;
+} apply_call;
+
+static void apply_main(void *arg) {
+    apply_call *c = arg;
+    apply_now(c->buf, c->len);
+}
+
+static void apply(void *ctx, const uint8_t *buf, size_t len) {
+    (void)ctx;
+    apply_call c = {buf, len};
+    vxui_android_on_main(apply_main, &c);
+}
+
+typedef struct {
+    const vxui_text_request *r;
+    const char *text;
+    size_t len;
+    vxui_text_metrics out;
+} text_call;
+
+static void measure_text_main(void *arg) {
+    text_call *c = arg;
+    c->out = measure_text_now(c->r, c->text, c->len);
+}
+
+static vxui_text_metrics measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len) {
+    (void)ctx;
+    text_call c = {r, text, len, {0, 0, 0, 0, 0}};
+    vxui_android_on_main(measure_text_main, &c);
+    return c.out;
+}
+
+typedef struct {
+    uint16_t kind;
+    const uint8_t *props;
+    size_t len;
+    vxui_size proposal, out;
+} control_call;
+
+static void measure_control_main(void *arg) {
+    control_call *c = arg;
+    c->out = measure_control_now(c->kind, c->props, c->len, c->proposal);
+}
+
+static vxui_size measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal) {
+    (void)ctx;
+    control_call c = {kind, props, len, proposal, {0, 0}};
+    vxui_android_on_main(measure_control_main, &c);
+    return c.out;
+}
+
+static void release(void *ctx) {
+    (void)ctx;
+    vxui_android_on_main(release_now, NULL);
 }
 
 static const vxui_backend backend = {VXUI_ABI,        "android",     NULL, apply, measure_text, measure_control,

@@ -42,6 +42,10 @@ class VexExtension internal constructor(properties: Properties, file: File) {
     internal val sdk = File(properties.required("vex.sdk", file))
     internal val ui = File(properties.required("vex.ui", file))
     internal val ndkVersion: String? = properties.getProperty("ndk.version")?.takeIf { it.isNotBlank() }
+
+    // A folder of libapp.so for each ABI built already, such as a test
+    // library, which the build packages in place of building the app's.
+    internal val libs: String? = properties.getProperty("vex.libs")?.takeIf { it.isNotBlank() }
 }
 
 private fun Properties.required(key: String, file: File): String =
@@ -95,6 +99,7 @@ class VexPlugin : Plugin<Project> {
                     this.abis.set(abis)
                     this.minSdk.set(minSdk)
                     debug.set(variant.buildType?.contains("debug", ignoreCase = true) == true)
+                    prebuilt.set(vex.libs ?: "")
                 }
                 variant.sources.jniLibs?.addGeneratedSourceDirectory(task, VexBuildTask::outputDir)
                 variant.sources.res?.let { res ->
@@ -129,6 +134,10 @@ abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations
     @get:Input
     abstract val debug: Property<Boolean>
 
+    // The folder of libraries built already, or "" to build them.
+    @get:Input
+    abstract val prebuilt: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -141,13 +150,18 @@ abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations
         val out = outputDir.get().asFile
         for (abi in abis.get()) {
             val work = File(temporaryDir, abi).apply { mkdirs() }
-            val built = File(work, "libapp.so")
-            val args = mutableListOf("build", "--target", targets.getValue(abi), "--shared", "--min-os", minSdk.get().toString())
-            if (debug.get()) args += "--debug"
-            args += listOf("-o", built.path, app.get())
-            exec.exec {
-                executable = vex.get()
-                args(args)
+            var built = File(work, "libapp.so")
+            if (prebuilt.get().isNotEmpty()) {
+                built = File(prebuilt.get(), "$abi/libapp.so")
+                if (!built.exists()) throw GradleException("$built is missing")
+            } else {
+                val args = mutableListOf("build", "--target", targets.getValue(abi), "--shared", "--min-os", minSdk.get().toString())
+                if (debug.get()) args += "--debug"
+                args += listOf("-o", built.path, app.get())
+                exec.exec {
+                    executable = vex.get()
+                    args(args)
+                }
             }
             val dest = File(out, "$abi/libapp.so")
             if (!dest.exists() || !dest.readBytes().contentEquals(built.readBytes())) {

@@ -1,0 +1,21 @@
+test "each Android ABI builds with its vex and clang targets" {
+    expect(vexTarget("arm64-v8a") == "android-arm64")
+    expect(vexTarget("armeabi-v7a") == "android-armv7")
+    expect(vexTarget("x86_64") == "android-x64")
+    expect(vexTarget("x86") == nil, "32-bit x86 isn't built")
+    expect(clangTarget("arm64-v8a", 29) == "aarch64-linux-android29")
+    expect(clangTarget("armeabi-v7a", 29) == "armv7a-linux-androideabi29")
+}
+
+test "the exit note is found in a logcat line, with or without its mark" {
+    expect(logcatExit("\u{1e}vxui \{\"testExit\":1\}") == 1)
+    expect(logcatExit("vxui \{\"testExit\":0\}") == 0)
+    expect(logcatExit("ok  counter_test") == nil)
+}
+
+test "the filter is quoted for the device's shell" {
+    expect(deviceQuoted("a tap") == "'a tap'")
+    expect(deviceQuoted("it's") == "'it'\\''s'")
+    let args = amStart("org.vexlang.ui.tests", TestOptions(device: "d", filter: "links", timeout: 60))
+    expect(args == ["shell", "am", "start", "-W", "-n", "org.vexlang.ui.tests/.MainActivity", "--es", "vex.filter", "'links'", "--ei", "vex.timeout", "60"])
+}

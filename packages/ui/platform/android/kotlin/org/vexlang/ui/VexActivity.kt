@@ -26,10 +26,21 @@ open class VexActivity : Activity() {
         // The activity whose window the backend is attached to: the core has
         // one window, which the newest activity to show takes over.
         val attachment = Attachment<VexActivity> { Native.detach() }
+
+        // The platform's default size of each text style in sp: display,
+        // headline, title, subtitle, body, callout, label, footnote and
+        // caption, scaled for the user's text size as the platform scales sp.
+        val textStyleSizes = floatArrayOf(36f, 24f, 22f, 16f, 16f, 14f, 14f, 12f, 11f)
+
+        // Where the locale's length is in an environment in the scratch buffer.
+        const val ENV_LOCALE = 80 + 8 * 9
     }
 
     private lateinit var root: VexRootView
     private val attached get() = attachment.holds(this)
+    // Whether the library is a test library, whose tests drive the views in
+    // place of the app.
+    private var testing = false
     // Whether the root has been laid out with insets, so it can attach.
     private var ready = false
     private var safe = Insets.NONE
@@ -45,7 +56,9 @@ open class VexActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Backend.debug = Native.start(ABI) and 1 != 0
+        val flags = Native.start(ABI)
+        Backend.debug = flags and Native.DEBUG != 0
+        testing = flags and Native.TESTS != 0
         night = isNight(resources.configuration)
         drawBehindBars()
         root = VexRootView(this)
@@ -71,6 +84,10 @@ open class VexActivity : Activity() {
             override fun onPreDraw(): Boolean {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 ready = true
+                if (testing) {
+                    TestHost.start(this@VexActivity, root, testArguments())
+                    return true
+                }
                 attach()
                 return false
             }
@@ -82,6 +99,7 @@ open class VexActivity : Activity() {
         phase = 0
         // An activity shown again after a newer one took the window takes
         // it back.
+        if (testing) return
         if (ready && !attached) attach() else report()
     }
 
@@ -185,6 +203,22 @@ open class VexActivity : Activity() {
     private fun isNight(c: Configuration) =
         c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
+    // Returns the command line of the tests: the program's name, then the
+    // filter and timeout the run passed as extras.
+    private fun testArguments(): Array<String> {
+        val args = arrayListOf("tests")
+        intent.getStringExtra("vex.filter")?.let { args += listOf("-filter", it) }
+        val timeout = intent.getIntExtra("vex.timeout", 0)
+        if (timeout > 0) args += listOf("-timeout", "$timeout")
+        return args.toTypedArray()
+    }
+
+    // Returns the safe area in dp: top, left, bottom and right.
+    internal fun safeArea(): DoubleArray {
+        val d = resources.displayMetrics.density.toDouble()
+        return doubleArrayOf(safe.top / d, safe.left / d, safe.bottom / d, safe.right / d)
+    }
+
     // Reports the environment when it differs from the last report; returns
     // whether it did.
     private fun report(): Boolean {
@@ -196,12 +230,12 @@ open class VexActivity : Activity() {
 
     // Writes the environment and locale into the scratch buffer, in the
     // native half's layout; returns whether they differ from the last ones.
-    private fun writeEnvironment(): Boolean {
+    internal fun writeEnvironment(): Boolean {
         val c = resources.configuration
         val metrics = resources.displayMetrics
         val d = metrics.density
         val locale = c.locales[0].toLanguageTag().toByteArray(Charsets.UTF_8)
-        if (Native.scratch.capacity() < 84 + locale.size) Native.reserve(84 + locale.size)
+        if (Native.scratch.capacity() < ENV_LOCALE + 4 + locale.size) Native.reserve(ENV_LOCALE + 4 + locale.size)
         val s = Native.scratch
         s.putDouble(0, width / d.toDouble())
         s.putDouble(8, height / d.toDouble())
@@ -210,7 +244,7 @@ open class VexActivity : Activity() {
         s.putDouble(32, safe.left / d.toDouble())
         s.putDouble(40, safe.bottom / d.toDouble())
         s.putDouble(48, safe.right / d.toDouble())
-        s.putDouble(56, (ime.bottom - safe.bottom).coerceAtLeast(0) / d.toDouble())
+        s.putDouble(56, if (testing) TestHost.keyboard else (ime.bottom - safe.bottom).coerceAtLeast(0) / d.toDouble())
         s.putDouble(64, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, metrics) / (16.0 * d))
         s.put(72, (if (isNight(c)) 1 else 0).toByte())
         s.put(73, (if (highContrast()) 1 else 0).toByte())
@@ -220,9 +254,12 @@ open class VexActivity : Activity() {
         if (!ValueAnimator.areAnimatorsEnabled()) flags = flags or 1
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && c.fontWeightAdjustment > 0) flags = flags or 2
         s.putInt(76, flags)
-        s.putInt(80, locale.size)
-        for (k in locale.indices) s.put(84 + k, locale[k])
-        val bytes = ByteArray(84 + locale.size)
+        for (k in textStyleSizes.indices) {
+            s.putDouble(80 + 8 * k, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textStyleSizes[k], metrics) / d.toDouble())
+        }
+        s.putInt(ENV_LOCALE, locale.size)
+        for (k in locale.indices) s.put(ENV_LOCALE + 4 + k, locale[k])
+        val bytes = ByteArray(ENV_LOCALE + 4 + locale.size)
         for (k in bytes.indices) bytes[k] = s.get(k)
         if (bytes.contentEquals(reported)) return false
         reported = bytes

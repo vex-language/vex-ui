@@ -22,6 +22,12 @@ typedef struct {
     jmethodID measure_text;    // (I)V
     jmethodID measure_control; // (IIDD)V
     jmethodID release;         // ()V
+    jmethodID test_attach;     // ()V
+    jmethodID test_environment; // (D)V
+    jmethodID test_tap;        // (I)Z
+    jmethodID test_tap_link;   // (II)Z
+    jmethodID test_read_back;  // ()[B
+    jmethodID test_opened_urls; // ()[B
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;
@@ -49,6 +55,24 @@ int32_t vxui_android_end(void);
 // Passes a frame the core asked for on to Kotlin; called on the main
 // thread's own stack after each call into the core.
 void vxui_android_flush(void);
+
+// Runs [fn] with [arg] on the main thread, at once when called there, else
+// through the main ALooper, waiting until it returns. The view tests run
+// the core on a thread of their own and reach the views through it.
+void vxui_android_on_main(void (*fn)(void *arg), void *arg);
+
+// Whether the library is a test library, whose tests run in place of a
+// program.
+bool vxui_android_testing(void);
+// Reads the environment and locale Kotlin wrote into the scratch buffer;
+// on the main thread. The locale lasts until the next call.
+const char *vxui_android_read_environment(vxui_environment *e);
+// Delivers the events the views sent since the last call, on the tests'
+// thread, in order.
+void vxui_android_deliver_events(void);
+// Runs the tests of the test library with the [argc] arguments [argv] on a
+// thread of their own; the process ends with their status.
+void vxui_android_run_tests(int argc, char **argv);
 // Returns the Android backend.
 const vxui_backend *vxui_android_backend(void);
 

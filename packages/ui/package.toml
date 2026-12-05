@@ -14,7 +14,7 @@ frameworks = ["UIKit", "QuartzCore", "CoreGraphics"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations", "-Werror=unguarded-availability-new"]
 
 [c.android]
-sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c"]
+sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c", "platform/android/jni/test.c"]
 libs = ["android", "log"]
 exports = ["JNI_OnLoad"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations", "-Werror=unguarded-availability"]
