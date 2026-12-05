@@ -224,7 +224,7 @@ Properties: `text` (the title; read by assistive technologies, and drawn only by
 
 ### Headless
 
-A menu picker in a `Form` row also gets `showsTitle` (bool, affects layout): it draws its title on the leading edge as the row's label, the button on the trailing edge, and fills the width offered; standing alone it draws no title.
+A menu picker that is a `Form` row itself also gets `showsTitle` (bool, affects layout): it draws its title on the leading edge as the row's label, the button on the trailing edge, and fills the width offered. Standing alone, or laid out with other views in a row (`Row { Text(...); Spacer(); Picker(...) }`), it draws no title, since the row already labels it.
 
 `picker (Picker<Sort>) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 traits=button on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", within: finder)` sends the choice (`in` is a keyword).
 
