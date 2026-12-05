@@ -528,11 +528,11 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
 | Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
-| Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
+| Merged (408f16f): `@nonExhaustive` enums, `match` in other modules needing a `_` arm | Every public enum of Phase 5 (`Style` and the rest) |
 | Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
 | Before 1.0: TLS on Android in `vex:net` | U-527 on Android (https images), U-814 |
 | Merged (67ab7ec): tables of `package.toml` owned by a package, `owns = ["assets"]` | U-529 (`[assets]`) |
-| Merged (67ab7ec): V-622 tests that expect a fatal error, `@expectFatal` | U-521 (the re-entry guard's debug stop) |
+| Merged (67ab7ec, 408f16f): V-622 tests that expect a fatal error, `@expectFatal`, and `@debugOnly` for the ones of debug-only stops | U-521 (the re-entry guard's debug stop) |
 | Before 1.0: release hardening flags (hidden visibility everywhere, sections and dead stripping, stack protector, fortify, RELRO and `now`, 16 KB pages on Android), written explicitly | U-1211, U-1214 |
 | Before 1.0: split debug information in release (line tables without `VEX_DEBUG`, `App.framework.dSYM` from `--xcode-embed`, unstripped Android libraries, no machine paths) | U-1212 |
 | Before 1.0: V-518 release symbols and `vex symbolize` | U-1011, U-1212 |

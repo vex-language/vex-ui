@@ -598,3 +598,10 @@ test "a state written during body rebuilds its readers in the next frame" {
     expect(root.rebuilds == 2)
     expect(str(support.take(r).last) == "update TestLabel")
 }
+
+@debugOnly
+@expectFatal("was written during the body of SelfWriter")
+test "debug builds stop at a state written during body" {
+    let r = core.Reconciler()
+    r.mountRoot(SelfWriter())
+}

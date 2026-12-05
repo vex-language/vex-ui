@@ -49,6 +49,7 @@ pub enum Capitalization {
 /// The shared set below covers the common kinds; an app adds one the
 /// platforms know with their names for it:
 /// `ContentType(ios: "bday", android: "birthDateFull")`.
+@valueStruct
 pub struct ContentType: Equatable {
     /// The platform's name for it on iOS (a `UITextContentType`).
     pub let ios: string

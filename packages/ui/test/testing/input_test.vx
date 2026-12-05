@@ -35,7 +35,7 @@ struct SignIn: View {
 struct SignInScreen {
     email: State<string> = State("")
     password: State<string> = State("")
-    focus: State<Field?> = State<Field?>(nil)
+    focus: State<Field?> = State(nil)
     signIns = 0
     tester: ViewTester? = nil
 
