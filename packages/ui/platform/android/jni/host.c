@@ -51,6 +51,7 @@ void vxui_android_on_main(void (*fn)(void *arg), void *arg) {
         return;
     }
     pthread_mutex_lock(&call_lock);
+    while (call_fn != NULL) pthread_cond_wait(&call_done, &call_lock);
     call_fn = fn;
     call_arg = arg;
     char b = 0;
@@ -74,7 +75,7 @@ static int call_ready(int fd, int events, void *data) {
     fn(arg);
     pthread_mutex_lock(&call_lock);
     call_fn = NULL;
-    pthread_cond_signal(&call_done);
+    pthread_cond_broadcast(&call_done);
     pthread_mutex_unlock(&call_lock);
     return 1;
 }
@@ -193,6 +194,7 @@ static jint native_start(JNIEnv *env, jclass cls, jint abi) {
 static jint native_attach(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
+    if (testing) return 0;
     vxui_environment e;
     const char *locale = vxui_android_read_environment(&e);
     vxui_android_begin();
@@ -205,6 +207,7 @@ static void native_environment(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
     vxui_environment e;
+    if (testing) return;
     const char *locale = vxui_android_read_environment(&e);
     core->environment_changed(&e, locale);
     pump();
@@ -213,6 +216,7 @@ static void native_environment(JNIEnv *env, jclass cls) {
 static jint native_frame(JNIEnv *env, jclass cls, jlong nanos) {
     (void)env;
     (void)cls;
+    if (testing) return 0;
     vxui_android_begin();
     pump();
     if (core->frame_requested()) {
@@ -232,8 +236,10 @@ typedef struct {
 
 static queued_event *queued;
 static size_t queued_count, queued_capacity;
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void queue_event(const vxui_event *e, const char *text, size_t len) {
+    pthread_mutex_lock(&queue_lock);
     if (queued_count == queued_capacity) {
         queued_capacity = queued_capacity == 0 ? 8 : queued_capacity * 2;
         queued = realloc(queued, queued_capacity * sizeof *queued);
@@ -249,14 +255,24 @@ static void queue_event(const vxui_event *e, const char *text, size_t len) {
         memcpy(q->text, text, len);
         q->text[len] = 0;
     }
+    pthread_mutex_unlock(&queue_lock);
 }
 
+// Sends the queued events to the core, from the tests' thread only; the
+// main thread queues more meanwhile.
 void vxui_android_deliver_events(void) {
-    for (size_t i = 0; i < queued_count; i++) {
-        core->send_event(&queued[i].e, queued[i].text, queued[i].len);
-        free(queued[i].text);
+    for (;;) {
+        pthread_mutex_lock(&queue_lock);
+        if (queued_count == 0) {
+            pthread_mutex_unlock(&queue_lock);
+            return;
+        }
+        queued_event q = queued[0];
+        memmove(queued, queued + 1, --queued_count * sizeof *queued);
+        pthread_mutex_unlock(&queue_lock);
+        core->send_event(&q.e, q.text, q.len);
+        free(q.text);
     }
-    queued_count = 0;
 }
 
 static jint native_event(JNIEnv *env, jclass cls, jint id, jint kind, jint phase, jint flags, jdouble x, jdouble y,
@@ -317,6 +333,7 @@ static void native_run_tests(JNIEnv *env, jclass cls, jobjectArray args) {
 static void native_detach(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
+    if (testing) return;
     core->detach();
 }
 
