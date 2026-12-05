@@ -37,7 +37,7 @@ function bits(mask, n, parts, i, v, out) {
 	}
 	return out
 }
-/^VXUI_[A-Z]+\(/ {
+/^VXUI_[A-Z_]+\(/ {
 	macro = $0
 	sub(/\(.*/, "", macro)
 	args = $0
@@ -77,6 +77,8 @@ function bits(mask, n, parts, i, v, out) {
 		if (a[3] > maxCase[propNumber[a[1]]]) maxCase[propNumber[a[1]]] = a[3]
 	}
 	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2])
+	else if (macro == "VXUI_MENU") add("MenuKind", a[1], a[2])
+	else if (macro == "VXUI_MENU_FLAG") add("MenuFlag", a[1], a[2])
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	if (macro == "VXUI_VALUE") valueOf[a[1]] = a[2]
 }
@@ -108,6 +110,8 @@ END {
 	group("Command", "A one-off action of a command record.")
 	for (i = 1; i <= caseCount; i++) group(caseGroups[i], "The cases of an enum property.")
 	group("SpanBit", "The bit numbers of the attributes of an encoded span.")
+	group("MenuKind", "The kinds of the entries of an encoded menu.")
+	group("MenuFlag", "The bit numbers of the flags of an encoded menu entry.")
 	print ""
 	print "// The bits (1 shl kind) of the native kinds that take each property, by number."
 	printf "internal val propKinds = intArrayOf("
@@ -154,7 +158,7 @@ function add(name, label, number, doc) {
 	cases[name] = cases[name] "    " label " = " number "\n"
 }
 /^\/\/ / && !/^\/\/ VXUI_/ { doc = substr($0, 4); next }
-/^VXUI_[A-Z]+\(/ {
+/^VXUI_[A-Z_]+\(/ {
 	macro = $0
 	sub(/\(.*/, "", macro)
 	args = $0
@@ -176,6 +180,8 @@ function add(name, label, number, doc) {
 		add(e, a[2], a[3], doc)
 	}
 	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2], doc)
+	else if (macro == "VXUI_MENU") add("MenuKind", a[1], a[2], doc)
+	else if (macro == "VXUI_MENU_FLAG") add("MenuFlag", a[1], a[2], doc)
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	doc = ""
 	next
@@ -208,5 +214,9 @@ END {
 	}
 	print ""
 	flush("SpanBit", "uint32", "/// The bit numbers of the attributes of an encoded span.")
+	print ""
+	flush("MenuKind", "uint8", "/// The kinds of the entries of an encoded menu.")
+	print ""
+	flush("MenuFlag", "uint32", "/// The bit numbers of the flags of an encoded menu entry.")
 }
 ' "$root/packages/ui/runtime/ops.def"

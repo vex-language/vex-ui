@@ -195,6 +195,10 @@ extern fn vxui_reader_insets(r: PatchReader) -> PatchInsets
 extern fn vxui_reader_string(r: PatchReader) -> string
 /// Returns the bytes payload of the record read last.
 extern fn vxui_reader_bytes(r: PatchReader) -> Pointer<uint8>?
+/// Returns the number of strings in the strings payload read last.
+extern fn vxui_reader_strings_count(r: PatchReader) -> int
+/// Returns string [i] of the strings payload read last.
+extern fn vxui_reader_strings_at(r: PatchReader, i: int) -> string
 /// Returns the byte count of the string or bytes payload read last.
 extern fn vxui_reader_length(r: PatchReader) -> int
 /// Returns why the last read failed.
@@ -217,6 +221,9 @@ extern fn vxui_command_name(command: uint32) -> string?
 /// Returns the number of spans in [data], or -1 when they are malformed or
 /// reach past [textLen] bytes of text, unless it is negative.
 extern fn vxui_spans_count(data: Bytes, textLen: int) -> int
+/// Returns the number of entries in the encoded menu [data], or -1 when it
+/// is malformed.
+extern fn vxui_menu_count(data: Bytes) -> int
 /// Returns span [i] of the well-formed [data].
 extern fn vxui_spans_get(data: Bytes, i: int) -> NativeSpan
 /// Returns the family of span [i] of [data], or nil when it sets none.

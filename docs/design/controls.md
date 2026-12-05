@@ -58,17 +58,17 @@ Button.content(action: openProfile) {
 
 | Style | iOS | Android |
 |---|---|---|
-| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `VexButton` (an unstyled `android.widget.Button`), the title in the tint, a ripple only |
+| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `VexButton` (an unstyled `android.widget.Button`), the title in the tint, no background |
 | `tinted` | `tintedButtonConfiguration` | the shape in the tint at 16% |
 | `filled` | `filledButtonConfiguration` | the shape in the tint, the title `onAccent` |
 | `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | the shape with a 1 dp stroke in the tint |
-| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | no background of its own, the title in `label`, a ripple only |
+| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | no background of its own, the title in `label` |
 
-On Android every look is a `GradientDrawable` of the shape under a `RippleDrawable` masked by the same shape ([Android layer](android.md), Buttons); no Material Components library is used.
+On Android every look is a `GradientDrawable` of the shape, and a press dims the button ([Android layer](android.md), Buttons); no Material Components library is used.
 
 - **Icon baseline.** An `Icon`, alone or in a `Label`, has its baseline 0.8 of its height down (`iconBaseline`), a chosen ratio about where text of the icon's font sits, so baseline alignment lines it up with text beside it ([images](images.md)).
 - **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android a compound drawable at the start of the title (`setCompoundDrawablesRelative`) with 6 dp of padding. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
-- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `Button` can't hold views, so a content button is a container instead: a `VexContainer` whose background is the style's drawn look, the same `RippleDrawable` over a `GradientDrawable`.
+- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `Button` can't hold views, so a content button is a container instead: a `VexContainer` whose background is the style's drawn look, the same `GradientDrawable`, dimmed when pressed as a button is.
 - **Touch area.** A button or control whose frame is less than 44 points on a side takes touches in an area grown evenly around it to 44 points (48 dp on Android); its frame and drawing stay as laid out, so layout reserves no extra space. On iOS a toggle, slider or stepper hands the touches of that area to its switch, box, track or buttons. The area reaches only as far as the parent's bounds, where touches go, and a later sibling over it takes them first.
 - **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
 
@@ -220,11 +220,13 @@ New native kind `picker`; the backend builds the widget for the style inside it 
 | `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | a row of `VexButton`s drawn as one outlined segmented shape, the selected one tinted, one always selected |
 | `wheel` | `UIPickerView` with one component | `NumberPicker` with `displayedValues` |
 
-Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
+Properties: `text` (the title; read by assistive technologies, and drawn only by a menu picker in a form's row), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
 
 ### Headless
 
-`picker (Picker) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", in: finder)` sends the choice.
+A menu picker in a `Form` row also gets `showsTitle` (bool, affects layout): it draws its title on the leading edge as the row's label, the button on the trailing edge, and fills the width offered; standing alone it draws no title.
+
+`picker (Picker<Sort>) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 traits=button on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", within: finder)` sends the choice (`in` is a keyword).
 
 ### Accessibility
 
@@ -273,7 +275,7 @@ New native kind `datePicker`:
 
 ### Headless
 
-`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 dateComponents=date on=valueChange 0,0 ...`, the date printed as local ISO text. Sizes: compact, the title's width plus 128 by 36; inline 320 by 330 (date), 320 by 216 (time); wheel 320 by 216. `tester.pickDate(..., in: finder)` sends the change.
+`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 on=valueChange 0,0 ...`, the dates printed as local ISO text, `dateComponents` only when not `date`. Sizes: compact, the width offered (the title's width plus 128 with none) by 36; inline, the width offered (320 with none) by 330 (date), 216 (time) or 376 (date and time), headless only, since iOS measures the platform's own picker; wheel, the width offered (320 with none) by 216. `tester.pickDate(..., within: finder)` sends the change.
 
 ### Accessibility
 
@@ -419,16 +421,16 @@ New native kind `menuButton`, and a `menu` property (bytes) that also goes on an
 | checked, destructive, disabled | `UIMenuElementStateOn`, `UIMenuElementAttributesDestructive`, `Disabled` | `setCheckable` and `setChecked`, the title in the error colour, `setEnabled(false)` |
 | context menu | `UIContextMenuInteraction` on the view | a `PopupMenu` anchored to the view on long press |
 
-The `menu` bytes encode the tree depth first: for each entry its kind, title, icon name and flags. Choosing an entry sends `menuSelect` (new event, for `menuButton` and for every kind with a `menu`) with the entry's index in that order in `serial`; the core runs its action.
+The `menu` bytes encode the tree depth first after a 32-bit count of entries: for each entry its kind and flags (a byte each), the number of entries directly inside it (16 bits), then its title and icon name, each ending in a NUL (`ops.def` has the layout). A `Link` sets the `role` property to the new case `link`, which gives it the link trait. On iOS a view with a `menu` but no `menuButton` kind gets a `UIContextMenuInteraction`; the menu is limited to the kinds that take `menuSelect`: container, label, button, image, shape and `menuButton`. Choosing an entry sends `menuSelect` (new event, for `menuButton` and for every kind with a `menu`) with the entry's index in that order in `serial`; the core runs its action.
 
 ### Headless
 
 ```
-menuButton (Menu) "More" icon=more iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later]] on=menuSelect 0,0 44x44
-button (Link) "Terms of service" buttonStyle=text on=tap 0,0 152x36
+menuButton (Menu) "More" icon="ellipsis" iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later ~]] traits=button on=menuSelect 0,0 44x44
+button (Link) "Terms of service" buttonStyle=text role=link traits=link on=tap 0,0 152x36
 ```
 
-Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled, `—` a section break, `>[...]` a submenu. `tester.chooseMenu("Delete", in: finder)` sends the selection; `tester.openedUrls` lists what the default test opener received.
+Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled, `—` a section break, `>[...]` a submenu. A titled section prints as `— title`. `tester.chooseMenu("Delete", within: finder)` sends the selection, and stops the test for a disabled item; `tester.openedUrls` lists what the default test opener received.
 
 ### Accessibility
 

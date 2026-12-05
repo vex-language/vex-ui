@@ -1,0 +1,317 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// Something a menu shows: an item, a section, or a nested [Menu].
+pub sealed interface MenuEntry {}
+
+/// A menu entry that runs [action] when chosen.
+pub struct MenuItem: MenuEntry {
+    /// The text shown.
+    pub title: string
+    /// The icon shown beside the title, or nil for none.
+    pub icon: IconName? = nil
+    /// Runs when the item is chosen. An action that waits becomes a task of
+    /// the menu's view, cancelled when the view goes.
+    pub action: async fn() throws
+    /// What the item does, set by [role].
+    itemRole: ButtonRole = .normal
+    /// Whether the item shows a check mark, set by [checked].
+    isChecked = false
+    /// Whether the item is dimmed and not chosen, set by [disabled].
+    isDisabled = false
+
+    /// Returns this item with [role], which colours a destructive item.
+    pub fn role(role: ButtonRole) -> MenuItem => self.copy(itemRole: role)
+
+    /// Returns this item with a check mark when [on].
+    pub fn checked(on: bool = true) -> MenuItem => self.copy(isChecked: on)
+
+    /// Returns this item shown dimmed and not chosen when [on].
+    pub fn disabled(on: bool = true) -> MenuItem => self.copy(isDisabled: on)
+}
+
+/// A group of entries, set apart from the others, with an optional title.
+pub struct MenuSection: MenuEntry {
+    /// The text shown above the entries, or "" for none.
+    pub title: string = ""
+    /// The entries of the group.
+    pub entries: [MenuEntry]
+}
+
+/// A button showing [title] that opens a menu of [entries]; inside another
+/// menu's entries, a nested menu.
+///
+/// Entries are built with the view and sent with it, and the action that
+/// runs is the one in the latest view.
+pub struct Menu: core.Primitive, core.Located, MenuEntry, render.NativePrimitive, render.Handler, render.Tinted {
+    /// The text shown on the button, and the title of a nested menu.
+    pub title: string
+    /// The icon shown before the title, or nil for none.
+    pub icon: IconName? = nil
+    /// The entries of the menu.
+    pub entries: [MenuEntry]
+    /// Where the menu was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// Whether only the icon is drawn, set by [iconOnly].
+    onlyIcon = false
+
+    /// Returns this menu's button showing only its icon, its title read by
+    /// assistive technologies.
+    pub fn iconOnly(on: bool = true) -> Menu => self.copy(onlyIcon: on)
+
+    get nativeKind -> render.NativeKind => .menuButton
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    /// The platform's name of the icon, or "" for none.
+    get symbol -> string => icon?.platformName ?? ""
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        let s = symbol
+        if s != "" {
+            props[.icon] = .stringValue(s)
+        }
+        if onlyIcon {
+            props[.iconOnly] = .boolValue(true)
+        }
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .menuButton, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? Menu } else { nil }
+        let out = leaf.out
+        let id = leaf.id
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .text, title)
+            resized = true
+        }
+        let s = symbol
+        if (o?.symbol ?? "") != s {
+            render.vxui_set_string(out, id, .icon, s)
+            resized = true
+        }
+        if (o?.onlyIcon ?? false) != onlyIcon {
+            render.vxui_set_bool(out, id, .iconOnly, onlyIcon)
+            resized = true
+        }
+        patchMenu(out, id, old: o?.entries, entries: entries)
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.menuSelect]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        choose(entries, index: event.serial, element: element)
+    }
+}
+
+/// A view that opens a menu of [entries] when long-pressed, through the
+/// native view it shows when that one can, or through a container of its
+/// own.
+struct ContextMenu: core.Primitive, core.Parent, render.Paint, render.Handler, render.Disableable {
+    /// The view long-pressed.
+    content: core.View
+    /// The entries of the menu.
+    entries: [MenuEntry]
+
+    fn childViews() -> [core.View] => [content]
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool {
+        if !render.takes(kind, event: .menuSelect) {
+            return false
+        }
+        if let h = view as? render.Handler, h.events().contains(.menuSelect) {
+            return false
+        }
+        return true
+    }
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let was = if let old { (old as? ContextMenu)?.entries } else { nil }
+        patchMenu(out, id, old: was, entries: entries)
+    }
+
+    fn events() -> [render.EventKind] => [.menuSelect]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        choose(entries, index: event.serial, element: element)
+    }
+}
+
+pub extension core.View {
+    /// Returns this view opening a menu of [entries] when long-pressed.
+    fn contextMenu(entries: [MenuEntry]) -> core.View => ContextMenu(content: self, entries: entries)
+}
+
+/// Appends the menu property of the native view [id] when [entries] encode
+/// differently from [old], or when [old] is nil.
+fn patchMenu(out: render.PatchBuffer, id: int, old: [MenuEntry]?, entries: [MenuEntry]) {
+    let next = encodeMenu(entries)
+    if let o = old, encodeMenu(o) == next {
+        return
+    }
+    if old == nil && entries.isEmpty {
+        return
+    }
+    render.vxui_set_bytes(out, id, .menu, next)
+}
+
+/// Returns [entries] encoded for the menu property: a 32-bit count, then
+/// each entry depth first, as ops.def lays them out.
+internal fn encodeMenu(entries: [MenuEntry]) -> Bytes {
+    var body = Bytes()
+    let count = encodeEntries(entries, body)
+    var out = Bytes()
+    for shift in [0, 8, 16, 24] {
+        out.push((count >> shift) & 0xff)
+    }
+    out.append(body)
+    return out
+}
+
+/// Appends [entries] and those inside them to [out], depth first; returns
+/// how many were appended.
+fn encodeEntries(entries: [MenuEntry], out: Bytes) -> int {
+    var count = 0
+    for e in entries {
+        count += 1
+        if let item = e as? MenuItem {
+            var flags = 0
+            if item.isChecked {
+                flags |= 1 << render.MenuFlag.checked.rawValue
+            }
+            if item.itemRole == .destructive {
+                flags |= 1 << render.MenuFlag.destructive.rawValue
+            }
+            if item.isDisabled {
+                flags |= 1 << render.MenuFlag.disabled.rawValue
+            }
+            entryHeader(out, kind: .item, flags: flags, children: 0, title: item.title, icon: item.icon?.platformName ?? "")
+        } else if let section = e as? MenuSection {
+            entryHeader(out, kind: .section, flags: 0, children: section.entries.len, title: section.title, icon: "")
+            count += encodeEntries(section.entries, out)
+        } else if let menu = e as? Menu {
+            entryHeader(out, kind: .submenu, flags: 0, children: menu.entries.len, title: menu.title, icon: menu.symbol)
+            count += encodeEntries(menu.entries, out)
+        }
+    }
+    return count
+}
+
+/// Appends the header, title and icon of one entry to [out].
+fn entryHeader(out: Bytes, kind: render.MenuKind, flags: int, children: int, title: string, icon: string) {
+    out.push(int(kind.rawValue))
+    out.push(flags)
+    out.push(children & 0xff)
+    out.push((children >> 8) & 0xff)
+    out.append(title.toBytes())
+    out.push(0)
+    out.append(icon.toBytes())
+    out.push(0)
+}
+
+/// Returns the item at [index] among [entries] and those inside them, depth
+/// first, or nil when that entry isn't an item.
+fn itemAt(entries: [MenuEntry], index: int) -> MenuItem? {
+    let (found, _) = find(entries, index: index, at: 0)
+    return found
+}
+
+/// Returns the item at [index] among [entries], the first of them being at
+/// [at], and the index after the entries looked at.
+fn find(entries: [MenuEntry], index: int, at: int) -> (MenuItem?, int) {
+    var next = at
+    for e in entries {
+        if next == index {
+            return (e as? MenuItem, next + 1)
+        }
+        next += 1
+        var inner: [MenuEntry] = []
+        if let s = e as? MenuSection {
+            inner = s.entries
+        } else if let m = e as? Menu {
+            inner = m.entries
+        }
+        if !inner.isEmpty {
+            let (found, after) = find(inner, index: index, at: next)
+            if found != nil || after > index {
+                return (found, after)
+            }
+            next = after
+        }
+    }
+    return (nil, next)
+}
+
+/// Runs the action of the item at [index] among [entries], depth first, as
+/// a task of [element], unless it is disabled or not an item.
+fn choose(entries: [MenuEntry], index: int, element: core.Element) {
+    guard let item = itemAt(entries, index: index), !item.isDisabled else {
+        return
+    }
+    element.start(item.action)
+}
+
+/// A control that opens [url] when tapped, showing [title] as a text button
+/// in the tint colour.
+///
+/// The URL goes to the environment's [UrlOpener]: the platform's, unless a
+/// view above sets another with [core.View.urlOpener].
+pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Handler, render.Tinted, render.Disableable {
+    /// The text shown.
+    pub title: string
+    /// The URL opened.
+    pub url: string
+    /// Where the link was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    get nativeKind -> render.NativeKind => .button
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        props[.buttonStyle] = .intValue(render.ButtonStyleCase.text.rawValue)
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let o = if let old { old as? Link } else { nil }
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        if o == nil {
+            render.vxui_set_enum(leaf.out, leaf.id, .buttonStyle, render.ButtonStyleCase.text.rawValue)
+            render.vxui_set_enum(leaf.out, leaf.id, .role, render.RoleCase.link.rawValue)
+        }
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(leaf.out, leaf.id, .text, title)
+            resized = true
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.tap]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        var opener = platformOpener
+        reactive.reading(element) { opener = reactive.Environment.current().value(urlOpenerKey) }
+        opener.open(url)
+    }
+}

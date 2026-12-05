@@ -7,8 +7,10 @@ import "vex:os"
 internal enum TreeOp {
     /// A new element, detached until it is inserted.
     create(element: Element)
-    /// An element whose view was replaced by one of the same type and key.
-    update(element: Element, old: View)
+    /// An element whose view was replaced by one of the same type and key;
+    /// the view it showed is its [Element.replaced] until the change is
+    /// recorded.
+    update(element: Element)
     /// A new element placed among the children of [parent].
     insert(element: Element, parent: Element?, before: Element?)
     /// An existing child of [parent] placed elsewhere among its siblings.
@@ -18,7 +20,7 @@ internal enum TreeOp {
 
     fn toString() -> string => match self {
         create(e) => "create {e}"
-        update(e, _) => "update {e}"
+        update(e) => "update {e}"
         insert(e, p, b) => "insert {e} into {describe(p)} before {describe(b)}"
         move(e, p, b) => "move {e} in {describe(p)} before {describe(b)}"
         remove(e, p) => "remove {e} from {describe(p)}"
@@ -63,6 +65,16 @@ internal struct Reconciler {
     /// The number of [reconcileChildren] calls in progress.
     nesting = 0
 
+    /// Drops the changes recorded without applying them.
+    internal fn dropOps() {
+        for op in ops {
+            if op case update(e) {
+                e.replaced = nil
+            }
+        }
+        ops = []
+    }
+
     /// Empties the scratch lists and map and sets [nesting] to 0, at the
     /// start of a frame, so a frame that stopped part way can't leave them
     /// dirty for the next. They keep their capacity.
@@ -87,6 +99,15 @@ internal struct Reconciler {
     /// ones mounted. Children on a longest increasing subsequence of old
     /// positions stay; the others move, which is the fewest moves possible.
     internal fn reconcileChildren(parent: Element, views: [View]) {
+        if views.isEmpty && parent.children.isEmpty {
+            return
+        }
+        if samePlainSlots(parent.children, views) {
+            for i in 0..views.len {
+                update(parent.children[i], views[i])
+            }
+            return
+        }
         let next = flatten(views)
         let old = parent.children
         let same = sameSlots(old, next)
@@ -273,6 +294,20 @@ fn sameSlots(old: [Element], next: [Child]) -> bool {
     }
     for i in 0..old.len {
         if old[i].typeId != next[i].view.runtimeType || old[i].key != next[i].key {
+            return false
+        }
+    }
+    return true
+}
+
+/// Returns whether [views] are unkeyed views that flatten to themselves,
+/// with the types of the unkeyed [old] children, in the same order.
+fn samePlainSlots(old: [Element], views: [View]) -> bool {
+    if old.len != views.len || old.isEmpty {
+        return false
+    }
+    for i in 0..old.len {
+        if old[i].key != nil || old[i].typeId != views[i].runtimeType || plainChild(views[i]) == nil {
             return false
         }
     }

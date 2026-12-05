@@ -24,6 +24,8 @@ internal interface Effect: Primitive, Parent {
     fn change(old: View, element: Element) {}
 
     fn childViews() -> [View] => [content]
+
+    fn soleChild() -> View? => plainChild(content)
 }
 
 /// A view that runs [action] when it appears.

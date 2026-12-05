@@ -123,7 +123,7 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.tap]
+    fn events() -> int => render.event(.tap)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         if render.enabled(element) {

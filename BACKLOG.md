@@ -174,11 +174,17 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Input
 - [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
@@ -191,6 +197,8 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Layout and scrolling
 - [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
@@ -536,11 +544,11 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | Next: compile-time key paths (read, write by copy, `==` and hash, composition, debug names), then nested copy through key paths | Bindings and slices after U-702 |
 | Next: derived identity equality through an interface | Stores held by `Pure` views (U-706) |
 | Next: cooperative cancelling of `isolate.run` work | Heavy work stopping with its screen |
-| Before 1.0: enums that can grow, `match` in other modules needing a `_` arm (syntax pending) | Every public enum of Phase 5 (`Style` and the rest) |
+| Merged (408f16f): `@nonExhaustive` enums, `match` in other modules needing a `_` arm | Every public enum of Phase 5 (`Style` and the rest) |
 | Next: a calendar date type in `vex:datetime` | U-511 (date-only pickers) |
 | Before 1.0: TLS on Android in `vex:net` | U-527 on Android (https images), U-814 |
 | Merged (67ab7ec): tables of `package.toml` owned by a package, `owns = ["assets"]` | U-529 (`[assets]`) |
-| Merged (67ab7ec): V-622 tests that expect a fatal error, `@expectFatal` | U-521 (the re-entry guard's debug stop) |
+| Merged (67ab7ec, 408f16f): V-622 tests that expect a fatal error, `@expectFatal`, and `@debugOnly` for the ones of debug-only stops | U-521 (the re-entry guard's debug stop) |
 | Before 1.0: release hardening flags (hidden visibility everywhere, sections and dead stripping, stack protector, fortify, RELRO and `now`, 16 KB pages on Android), written explicitly | U-1211, U-1214 |
 | Before 1.0: split debug information in release (line tables without `VEX_DEBUG`, `App.framework.dSYM` from `--xcode-embed`, unstripped Android libraries, no machine paths) | U-1212 |
 | Before 1.0: V-518 release symbols and `vex symbolize` | U-1011, U-1212 |

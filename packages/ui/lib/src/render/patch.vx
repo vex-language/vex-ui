@@ -194,6 +194,9 @@ internal extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: Pat
 internal extern fn vxui_set_dynamic_color(b: PatchBuffer, id: uint32, prop: Prop, light: PatchColor, dark: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
 internal extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
+/// Appends a set of the strings property [prop] of [id] to [data], each
+/// string's UTF-8 followed by a NUL.
+internal extern fn vxui_set_strings(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
 /// Appends a set of the enumerated property [prop] of [id] to case [c].
 internal extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint32)
 /// Appends a set of the range property [prop] of [id] to [start] and [end].

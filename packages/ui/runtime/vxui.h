@@ -82,6 +82,18 @@ typedef enum {
 #include "ops.def"
 } vxui_span_attribute;
 
+// The kinds of an encoded menu's entries, as VXUI_MENU_<name>.
+typedef enum {
+#define VXUI_MENU(name, number, since) VXUI_MENU_##name = (number),
+#include "ops.def"
+} vxui_menu_kind;
+
+// The bits of an encoded menu entry's flags, as VXUI_MENU_FLAG_<name>.
+typedef enum {
+#define VXUI_MENU_FLAG(name, bit, since) VXUI_MENU_FLAG_##name = 1u << (bit),
+#include "ops.def"
+} vxui_menu_flag;
+
 // The shape of an op's payload.
 typedef enum {
     VXUI_PAYLOAD_NONE,   // nothing after the header
@@ -241,6 +253,9 @@ void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
 void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color light, vxui_color dark);
 // Appends a set of the bytes property [prop] of [id] to [len] bytes at [p].
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
+// Appends a set of the strings property [prop] of [id] to the [len] bytes at
+// [p]: each string's UTF-8 followed by a NUL.
+void vxui_set_strings(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
 // Appends a set of the enumerated property [prop] of [id] to case [c].
 void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
 // Appends a set of the range property [prop] of [id] to [start] and [end].
@@ -294,6 +309,11 @@ typedef struct {
             const uint8_t *data; // inside the buffer
             uint32_t len;
         } bytes;
+        struct {
+            const char *data; // each string NUL-terminated, one after another, inside the buffer
+            uint32_t len;     // the bytes of all of them, NULs included
+            uint32_t count;
+        } strings;
     } as;
 } vxui_decoded;
 
@@ -362,6 +382,10 @@ vxui_insets vxui_reader_insets(const vxui_reader *r);
 const char *vxui_reader_string(const vxui_reader *r);
 // Returns the bytes payload of the record read last, or NULL.
 const uint8_t *vxui_reader_bytes(const vxui_reader *r);
+// Returns the number of strings in the strings payload read last.
+int64_t vxui_reader_strings_count(const vxui_reader *r);
+// Returns string [i] of the strings payload read last, or "".
+const char *vxui_reader_strings_at(const vxui_reader *r, int64_t i);
 // Returns the byte count of the string or bytes payload read last.
 int64_t vxui_reader_length(const vxui_reader *r);
 // Returns why the last read failed, or "" when it didn't.
@@ -424,6 +448,23 @@ void vxui_spans_add(vxui_spans *s, vxui_span span, const char *family);
 const uint8_t *vxui_spans_data(const vxui_spans *s);
 // Returns the size of the encoded bytes of [s].
 int64_t vxui_spans_size(const vxui_spans *s);
+
+// One entry of an encoded menu, decoded.
+typedef struct {
+    uint8_t kind;      // vxui_menu_kind
+    uint8_t flags;     // VXUI_MENU_FLAG_ bits
+    uint16_t children; // the entries directly inside a section or submenu
+    const char *title; // NUL-terminated, inside the menu
+    const char *icon;  // NUL-terminated, inside the menu; "" for none
+} vxui_menu_entry;
+
+// Returns the number of entries in the [len] bytes of an encoded menu at
+// [p], or -1 when they are malformed: truncated, of an unknown kind or
+// flag, not valid UTF-8, or with children past the end.
+int64_t vxui_menu_count(const uint8_t *p, int64_t len);
+// Returns entry [i] of the [len] bytes of an encoded menu at [p], which must
+// be well formed; an item with an empty title when [i] is out of range.
+vxui_menu_entry vxui_menu_get(const uint8_t *p, int64_t len, int64_t i);
 
 // A size in points or dp.
 typedef struct {

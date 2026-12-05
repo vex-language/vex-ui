@@ -40,6 +40,9 @@ pub interface TestBackend {
     /// event's [phase], or 0 for a discrete change, through the event path a
     /// user's change takes.
     fn changeValue(id: int, value: float, phase: int)
+    /// Chooses the entry [index] of the menu of the native view [id], counted
+    /// depth first, through the event path a user's choice takes.
+    fn chooseMenu(index: int, id: int)
     /// Returns the live native view [id], or nil when there is none; id 0 is
     /// the window.
     fn node(id: int) -> NativeNode?

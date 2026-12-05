@@ -28,6 +28,9 @@ internal interface Parent {
     /// Returns the child views, before [Group], [EmptyView] and [ForEach] are
     /// flattened.
     fn childViews() -> [View]
+    /// Returns the one child view, when the view always has exactly one and
+    /// it is not a [Group], [EmptyView], [ForEach] or keyed view, or nil.
+    fn soleChild() -> View? => nil
 }
 
 /// A primitive whose children are built from what its element keeps, such

@@ -370,7 +370,7 @@ The items cross as one `barItems` property of the screen (bytes): per item its p
 screen (TaskDetailScreen) bar=[trailing: Edit(edit), More(more)>[Pin, —, Delete !]; bottom: Previous, ~, Next] title="Buy milk" ...
 ```
 
-`~` is a spacer, `!` destructive, `*` filled, `(icon)` the icon, menus as in U-513. Bottom bars take 49 points (iOS look) and 80 dp (Android look) from the screen's bottom inset. `tester.tapBarItem("Edit")` and `tester.chooseMenu("Delete", in: tester.barItem("More"))` send `barSelect`.
+`~` is a spacer, `!` destructive, `*` filled, `(icon)` the icon, menus as in U-513. Bottom bars take 49 points (iOS look) and 80 dp (Android look) from the screen's bottom inset. `tester.tapBarItem("Edit")` and `tester.chooseMenu("Delete", within: tester.barItem("More"))` send `barSelect`.
 
 ### Tests
 
@@ -1066,7 +1066,7 @@ The questions put with the proposal, as answered at approval:
 
 For `../VEX/BACKLOG.md`. Nothing in this design works around them.
 
-1. **Enums that can grow (in progress in vex-lang).** Once they land, mark `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration` and `LinkError` as able to grow (and `Badge`, added at review); until then they are complete enums.
+1. **Enums that can grow (merged at vex-lang 408f16f).** `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration`, `LinkError` and `Badge` are `@nonExhaustive`, so an app's `match` on them ends with `_` and a later case breaks no app.
 2. **`strings.percentEncode` and `strings.percentDecode` (in progress in vex-lang),** with a choice between a URL component and a full URL. The matcher switches from `vex:http`'s `decodeComponent` to `percentDecode` in its component form when it lands.
 3. **Fuzz blocks (queued).** `fuzz "name" { ... }` run by `vex test --fuzz`; at `VEX_COMMIT` a `fuzz` block gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'". U-610 ships its validation with table tests first; its fuzz item stays open until fuzz blocks land.
 

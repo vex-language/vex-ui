@@ -1,0 +1,138 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A screen of grouped settings or input, scrolling, its sections laid out
+/// as each platform lays out its own settings.
+///
+/// It is composed of a vertical [ScrollView] holding its children in a
+/// column, so it lays out every row; long collections belong in a list. On
+/// iOS its sections are cards on the grouped background; on Android they
+/// are flush with the edges, on the background, divided from each other.
+pub struct Form: core.View, core.Located {
+    /// The sections and other views of the form, top first.
+    pub children: [core.View]
+    /// Where the form was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    fn body() -> core.View {
+        let env = reactive.Environment.current()
+        let theme = env.theme
+        if env.platform == .android {
+            return ScrollView {
+                layout.Column(spacing: 0, alignment: .leading) {
+                    ...children
+                }
+                    .fill(axes: .horizontal, alignment: .top)
+            }
+                .background(render.Color.background)
+        }
+        return ScrollView {
+            layout.Column(spacing: theme.spacing.large, alignment: .leading) {
+                ...children
+            }
+                .paddingAxes(vertical: theme.spacing.medium)
+                .fill(axes: .horizontal, alignment: .top)
+        }
+            .background(render.Color.groupedBackground)
+    }
+}
+
+/// A group of rows with an optional title above and note below, in a
+/// [Form].
+///
+/// Rows are any views, each padded to the platform's row height: at least
+/// 44 points on iOS and 56 dp on Android.
+pub struct Section: core.View, core.Located {
+    /// The text above the rows, or "" for none.
+    pub title: string = ""
+    /// The text below the rows, or "" for none.
+    pub footer: string = ""
+    /// The rows, top first.
+    pub children: [core.View]
+    /// Where the section was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    fn body() -> core.View {
+        let env = reactive.Environment.current()
+        if env.platform == .android {
+            return androidSection(env.theme)
+        }
+        return iosSection(env.theme)
+    }
+
+    /// Returns the section as iOS lays out grouped settings: the rows on a
+    /// card inset from the edges, a hairline between rows inset to the
+    /// text, the title and footer in small secondary text.
+    fn iosSection(theme: render.Theme) -> core.View {
+        let inset = theme.spacing.medium
+        var rows: [core.View] = []
+        for i, c in children {
+            if i > 0 {
+                rows.push(Divider().paddingEdges(leading: inset))
+            }
+            rows.push(row(c, padding: inset, minHeight: 44))
+        }
+        let radius = theme.radius.large ?? iosGroupRadius
+        return layout.Column(spacing: 0, alignment: .leading) {
+            if title != "" {
+                note(title).paddingEdges(leading: inset * 2, bottom: 6, trailing: inset * 2)
+            }
+            layout.Column(spacing: 0, alignment: .leading) {
+                ...rows
+            }
+                .background(render.Color.groupedSurface)
+                .clipShape(.roundedRectangle(radius))
+                .paddingAxes(horizontal: inset)
+            if footer != "" {
+                note(footer).paddingEdges(leading: inset * 2, top: 6, trailing: inset * 2)
+            }
+        }
+            .fill(axes: .horizontal, alignment: .top)
+    }
+
+    /// Returns the section as Android lays out settings: rows flush with the
+    /// edges, the title in the accent colour, and a divider below.
+    fn androidSection(theme: render.Theme) -> core.View {
+        let inset = theme.spacing.medium
+        var rows: [core.View] = []
+        for c in children {
+            rows.push(row(c, padding: inset, minHeight: 56))
+        }
+        return layout.Column(spacing: 0, alignment: .leading) {
+            if title != "" {
+                Text(title)
+                    .font(.label)
+                    .foregroundColor(render.Color.accent)
+                    .paddingEdges(leading: inset, top: inset, bottom: theme.spacing.small, trailing: inset)
+            }
+            ...rows
+            if footer != "" {
+                note(footer).paddingEdges(leading: inset, bottom: theme.spacing.small, trailing: inset)
+            }
+            Divider()
+        }
+            .fill(axes: .horizontal, alignment: .top)
+    }
+}
+
+/// Whether a view is in a row of a form's section, where a menu picker
+/// draws its title as the row's label.
+internal let formRowKey = reactive.EnvironmentKey(false)
+
+/// The corner radius of grouped sections on iOS, when the theme sets none.
+let iosGroupRadius = 10.0
+
+/// Returns [content] as a row of a section: padded by [padding] on the
+/// leading and trailing edges, at least [minHeight] tall, its content on
+/// the leading edge and centred vertically.
+fn row(content: core.View, padding: float, minHeight: float) -> core.View =>
+    content
+    .paddingAxes(horizontal: padding, vertical: 6)
+    .frameLimits(minHeight: minHeight, alignment: .leading)
+    .fill(axes: .horizontal, alignment: .leading)
+    .environment(formRowKey, value: true)
+
+/// Returns [text] as a section's title or footer: small secondary text.
+fn note(text: string) -> core.View => Text(text).font(.footnote).foregroundColor(render.Color.secondary)

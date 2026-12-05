@@ -3,6 +3,7 @@ import "../core"
 /// The space a parent offers a child; `nil` on an axis means no limit.
 ///
 /// On each axis `nil` asks for the child's ideal length, `0` for its minimum, and a positive length for what it wants given that much.
+@valueStruct
 pub struct Proposal: Equatable {
     /// The width offered, or `nil` for no limit.
     pub let width: float? = nil
@@ -26,6 +27,7 @@ pub struct Proposal: Equatable {
 }
 
 /// A child's answer: its size and, when it shows text, its baselines from its top edge.
+@valueStruct
 pub struct Measured: Equatable {
     /// The size the child wants.
     pub let size: Size
@@ -74,6 +76,8 @@ internal interface NodeLayout {
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured
     /// Places each of [children] within [size].
     fn place(size: Size, children: [LayoutChild])
+    /// Returns whether [other] measures and places the same children exactly as this does, so a node can keep the answers it measured with this layout.
+    fn sameAs(other: NodeLayout) -> bool => false
 }
 
 /// The rules of a [Layout] written outside the package, which answers through [layout].

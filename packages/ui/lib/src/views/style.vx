@@ -58,6 +58,10 @@ internal let toggleLookKey = reactive.EnvironmentKey(0)
 internal let progressLookKey = reactive.EnvironmentKey(0)
 /// The look of text fields, as a case of the fieldStyle property.
 internal let fieldLookKey = reactive.EnvironmentKey(0)
+/// The look of pickers, as a case of the pickerStyle property.
+internal let pickerLookKey = reactive.EnvironmentKey(0)
+/// The look of date pickers, as a case of the datePickerStyle property.
+internal let datePickerLookKey = reactive.EnvironmentKey(0)
 
 pub extension core.View {
     /// Returns this view with [style] for itself and every view below it
@@ -74,6 +78,16 @@ pub extension core.View {
         bar => look(self, progressLookKey, render.ProgressStyleCase.bar.rawValue)
         bordered => look(self, fieldLookKey, render.FieldStyleCase.bordered.rawValue)
         borderless => look(self, fieldLookKey, render.FieldStyleCase.borderless.rawValue)
+        menu => look(self, pickerLookKey, render.PickerStyleCase.menu.rawValue)
+        segmented => look(self, pickerLookKey, render.PickerStyleCase.segmented.rawValue)
+        // Pickers and date pickers alike.
+        wheel => look(
+            look(self, pickerLookKey, render.PickerStyleCase.wheel.rawValue),
+            datePickerLookKey,
+            render.DatePickerStyleCase.wheel.rawValue
+        )
+        compact => look(self, datePickerLookKey, render.DatePickerStyleCase.compact.rawValue)
+        inline => look(self, datePickerLookKey, render.DatePickerStyleCase.inline.rawValue)
         // The families of the other looks come with their views.
         _ => self
     }

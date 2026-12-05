@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Insets
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
@@ -142,6 +143,17 @@ open class VexActivity : Activity() {
         reported = null
         writeEnvironment()
         Backend.apply(Native.attach())
+        // Once the first frame is on screen, when the thread has nothing
+        // else to do.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            root.viewTreeObserver.registerFrameCommitCallback {
+                Looper.myQueue().addIdleHandler {
+                    warmPress(root)
+                    warmGlyphs(root)
+                    false
+                }
+            }
+        }
     }
 
     // Lays the window out behind the status and navigation bars, which are

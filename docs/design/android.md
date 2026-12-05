@@ -198,7 +198,7 @@ Every view gets the defaults `ops.def` lists in `create`. Text sizes are set in 
 | Property | Applied as |
 |---|---|
 | `text` | `setText`; for a field, dropped when the field's edit serial is past its `textSerial`, equal to what it shows, or while it has a composing region |
-| `background` | `setBackgroundColor`; on a button the bottom layer of its drawn look, under the shape and the ripple |
+| `background` | `setBackgroundColor`; on a button the bottom layer of its drawn look, under the shape |
 | `hidden` | `visibility` `INVISIBLE` or `VISIBLE`; the frame stays |
 | `color` | `setTextColor` |
 | `enabled` | `isEnabled` |
@@ -242,7 +242,7 @@ Android views don't change colour by themselves when the night mode changes with
 
 ### Buttons
 
-A button is a `VexButton`, an `android.widget.Button` made with no default style (`Button(context, null, 0, 0)`), so it brings no background, padding, minimum size, capitals or elevation animator of its own. The backend draws its look as a `RippleDrawable` over the look's content:
+A button is a `VexButton`, an `android.widget.Button` made with no default style (`Button(context, null, 0, 0)`), so it brings no background, padding, minimum size, capitals or elevation animator of its own. The backend draws its look as its background:
 
 | Look | Content | Title |
 |---|---|---|
@@ -253,9 +253,9 @@ A button is a `VexButton`, an `android.widget.Button` made with no default style
 | `plain` | nothing | `label` |
 
 - **The default.** `automatic` is `filled` on Android, as the core documents it, with 24 dp of padding at the sides and 40 dp of height; `text` has 12 dp at the sides; `plain` adds 12 dp at the sides and 6 dp above and below, and no minimum height.
-- **Shape.** A clip shape on the button is its shape; else, for the looks with a shape and for `text`'s ripple, a rounded rectangle of `buttonRadius`, or a capsule when it is NaN, the platform's corner. `plain` with no clip shape uses its frame.
+- **Shape.** A clip shape on the button is its shape; else, for the looks with a shape, a rounded rectangle of `buttonRadius`, or a capsule when it is NaN, the platform's corner. `plain` with no clip shape uses its frame.
 - **Colours.** The tint is `tint` when set, else `error` for the destructive role, else `accent`. A colour set with `color` replaces the title's. The background colour, when set, is the bottom layer, so `plain` with a background and a clip shape, as the template's round buttons are, draws a filled circle.
-- **Press and focus.** The ripple's colour is the title's at 16% and its mask is the shape, so the press never leaves it; a clip shape clips it as well. A `plain` button with no background or clip shape of its own, such as the template's round buttons, whose background and circle are on a parent container, draws an unbounded ripple projected onto the nearest ancestor with a background, sized in `onLayout` to reach that ancestor's farthest corner, so it fills and is clipped by the ancestor's shape rather than the button's smaller frame. Disabled buttons draw their title, shape and background at 38%.
+- **Press.** A press dims the whole button to 55% of its opacity at once, and its release fades it back over 150 ms with a `ViewPropertyAnimator` on its alpha, so the press stays within the button's own drawing and shape. The button reports no overlapping rendering, so the alpha applies to each thing it draws, with no offscreen layer. A press costs one frame and the fade one frame per interval for 150 ms, each changing only the view's alpha: no Vex call, no new display list. A `RippleDrawable` costed about 47 frames over 380 ms for a lone tap on a 120 Hz phone and drew its first frames late while the GPU prepared its shader; the platform has no public animator that runs on the render thread for a view's own properties (`ViewPropertyAnimator` lost its render thread path), so the fade is the cheapest feedback that still moves. The platform draws its own focus highlight. Disabled buttons draw their title, shape and background at 38%.
 - **Touch area.** A button smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, while its frame and drawing stay as laid out, as iOS does at 44 points ([controls](controls.md), Touch area): a `VexContainer` whose child frames don't hold a touch going down gives the gesture to the topmost enabled button whose grown area does, at the nearest point of its frame. The area reaches only as far as the container's bounds, and a later sibling's frame takes the touch first.
 - **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) prints `traits=button` for it, as iOS does.
 
@@ -335,7 +335,7 @@ A shadow is a `RenderNode` kept on the view, its outline the view's clip outline
 
 `event` records switch listeners on and off on the view; one listener object of each type serves every view and finds the id from the view's field.
 
-- **Tap and long press.** `setOnClickListener` and `setOnLongClickListener`, which keep Android's own touch handling, ripple, accessibility actions and cancellation inside scrolling containers; the innermost clickable view consumes the touch, so a button inside a tappable row wins. A shared `OnTouchListener` that never consumes records where the touch went down, for `x` and `y`, and after a long click reports the `changed`, `ended` and `cancelled` phases of the same press.
+- **Tap and long press.** `setOnClickListener` and `setOnLongClickListener`, which keep Android's own touch handling, pressed state, accessibility actions and cancellation inside scrolling containers; the innermost clickable view consumes the touch, so a button inside a tappable row wins. A shared `OnTouchListener` that never consumes records where the touch went down, for `x` and `y`, and after a long click reports the `changed`, `ended` and `cancelled` phases of the same press.
 - **Text fields.** `VexField` overrides `onTextChanged` and `onSelectionChanged` (`textChange`, `selectionChange`), and a shared `OnEditorActionListener` (`submit`) and `OnFocusChangeListener` (`focus`) serve every field. Edits made between `beginBatchEdit` and `endBatchEdit`, which input methods use, are sent as one `textChange` from `onEndBatchEdit`. The composing region (`BaseInputConnection.getComposingSpanStart`) gives `composition` and the composing flag on `textChange`.
 - Nothing is sent while `applying` is set, so programmatic text, selection and focus changes never come back as events.
 - Each user edit increments the field's edit serial, sent as `serial`; a `set text` with an older `textSerial` is dropped ([event model](events.md), No echo loops).

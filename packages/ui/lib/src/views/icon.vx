@@ -7,6 +7,7 @@ import "../render"
 ///
 /// The shared set below covers the common roles; an app adds its own with
 /// the names of a symbol and of a drawable.
+@valueStruct
 pub struct IconName: Hashable {
     /// The name of the system symbol on iOS.
     pub let ios: string

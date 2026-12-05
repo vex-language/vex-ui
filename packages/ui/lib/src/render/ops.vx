@@ -51,6 +51,8 @@ internal extern enum ValueKind: uint8 {
     vectorValue = 10
     /// Four 64-bit floats: top, leading, bottom and trailing, such as a scroll view's content inset.
     insetsValue = 11
+    /// A 32-bit count of strings, a 32-bit byte count, then that many bytes holding each string as UTF-8 and a NUL.
+    stringsValue = 12
 }
 
 /// A kind of native view.
@@ -83,11 +85,17 @@ internal extern enum NativeKind: uint16 {
     progress = 13
     /// An editable text over many lines, growing with its text and scrolling once its frame is shorter.
     textEditor = 14
+    /// A control that picks one of its options: a button opening a menu, segments or a wheel, by its pickerStyle.
+    picker = 15
+    /// A control that picks a moment, its date, its time or both: compact, inline or wheels, by its datePickerStyle.
+    datePicker = 16
+    /// A button that opens its menu when tapped.
+    menuButton = 17
 }
 
 /// A property of a native view.
 internal extern enum Prop: uint16 {
-    /// The text a label, button, text field, text editor, toggle or stepper shows, or the title of a progress indicator.
+    /// The text a label, button, text field, text editor, toggle, stepper or menu button shows, or the title of a progress indicator, picker or date picker.
     text = 1
     /// The background colour.
     background = 2
@@ -161,9 +169,9 @@ internal extern enum Prop: uint16 {
     buttonStyle = 36
     /// What a button does, for its colour and its place in dialogs and menus.
     role = 37
-    /// The platform's name of the symbol a button shows before its title; empty for none.
+    /// The platform's name of the symbol a button or menu button shows before its title; empty for none.
     icon = 38
-    /// Whether a button shows only its icon, its title read by assistive technologies.
+    /// Whether a button or menu button shows only its icon, its title read by assistive technologies.
     iconOnly = 39
     /// The platform's name of the symbol an image shows, sized and weighted by its font; empty for none.
     symbol = 40
@@ -209,6 +217,26 @@ internal extern enum Prop: uint16 {
     showsIndicators = 60
     /// When a scroll view hides the keyboard, of the keyboardDismiss cases.
     keyboardDismiss = 61
+    /// The labels of a picker's options, in order.
+    options = 62
+    /// The index of the option a picker shows selected; -1 for none.
+    selectedIndex = 63
+    /// The look of a picker, of the pickerStyle cases.
+    pickerStyle = 64
+    /// The moment a date picker shows, in seconds since 1970 in UTC.
+    date = 65
+    /// The earliest moment a date picker allows, in seconds since 1970 in UTC; NaN for no limit.
+    minDate = 66
+    /// The latest moment a date picker allows, in seconds since 1970 in UTC; NaN for no limit.
+    maxDate = 67
+    /// The parts of a moment a date picker shows and sets, of the dateComponents cases.
+    dateComponents = 68
+    /// The look of a date picker, of the datePickerStyle cases.
+    datePickerStyle = 69
+    /// The menu a menu button opens when tapped, or any other view when long-pressed, encoded as the VXUI_MENU entries describe; empty for none.
+    menu = 70
+    /// Whether a menu picker draws its title on its leading edge, as a form's row label, and fills the width offered.
+    showsTitle = 71
 }
 
 /// A kind of event a backend sends.
@@ -235,10 +263,12 @@ internal extern enum EventKind: uint16 {
     keyboard = 10
     /// A link span of a label was tapped; serial is the span's index.
     link = 11
-    /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper; a slider's drag has phases.
+    /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
     valueChange = 12
     /// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
     scrollEnd = 13
+    /// An entry of the view's menu was chosen; serial is its index among the encoded entries.
+    menuSelect = 14
 }
 
 /// The phase of a continuous event.
@@ -367,6 +397,8 @@ internal extern enum RoleCase: uint32 {
     destructive = 1
     /// An action that dismisses without changing anything.
     cancel = 2
+    /// A link that opens a URL, read as a link.
+    link = 3
 }
 
 /// The cases of the [Prop.toggleStyle] property.
@@ -463,6 +495,40 @@ internal extern enum KeyboardDismissCase: uint32 {
     interactive = 2
 }
 
+/// The cases of the [Prop.pickerStyle] property.
+internal extern enum PickerStyleCase: uint32 {
+    /// The platform's own look, a button opening a menu.
+    automatic = 0
+    /// A button showing the selected option that opens a menu of them.
+    menu = 1
+    /// The options side by side, the selected one marked.
+    segmented = 2
+    /// A spinning wheel.
+    wheel = 3
+}
+
+/// The cases of the [Prop.datePickerStyle] property.
+internal extern enum DatePickerStyleCase: uint32 {
+    /// The platform's own look, compact.
+    automatic = 0
+    /// The title and the moment as a button that opens a calendar or clock.
+    compact = 1
+    /// A calendar or clock in place.
+    inline = 2
+    /// Spinning wheels.
+    wheel = 3
+}
+
+/// The cases of the [Prop.dateComponents] property.
+internal extern enum DateComponentsCase: uint32 {
+    /// The day only; the time is local midnight.
+    date = 0
+    /// The time of day only; the date is kept.
+    time = 1
+    /// The day and the time of day.
+    dateAndTime = 2
+}
+
 /// The bit numbers of the attributes of an encoded span.
 internal extern enum SpanBit: uint32 {
     /// The font size, a 64-bit float.
@@ -485,4 +551,24 @@ internal extern enum SpanBit: uint32 {
     strikethrough = 8
     /// The span is a link, drawn in the tint colour unless it sets one; no value.
     link = 9
+}
+
+/// The kinds of the entries of an encoded menu.
+internal extern enum MenuKind: uint8 {
+    /// An item that runs an action.
+    item = 0
+    /// A group of entries set apart from the others, with a title or "".
+    section = 1
+    /// A nested menu.
+    submenu = 2
+}
+
+/// The bit numbers of the flags of an encoded menu entry.
+internal extern enum MenuFlag: uint32 {
+    /// The item shows a check mark.
+    checked = 0
+    /// The item deletes or can't be undone, drawn in the error colour.
+    destructive = 1
+    /// The item is dimmed and can't be chosen.
+    disabled = 2
 }

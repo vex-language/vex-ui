@@ -2,6 +2,21 @@ import "../core"
 import "../layout"
 import "../render"
 
+/// The platform an app runs on, for views that look different on each.
+pub enum Platform {
+    ios
+    android
+}
+
+/// The platform views report in place of the backend's, set by tests.
+var platformOverride: Platform? = nil
+
+/// Makes views report [platform] in place of the backend's, or the
+/// backend's again for nil.
+internal fn overridePlatform(platform: Platform?) {
+    platformOverride = platform
+}
+
 /// The colours the platform draws with: light or dark.
 pub enum ColorScheme {
     light
@@ -97,6 +112,15 @@ pub struct Environment {
     /// pixel thick.
     pub get displayScale -> float => value(displayScaleKey)
 
+    /// The platform the app runs on. The headless backend reports
+    /// [Platform.ios] unless a test sets another.
+    pub get platform -> Platform {
+        if let p = platformOverride {
+            return p
+        }
+        return if render.vxui_backend_name() == "android" { .android } else { .ios }
+    }
+
     /// The font of text.
     pub get font -> layout.Font => value(fontKey)
 
@@ -180,6 +204,8 @@ internal struct EnvironmentSetter<T: Equatable>: core.Primitive, core.Parent, Se
     internal value: T
 
     fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
 
     fn makeScope(above: EnvironmentScope) -> EnvironmentScope {
         let s = EnvironmentScope(parent: above)

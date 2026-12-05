@@ -1,6 +1,8 @@
 import ".." as ui
 import "../src/core"
+import "../src/reactive"
 import "../src/render"
+import "vex:datetime"
 import "vex:math"
 import "vex:time"
 
@@ -36,8 +38,12 @@ pub struct ViewTester {
     /// The most frames [settle] runs before it decides the views never
     /// settle.
     pub settleLimit = 1000
+    /// The platform views report through [ui.Environment.platform], or nil
+    /// for the backend's: iOS for the headless backend.
+    pub let platform: ui.Platform? = nil
 
     init {
+        reactive.overridePlatform(platform)
         ui.app(root, config: config)
         backend.attach()
     }
@@ -174,6 +180,54 @@ pub struct ViewTester {
         }
         backend.changeValue(n.id, value: next, phase: 0)
         backend.pump()
+    }
+
+    /// Picks the option showing [option] in the picker [within] finds, as a
+    /// user's choice does.
+    ///
+    /// Stops the program, printing the tree, unless [within] finds one picker
+    /// taking changes with an option showing exactly [option].
+    pub fn pick(option: string, within: Finder) {
+        let n = control(within, op: "pick", kind: "picker")
+        for i, label in n.options {
+            if label == option {
+                backend.changeValue(n.id, value: float(i), phase: 0)
+                backend.pump()
+                return
+            }
+        }
+        panic("pick: {title(n)} has no option \"{option}\"\n{printout()}")
+    }
+
+    /// Changes the moment of the date picker [within] finds to [date], as a
+    /// user's change does; the picker keeps the parts it shows.
+    ///
+    /// Stops the program, printing the tree, unless [within] finds one date
+    /// picker taking changes.
+    pub fn pickDate(date: datetime.DateTime, within: Finder) {
+        let n = control(within, op: "pickDate", kind: "datePicker")
+        backend.changeValue(n.id, value: float(date.unixMicros) / 1e6, phase: 0)
+        backend.pump()
+    }
+
+    /// Chooses the menu item showing [entry] in the menu of the view
+    /// [within] finds: a menu's button, or a view with a context menu.
+    ///
+    /// Stops the program, printing the tree, unless [within] finds one view with
+    /// a menu holding an item that shows exactly [entry] and isn't disabled.
+    pub fn chooseMenu(entry: string, within: Finder) {
+        let n = only(within, op: "chooseMenu", event: "menuSelect")
+        for i, e in n.menuEntries {
+            if e.title == entry && e.isItem {
+                if e.disabled {
+                    panic("chooseMenu: \"{entry}\" is disabled in {title(n)}\n{printout()}")
+                }
+                backend.chooseMenu(i, id: n.id)
+                backend.pump()
+                return
+            }
+        }
+        panic("chooseMenu: {title(n)} has no item \"{entry}\"\n{printout()}")
     }
 
     /// The URLs the views asked the platform to open, oldest first, through

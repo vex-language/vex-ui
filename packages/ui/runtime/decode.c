@@ -171,6 +171,21 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
         }
         return VXUI_DECODE_RECORD;
     }
+    case VXUI_VALUE_strings: {
+        if (n < 8) return fail(d, "strings payload shorter than its counts");
+        uint32_t count = get32(p), size = get32(p + 4);
+        if ((size_t)size > n - 8 || pad8(8 + (size_t)size) != n) return fail(d, "payload size differs from its count");
+        if (!zeroes(p + 8 + size, n - 8 - size)) return fail(d, "padding not 0");
+        if (!valid_utf8(p + 8, size)) return fail(d, "strings not valid UTF-8");
+        if (size > 0 && p[8 + size - 1] != 0) return fail(d, "strings not NUL-terminated");
+        uint32_t nuls = 0;
+        for (uint32_t i = 0; i < size; i++) nuls += p[8 + i] == 0;
+        if (nuls != count) return fail(d, "strings differ from their count");
+        r->as.strings.data = (const char *)(p + 8);
+        r->as.strings.len = size;
+        r->as.strings.count = count;
+        return VXUI_DECODE_RECORD;
+    }
     default:
         return VXUI_DECODE_UNKNOWN;
     }
@@ -334,6 +349,17 @@ vxui_vector vxui_reader_vector(const vxui_reader *r) {
 vxui_insets vxui_reader_insets(const vxui_reader *r) {
     vxui_insets none = {0, 0, 0, 0};
     return r->r.value == VXUI_VALUE_insets ? r->r.as.insets : none;
+}
+
+int64_t vxui_reader_strings_count(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_strings ? r->r.as.strings.count : 0;
+}
+
+const char *vxui_reader_strings_at(const vxui_reader *r, int64_t i) {
+    if (r->r.value != VXUI_VALUE_strings || i < 0 || i >= r->r.as.strings.count) return "";
+    const char *s = r->r.as.strings.data;
+    for (int64_t k = 0; k < i; k++) s += strlen(s) + 1;
+    return s;
 }
 
 const char *vxui_reader_string(const vxui_reader *r) {

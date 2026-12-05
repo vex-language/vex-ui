@@ -350,7 +350,7 @@ internal object Backend {
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {
                 state.alpha = b.getDouble(at + 16)
-                v.alpha = state.alpha.toFloat()
+                if (v is VexButton) v.opacity = state.alpha.toFloat() else v.alpha = state.alpha.toFloat()
                 if (state.shadow != null) (v.parent as? View)?.invalidate()
             }
             Prop.BORDER_WIDTH -> {

@@ -26,6 +26,14 @@ internal struct PaddingLayout: ModifierLayout {
         let h: float? = if let h = proposal.height { math.max(h - insets.vertical, 0.0) } else { nil }
         return Proposal(width: w, height: h)
     }
+
+    /// Returns whether [other] is a PaddingLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? PaddingLayout else {
+            return false
+        }
+        return insets == o.insets
+    }
 }
 
 /// A modifier layout that fixes the width, the height or both, and places its child in that space by [alignment].
@@ -47,6 +55,14 @@ internal struct FrameLayout: ModifierLayout {
     /// Places the child in [size] by [alignment].
     fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: Proposal(width: width ?? size.width, height: height ?? size.height), size: size, alignment: alignment)
+    }
+
+    /// Returns whether [other] is a FrameLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? FrameLayout else {
+            return false
+        }
+        return width == o.width && height == o.height && alignment == o.alignment
     }
 }
 
@@ -89,6 +105,14 @@ internal struct FrameLimitsLayout: ModifierLayout {
         let h: float? = if let h = proposal.height { limit(h, low: minHeight, high: maxHeight) } else { nil }
         return Proposal(width: w, height: h)
     }
+
+    /// Returns whether [other] is a FrameLimitsLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? FrameLimitsLayout else {
+            return false
+        }
+        return minWidth == o.minWidth && maxWidth == o.maxWidth && minHeight == o.minHeight && maxHeight == o.maxHeight && alignment == o.alignment
+    }
 }
 
 /// A modifier layout that takes the whole proposal on [axes] when it is finite.
@@ -109,6 +133,14 @@ internal struct FillLayout: ModifierLayout {
     /// Places the child in [size] by [alignment].
     fn place(size: Size, children: [LayoutChild]) {
         placeAligned(only(children), proposal: Proposal.exactly(size), size: size, alignment: alignment)
+    }
+
+    /// Returns whether [other] is a FillLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? FillLayout else {
+            return false
+        }
+        return axes == o.axes && alignment == o.alignment
     }
 }
 
@@ -131,6 +163,14 @@ internal struct FixedSizeLayout: ModifierLayout {
         let w: float? = if axes.includesHorizontal { nil } else { proposal.width }
         let h: float? = if axes.includesVertical { nil } else { proposal.height }
         return Proposal(width: w, height: h)
+    }
+
+    /// Returns whether [other] is a FixedSizeLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? FixedSizeLayout else {
+            return false
+        }
+        return axes == o.axes
     }
 }
 
@@ -178,6 +218,14 @@ internal struct AspectRatioLayout: ModifierLayout {
         let height = h ?? 0.0
         return Size(width: height * ratio, height: height)
     }
+
+    /// Returns whether [other] is a AspectRatioLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? AspectRatioLayout else {
+            return false
+        }
+        return ratio == o.ratio && mode == o.mode
+    }
 }
 
 /// A modifier layout that moves its child after it is placed, without changing any size; positive [x] points towards the trailing edge.
@@ -195,6 +243,14 @@ internal struct OffsetLayout: ModifierLayout {
         let child = only(children)
         let m = child.measure(Proposal.exactly(size))
         child.place(Rect(origin: Point(x: x, y: y), size: m.size))
+    }
+
+    /// Returns whether [other] is a OffsetLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? OffsetLayout else {
+            return false
+        }
+        return x == o.x && y == o.y
     }
 }
 
@@ -228,6 +284,14 @@ internal struct Decorated: core.Primitive, Layout, NodeLayout {
 
     /// Returns the position of the decorated view in [children].
     fn decorated(children: [LayoutChild]) -> int => if behind { children.len - 1 } else { 0 }
+
+    /// Returns whether [other] is a Decorated with the same settings, whatever its children.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? Decorated else {
+            return false
+        }
+        return behind == o.behind && alignment == o.alignment
+    }
 }
 
 /// A layout that takes the whole proposal on each axis, and nothing on an
@@ -262,18 +326,42 @@ internal struct FlexLayout: ForwardLayout {
     init {
         assert(grow.isFinite && grow >= 0.0, "a grow factor must be finite and not negative")
     }
+
+    /// Returns whether [other] is a FlexLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? FlexLayout else {
+            return false
+        }
+        return grow == o.grow
+    }
 }
 
 /// A modifier layout that makes its child shrink after siblings of lower [priority] in a row or column.
 internal struct PriorityLayout: ForwardLayout {
     /// The shrinking order, lowest first.
     internal priority: int
+
+    /// Returns whether [other] is a PriorityLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? PriorityLayout else {
+            return false
+        }
+        return priority == o.priority
+    }
 }
 
 /// A modifier layout that lays out its child's subtree in [direction].
 internal struct DirectionLayout: ForwardLayout {
     /// The direction the subtree runs in.
     internal direction: LayoutDirection
+
+    /// Returns whether [other] is a DirectionLayout with the same settings.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? DirectionLayout else {
+            return false
+        }
+        return direction == o.direction
+    }
 }
 
 /// A layout that wraps exactly one child and changes only how it is measured or placed.
@@ -287,6 +375,8 @@ internal struct LayoutModifier: core.Primitive, core.Parent {
     internal layout: ModifierLayout
 
     fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
 }
 
 pub extension core.View {

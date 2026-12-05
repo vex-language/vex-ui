@@ -68,3 +68,18 @@ test "a duplicate key names the views by where they were created" {
     expect(log == ["SameKeys: duplicate key 1 among the children of SameKeys > Column (test/testing/duplicate_keys_test.vx:55:26): Text at test/testing/duplicate_keys_test.vx:56:9 (child 1) and Text at test/testing/duplicate_keys_test.vx:57:9 (child 2); keys must be unique among siblings, such as an item's id (body of SameKeys)"])
     h.shutdown()
 }
+
+@debugOnly
+@expectFatal("duplicate key 1 among the children of SameKeys > Column")
+test "debug builds stop at a duplicate key" {
+    attachedWith(SameKeys(), config: logging([]))
+}
+
+@debugOnly
+@expectFatal("duplicate key 1 among the children of TwoLists > Column > Column")
+test "debug builds stop at a duplicate key in a ForEach" {
+    let first = State([1, 2])
+    let h = attachedWith(TwoLists(first: first, second: State([1])), config: logging([]))
+    first.value = [1, 1]
+    h.pump()
+}

@@ -129,6 +129,7 @@ pub struct Typography: Equatable {
 /// Corner radii for small shapes (controls), medium ones (fields, cards)
 /// and large ones (sheets, grouped sections); each nil one leaves those
 /// shapes the platform's own corners.
+@valueStruct
 pub struct Radii: Equatable {
     /// The radius of small shapes, such as controls, or nil for the
     /// platform's.
@@ -142,6 +143,7 @@ pub struct Radii: Equatable {
 }
 
 /// Steps of space between and around views.
+@valueStruct
 pub struct Spacing: Equatable {
     /// The smallest step.
     pub let xsmall: float = 4

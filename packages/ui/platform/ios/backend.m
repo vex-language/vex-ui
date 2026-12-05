@@ -149,7 +149,7 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
 }
 
 - (UIAccessibilityTraits)accessibilityTraits {
-    UIAccessibilityTraits t = UIAccessibilityTraitButton;
+    UIAccessibilityTraits t = self.actionRole == VXUI_CASE_role_link ? UIAccessibilityTraitLink : UIAccessibilityTraitButton;
     return self.enabled ? t : t | UIAccessibilityTraitNotEnabled;
 }
 
@@ -366,7 +366,8 @@ typedef struct {
     uint32_t id; // the full id, 0 when the slot is free
     uint16_t kind;
     uint32_t events;
-    uint64_t props;
+    // Bit (p % 64) of word (p / 64) for each property p set.
+    uint64_t props[2];
 } slot;
 
 static UIView *root;
@@ -423,14 +424,14 @@ uint16_t vxui_ios_kind(uint32_t id) {
     return s != NULL ? s->kind : 0;
 }
 
-uint64_t vxui_ios_props_set(uint32_t id) {
+bool vxui_ios_prop_set(uint32_t id, uint16_t prop) {
     slot *s = slot_of(id);
-    return s != NULL ? s->props : 0;
+    return s != NULL && prop < 128 && (s->props[prop / 64] & (1ull << (prop % 64)));
 }
 
 void vxui_ios_mark_set(uint32_t id, uint16_t prop) {
     slot *s = slot_of(id);
-    if (s != NULL && prop < 64) s->props |= 1ull << prop;
+    if (s != NULL && prop < 128) s->props[prop / 64] |= 1ull << (prop % 64);
 }
 
 uint32_t vxui_ios_events_on(uint32_t id) {
@@ -666,6 +667,17 @@ UIView *vxui_ios_make(uint16_t kind) {
         return [VXUIProgress new];
     case VXUI_KIND_textEditor:
         return [[VXUITextView alloc] initWithFrame:CGRectZero textContainer:nil];
+    case VXUI_KIND_picker:
+        return [VXUIPicker new];
+    case VXUI_KIND_datePicker:
+        return [VXUIDatePicker new];
+    case VXUI_KIND_menuButton: {
+        VXUIButton *b = [VXUIButton buttonWithConfiguration:[UIButtonConfiguration plainButtonConfiguration]
+                                              primaryAction:nil];
+        b.showsMenuAsPrimaryAction = YES;
+        b.menu = [UIMenu menuWithChildren:@[]];
+        return b;
+    }
     default:
         return nil;
     }
@@ -841,10 +853,20 @@ static void set_input_trait(UIView *v, uint16_t kind, const vxui_decoded *r) {
 }
 
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
+    if (r->arg == VXUI_PROP_menu) {
+        vxui_ios_set_menu(v, kind, r->as.bytes.data, (int64_t)r->as.bytes.len);
+        return;
+    }
+    // A menu's button is a button in all else.
+    if (kind == VXUI_KIND_menuButton) kind = VXUI_KIND_button;
     switch (r->arg) {
     case VXUI_PROP_text: {
         NSString *s = string_of(r);
-        if (kind == VXUI_KIND_label) {
+        if (kind == VXUI_KIND_picker) {
+            ((VXUIPicker *)v).title = s;
+        } else if (kind == VXUI_KIND_datePicker) {
+            ((VXUIDatePicker *)v).title = s;
+        } else if (kind == VXUI_KIND_label) {
             VXUILabel *l = (VXUILabel *)v;
             l.plain = s;
             [l refresh];
@@ -922,6 +944,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             ((VXUIToggle *)v).titleColor = c;
         } else if (kind == VXUI_KIND_stepper) {
             ((VXUIStepper *)v).titleColor = c;
+        } else if (kind == VXUI_KIND_picker) {
+            ((VXUIPicker *)v).titleColor = c;
+        } else if (kind == VXUI_KIND_datePicker) {
+            ((VXUIDatePicker *)v).titleColor = c;
         } else if (kind == VXUI_KIND_image) {
             VXUIImageView *i = (VXUIImageView *)v;
             i.symbolColor = c;
@@ -1014,6 +1040,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         } else if (kind == VXUI_KIND_stepper) {
             ((VXUIStepper *)v).label.font = font;
             [v setNeedsLayout];
+        } else if (kind == VXUI_KIND_picker) {
+            ((VXUIPicker *)v).font = font;
+        } else if (kind == VXUI_KIND_datePicker) {
+            ((VXUIDatePicker *)v).font = font;
         } else if (kind == VXUI_KIND_image) {
             [(VXUIImageView *)v refreshSymbol];
         } else if (kind == VXUI_KIND_textEditor) {
@@ -1146,6 +1176,41 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_selectable:
         ((VXUILabel *)v).selectable = r->as.b;
         break;
+    case VXUI_PROP_options: {
+        NSMutableArray<NSString *> *list = [NSMutableArray array];
+        const char *p = r->as.strings.data;
+        for (uint32_t i = 0; i < r->as.strings.count; i++) {
+            NSString *o = @(p);
+            [list addObject:o ?: @""];
+            p += strlen(p) + 1;
+        }
+        ((VXUIPicker *)v).options = list;
+        break;
+    }
+    case VXUI_PROP_selectedIndex:
+        ((VXUIPicker *)v).chosen = (NSInteger)r->as.i;
+        break;
+    case VXUI_PROP_pickerStyle:
+        ((VXUIPicker *)v).look = r->as.e;
+        break;
+    case VXUI_PROP_showsTitle:
+        ((VXUIPicker *)v).showsTitle = r->as.b;
+        break;
+    case VXUI_PROP_date:
+        ((VXUIDatePicker *)v).date = r->as.f;
+        break;
+    case VXUI_PROP_minDate:
+        ((VXUIDatePicker *)v).minDate = r->as.f;
+        break;
+    case VXUI_PROP_maxDate:
+        ((VXUIDatePicker *)v).maxDate = r->as.f;
+        break;
+    case VXUI_PROP_dateComponents:
+        ((VXUIDatePicker *)v).components = r->as.e;
+        break;
+    case VXUI_PROP_datePickerStyle:
+        ((VXUIDatePicker *)v).look = r->as.e;
+        break;
     case VXUI_PROP_spans: {
         VXUILabel *l = (VXUILabel *)v;
         l.spans = r->as.bytes.len > 0 ? [NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len] : nil;
@@ -1186,7 +1251,7 @@ static void create(const vxui_decoded *r) {
         if (created == nil) created = [NSHashTable weakObjectsHashTable];
         [created addObject:v];
     }
-    slots[i] = (slot){r->id, kind, 0, 0};
+    slots[i] = (slot){r->id, kind, 0, {0, 0}};
     if (kind == VXUI_KIND_textField) vxui_ios_watch_field((UITextField *)v);
     if (kind == VXUI_KIND_textEditor) vxui_ios_watch_text_view((UITextView *)v);
 }
@@ -1218,8 +1283,7 @@ static void set(const vxui_decoded *r) {
     if ((info->kinds & (1u << kind)) == 0) fail(r, "the view's kind doesn't take the property");
     if (!vxui_value_fits(info->value, r->value)) fail(r, "the value is of another kind than the property's");
     vxui_ios_set(v, kind, r);
-    slot *s = slot_of(r->id);
-    if (s != NULL && r->arg < 64) s->props |= 1ull << r->arg;
+    vxui_ios_mark_set(r->id, (uint16_t)r->arg);
 }
 
 static void frame_now(UIView *v, vxui_rect f);
