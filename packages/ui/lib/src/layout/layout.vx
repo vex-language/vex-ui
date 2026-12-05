@@ -74,6 +74,8 @@ internal interface NodeLayout {
     fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured
     /// Places each of [children] within [size].
     fn place(size: Size, children: [LayoutChild])
+    /// Returns whether [other] measures and places the same children exactly as this does, so a node can keep the answers it measured with this layout.
+    fn sameAs(other: NodeLayout) -> bool => false
 }
 
 /// The rules of a [Layout] written outside the package, which answers through [layout].

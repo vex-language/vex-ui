@@ -20,19 +20,19 @@ fn oneCounterAllocations(n: int) -> int {
     // A first write and rebuild, so scratch lists have grown.
     c.value += 1
     r.rebuildDirty()
-    r.ops = []
+    r.dropOps()
     let before = runtime.stats()
     c.value += 1
     r.rebuildDirty()
-    r.ops = []
+    r.dropOps()
     return runtime.stats().since(before).allocations
 }
 
 test "one state write allocates the same for 100 and 1,000 siblings" {
-    // Measured at 22 in debug builds: the counter's body (its label and the
-    // label's string), the read tracking and the operation recorded. None of
+    // Measured at 13 in debug builds: the counter's body (its label and the
+    // label's string) and the read tracking. None of
     // it depends on the siblings, which are neither rebuilt nor compared.
     let small = oneCounterAllocations(100)
-    expect(small <= 32)
+    expect(small <= 16)
     expect(oneCounterAllocations(1000) == small)
 }

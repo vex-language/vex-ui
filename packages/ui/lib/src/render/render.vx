@@ -208,7 +208,7 @@ internal struct Renderer {
     /// Whether [window] must list its children again.
     windowRestructured = false
     /// The events switched on for each native view, by its id.
-    switchedOn: [int: [EventKind]] = [:]
+    switchedOn: [int: int] = [:]
     /// The style sent to each native primitive's view, by its id.
     styles: [int: Style] = [:]
     /// The label sent to each view read as its content, by its id.
@@ -311,7 +311,7 @@ internal struct Renderer {
             root = nil
         }
         core.runEffects()
-        reconciler.ops = []
+        reconciler.dropOps()
         hosts = [:]
         switchedOn = [:]
         styles = [:]
@@ -401,7 +401,7 @@ internal struct Renderer {
         let ids = unfocused
         unfocused = []
         for id in ids {
-            if id != focusedInput && (switchedOn[id] ?? []).contains(.focus) {
+            if id != focusedInput && has(switchedOn[id] ?? 0, .focus) {
                 dispatch(NativeEvent(id: id, kind: EventKind.focus.rawValue, phase: Phase.ended.rawValue), text: nil)
             }
         }
@@ -456,7 +456,10 @@ internal struct Renderer {
         for op in ops {
             match op {
                 create(e) => create(e)
-                update(e, old) => update(e, old)
+                update(e) => {
+                    update(e, e.replaced ?? e.view)
+                    e.replaced = nil
+                }
                 insert(e, p, before) => place(e, parent: p, before: before, moving: false)
                 move(e, p, before) => place(e, parent: p, before: before, moving: true)
                 remove(e, p) => remove(e, parent: p)
@@ -464,13 +467,13 @@ internal struct Renderer {
             if !spoken.isEmpty {
                 match op {
                     create(e) => contentChanged(e)
-                    update(e, _) => contentChanged(e)
+                    update(e) => contentChanged(e)
                     insert(_, p, _) => contentChanged(p)
                     move(_, p, _) => contentChanged(p)
                     remove(_, p) => contentChanged(p)
                 }
             }
-            if op case update(_, _) {
+            if op case update(_) {
                 continue
             }
             structureChanged = true
@@ -618,7 +621,7 @@ internal struct Renderer {
                 paint(e, p, id: t.host, old: old)
                 syncEvents(t)
             }
-        } else if let node = e.node, let l = layoutOf(e.view) {
+        } else if let node = e.node, let l = layoutOf(e.view), !l.sameAs(node.layout) {
             node.update(l)
         }
     }

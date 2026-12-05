@@ -102,11 +102,11 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
         return resized
     }
 
-    fn events() -> [render.EventKind] {
+    fn events() -> int {
         if settings.submits {
-            return [.textChange, .selectionChange, .composition, .submit]
+            return render.event(.textChange) | render.event(.selectionChange) | render.event(.composition) | render.event(.submit)
         }
-        return [.textChange, .selectionChange, .composition]
+        return render.event(.textChange) | render.event(.selectionChange) | render.event(.composition)
     }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {

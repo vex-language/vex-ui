@@ -165,13 +165,15 @@ struct Focused<T: Hashable>: core.Primitive, core.Parent, core.Reading, render.P
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool => kind == .textField || kind == .textEditor
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
         render.showFocus(id, on: on)
     }
 
-    fn events() -> [render.EventKind] => [.focus]
+    fn events() -> int => render.event(.focus)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         if event.phase == render.Phase.began.rawValue {

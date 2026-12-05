@@ -13,6 +13,8 @@ struct Background: core.Primitive, core.Parent, render.Paint {
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
@@ -33,6 +35,8 @@ struct Border: core.Primitive, core.Parent, render.Paint {
     width: float
 
     fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
 
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
@@ -62,6 +66,8 @@ struct Shadow: core.Primitive, core.Parent, render.Paint, render.Shadowing {
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
@@ -87,6 +93,8 @@ struct Opacity: core.Primitive, core.Parent, render.Paint {
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
@@ -105,6 +113,8 @@ struct ClipShape: core.Primitive, core.Parent, render.Paint, render.Clipping {
     outline: Outline
 
     fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
 
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
@@ -128,6 +138,8 @@ struct Hidden: core.Primitive, core.Parent, render.Paint {
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool => true
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
@@ -148,11 +160,13 @@ struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler, rend
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn folds(kind: render.NativeKind, view: core.View) -> bool {
         if !render.takes(kind, event: .tap) {
             return false
         }
-        if let h = view as? render.Handler, h.events().contains(.tap) {
+        if let h = view as? render.Handler, render.has(h.events(), .tap) {
             return false
         }
         return true
@@ -160,7 +174,7 @@ struct Tappable: core.Primitive, core.Parent, render.Paint, render.Handler, rend
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {}
 
-    fn events() -> [render.EventKind] => [.tap]
+    fn events() -> int => render.event(.tap)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         element.start(action)
