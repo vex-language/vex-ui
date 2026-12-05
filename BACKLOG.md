@@ -210,6 +210,8 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [ ] Android: the drawables the Gradle plugin generates for the icon names an app uses (waits on U-402)
 - [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
+- [ ] **U-534** Design-width scaling, proposal pending approval: `.scaled(designWidth:)` scales spacing, padding and frame sizes in a subtree by the window width over the design width (clamped, rounded to whole pixels), for screens built from a fixed-width design. Text sizes are never scaled, so the user's text size still applies; width classes stay the way to change layout (S)
+
 ### Privacy
 - [ ] **U-532** Secure field protection, after U-515: copy and cut off, `FLAG_SECURE` on Android while a secure field has focus, the text redacted in DevTools, the headless print, error messages and crash context (blocks 1.0) ([design](docs/design/security.md)) (S)
 - [ ] **U-533** `.sensitive()`: a subtree left out of screen captures (the secure text layer on iOS, `FLAG_SECURE` window-wide on Android) and covered in the app switcher, its text redacted in DevTools; new public API, needs approval ([design](docs/design/security.md)) (M)
