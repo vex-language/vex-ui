@@ -15,7 +15,8 @@ import android.view.View
 // as they were asked for.
 internal class ViewState {
     // The properties set, one bit each, which the printed tree shows.
-    var props = 0L
+    private var props = 0L
+    private var moreProps = 0L
     private val colors = arrayOfNulls<ColorSource>(ColorSlot.COUNT)
     var alpha = 1.0
     var borderWidth = 0.0
@@ -26,6 +27,8 @@ internal class ViewState {
     var shadow: RenderNode? = null
     // The colour the view's tint resolves to, or null for the accent.
     var tint: Int? = null
+    // The view's encoded menu, or null for none.
+    var menu: ByteArray? = null
 
     // Returns the source of the colour in [slot], made on first use.
     fun color(slot: Int): ColorSource = colors[slot] ?: ColorSource().also { colors[slot] = it }
@@ -33,8 +36,18 @@ internal class ViewState {
     // Returns the source of the colour in [slot], or null when none was set.
     fun colorOrNull(slot: Int): ColorSource? = colors[slot]
 
+    // Marks the property [prop] as set.
+    fun mark(prop: Int) {
+        if (prop < 64) props = props or (1L shl prop) else if (prop < 128) moreProps = moreProps or (1L shl (prop - 64))
+    }
+
+    // Returns whether the property [prop] was set.
+    fun has(prop: Int): Boolean =
+        if (prop < 64) props and (1L shl prop) != 0L else prop < 128 && moreProps and (1L shl (prop - 64)) != 0L
+
     fun clear() {
         props = 0L
+        moreProps = 0L
         colors.fill(null)
         alpha = 1.0
         borderWidth = 0.0
@@ -43,6 +56,7 @@ internal class ViewState {
         shadowY = 0.0
         shadow = null
         tint = null
+        menu = null
     }
 }
 

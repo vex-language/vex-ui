@@ -85,6 +85,24 @@ internal object Native {
     fun testTapLink(id: Int, index: Int): Boolean = TestHost.tapLink(id, index)
 
     @JvmStatic
+    fun testEnterText(id: Int, text: ByteArray): Boolean = TestHost.enterText(id, String(text, Charsets.UTF_8))
+
+    @JvmStatic
+    fun testChangeValue(id: Int, value: Double, phase: Int): Boolean = TestHost.changeValue(id, value, phase)
+
+    @JvmStatic
+    fun testFocus(id: Int): Boolean = TestHost.focus(id)
+
+    @JvmStatic
+    fun testSubmit(id: Int): Boolean = TestHost.submit(id)
+
+    @JvmStatic
+    fun testScroll(id: Int, x: Double, y: Double): Boolean = TestHost.scroll(id, x, y)
+
+    @JvmStatic
+    fun testChooseMenu(id: Int, index: Int): Boolean = TestHost.chooseMenu(id, index)
+
+    @JvmStatic
     fun testReadBack(): ByteArray = TestHost.readBack()
 
     @JvmStatic

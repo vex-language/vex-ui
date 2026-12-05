@@ -30,6 +30,11 @@ internal object TestHost {
         val r = root!!
         r.removeAllViews()
         Backend.attachRoot(a, r)
+        // Tests read the views back at once, so scrolls land at once, and
+        // no keyboard comes up over the window.
+        Backend.keyboards = false
+        Backend.scrollAnimations = false
+        r.findFocus()?.let { VexField.blur(it) }
         opened.clear()
         Backend.openUrl = { opened.add(it) }
         keyboard = 0.0
@@ -70,19 +75,96 @@ internal object TestHost {
         return true
     }
 
+    // Replaces the text of the live input [id] with [text], the cursor at
+    // its end, as one edit by the user; focusing it first, as a tap does,
+    // is reported too.
+    fun enterText(id: Int, text: String): Boolean {
+        val f = Backend.view(id) as? VexField ?: return false
+        if (id == 0 || !Backend.wants(id, Event.TEXT_CHANGE)) return false
+        if (!f.isFocused) f.requestFocus()
+        VexField.preparing = true
+        try {
+            f.setText(text)
+            f.setSelection(f.text.length)
+        } finally {
+            VexField.preparing = false
+        }
+        f.edited()
+        return true
+    }
+
+    // Changes the live control [id] to [value] as the user does, in
+    // [phase] or 0 for a discrete change.
+    fun changeValue(id: Int, value: Double, phase: Int): Boolean {
+        val v = Backend.view(id) ?: return false
+        if (id == 0 || !Backend.wants(id, Event.VALUE_CHANGE)) return false
+        when (v) {
+            is VexToggle -> v.flip(value != 0.0)
+            is VexStepper -> v.change(value)
+            is VexPicker -> {
+                if (value.toInt() !in v.options.indices) return false
+                v.choose(value.toInt())
+            }
+            is VexDatePicker -> v.pick(value)
+            is VexSlider -> {
+                if (phase != Phase.BEGAN) v.show(value)
+                v.send(if (phase == Phase.BEGAN || phase == Phase.ENDED || phase == Phase.CANCELLED || phase == Phase.CHANGED) phase else 0)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    // Gives the live input [id] the focus as a user's tap does.
+    fun focus(id: Int): Boolean {
+        val f = Backend.view(id) as? VexField ?: return false
+        if (id == 0) return false
+        f.requestFocus()
+        return true
+    }
+
+    // Presses the return key of the live field [id].
+    fun submit(id: Int): Boolean {
+        val f = Backend.view(id) as? VexField ?: return false
+        if (id == 0 || f.multiLine) return false
+        f.submitted()
+        return true
+    }
+
+    // Scrolls the live scroll view [id] to [x], [y] as a user's drag does.
+    fun scroll(id: Int, x: Double, y: Double): Boolean {
+        val s = Backend.view(id) as? VexScroll ?: return false
+        layOut()
+        s.drag(x, y)
+        return true
+    }
+
+    // Chooses entry [index] of the menu of the live view [id] as a user's
+    // choice does.
+    fun chooseMenu(id: Int, index: Int): Boolean {
+        val v = Backend.view(id) ?: return false
+        if (id == 0 || !Backend.wants(id, Event.MENU_SELECT)) return false
+        val menu = (v as VexView).state.menu ?: return false
+        if (!menuChoosable(menu, index)) return false
+        Events.menu(v, index)
+        return true
+    }
+
     // Returns the views read back, as UTF-8.
     fun readBack(): ByteArray {
-        val a = activity!!
+        layOut()
+        return Dump.tree(root!!, activity!!.safeArea()).toByteArray(Charsets.UTF_8)
+    }
+
+    // Lays out now what the frame ops asked for, as the next frame would.
+    private fun layOut() {
         val r = root!!
-        // Lays out now what the frame ops asked for, as the next frame would.
-        if (r.isLayoutRequested) {
-            r.measure(
-                View.MeasureSpec.makeMeasureSpec(r.width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(r.height, View.MeasureSpec.EXACTLY),
-            )
-            r.layout(r.left, r.top, r.right, r.bottom)
-        }
-        return Dump.tree(r, a.safeArea()).toByteArray(Charsets.UTF_8)
+        if (!r.isLayoutRequested) return
+        r.measure(
+            View.MeasureSpec.makeMeasureSpec(r.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(r.height, View.MeasureSpec.EXACTLY),
+        )
+        r.layout(r.left, r.top, r.right, r.bottom)
     }
 
     // Returns the URLs the app asked to open since the last attach, one per

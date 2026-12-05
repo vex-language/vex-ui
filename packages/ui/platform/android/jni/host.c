@@ -374,6 +374,12 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     vxui_android_calls.test_environment = method(env, "testEnvironment", "(D)V");
     vxui_android_calls.test_tap = method(env, "testTap", "(I)Z");
     vxui_android_calls.test_tap_link = method(env, "testTapLink", "(II)Z");
+    vxui_android_calls.test_enter_text = method(env, "testEnterText", "(I[B)Z");
+    vxui_android_calls.test_change_value = method(env, "testChangeValue", "(IDI)Z");
+    vxui_android_calls.test_focus = method(env, "testFocus", "(I)Z");
+    vxui_android_calls.test_submit = method(env, "testSubmit", "(I)Z");
+    vxui_android_calls.test_scroll = method(env, "testScroll", "(IDD)Z");
+    vxui_android_calls.test_choose_menu = method(env, "testChooseMenu", "(II)Z");
     vxui_android_calls.test_read_back = method(env, "testReadBack", "()[B");
     vxui_android_calls.test_opened_urls = method(env, "testOpenedUrls", "()[B");
     return JNI_VERSION_1_6;

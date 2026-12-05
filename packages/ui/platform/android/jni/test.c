@@ -80,31 +80,74 @@ static bool test_tap_link(uint32_t id, int64_t index) {
     return on_view(vxui_android_calls.test_tap_link, "Native.testTapLink", id, index);
 }
 
-// Text inputs and controls aren't on Android yet, so none takes these.
+typedef struct {
+    uint32_t id;
+    const char *text;
+    size_t len;
+    bool out;
+} text_input;
+
+static void enter_text_main(void *arg) {
+    text_input *c = arg;
+    JNIEnv *env = vxui_android_env;
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)c->len);
+    if (bytes == NULL) vxui_android_stop("out of memory for a test's text");
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)c->len, (const jbyte *)c->text);
+    c->out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_enter_text, (jint)c->id, bytes);
+    vxui_android_check("Native.testEnterText");
+    (*env)->DeleteLocalRef(env, bytes);
+}
+
 static bool test_enter_text(uint32_t id, const char *text, size_t len) {
-    (void)id;
-    (void)text;
-    (void)len;
-    return false;
+    text_input c = {id, text, len, false};
+    vxui_android_on_main(enter_text_main, &c);
+    vxui_android_deliver_events();
+    return c.out;
+}
+
+typedef struct {
+    jmethodID method;
+    const char *name;
+    uint32_t id;
+    double x, y;
+    int phase;
+    bool out;
+} value_call;
+
+static void change_value_main(void *arg) {
+    value_call *c = arg;
+    JNIEnv *env = vxui_android_env;
+    c->out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, c->method, (jint)c->id, (jdouble)c->x, (jint)c->phase);
+    vxui_android_check(c->name);
 }
 
 static bool test_change_value(uint32_t id, double value, uint8_t phase) {
-    (void)id;
-    (void)value;
-    (void)phase;
-    return false;
+    value_call c = {vxui_android_calls.test_change_value, "Native.testChangeValue", id, value, 0, phase, false};
+    vxui_android_on_main(change_value_main, &c);
+    vxui_android_deliver_events();
+    return c.out;
 }
 
-static bool test_id(uint32_t id) {
-    (void)id;
-    return false;
+static void scroll_main(void *arg) {
+    value_call *c = arg;
+    JNIEnv *env = vxui_android_env;
+    c->out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, c->method, (jint)c->id, (jdouble)c->x, (jdouble)c->y);
+    vxui_android_check(c->name);
 }
 
 static bool test_scroll(uint32_t id, double x, double y) {
-    (void)id;
-    (void)x;
-    (void)y;
-    return false;
+    value_call c = {vxui_android_calls.test_scroll, "Native.testScroll", id, x, y, 0, false};
+    vxui_android_on_main(scroll_main, &c);
+    vxui_android_deliver_events();
+    return c.out;
+}
+
+static bool test_focus(uint32_t id) {
+    return on_view(vxui_android_calls.test_focus, "Native.testFocus", id, 0);
+}
+
+static bool test_submit(uint32_t id) {
+    return on_view(vxui_android_calls.test_submit, "Native.testSubmit", id, 0);
 }
 
 static void keyboard_main(void *arg) {
@@ -150,9 +193,7 @@ static void text_main(void *arg) {
 }
 
 static bool test_choose_menu(uint32_t id, int64_t index) {
-    (void)id;
-    (void)index;
-    return false;
+    return on_view(vxui_android_calls.test_choose_menu, "Native.testChooseMenu", id, index);
 }
 
 static const char *test_read_back(void) {
@@ -168,8 +209,8 @@ static const char *test_opened_urls(void) {
 }
 
 static const vxui_test_host test_host = {
-    test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_id,
-    test_id,     test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls};
+    test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
+    test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls};
 
 static int argc_;
 static char **argv_;

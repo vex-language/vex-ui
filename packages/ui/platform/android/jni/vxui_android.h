@@ -26,6 +26,12 @@ typedef struct {
     jmethodID test_environment; // (D)V
     jmethodID test_tap;        // (I)Z
     jmethodID test_tap_link;   // (II)Z
+    jmethodID test_enter_text; // (I[B)Z
+    jmethodID test_change_value; // (IDI)Z
+    jmethodID test_focus;      // (I)Z
+    jmethodID test_submit;     // (I)Z
+    jmethodID test_scroll;     // (IDD)Z
+    jmethodID test_choose_menu; // (II)Z
     jmethodID test_read_back;  // ()[B
     jmethodID test_opened_urls; // ()[B
 } vxui_android_methods;

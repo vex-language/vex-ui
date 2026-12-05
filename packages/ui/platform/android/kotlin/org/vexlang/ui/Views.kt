@@ -99,16 +99,17 @@ internal open class VexContainer(context: Context) : ViewGroup(context), VexView
         return handled
     }
 
-    // Returns the button whose touch area, grown evenly to 48 dp a side
-    // within this view's bounds, holds ([x], [y]), or null when a child's
-    // frame holds it, as the later sibling on top takes the touch first.
+    // Returns the button or control whose touch area, grown evenly to 48 dp
+    // a side within this view's bounds, holds ([x], [y]), or null when a
+    // child's frame holds it, as the later sibling on top takes the touch
+    // first.
     private fun touchTarget(x: Float, y: Float): View? {
         val min = 48 * resources.displayMetrics.density
         for (i in childCount - 1 downTo 0) {
             val c = getChildAt(i)
             if (c.visibility != VISIBLE) continue
             if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
-            if (c !is VexButton || !c.isEnabled) continue
+            if (c !is VexControl || !c.isEnabled) continue
             val dx = maxOf(0f, (min - c.width) / 2)
             val dy = maxOf(0f, (min - c.height) / 2)
             if (x >= c.left - dx && x < c.right + dx && y >= c.top - dy && y < c.bottom + dy) return c
@@ -118,8 +119,14 @@ internal open class VexContainer(context: Context) : ViewGroup(context), VexView
 }
 
 // The view of id 0, which fills the window, system bars included, and
-// tells the host when its size changes.
+// tells the host when its size changes. It takes the focus a text input
+// gives up, so the platform never hands it to another input.
 internal class VexRootView(context: Context) : VexContainer(context) {
+    init {
+        isFocusableInTouchMode = true
+        descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+    }
+
     // Called with the new size in pixels before the children are measured.
     var onResize: ((Int, Int) -> Unit)? = null
     private var lastWidth = -1
@@ -238,7 +245,7 @@ internal class VexShape(context: Context) : View(context), VexView {
 
 // A button, its look drawn by the backend from its style, tint and shape,
 // its title centred in its frame.
-internal class VexButton(context: Context) : Button(context, null, 0, 0), VexView, VexFont {
+internal class VexButton(context: Context) : Button(context, null, 0, 0), VexView, VexFont, VexControl {
     override var vexId = 0
     override val state = ViewState()
     override var fontSize = 16.0
@@ -260,6 +267,13 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
     var radius = Double.NaN
     // The label set for assistive technologies, or null for the title.
     var label: String? = null
+    // The title as set, which an icon-only button doesn't draw.
+    var title = ""
+    // The shared icon drawn before the title, "" for none; whether only the
+    // icon is drawn; whether a look with no shape drops its side padding.
+    var icon = ""
+    var iconOnly = false
+    var flush = false
 
     init {
         isClickable = true
@@ -301,12 +315,27 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
     }
 }
 
-// An image, scaled to fit its frame.
-internal class VexImage(context: Context) : ImageView(context), VexView {
+// An image, scaled to fit its frame: an asset, or a shared icon drawn in
+// its font's size and its foreground colour.
+internal class VexImage(context: Context) : ImageView(context), VexView, VexFont {
     override var vexId = 0
     override val state = ViewState()
+    override var fontSize = 16.0
+    override var fontWeight = 400
+    override var fontDesign = 0
+    override var italic = false
+    override var family = ""
     var asset = ""
     var url = ""
+    var symbol = ""
+
+    // Shows the icon named [symbol] in the colour set, or the label colour.
+    fun refreshSymbol() {
+        if (symbol.isEmpty()) return
+        val id = iconId(context, symbol)
+        if (id != 0) setImageResource(id) else setImageDrawable(null)
+        imageTintList = ColorStateList.valueOf(inkOf(this))
+    }
 }
 
 // The outline a view is clipped to: a clipOutline case and the radius of
@@ -406,6 +435,10 @@ internal fun setTint(v: View, color: Int?) {
     if (v is VexButton) {
         v.tint = color
         buttonBackground(v)
+    } else if (v is VexStyled) {
+        v.restyle()
+    } else if (v is VexField) {
+        v.refresh()
     } else if (v is TextView) {
         v.setLinkTextColor(color ?: Backend.semantic(SemanticColor.ACCENT))
     }
@@ -453,6 +486,7 @@ internal fun buttonBackground(v: VexButton) {
         else -> accent
     }
     v.setTextColor(dimmed(ink))
+    v.compoundDrawableTintList = v.textColors
     val enabled = v.isEnabled
     val layers = ArrayList<Drawable>(2)
     v.fill?.let { layers.add(ColorDrawable(if (enabled) it else fade(it, 38))) }
@@ -475,10 +509,29 @@ internal fun buttonBackground(v: VexButton) {
         else -> LayerDrawable(layers.toTypedArray())
     }
     v.requestLayout()
-    val h = ((if (shaped(look)) 24 else 12) * density).toInt()
+    var h = ((if (shaped(look)) 24 else 12) * density).toInt()
+    if (v.flush && !shaped(look)) h = 0
+    if (v.iconOnly) h = maxOf(0, ((48 * density - v.textSize * 1.2f) / 2).toInt())
     val pv = ((if (look == ButtonStyleCase.PLAIN) 6 else 10) * density).toInt()
     v.setPadding(h, pv, h, pv)
-    v.minHeight = if (look == ButtonStyleCase.PLAIN) 0 else (40 * density).toInt()
+    v.minHeight = if (v.iconOnly) (48 * density).toInt() else if (look == ButtonStyleCase.PLAIN) 0 else (40 * density).toInt()
+    v.minWidth = if (v.iconOnly) (48 * density).toInt() else 0
+}
+
+// Shows the icon of [v] before its title, at the title's line height, in
+// the title's colour, and the title unless only the icon is drawn.
+internal fun buttonIcon(v: VexButton) {
+    val id = iconId(v.context, v.icon)
+    val d = if (id == 0) null else v.context.getDrawable(id)?.mutate()
+    if (d != null) {
+        val side = Math.round(v.textSize * 1.2f)
+        d.setBounds(0, 0, side, side)
+    }
+    v.setCompoundDrawablesRelative(d, null, null, null)
+    v.compoundDrawablePadding = if (d != null && !v.iconOnly) (6 * v.resources.displayMetrics.density).toInt() else 0
+    v.compoundDrawableTintList = v.textColors
+    v.text = if (v.iconOnly && d != null) "" else v.title
+    buttonLabel(v)
 }
 
 // Gives a button its defaults, the same for drawn and sizing buttons.
@@ -495,7 +548,7 @@ internal fun buttonDefaults(v: VexButton) {
 
 // Reads [v] to assistive technologies as its label set, else its title.
 internal fun buttonLabel(v: VexButton) {
-    v.contentDescription = v.label ?: v.text?.toString()?.ifEmpty { null }
+    v.contentDescription = v.label ?: v.title.ifEmpty { null }
 }
 
 // Sets the state assistive technologies read after the role and label of
