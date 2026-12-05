@@ -56,12 +56,12 @@ step format
 "$vex" fmt --check $(find lib test integration_test -name '*.vx') || failed="$failed format"
 
 step test
-"$vex" test ./... || failed="$failed test"
+"$root/tools/vex-test.sh" ./... || failed="$failed test"
 
 # vex test runs integration_test/ on this computer until the device runner
 # exists (U-309).
 step "integration test"
-"$vex" test integration_test || failed="$failed integration"
+"$root/tools/vex-test.sh" integration_test || failed="$failed integration"
 
 step "xcodebuild (iOS simulator)"
 if xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Debug \

@@ -101,13 +101,13 @@ fi
 # examples, and in each every module with tests in test/ or beside it. The
 # release pass runs the tests of the paths that debug builds stop at.
 step "test"
-"$vex" test ./... || failed="$failed test"
+"$root/tools/vex-test.sh" ./... || failed="$failed test"
 if [ -n "$sanitize" ]; then
 	step "test (sanitizers)"
-	"$vex" test ./... --sanitize=address,undefined || failed="$failed sanitize"
+	"$root/tools/vex-test.sh" ./... --sanitize=address,undefined || failed="$failed sanitize"
 fi
 step "test (release)"
-"$vex" test ./... --release || failed="$failed release"
+"$root/tools/vex-test.sh" ./... --release || failed="$failed release"
 
 # An app's [assets] tables, which package:ui owns, reach its tools through
 # vex build --print-app-info.
