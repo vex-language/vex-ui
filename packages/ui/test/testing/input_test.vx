@@ -83,10 +83,13 @@ fn pumped(t: ViewTester) -> [string] {
 /// window for 0.
 fn recordsOf(t: ViewTester, id: int) -> [string] => t.backend.lastFrame.filter { it.split(" ").len > 1 && it.split(" ")[1] == "{id}" }
 
+/// Returns the name of [type] on the platform the tests run on.
+fn name(type: ContentType) -> string => if Environment.current().platform == .android { type.android } else { type.ios }
+
 test "a text field shows the keyboard and entry settings around it" {
     let s = SignInScreen.mount()
     let l = lines(s.t)
-    expect(props(l[0]) == "autocorrection=false capitalization=none contentType=\"email\" keyboardType=email placeholder=\"Email\" submitLabel=next on=composition,focus,selectionChange,submit,textChange", l[0])
+    expect(props(l[0]) == "autocorrection=false capitalization=none contentType=\"{name(.email)}\" keyboardType=email placeholder=\"Email\" submitLabel=next on=composition,focus,selectionChange,submit,textChange", l[0])
 }
 
 test "a secure field hides its text and offers a password's autofill" {
@@ -112,7 +115,7 @@ test "a secure field's text set by the core is never printed" {
 test "a nearer content type replaces a secure field's" {
     let p = State("")
     let t = ViewTester(TextField.secure("New password", text: p).contentType(.newPassword))
-    expect(lines(t)[0].contains(" contentType=\"new-password\" "), lines(t)[0])
+    expect(lines(t)[0].contains(" contentType=\"{name(.newPassword)}\" "), lines(t)[0])
 }
 
 test "settings set on a container reach every text input below it" {

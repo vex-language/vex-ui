@@ -83,9 +83,9 @@ test "a button shows its role and icon" {
         Button("Close") {}.role(.cancel)
         Button("Share", icon: .share) {}.iconOnly()
     })
-    expect(props(controlLine(t, type: "Button", text: "Delete")) == "\"Delete\" icon=\"trash\" role=destructive on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Delete")) == "\"Delete\" icon=\"{symbol(.trash)}\" role=destructive on=tap")
     expect(props(controlLine(t, type: "Button", text: "Close")) == "\"Close\" role=cancel on=tap")
-    expect(props(controlLine(t, type: "Button", text: "Share")) == "\"Share\" icon=\"square.and.arrow.up\" iconOnly=true on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Share")) == "\"Share\" icon=\"{symbol(.share)}\" iconOnly=true on=tap")
 }
 
 test "an icon widens a button and an icon-only button is a square tap target" {

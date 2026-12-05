@@ -1,5 +1,6 @@
 import "package:ui"
 import "../src/render"
+import "vex:math"
 import "vex:runtime"
 import "test/support"
 
@@ -401,7 +402,11 @@ test "a scroll view scrolls and is scrolled on every backend" {
     expect(t.backend.frames == frames, "an unread offset sends no frame")
     position.scrollTo(id: 10, animated: false)
     t.pump()
-    expect(scrollLine(t).contains(" offset=0,500 "), scrollLine(t))
+    // Row 10's top: 500, snapped to the device's pixels.
+    let scale = float.parse(t.printout().split("\n")[0].split(" ")[3]) ?? 1.0
+    let offset = scrollLine(t).split(" ").filter { it.startsWith("offset=") }[0]
+    let y = float.parse(offset.split(",")[1]) ?? 0.0
+    expect(offset.startsWith("offset=0,") && math.absf(y - math.round(500.0 * scale) / scale) < 0.000001, scrollLine(t))
     position.scrollToEdge(.top, animated: false)
     t.pump()
     expect(!scrollLine(t).contains("offset="), scrollLine(t))
