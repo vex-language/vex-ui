@@ -938,6 +938,11 @@ internal class VexListView(context: Context) :
         return px
     }
 
+    // Shows the scroll bar for a moment.
+    fun flashScrollBar() {
+        awakenScrollBars()
+    }
+
     override fun draw(canvas: Canvas) {
         super.draw(canvas)
         val w = width

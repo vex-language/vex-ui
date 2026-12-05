@@ -161,6 +161,7 @@ open class VexActivity : Activity() {
                 Looper.myQueue().addIdleHandler {
                     warmPress(root)
                     warmGlyphs(root)
+                    warmScrollBars(root)
                     false
                 }
             }

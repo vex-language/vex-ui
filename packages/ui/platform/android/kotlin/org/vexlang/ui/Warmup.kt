@@ -1,5 +1,6 @@
 package org.vexlang.ui
 
+import android.graphics.Canvas
 import android.graphics.HardwareRenderer
 import android.graphics.PixelFormat
 import android.graphics.RenderNode
@@ -39,15 +40,33 @@ internal fun warmGlyphs(root: View) {
         for (c in glyphs[i]) w = maxOf(w, ceil(p.measureText(c.toString())).toInt())
         h = maxOf(h, ceil(p.descent() - p.ascent()).toInt())
     }
-    w = minOf(w, 2048)
-    h = minOf(h, 2048)
-    val node = RenderNode("glyphs")
-    node.setPosition(0, 0, w, h)
-    val canvas = node.beginRecording()
-    for (i in paints.indices) {
-        val p = paints[i]
-        for (c in glyphs[i]) canvas.drawText(c.toString(), 0f, -p.ascent(), p)
+    drawUnseen(root, minOf(w, 2048), minOf(h, 2048)) { canvas ->
+        for (i in paints.indices) {
+            val p = paints[i]
+            for (c in glyphs[i]) canvas.drawText(c.toString(), 0f, -p.ascent(), p)
+        }
     }
+}
+
+// Shows the scroll bars of the lists and vertical scroll views under [v]
+// once, as they appear, so the GPU prepares the thumb's rounded shape now
+// rather than in the first frame of a scroll, where it takes longer than a
+// frame at 120 Hz.
+internal fun warmScrollBars(v: View) {
+    when (v) {
+        is VexListView -> v.flashScrollBar()
+        is VexVScroll -> v.flashScrollBar()
+        is ViewGroup -> for (i in 0 until v.childCount) warmScrollBars(v.getChildAt(i))
+    }
+}
+
+// Draws what [draw] records into a [w] by [h] surface nobody sees, on the
+// render thread the window shares, so the pipelines it needs are ready for
+// the window's frames.
+private fun drawUnseen(root: View, w: Int, h: Int, draw: (Canvas) -> Unit) {
+    val node = RenderNode("warm-up")
+    node.setPosition(0, 0, w, h)
+    draw(node.beginRecording())
     node.endRecording()
     val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 1,
         HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
