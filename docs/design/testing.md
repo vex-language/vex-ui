@@ -50,7 +50,7 @@ The API, from U-217 (`package:ui/testing`):
 - `pump()` runs a frame if one was asked for and says whether it ran. `settle()` is async (`run(tester.settle())`): it pumps and awaits the tasks of mounted views until no frame is asked for and none is left.
 - `.testId("id")` marks a view for tests; it adds no native view and changes nothing on screen, and the printed tree shows it after the view type: `button (Button) #add "Add"`.
 
-Long press, drag, scroll, `back()` and `setPhase` are added with the views and environment values they act on. `showKeyboard(height:)` reports a keyboard of that height, with its event and the window's `keyboardHeight`, and 0 hides it.
+Long press, drag, `back()` and `setPhase` are added with the views and environment values they act on. `scroll(finder, to: Point(...))` moves a scroll view's content to an offset from its place at rest as a drag does, sending the `scroll` event while something reads the offset and then `scrollEnd`. `showKeyboard(height:)` reports a keyboard of that height, with its event and the window's `keyboardHeight`, and 0 hides it.
 
 ### Snapshots
 
