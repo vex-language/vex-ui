@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 // The version of [vxui_entry], raised whenever its fields change.
-#define VXUI_ENTRY_VERSION 3u
+#define VXUI_ENTRY_VERSION 4u
 
 // The runtime and core calls of one build of the program. A test library
 // has no [start]: its host registers a test host with [test_host] and runs
@@ -42,6 +42,10 @@ typedef struct {
     // host's test calls before it runs.
     int (*test_main)(int argc, char **argv);
     void (*test_host)(const vxui_test_host *host);
+    // Collects garbage when the collector's predicted pause ends before
+    // [deadline_ns], on the clock of vex_now_ns; returns whether it did.
+    int (*collect_idle)(int64_t deadline_ns);
+    int64_t (*now_ns)(void);
 } vxui_entry;
 
 // Returns the table of the build this function is linked into.

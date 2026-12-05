@@ -204,3 +204,98 @@ test "a tap on a counter screen allocates a bounded amount" {
     expect(n <= 280)
     h.shutdown()
 }
+
+/// The count of [NarrowScreen].
+let narrowCount = State(0)
+
+/// The count in large type.
+struct NarrowCount: View {
+    count: Binding<int>
+
+    fn body() -> View => Text("{count.value}").font(Font(size: 168, weight: .ultraLight))
+}
+
+/// The filled part of a bar, in proportion to [count].
+struct NarrowFill: View {
+    count: Binding<int>
+
+    fn body() -> View => Spacer().frame(width: 168.0 * float(count.value / 2) / 100.0, height: 6).background(.accent).clipShape(.roundedRectangle(3))
+}
+
+/// The share of the goal [count] reaches.
+struct NarrowGoal: View {
+    count: Binding<int>
+
+    fn body() -> View => Text("{count.value / 2}% of the goal").font(Font(size: 13)).foregroundColor(.secondary)
+}
+
+/// A screen laid out as the app template's is, whose count is read only by
+/// small views of its own, so a tap rebuilds those alone.
+struct NarrowScreen: View {
+    fn body() -> View => Column {
+        Row(spacing: 10) {
+            Text("Counter").font(Font(size: 17, weight: .semibold))
+            Spacer()
+        }
+            .paddingEdges(top: 12, leading: 24, bottom: 12, trailing: 20)
+        Column {
+            Text("TAPS").font(Font(size: 12, weight: .medium)).foregroundColor(.secondary)
+            NarrowCount(count: narrowCount)
+            Stack(alignment: .leading) {
+                Spacer().frame(width: 168, height: 6).background(.separator).clipShape(.roundedRectangle(3))
+                NarrowFill(count: narrowCount)
+            }
+                .paddingEdges(top: 18)
+            NarrowGoal(count: narrowCount).paddingEdges(top: 10)
+        }
+            .fill()
+            .flex()
+        Row(spacing: 28) {
+            for step in [-1, 1] {
+                Button(if step < 0 { "−" } else { "+" }) { narrowCount.value += step }
+                    .style(.plain)
+                    .font(Font(size: 28, weight: .light))
+                    .frame(width: 64, height: 64)
+                    .background(.surface)
+                    .clipShape(.circle)
+            }
+        }
+    }
+}
+
+test "a tap on a screen whose count only small views read allocates under 150" {
+    // Measured in debug builds: 109 when the count's label alone changes
+    // and 162 when the bar and the goal label change too, with their texts
+    // measured before; 34 of the latter is the headless backend printing
+    // the frame's three records. The views not reading the count aren't
+    // rebuilt; the rest is the three readers' bodies, their records and
+    // laying out what changed. A first measurement of a text adds the
+    // headless measurer's own work, which a device's backend does natively.
+    app(NarrowScreen(), config: AppConfig(debugBanner: false))
+    let h = HeadlessBackend()
+    h.attach()
+    let minus = idOf("−", h.window)
+    let plus = idOf("+", h.window)
+    for _ in 0..4 {
+        h.tap(plus)
+        h.pump()
+    }
+    h.tap(minus)
+    h.pump()
+    h.tap(minus)
+    h.pump()
+    // Back at 2: the next two taps show counts and goals shown before.
+    var total = 0
+    for _ in 0..2 {
+        runtime.collect()
+        let before = runtime.stats()
+        h.tap(plus)
+        h.pump()
+        let n = runtime.stats().since(before).allocations
+        expect(n <= 185, "a tap allocated {n}")
+        total += n
+    }
+    expect(total / 2 < 150, "two taps allocated {total}")
+    expect(narrowCount.value == 4)
+    h.shutdown()
+}

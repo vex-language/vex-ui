@@ -226,6 +226,15 @@ static jint native_frame(JNIEnv *env, jclass cls, jlong nanos) {
     return vxui_android_end();
 }
 
+// Collects garbage before [deadline] on System.nanoTime's clock, unless a
+// frame is pending.
+static void native_collect_idle(JNIEnv *env, jclass cls, jlong deadline) {
+    (void)env;
+    (void)cls;
+    if (testing || core->frame_requested()) return;
+    core->collect_idle((int64_t)deadline);
+}
+
 // The events the views sent while tests run, which the tests' thread
 // delivers, since the core runs there.
 typedef struct {
@@ -360,6 +369,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         {"reserve", "(I)V", (void *)native_reserve},
         {"detach", "()V", (void *)native_detach},
         {"runTests", "([Ljava/lang/String;)V", (void *)native_run_tests},
+        {"collectIdle", "(J)V", (void *)native_collect_idle},
     };
     if ((*env)->RegisterNatives(env, vxui_android_native, methods, sizeof methods / sizeof methods[0]) != 0) {
         vxui_android_stop("registering the methods of org.vexlang.ui.Native failed");

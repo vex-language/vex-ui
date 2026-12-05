@@ -29,6 +29,11 @@ static void check_control(void);
 // The order of the frame observer: just before Core Animation's commit
 // observer, at 2000000, so a frame is drawn in the same turn of the loop.
 #define FRAME_ORDER 1999000
+// The order of the idle collection observer: after Core Animation's commit.
+#define IDLE_ORDER 2001000
+// The time an idle collection leaves before the next vsync, for the events
+// and work that start the next frame.
+#define IDLE_MARGIN_NS 1000000
 
 // The build of the program the host drives.
 static const vxui_entry *core;
@@ -39,6 +44,10 @@ static uint64_t pumps;
 // The app's phase as the environment reports it: active, inactive or
 // background.
 static uint8_t phase = 1;
+// Whether a frame ran in this turn of the run loop.
+static bool framed;
+// The window's screen's fastest refresh rate.
+static NSInteger max_fps;
 // Whether [core] is a test library, whose tests run in place of the app.
 static bool testing;
 static int main_argc;
@@ -111,8 +120,52 @@ static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity acti
     pump();
     if (core->frame_requested()) {
         core->frame(CACurrentMediaTime());
+        framed = true;
         pump();
     }
+}
+
+// Records the time of a vsync and pauses again: the link runs for one
+// callback whenever the vsync phase the idle collection reads is stale.
+@interface VXUIVsync : NSObject
+@end
+
+static CADisplayLink *vsync_link;
+static CFTimeInterval vsync_time;
+
+@implementation VXUIVsync
+- (void)tick:(CADisplayLink *)link {
+    vsync_time = link.timestamp;
+    link.paused = YES;
+}
+@end
+
+// Moves the collector's pause between frames: after a frame's commit, until
+// shortly before the next vsync, unless another frame is already pending.
+static void after_commit(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info) {
+    (void)observer;
+    (void)activity;
+    (void)info;
+    if (!framed) return;
+    framed = false;
+    if (phase == 2 || core->frame_requested()) return;
+    // The fastest rate's vsyncs include those of every slower one.
+    CFTimeInterval period = 1.0 / (double)(max_fps > 0 ? max_fps : 60);
+    CFTimeInterval now = CACurrentMediaTime();
+    if (vsync_link == nil) {
+        vsync_link = [CADisplayLink displayLinkWithTarget:[VXUIVsync new] selector:@selector(tick:)];
+        vsync_link.paused = YES;
+        [vsync_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+    if (vsync_time <= 0 || now - vsync_time > 1) {
+        vsync_link.paused = NO;
+        return;
+    }
+    CFTimeInterval next = vsync_time + ceil((now - vsync_time) / period) * period;
+    int64_t left = (int64_t)((next - now) * 1e9) - IDLE_MARGIN_NS;
+    // Measured from vex_now_ns, whose clock runs on through sleep, unlike
+    // CACurrentMediaTime's.
+    if (left > 0) core->collect_idle(core->now_ns() + left);
 }
 
 // Watches the wake descriptor of [core] from the main queue.
@@ -156,6 +209,9 @@ static void drive_run_loop(void) {
     CFRunLoopRef loop = CFRunLoopGetMain();
     CFRunLoopObserverRef observer =
         CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting, true, FRAME_ORDER, before_waiting, NULL);
+    CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
+    CFRelease(observer);
+    observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting, true, IDLE_ORDER, after_commit, NULL);
     CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
     CFRelease(observer);
     pump_timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1e9, 1e9, 0, 0, timer_fired, NULL);
@@ -287,6 +343,7 @@ static __weak VXUIViewController *controller;
     self.attached = YES;
     reported = environment_of(self.view, self.view.bounds.size);
     reported_locale = locale();
+    max_fps = self.view.window.windowScene.screen.maximumFramesPerSecond;
     core->attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
     report_launch();
 #ifdef VEX_DEBUG
