@@ -7,9 +7,17 @@ pub struct Counter: View {
     count = State(0)
 
     fn body() -> View => Column(spacing: 8) {
-        Text("Count: {count.value}")
+        CountLabel(count: count)
         Button("Add") { count.value += 1 }
     }
+}
+
+/// The count, in a view of its own so a tap rebuilds only this label.
+struct CountLabel: View {
+    /// The number of taps so far.
+    count: Binding<int>
+
+    fn body() -> View => Text("Count: {count.value}")
 }
 
 fn main() {
