@@ -7,4 +7,5 @@
     public static *** measureText(...);
     public static *** measureControl(...);
     public static *** release(...);
+    public static *** test*(...);
 }
