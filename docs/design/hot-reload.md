@@ -109,7 +109,7 @@ lib<name>.<n>.dylib (one per reload, from the app's data container)
   const vxui_entry *vxui_entry_get(void);
   ```
 
-  U-1018 adds `save_state`, `restore_state` and `state_report` and raises the version to 2. In release builds and on phones the table is the linked build's, so the iOS layer has one code path.
+  U-1018 adds `save_state`, `restore_state` and `state_report` and raises the version to 2. Version 4 adds `collect_idle` and `now_ns`, the runtime's idle collection and its clock, which the hosts call between frames ([performance](performance.md)). In release builds and on phones the table is the linked build's, so the iOS layer has one code path.
 - **Native views are made again.** On a reload the host calls the old core's `detach`, which releases the backend's table and every native view, then the new core's `attach`, which mounts and commits its first frame inside one `CATransaction`, as at launch: the screen goes from the old frame to the new with nothing between. The template's screen has a few dozen views, a millisecond of work. Native-only state, such as a scroll offset, the focused field and a selection, is lost; carrying scroll offsets and focus by element path in the state snapshot is left for later.
 
 #### One reload, step by step

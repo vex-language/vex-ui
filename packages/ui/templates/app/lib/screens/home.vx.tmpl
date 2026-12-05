@@ -10,6 +10,9 @@ const goal = 200
 
 /// The first screen: a count with a goal, and buttons that add one, take one
 /// away and start again.
+///
+/// Only the small views that show the count read it, so a tap rebuilds
+/// those alone rather than the whole screen.
 pub struct Home: View {
     /// The number of taps so far.
     count = State(0)
@@ -18,12 +21,9 @@ pub struct Home: View {
         Header(title: "{{Name}}")
         Column {
             Text("TAPS").font(Font(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.secondary)
-            Text("{count.value}").font(Font(size: 168, weight: .ultraLight))
-            GoalBar(count: count.value).paddingEdges(top: 18)
-            Text("{percent(count.value)}% of today’s goal · {goal}")
-                .font(Font(size: 13))
-                .foregroundColor(.secondary)
-                .paddingEdges(top: 10)
+            CountText(count: count)
+            GoalBar(count: count).paddingEdges(top: 18)
+            GoalText(count: count).paddingEdges(top: 10)
         }
             .fill()
             .flex()
@@ -63,15 +63,31 @@ struct Header: View {
         .paddingEdges(top: 12, leading: 24, bottom: 12, trailing: 20)
 }
 
+/// The count in large type.
+struct CountText: View {
+    /// The number of taps so far.
+    count: Binding<int>
+
+    fn body() -> View => Text("{count.value}").font(Font(size: 168, weight: .ultraLight))
+}
+
 /// A thin track filled in proportion to [count] out of the goal.
 struct GoalBar: View {
     /// The number of taps so far.
-    count: int
+    count: Binding<int>
 
     fn body() -> View => Stack(alignment: .leading) {
         Spacer().frame(width: 168, height: 6).background(.separator).clipShape(.roundedRectangle(3))
-        Spacer().frame(width: 168.0 * float(percent(count)) / 100.0, height: 6).background(brand).clipShape(.roundedRectangle(3))
+        Spacer().frame(width: 168.0 * float(percent(count.value)) / 100.0, height: 6).background(brand).clipShape(.roundedRectangle(3))
     }
+}
+
+/// How much of the goal [count] reaches.
+struct GoalText: View {
+    /// The number of taps so far.
+    count: Binding<int>
+
+    fn body() -> View => Text("{percent(count.value)}% of today’s goal · {goal}").font(Font(size: 13)).foregroundColor(.secondary)
 }
 
 /// A round button of [size] points showing [symbol] in [ink] on [fill]; the
