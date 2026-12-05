@@ -256,7 +256,7 @@ static void test_frames(void) {
     vxui_commit(buf);
     CHECK(same(s.contentOffset.y, 50) && same_rect(s.frame, CGRectMake(0, 280, 390, 420)));
     CHECK(same_rect(vxui_ios_view(4).frame, CGRectMake(0, 600, 390, 20)));
-    CHECK([tree() isEqualToString:@"  container 10,20 300x200\n    label 16,8 100.5x20.25\n  scroll 0,280 390x420\n"
+    CHECK([tree() isEqualToString:@"  container 10,20 300x200\n    label 16,8 100.5x20.25\n  scroll offset=0,50 0,280 390x420\n"
                                   @"    label 0,600 390x20"]);
 
     // A transform doesn't change the frame a record sets.
@@ -1414,6 +1414,64 @@ static void test_return_key(void) {
     detach();
 }
 
+static void test_scroll_view(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    vxui_ios_set_scroll_animations(false);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_scroll);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 400);
+    vxui_set_vector(buf, 1, VXUI_PROP_contentSize, 300, 1000);
+    vxui_set_insets(buf, 1, VXUI_PROP_contentInset, 50, 0, 30, 0);
+    vxui_set_enum(buf, 1, VXUI_PROP_keyboardDismiss, VXUI_CASE_keyboardDismiss_interactive);
+    vxui_set_bool(buf, 1, VXUI_PROP_showsIndicators, false);
+    vxui_create(buf, 2, VXUI_KIND_label);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_set_frame(buf, 2, 0, 900, 300, 20);
+    vxui_commit(buf);
+    UIScrollView *s = (UIScrollView *)vxui_ios_view(1);
+    // At rest the content sits inside the insets.
+    CHECK(same(s.contentOffset.y, -50) && same(vxui_ios_rest_offset(s).y, 0));
+    CHECK(s.keyboardDismissMode == UIScrollViewKeyboardDismissModeInteractive && !s.showsVerticalScrollIndicator);
+    CHECK([tree() hasPrefix:@"  scroll contentInset=50,0,30,0 contentSize=300x1000 keyboardDismiss=interactive "
+                            @"showsIndicators=false 0,0 300x400"]);
+    // A scroll is clamped to the content: 1000 - (400 - 80) at most.
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 5000, 0);
+    vxui_commit(buf);
+    CHECK(same(vxui_ios_rest_offset(s).y, 680) && received_count == 0);
+    CHECK([tree() containsString:@" offset=0,680 "]);
+
+    // With its scroll event off, scrolling reports only where it rests.
+    received_count = 0;
+    CHECK(vxui_ios_drag_scroll(s, CGPointMake(0, 100)));
+    CHECK(received_count == 0);
+    vxui_set_event(buf, 1, VXUI_EVENT_scrollEnd, true);
+    vxui_commit(buf);
+    CHECK(vxui_ios_drag_scroll(s, CGPointMake(0, 120)));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_scrollEnd && same(received[0].dy, 120));
+    // With it on, the offsets of a frame go as one event, then the rest.
+    vxui_set_event(buf, 1, VXUI_EVENT_scroll, true);
+    vxui_commit(buf);
+    received_count = 0;
+    s.contentOffset = CGPointMake(0, 10);
+    s.contentOffset = CGPointMake(0, 20);
+    s.contentOffset = CGPointMake(0, 30);
+    CHECK(received_count == 0);
+    vxui_ios_flush_scrolls();
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_scroll && same(received[0].dy, 80));
+    vxui_ios_flush_scrolls();
+    CHECK(received_count == 1);
+
+    // Smaller insets keep the content inside its range.
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 680, 0);
+    vxui_set_insets(buf, 1, VXUI_PROP_contentInset, 50, 0, 0, 0);
+    vxui_commit(buf);
+    CHECK(same(vxui_ios_rest_offset(s).y, 650));
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_input_targets(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_textField);
@@ -1467,6 +1525,7 @@ static void run(void) {
     RUN(test_focus_commands);
     RUN(test_input_targets);
     RUN(test_return_key);
+    RUN(test_scroll_view);
     exit(finish());
 }
 

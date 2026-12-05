@@ -93,6 +93,9 @@ typedef enum {
 // The event flag bit of an event record that switches the event on.
 #define VXUI_EVENT_ON 1u
 
+// The flag bit of a scrollTo command that animates the scroll.
+#define VXUI_SCROLL_ANIMATED 1u
+
 // The flag bit of a textChange event sent while a composition is open.
 #define VXUI_EVENT_COMPOSING 1u
 
@@ -149,6 +152,12 @@ typedef struct {
 typedef struct {
     double x, y;
 } vxui_vector;
+
+// Four lengths inset from the edges of a rectangle, leading and trailing
+// rather than left and right.
+typedef struct {
+    double top, leading, bottom, trailing;
+} vxui_insets;
 
 // The facts ops.def gives about a property.
 typedef struct {
@@ -238,6 +247,9 @@ void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c);
 void vxui_set_range(vxui_buffer *b, uint32_t id, uint16_t prop, int64_t start, int64_t end);
 // Appends a set of the vector property [prop] of [id] to [x] and [y].
 void vxui_set_vector(vxui_buffer *b, uint32_t id, uint16_t prop, double x, double y);
+// Appends a set of the insets property [prop] of [id].
+void vxui_set_insets(vxui_buffer *b, uint32_t id, uint16_t prop, double top, double leading, double bottom,
+                     double trailing);
 // Appends the frame of [id].
 void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height);
 // Appends a record switching the event [kind] of [id] on or off.
@@ -250,6 +262,9 @@ void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const ch
 // Appends a command record running [command] on [id], or on the window for
 // id 0, with no payload.
 void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command);
+// Appends a command record running [command] on [id] with the vector [x],
+// [y] and [flags] in the record's flags.
+void vxui_command_vector(vxui_buffer *b, uint32_t id, uint32_t command, double x, double y, uint8_t flags);
 
 // A record read by the decoder, its payload decoded in place.
 typedef struct {
@@ -270,6 +285,7 @@ typedef struct {
         vxui_rect rect;
         vxui_range range;
         vxui_vector vector;
+        vxui_insets insets;
         struct {
             const char *data; // NUL-terminated, inside the buffer
             uint32_t len;
@@ -340,6 +356,8 @@ vxui_rect vxui_reader_rect(const vxui_reader *r);
 vxui_range vxui_reader_range(const vxui_reader *r);
 // Returns the vector payload of the record read last.
 vxui_vector vxui_reader_vector(const vxui_reader *r);
+// Returns the insets payload of the record read last.
+vxui_insets vxui_reader_insets(const vxui_reader *r);
 // Returns the NUL-terminated string payload of the record read last, or "".
 const char *vxui_reader_string(const vxui_reader *r);
 // Returns the bytes payload of the record read last, or NULL.

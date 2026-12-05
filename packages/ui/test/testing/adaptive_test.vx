@@ -1,0 +1,114 @@
+import "package:ui"
+import "test/support"
+
+/// A screen that shows one pane below 600 points wide and two at 600 or
+/// more, and counts how often it builds its content.
+struct Panes: View {
+    fn body() -> View => SizeReader { size in
+        paneBuilds += 1
+        if size.width >= 600 {
+            return Row {
+                support.TestText("list").flex()
+                support.TestText("detail").flex()
+            }
+        }
+        return support.TestText("list")
+    }
+}
+
+/// The number of times [Panes] built its content.
+var paneBuilds = 0
+
+/// Returns [t]'s printout without its window line.
+fn tree(t: ViewTester) -> string => t.printout().split("\n")[1..].join("\n")
+
+test "a size reader builds its content for the size offered" {
+    let h = HeadlessBackend()
+    let t = ViewTester(Panes(), backend: h)
+    expect(tree(t) == "  label (TestText) \"list\" 179,419 32x20", tree(t))
+    let builds = paneBuilds
+    h.width = 1024
+    h.height = 768
+    h.reportEnvironment()
+    t.pump()
+    expect(paneBuilds == builds + 1, "{paneBuilds - builds} builds")
+    expect(t.find(text: "detail").exists, t.printout())
+    // The same size builds nothing again.
+    h.reportEnvironment()
+    t.pump()
+    expect(paneBuilds == builds + 1)
+    h.width = 390
+    h.reportEnvironment()
+    t.pump()
+    expect(!t.find(text: "detail").exists, t.printout())
+}
+
+test "a size reader's content reads state like a body's" {
+    let label = State("a")
+    let t = ViewTester(SizeReader { size in support.TestText("{label.value} {int(size.width)}") }, backend: HeadlessBackend())
+    expect(t.find(text: "a 390").exists, t.printout())
+    label.value = "b"
+    t.pump()
+    expect(t.find(text: "b 390").exists, t.printout())
+}
+
+test "a divider is a hairline across a column or a row" {
+    let h = HeadlessBackend()
+    h.scale = 3
+    let t = ViewTester(Column {
+        support.TestText("a")
+        Divider()
+        Row {
+            support.TestText("b")
+            Divider()
+            support.TestText("c")
+        }
+            .frame(height: 30)
+    }, backend: h)
+    let l = t.printout().split("\n")
+    // A third of a point at 3 pixels per point, snapped to the pixel grid.
+    expect(l[2].startsWith("  container (Divider) background=semantic(7) 0,423.333") && l[2].contains(" 390x0.333"), l[2])
+    expect(l[4].startsWith("  container (Divider) background=semantic(7) 195,423.666") && l[4].endsWith("x30") && l[4].contains(" 0.333"), l[4])
+}
+
+/// Returns [count] labels for a grid's cells.
+fn cells(count: int) -> [View] => [for i in 0..count support.TestText("c{i}")]
+
+test "a fixed grid shares the width among its columns" {
+    let t = ViewTester(Grid(columns: .fixed(count: 3), spacing: 15) { ...cells(7) }.fill(axes: .horizontal), backend: HeadlessBackend())
+    let l = t.printout().split("\n")
+    // Each column is (390 - 30) / 3 = 120 wide; rows are 20 tall with 15
+    // between them.
+    expect(l[1].endsWith("\"c0\" 52,384 16x20"), l[1])
+    expect(l[3].endsWith("\"c2\" 322,384 16x20"), l[3])
+    expect(l[4].endsWith("\"c3\" 52,419 16x20"), l[4])
+    expect(l[7].endsWith("\"c6\" 52,454 16x20"), l[7])
+}
+
+test "an adaptive grid fits as many columns as are wide enough" {
+    let h = HeadlessBackend()
+    let t = ViewTester(Grid(columns: .adaptive(minWidth: 100), spacing: 10) { ...cells(8) }.fill(axes: .horizontal), backend: h)
+    // (390 + 10) / (100 + 10) fits 3 columns, each 370 / 3 wide.
+    expect(t.printout().split("\n")[4].endsWith("\"c3\" 54,419 16x20"), t.printout())
+    h.width = 844
+    h.reportEnvironment()
+    t.pump()
+    // (844 + 10) / 110 fits 7, each 112 wide.
+    expect(t.printout().split("\n")[8].endsWith("\"c7\" 48,434 16x20"), t.printout())
+}
+
+test "a grid offered no width sizes its columns to their widest cells" {
+    let t = ViewTester(ScrollView(axes: .horizontal) {
+        Grid(columns: .fixed(count: 2), spacing: 4, rowSpacing: 2, alignment: .leading) {
+            support.TestText("a")
+            support.TestText("bbbb")
+            support.TestText("ccc")
+        }
+    }, backend: HeadlessBackend())
+    let l = t.printout().split("\n")
+    // Columns of 24 and 32 with 4 between them make 60.
+    expect(l[1].contains(" contentSize=60x763 "), l[1])
+    expect(l[2].endsWith("\"a\" 0,361 8x20"), l[2])
+    expect(l[3].endsWith("\"bbbb\" 28,361 32x20"), l[3])
+    expect(l[4].endsWith("\"ccc\" 0,383 24x20"), l[4])
+}

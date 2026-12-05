@@ -30,6 +30,7 @@ internal object Value {
     const val RANGE = 8
     const val DYNAMIC_COLOR = 9
     const val VECTOR = 10
+    const val INSETS = 11
 }
 
 // A kind of native view.
@@ -108,6 +109,11 @@ internal object Prop {
     const val AUTOCORRECTION = 54
     const val FIELD_STYLE = 55
     const val SECURE = 56
+    const val CONTENT_SIZE = 57
+    const val CONTENT_INSET = 58
+    const val SCROLL_AXES = 59
+    const val SHOWS_INDICATORS = 60
+    const val KEYBOARD_DISMISS = 61
 }
 
 // A kind of event a backend sends.
@@ -124,6 +130,7 @@ internal object Event {
     const val KEYBOARD = 10
     const val LINK = 11
     const val VALUE_CHANGE = 12
+    const val SCROLL_END = 13
 }
 
 // The phase of a continuous event.
@@ -157,6 +164,7 @@ internal object Command {
     const val OPEN_URL = 1
     const val FOCUS = 2
     const val BLUR = 3
+    const val SCROLL_TO = 4
 }
 
 // The cases of an enum property.
@@ -256,6 +264,20 @@ internal object FieldStyleCase {
     const val BORDERLESS = 2
 }
 
+// The cases of an enum property.
+internal object ScrollAxesCase {
+    const val VERTICAL = 0
+    const val HORIZONTAL = 1
+    const val BOTH = 2
+}
+
+// The cases of an enum property.
+internal object KeyboardDismissCase {
+    const val NEVER = 0
+    const val ON_DRAG = 1
+    const val INTERACTIVE = 2
+}
+
 // The bit numbers of the attributes of an encoded span.
 internal object SpanBit {
     const val SIZE = 0
@@ -271,10 +293,10 @@ internal object SpanBit {
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 29740, 32510, 32510, 21564, 23592, 32510, 16416, 16, 16, 16416, 16416, 21564, 32510, 21564, 21564, 21564, 21564, 4, 4, 4, 4, 4, 32510, 32510, 32510, 32510, 32510, 32510, 32510, 31804, 512, 512, 512, 512, 512, 8, 8, 8, 8, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8, 16416, 32, 16416, 16416, 16416, 32, 32)
+internal val propKinds = intArrayOf(0, 29740, 32510, 32510, 21564, 23592, 32510, 16416, 16, 16, 16416, 16416, 21564, 32510, 21564, 21564, 21564, 21564, 4, 4, 4, 4, 4, 32510, 32510, 32510, 32510, 32510, 32510, 32510, 31804, 512, 512, 512, 512, 512, 8, 8, 8, 8, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8, 16416, 32, 16416, 16416, 16416, 32, 32, 64, 64, 64, 64, 64)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2, 7, 7, 4, 7, 3, 7, 3)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2, 7, 7, 4, 7, 3, 7, 3, 10, 11, 7, 3, 7)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
-internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 64, 128, 16416, 0, 4, 7168)
+internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 64, 128, 16416, 0, 4, 7168, 64)

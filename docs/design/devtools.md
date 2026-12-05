@@ -184,7 +184,7 @@ The Performance panel is a tab of its own; the mockup shows it docked below the 
 | Contribution | Behaviour |
 |---|---|
 | Command `vexui.openDevTools`, "Open DevTools" (palette: "Vex UI: Open DevTools") | Opens the panel on the active `vex-ui` session, or brings it to the front. Enabled while the session has had a `devtools` event (context key `vexui.devtoolsAvailable`) |
-| Debug toolbar button | The same command, `when: debugType == 'vex-ui'`, group `navigation@100`: the toolbar's own items use orders up to Stop's, so it sits last, after Stop and the reload buttons. The icon is the `inspect` glyph in blue (`#75BEFF`, the hue of the toolbar's step buttons), shipped as light and dark SVGs in `images/`, since a `$(codicon)` in a menu can't take a colour. Disabled, with the reason as tooltip, in profile and release runs and on devices without DevTools |
+| Debug toolbar button | The same command, `when: debugType == 'vex-ui'`, group `navigation@100`: the toolbar's own items use orders up to Stop's, so it sits last, after Stop and the reload buttons. The icon is the `$(inspect)` codicon in the theme's icon colour, as the toolbar's other buttons are, so it fits every theme, high contrast included; the panel's tab, whose icon can only be a file, has the same glyph as light and dark SVGs in `images/` in the codicon colours. Disabled, with the reason as tooltip, in profile and release runs and on devices without DevTools |
 | Status bar item | `$(inspect)` beside the reload status while a `vex-ui` session runs: tooltip "Open DevTools (iPhone 17)", greyed until `devtools` arrives, `$(inspect) DevTools` with a dot while the panel is connected. Clicking runs the command |
 | Setting `vexui.devtools.openOnLaunch`, boolean, default `false` | Opens the panel when a session's first `devtools` event arrives |
 
@@ -516,7 +516,7 @@ U-1008 is done when U-1022, U-1023, U-1024 and U-1029 are; U-1009 when U-1026 to
 
 - **Framework.** `runtime/devtools.c` and the hosts' descriptor watch (iOS, headless reload host), the server and its protocol for `hello`, `tree.get`, `node.get` without layout, `subscribe` (`frames`, `stats`, `tree`), started only under the CLI's token in debug builds; the tests of Debug-only guarantees; protocol tests that drive the dispatcher with a `ViewTester` tree and no socket, plus one test that connects over loopback.
 - **CLI.** The 128-bit token from `getentropy` and its environment variable on simulator and headless-host launches, reading the host note, the `devtools` event, with unit tests of each.
-- **Extension.** `vexui.openDevTools` with the blue toolbar button and the status item; the socket client in the extension host; the webview with the Inspector (tree, details) and Performance (frame bars, live numbers, frame table) panels; tests that feed a fake server recorded answers.
+- **Extension.** `vexui.openDevTools` with the toolbar button and the status item; the socket client in the extension host; the webview with the Inspector (tree, details) and Performance (frame bars, live numbers, frame table) panels; tests that feed a fake server recorded answers.
 - **Out of it:** the device highlight, layout section, Logs, State, environment, jump to source, and every Later item.
 
 ## Testing
@@ -628,7 +628,7 @@ Questions 1 to 9 were answered with the approval of #131, 10 to 12 with that of 
 3. **Phones:** `devicectl` on iOS, Apple's supported path, and `adb forward` on Android, in a later task (U-1036).
 4. **Editing from the panel:** `env.override` comes forward, since it is cheap and safe, as U-1073, the follow-up to U-1026 (ticked by #136 before this answer); `state.set` stays in U-1048, with type checks (values decoded into the field's `Codable` type, others read-only). U-1053 keeps the platform's own conditions.
 5. **The panel opens beside the editor,** as a webview.
-6. **The icon: open.** The plain theme-coloured codicon is recommended (no SVGs, works in every theme); owner to confirm. The blue `inspect` glyph shipped with U-1022 stays as it is until then.
+6. **The icon:** the plain theme-coloured `$(inspect)` codicon, which works in every theme; the blue glyph U-1022 shipped is gone.
 7. **Stage order** as the map gives it: inspector and layout, the source debugger, performance, CPU, memory, network, then logs, state, size and the rest.
 8. **Trace files** use the Trace Event Format's JSON, which the Perfetto UI also opens. Revisited when Android's own tracks matter.
 9. **No app-facing `Trace` or `Log` names** until the panels that read them ship, so no API is frozen early. `Trace.span`, `Trace.mark` and `Log` are provisional names, not approved API.

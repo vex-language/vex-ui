@@ -95,6 +95,15 @@ extern struct PatchVector {
     y: float64
 }
 
+/// Four lengths inset from the edges of a rectangle, leading and trailing
+/// rather than left and right.
+extern struct PatchInsets {
+    top: float64
+    leading: float64
+    bottom: float64
+    trailing: float64
+}
+
 /// The size and baselines of a measured text.
 extern struct NativeTextMetrics {
     width: float64
@@ -180,6 +189,8 @@ extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
 extern fn vxui_reader_range(r: PatchReader) -> PatchRange
 /// Returns the vector payload of the record read last.
 extern fn vxui_reader_vector(r: PatchReader) -> PatchVector
+/// Returns the insets payload of the record read last.
+extern fn vxui_reader_insets(r: PatchReader) -> PatchInsets
 /// Returns the string payload of the record read last.
 extern fn vxui_reader_string(r: PatchReader) -> string
 /// Returns the bytes payload of the record read last.

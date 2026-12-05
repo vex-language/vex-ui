@@ -1,0 +1,126 @@
+import "vex:math"
+
+/// What a scroll view's layout worked out when it was last placed: the
+/// size of its content, its frame and the inset that keeps the content
+/// inside the safe region at rest.
+internal struct ScrollMetrics {
+    /// The id of the scroll view's native view.
+    internal nativeId = 0
+    /// The size of the content.
+    internal contentSize = Size(width: 0, height: 0)
+    /// The size of the scroll view's frame, past the edges it reaches under.
+    internal frameSize = Size(width: 0, height: 0)
+    /// The inset around the content, leading and trailing resolved.
+    internal inset = EdgeInsets()
+    /// Whether the scroll view is laid out right to left.
+    internal rightToLeft = false
+    /// Whether the content size or inset changed since [LayoutEngine.scrolled]
+    /// last listed this.
+    internal queued = false
+}
+
+/// The layout of a scroll view: its children are stacked along its main
+/// axis with no limit on the scrolling axes, and it fills its proposal.
+internal struct ScrollLayout: NodeLayout, Reaching {
+    /// The axes it scrolls along.
+    internal axes: Axes
+    /// Where it keeps what it worked out, for the renderer.
+    internal metrics: ScrollMetrics
+    /// The engine that lists changed metrics, set when the node is placed.
+    engine: LayoutEngine? = nil
+
+    /// The axis the children are stacked along: vertical unless it scrolls
+    /// only horizontally.
+    get mainAxis -> Axis => if axes == .horizontal { .horizontal } else { .vertical }
+
+    /// Returns its proposal, or the content's length on an axis with none.
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        if let w = proposal.width, let h = proposal.height {
+            return Measured(size: Size(width: w, height: h))
+        }
+        let content = stacked(inner(proposal), children: children)
+        return Measured(size: Size(width: proposal.width ?? content.width, height: proposal.height ?? content.height))
+    }
+
+    /// Places the children one after the other along [mainAxis] in the
+    /// content, centred across it.
+    fn place(size: Size, children: [LayoutChild]) {
+        let offer = inner(Proposal.exactly(size))
+        let content = stacked(offer, children: children)
+        let cw = if axes.includesHorizontal { content.width } else { size.width }
+        let ch = if axes.includesVertical { content.height } else { size.height }
+        // Content wider than the frame starts at the physical left edge, as
+        // the native view's content does, in either direction.
+        let shift = if metrics.rightToLeft { size.width - cw } else { 0.0 }
+        var at = 0.0
+        for c in children {
+            let s = c.measure(offer).size
+            if mainAxis == .vertical {
+                c.place(Rect(origin: Point(x: shift + (cw - s.width) / 2.0, y: at), size: s))
+                at += s.height
+            } else {
+                c.place(Rect(origin: Point(x: shift + at, y: (ch - s.height) / 2.0), size: s))
+                at += s.width
+            }
+        }
+        let next = Size(width: cw, height: ch)
+        if next != metrics.contentSize || size != metrics.frameSize {
+            metrics.contentSize = next
+            metrics.frameSize = size
+            changed()
+        }
+    }
+
+    fn reachMask(direction: LayoutDirection) -> int {
+        var mask = 0
+        if axes.includesVertical { mask |= reachTop | reachBottom }
+        if axes.includesHorizontal { mask |= reachLeft | reachRight }
+        return mask
+    }
+
+    fn reached(outside: EdgeInsets, direction: LayoutDirection) {
+        let rtl = direction == .rightToLeft
+        let inset = EdgeInsets(
+            top: outside.top,
+            leading: if rtl { outside.trailing } else { outside.leading },
+            bottom: outside.bottom,
+            trailing: if rtl { outside.leading } else { outside.trailing }
+        )
+        if inset != metrics.inset || rtl != metrics.rightToLeft {
+            metrics.inset = inset
+            metrics.rightToLeft = rtl
+            changed()
+        }
+    }
+
+    /// Lists [metrics] with the engine's changed scroll metrics.
+    fn changed() {
+        if metrics.queued {
+            return
+        }
+        if let e = engine {
+            metrics.queued = true
+            e.scrolled.push(metrics)
+        }
+    }
+
+    /// Returns [proposal] with no limit on the scrolling axes.
+    fn inner(proposal: Proposal) -> Proposal => Proposal(
+        width: if axes.includesHorizontal { nil } else { proposal.width },
+        height: if axes.includesVertical { nil } else { proposal.height }
+    )
+
+    /// Returns the size of [children] stacked along [mainAxis], each
+    /// proposed [offer].
+    fn stacked(offer: Proposal, children: [LayoutChild]) -> Size {
+        let axis = mainAxis
+        var main = 0.0
+        var cross = 0.0
+        for c in children {
+            let s = c.measure(offer).size
+            main += s.length(axis)
+            cross = math.max(cross, s.length(axis.cross))
+        }
+        return Size.make(axis, main: main, cross: cross)
+    }
+}

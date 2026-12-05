@@ -300,6 +300,16 @@ internal fn reading(element: core.Element, read: fn()) {
     currentReader = previous
 }
 
+/// Returns the views [build] returns, with [element] as the reader of the
+/// values it reads.
+internal fn readingViews(element: core.Element, build: fn() -> [core.View]) -> [core.View] {
+    let previous = currentReader
+    currentReader = element
+    let views = build()
+    currentReader = previous
+    return views
+}
+
 /// The elements waiting to be rebuilt in the next frame, in the order they
 /// were marked.
 internal var dirtyElements: [core.Element] = []
@@ -352,7 +362,9 @@ extension core.Reconciler {
                 continue
             }
             e.dirty = false
-            if e.view is core.Primitive {
+            if e.view is core.ElementParent {
+                rebuildChildren(e)
+            } else if e.view is core.Primitive {
                 reread(e)
             } else {
                 tracking(e) { reconcileChildren(e, core.childViews(e)) }

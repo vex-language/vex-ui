@@ -22,7 +22,7 @@ internal struct DebugRoot: core.View {
 
 /// Lays out the app's root as the window does, in the safe area, and the
 /// badge in the window's top trailing corner, over the safe area's insets.
-struct DebugCorner: core.Primitive, layout.Layout, layout.NodeLayout {
+struct DebugCorner: core.Primitive, layout.Layout, layout.NodeLayout, layout.HoldsRoot {
     /// The window's safe area insets, which the badge reaches over.
     insets: layout.EdgeInsets
     /// The app's root view, then the badge.

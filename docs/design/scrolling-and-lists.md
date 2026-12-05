@@ -58,7 +58,8 @@ struct Chat: View {
 ```
 
 - **Scrolling to an item** finds the descendant keyed `id` (by `.id(...)` or a `ForEach` key), takes its frame from layout, which the core already has, works out the offset that places it by `anchor`, clamped to the content, and sends one `scrollTo` command. No platform code finds views.
-- **Reading the offset** is opt-in: only views that read `offset` in `body` rebuild while scrolling, and the `scroll` event is switched on only while something reads it.
+- **Reading the offset** is opt-in: only views that read `offset` in `body` rebuild while scrolling, and the `scroll` event is switched on only while something reads it. With no reader, a scroll or fling never calls into Vex until it comes to rest; with one, the backend sends at most one `scroll` event per frame, carrying the latest offset, and the readers rebuild once in the next frame. Handling either event runs no handler and allocates nothing.
+- **Offsets count from the content's place at rest**, inside the insets, so a scroll view at rest is at `0,0` whatever its insets; `offset` grows as the content moves up and towards the leading edge. In right-to-left layouts, horizontal offsets count from the physical left for now; the lists slice (U-521) brings leading-based offsets.
 - **Keyboard avoidance.** A scroll view that reaches the bottom of the safe region adds the keyboard's overlap to its bottom content inset, so content can scroll above the keyboard (layout, section 5). When a text input inside it gains focus and its frame is behind the keyboard, the core scrolls it into view, the field's bottom 16 points above the keyboard, in the same frame as the keyboard's environment change.
 - `dismissesKeyboard` defaults to `never`, as both platforms do.
 
@@ -74,11 +75,13 @@ The `scroll` kind exists. New properties and commands:
 | `showsIndicators` | bool | no | true | `showsVerticalScrollIndicator`, `showsHorizontalScrollIndicator` | `setVerticalScrollBarEnabled`, `setHorizontalScrollBarEnabled` |
 | `keyboardDismiss` | enum | no | never | `keyboardDismissMode` | `onDrag` and `interactive` both hide the keyboard when a drag starts, since Android has no interactive dismissal |
 
-`command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases.
+`command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases, at most once per frame. The `scrollEnd` event (new, always on for scroll views) reports the offset where a drag, a fling or an animated scroll comes to rest, which keyboard avoidance and `scrollToEdge` start from; it builds nothing unless the offset is read.
+
+On iOS the frame that follows a keyboard change runs inside the keyboard's animation block, with the keyboard's duration and curve, so the new frames, the bottom inset and the scroll that keeps the focused field in view move with the keyboard and no Vex work runs while it moves.
 
 ### Headless
 
-`scroll (ScrollView) contentInset=0,0,336,0 contentSize=390x1480 offset=0,640 on=scroll 0,0 390x844`. `offset` is printed from the last `scrollTo` or scroll event, since the headless backend has no scrolling of its own. `tester.scroll(finder, to: Point(...))` sends a scroll event.
+`scroll (ScrollView) contentInset=47,0,336,0 contentSize=390x1480 offset=0,640 on=scroll,scrollEnd 0,0 390x844`. `offset` is printed from the last `scrollTo` or scroll event, unless it is `0,0`, since the headless backend has no scrolling of its own. `tester.scroll(finder, to: Point(...))` moves the offset as a drag does: a `scroll` event while one is switched on, then `scrollEnd`. A `scrollTo` command prints as `command 4 scrollTo 0x640 animated`.
 
 ### Accessibility
 

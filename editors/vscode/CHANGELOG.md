@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Changed
+
+- The DevTools button in the debug toolbar and the DevTools panel's tab use the theme's icon colour, as the toolbar's other buttons do, in every theme including high contrast.
+
 ## 0.2.0
 
 ### Added

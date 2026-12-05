@@ -192,8 +192,14 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 ### Layout and scrolling
 - [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-519** Grids: fixed columns and adaptive columns ([design](docs/design/scrolling-and-lists.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Lists
 - [ ] **U-521** Lists with recycled native cells (`UICollectionView`, the Android host's own `VexListView`, [performance](docs/design/performance.md)), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)

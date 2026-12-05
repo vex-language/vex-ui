@@ -191,6 +191,30 @@
 - (void)refreshPlaceholder;
 @end
 
+// Returns the offset of the content of the scroll view [s] from its place
+// at rest, inside its insets.
+CGPoint vxui_ios_rest_offset(UIScrollView *s);
+// Moves the content of the scroll view [s] to [offset] from its place at
+// rest, kept within the content; animated when [animated], unless tests
+// turned scroll animations off.
+void vxui_ios_scroll_to(UIScrollView *s, CGPoint offset, bool animated);
+// Turns the animation of scrollTo commands on or off, off for tests that
+// read the views back at once.
+void vxui_ios_set_scroll_animations(bool on);
+// Makes the shared event target the delegate of the scroll view [s].
+void vxui_ios_watch_scroll(UIScrollView *s);
+// Sends one scroll event for each scroll view that scrolled since the last
+// call, carrying its latest offset: at most one per frame.
+void vxui_ios_flush_scrolls(void);
+// Scrolls the scroll view [v] to [offset] from its content's place at rest
+// as a user's drag does, reporting the events a drag reports; returns false
+// when it isn't a scroll view.
+bool vxui_ios_drag_scroll(UIView *v, CGPoint offset);
+// Makes the buffers applied until it is called with false animate along
+// with the animation block around them, such as the keyboard's, instead of
+// applying at once.
+void vxui_ios_set_animated_apply(bool on);
+
 // Returns the text of the text input [v], a field or a text view.
 NSString *vxui_ios_input_text(UIView *v);
 // Returns whether [v] is a text input: a field or a text view.

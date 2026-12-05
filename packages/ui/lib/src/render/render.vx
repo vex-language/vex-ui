@@ -1,7 +1,6 @@
 import "../core"
 import "../layout"
 import "../reactive"
-import "vex:math"
 import "vex:os"
 
 /// A value of a native view's property, of one of the kinds a patch record
@@ -112,6 +111,7 @@ internal fn showFocus(id: int, on: bool) {
         }
         focusedInput = id
         queuedCommands.push(QueuedCommand(id: id, command: .focus))
+        keepFocusVisible(animated: true)
         reactive.requestFrame()
     } else if !on && focusedInput == id {
         focusedInput = 0
@@ -125,6 +125,7 @@ internal fn showFocus(id: int, on: bool) {
 internal fn focusChanged(id: int, began: bool) {
     if began {
         focusedInput = id
+        keepFocusVisible(animated: true)
     } else if focusedInput == id {
         focusedInput = 0
     }
@@ -185,29 +186,6 @@ struct BackendMeasurer: layout.Measurer {
     }
 }
 
-/// The window's layout: it proposes the safe area to each child and centres
-/// the child in it.
-struct WindowLayout: layout.NodeLayout {
-    /// The safe area insets.
-    insets: layout.EdgeInsets
-
-    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
-        layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
-
-    fn place(size: layout.Size, children: [layout.LayoutChild]) {
-        let inner = layout.Size(
-            width: math.max(size.width - insets.horizontal, 0.0),
-            height: math.max(size.height - insets.vertical, 0.0)
-        )
-        for c in children {
-            let s = c.measure(layout.Proposal.exactly(inner)).size
-            let x = insets.leading + (inner.width - s.width) / 2.0
-            let y = insets.top + (inner.height - s.height) / 2.0
-            c.place(layout.Rect(origin: layout.Point(x: x, y: y), size: s))
-        }
-    }
-}
-
 /// Runs frames for one window: rebuilds the dirty elements, turns the
 /// element tree's changes into patch records, lays out, and commits one
 /// buffer per frame.
@@ -245,13 +223,15 @@ internal struct Renderer {
     internal private(set) droppedEvents = 0
     /// Whether the frame being recorded mounted, removed or moved elements.
     structureChanged = false
+    /// The number of frames run.
+    internal private(set) frameCount = 0
 
     /// Returns a renderer for a window described by [env] and [locale], whose
     /// values the environment takes.
     internal static fn make(env: NativeEnvironment, locale: string) -> Renderer {
         let values = reactive.platformValues
         values.report(env, tag: locale)
-        let window = layout.LayoutNode(layout: WindowLayout(insets: values.safeArea.value))
+        let window = layout.LayoutNode(layout: layout.WindowLayout(insets: values.safeArea.value, keyboard: values.keyboardHeight.value))
         let engine = layout.LayoutEngine(
             root: window,
             size: layout.Size(width: env.width, height: env.height),
@@ -269,8 +249,14 @@ internal struct Renderer {
     internal fn resize(env: NativeEnvironment) {
         let values = reactive.platformValues
         let insets = values.safeArea.value
-        if let w = window.layout as? WindowLayout, w.insets != insets {
-            window.update(WindowLayout(insets: insets))
+        let keyboard = values.keyboardHeight.value
+        if let w = window.layout as? layout.WindowLayout, w.insets != insets || w.keyboard != keyboard {
+            if w.keyboard != keyboard {
+                // The keyboard's move animates the layout that follows, so a
+                // focused field is kept in view without animating apart.
+                keepFocusVisible(animated: false)
+            }
+            window.update(layout.WindowLayout(insets: insets, keyboard: keyboard))
         }
         engine.size = layout.Size(width: env.width, height: env.height)
         engine.scale = env.scale
@@ -331,6 +317,10 @@ internal struct Renderer {
         styles = [:]
         spoken = [:]
         queuedCommands = []
+        scrollQueue = []
+        watchQueue = []
+        layout.sizesPending = []
+        focusPending = false
         unfocused = []
         focusedInput = 0
     }
@@ -341,9 +331,11 @@ internal struct Renderer {
     ///
     /// Debug builds time each stage and log the frame.
     fn run(build: fn()) {
+        frameCount += 1
         guard os.isDebug else {
             build()
             prepare()
+            sendScrolls()
             sendCommands()
             vxui_commit(buffer)
             vxui_ids_commit(ids)
@@ -358,6 +350,7 @@ internal struct Renderer {
         recordOps()
         let diffed = clock()
         layOut()
+        sendScrolls()
         sendCommands()
         let laid = clock()
         vxui_commit(buffer)
@@ -426,16 +419,26 @@ internal struct Renderer {
         let ops = reconciler.ops
         reconciler.ops = []
         record(ops)
+        syncWatched()
     }
 
-    /// Lays out and appends the frames that changed.
+    /// Lays out and appends the frames that changed, and the content sizes
+    /// and insets of scroll views; builds the content of the size readers
+    /// given a new size, and lays them out, in the same frame.
     fn layOut() {
-        for node in engine.layout() {
-            let id = node.nativeId
-            if id != 0 && vxui_id_live(ids, id) {
-                let f = node.hostFrame
-                vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
+        while true {
+            for node in engine.layout() {
+                let id = node.nativeId
+                if id != 0 && vxui_id_live(ids, id) {
+                    let f = node.hostFrame
+                    vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
+                }
             }
+            sendScrollMetrics()
+            if layout.sizesPending.isEmpty {
+                return
+            }
+            rebuildSized()
         }
     }
 
@@ -513,6 +516,8 @@ internal struct Renderer {
             let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
             node.nativeId = id
             e.node = node
+        } else if e.view is layout.SizeReader {
+            e.node = layout.LayoutNode(layout: layout.SizeReaderLayout(state: layout.sizeState(e)))
         } else if let l = layoutOf(e.view) {
             e.node = layout.LayoutNode(layout: l)
         }
@@ -791,6 +796,9 @@ internal struct Renderer {
         if e.host != 0 {
             if e.host == focusedInput {
                 focusedInput = 0
+            }
+            if let s = e.native as? ScrollState, let box = s.box, box.host == e.host {
+                box.host = 0
             }
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)
