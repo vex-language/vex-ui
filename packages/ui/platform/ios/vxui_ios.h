@@ -248,6 +248,58 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 - (void)refreshPlaceholder;
 @end
 
+// A list: a collection view whose cells show the rows the core binds, with
+// the item counts the core sent and the changes waiting to be applied.
+@interface VXUIListView : UICollectionView
+// The look, as the listStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// The number of cells on each line; 1 for rows.
+@property(nonatomic) NSInteger columns;
+// The background colour set, or nil for the look's own.
+@property(nonatomic, strong) UIColor *background;
+// The item count of each section.
+@property(nonatomic, readonly) NSArray<NSNumber *> *counts;
+@end
+
+// A cell of a list, holding the native views of the row last bound to it in
+// its content view, at the height the core gave.
+@interface VXUIListCell : UICollectionViewListCell
+// The height of the row it shows; 0 before its first bind.
+@property(nonatomic) double rowHeight;
+@end
+
+// Returns the cell the create record of the listCell [id] names: the cell
+// being bound, or a new cell outside any list when no bind is in progress.
+UIView *vxui_ios_claim_cell(uint32_t id);
+// Lays the cell [cell] out again at the row height [height] once the
+// current call into the core has returned.
+void vxui_ios_resize_cell(UIView *cell, double height);
+// Queues the listUpdate payload of [len] bytes at [p] for the list [list];
+// returns false when the payload is malformed.
+bool vxui_ios_list_update(UIView *list, const uint8_t *p, size_t len);
+// Queues a scroll of the list [list] to the item [item] of [section].
+void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, bool animated);
+// Applies the list changes queued while buffers were applied: data
+// updates, scrolls and new widths, which make UIKit bind cells. The host
+// calls it once each call into the core that applies buffers has returned.
+void vxui_ios_flush_lists(void);
+// Applies the queued list changes and lays the lists out, binding the
+// cells they show, as before reading the views back.
+void vxui_ios_settle_lists(void);
+// Stops the list [list] calling the core, when its view is destroyed, and
+// returns its cells, made or reused, whose ids are then forgotten.
+NSArray<UIView *> *vxui_ios_drop_list(UIView *list);
+// Stops every list calling the core, when the backend is released.
+void vxui_ios_release_lists(void);
+// Returns the views below [v] the id table may hold, in order: a list's
+// bound cells by item, a cell's row views, or else its subviews.
+NSArray<UIView *> *vxui_ios_children(UIView *v);
+// Returns the view that holds the children inserted into [v]: a cell's
+// content view, or else [v].
+UIView *vxui_ios_content(UIView *v);
+// Returns whether scrollTo and scrollToItem commands animate.
+bool vxui_ios_scroll_animations(void);
+
 // Returns the offset of the content of the scroll view [s] from its place
 // at rest, inside its insets.
 CGPoint vxui_ios_rest_offset(UIScrollView *s);
@@ -263,9 +315,9 @@ void vxui_ios_watch_scroll(UIScrollView *s);
 // Sends one scroll event for each scroll view that scrolled since the last
 // call, carrying its latest offset: at most one per frame.
 void vxui_ios_flush_scrolls(void);
-// Scrolls the scroll view [v] to [offset] from its content's place at rest
-// as a user's drag does, reporting the events a drag reports; returns false
-// when it isn't a scroll view.
+// Scrolls the scroll view or list [v] to [offset] from its content's place
+// at rest as a user's drag does, reporting the events a drag reports;
+// returns false when it doesn't scroll.
 bool vxui_ios_drag_scroll(UIView *v, CGPoint offset);
 // Makes the buffers applied until it is called with false animate along
 // with the animation block around them, such as the keyboard's, instead of

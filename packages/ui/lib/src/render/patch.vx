@@ -217,6 +217,8 @@ internal extern fn vxui_command_string(b: PatchBuffer, id: uint32, command: Comm
 /// Appends a command record running [command] on [id], or on the window for
 /// id 0, with no payload.
 extern fn vxui_command_none(b: PatchBuffer, id: uint32, command: Command)
+/// Appends a command record running [command] on [id] with [data].
+internal extern fn vxui_command_bytes(b: PatchBuffer, id: uint32, command: Command, data: Bytes)
 /// Appends a command record running [command] on [id] with the vector [x],
 /// [y] and [flags] in the record's flags.
 internal extern fn vxui_command_vector(b: PatchBuffer, id: uint32, command: Command, x: float, y: float, flags: uint8)
@@ -291,6 +293,17 @@ extern fn vxui_frame_requested() -> bool
 extern fn vxui_frame(time: float)
 /// Hands the records of [b] to the backend in one call and resets [b].
 extern fn vxui_commit(b: PatchBuffer)
+/// Registers the closures behind [vxui_list_cell_type], [vxui_list_bind] and
+/// [vxui_list_unbind], releasing the ones they replace; each is passed the
+/// re-entry guard's value as its last argument, but the cell type.
+internal extern fn vxui_set_list_handlers(cellType: fn(int, int, int) -> int, bind: fn(int, int, int, int, float, int) -> float, unbind: fn(int, int, int))
+/// Returns the reuse group of a row of the list [list], as a backend asks.
+extern fn vxui_list_cell_type(list: uint32, section: int32, item: int32) -> uint32
+/// Binds the cell [cell] of the list [list] to a row and returns its height,
+/// as a backend does from its cell callbacks.
+extern fn vxui_list_bind(list: uint32, cell: uint32, section: int32, item: int32, width: float) -> float
+/// Tells the core the cell [cell] of the list [list] was unbound.
+extern fn vxui_list_unbind(list: uint32, cell: uint32)
 /// Registers the closure that mounts the root when a backend attaches.
 internal extern fn vxui_set_attach_handler(handler: fn(NativeEnvironment, string))
 /// Registers the closure that receives each environment the backend

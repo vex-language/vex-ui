@@ -1,0 +1,341 @@
+import "../reactive"
+import "vex:isolate"
+
+/// What a list reads of a [ForEach] among its children: the number of rows,
+/// their keys and the view of one row, built only when the row is shown.
+internal interface RowSource {
+    /// The number of rows.
+    get rowCount -> int
+    /// Returns the keys of the rows, in order.
+    fn rowKeys() -> KeySnapshot
+    /// Returns the key of row [i], boxed.
+    fn rowKey(i: int) -> AnyHashable
+    /// Returns the view of row [i].
+    fn rowView(i: int) -> View
+    /// Where the rows were created, for messages about them.
+    get rowsOrigin -> SourceLocation?
+}
+
+/// A primitive whose element holds children the core adds itself, outside
+/// its view's children, such as a list's cells; an update leaves them alone.
+internal interface Recycler {}
+
+/// The keys of a list's rows, kept in the order last sent for the next diff:
+/// in a list of the key type, so `int` and `string` keys are not boxed.
+internal interface KeySnapshot {
+    /// The number of keys.
+    get count -> int
+    /// Returns key [i], boxed.
+    fn key(i: int) -> AnyHashable
+    /// Compares these keys, the new ones, with [old], filling [into]; returns
+    /// false, leaving [into] alone, when [old] holds keys of another type.
+    fn diff(old: KeySnapshot, into: KeyDiff) -> bool
+    /// Returns the index of the first key equal to an earlier one, or -1.
+    fn firstDuplicate() -> int
+    /// Returns, when these and [old] are lists of `int` or `string` keys
+    /// whose changed middle holds at least [threshold] keys, the diff of
+    /// [old] with them run on a worker isolate; nil otherwise.
+    fn diffAway(old: KeySnapshot, threshold: int) -> Future<KeyDiff>?
+}
+
+/// Keys of type [K], in order.
+internal struct KeysOf<K: Hashable>: KeySnapshot {
+    internal keys: [K]
+
+    get count -> int => keys.len
+
+    fn key(i: int) -> AnyHashable => AnyHashable(keys[i])
+
+    fn diff(old: KeySnapshot, into: KeyDiff) -> bool {
+        guard let o = old as? KeysOf<K> else {
+            return false
+        }
+        diffKeys(o.keys, keys, into)
+        return true
+    }
+
+    fn firstDuplicate() -> int {
+        var seen: Set<K> = Set()
+        for i in 0..keys.len {
+            if seen.contains(keys[i]) {
+                return i
+            }
+            seen.insert(keys[i])
+        }
+        return -1
+    }
+
+    fn diffAway(old: KeySnapshot, threshold: int) -> Future<KeyDiff>? {
+        let me: KeySnapshot = self
+        if let n = me as? KeysOf<int>, let o = old as? KeysOf<int> {
+            let ends = commonEnds(o.keys, n.keys)
+            if large(ends, threshold) {
+                let a = o.keys
+                let b = n.keys
+                return isolate.run(fn() -> KeyDiff {
+                    let d = KeyDiff()
+                    diffKeys(a, b, d)
+                    return d
+                })
+            }
+        }
+        if let n = me as? KeysOf<string>, let o = old as? KeysOf<string> {
+            let ends = commonEnds(o.keys, n.keys)
+            if large(ends, threshold) {
+                let a = o.keys
+                let b = n.keys
+                return isolate.run(fn() -> KeyDiff {
+                    let d = KeyDiff()
+                    diffKeys(a, b, d)
+                    return d
+                })
+            }
+        }
+        return nil
+    }
+}
+
+/// Returns whether a changed middle between [ends] holds at least
+/// [threshold] keys.
+fn large(ends: CommonEnds, threshold: int) -> bool => ends.oldEnd - ends.start >= threshold || ends.newEnd - ends.start >= threshold
+
+/// The keys two lists share at their starts and ends.
+struct CommonEnds {
+    /// The length of the common prefix.
+    start: int
+    /// Where the old list's common suffix starts.
+    oldEnd: int
+    /// Where the new list's common suffix starts.
+    newEnd: int
+}
+
+/// Returns the common prefix and suffix of [old] and [new].
+fn commonEnds<K: Hashable>(old: [K], new: [K]) -> CommonEnds {
+    var start = 0
+    while start < old.len && start < new.len && old[start] == new[start] {
+        start += 1
+    }
+    var oldEnd = old.len
+    var newEnd = new.len
+    while oldEnd > start && newEnd > start && old[oldEnd - 1] == new[newEnd - 1] {
+        oldEnd -= 1
+        newEnd -= 1
+    }
+    return CommonEnds(start: start, oldEnd: oldEnd, newEnd: newEnd)
+}
+
+/// The changes from one list of keys to another, in the order a platform's
+/// batch update takes them: removed items by their old index, inserted ones
+/// by their new index, and moves from an old index to a new one.
+internal struct KeyDiff: Codable {
+    /// The old indexes of the keys removed, ascending.
+    internal removed: [int] = []
+    /// The new indexes of the keys inserted, ascending.
+    internal inserted: [int] = []
+    /// The old indexes of the keys that moved, in step with [movedTo].
+    internal movedFrom: [int] = []
+    /// The new indexes of the keys that moved.
+    internal movedTo: [int] = []
+    /// The length of the common prefix.
+    internal start = 0
+    /// Where the old keys' common suffix starts.
+    internal oldEnd = 0
+    /// Where the new keys' common suffix starts.
+    internal newEnd = 0
+    /// The new index of each old key between [start] and [oldEnd], or -1
+    /// for one removed.
+    internal middle: [int] = []
+
+    /// Returns whether nothing changed.
+    internal get isEmpty -> bool => removed.isEmpty && inserted.isEmpty && movedFrom.isEmpty
+
+    /// Returns the new index of the old key [i], or -1 when it was removed.
+    internal fn newIndex(i: int) -> int {
+        if i < start {
+            return i
+        }
+        if i >= oldEnd {
+            return i - oldEnd + newEnd
+        }
+        return middle[i - start]
+    }
+}
+
+/// Fills [into], which is empty, with the changes from [old] to [new]: the
+/// common prefix and suffix are settled without a map, and the keys of the
+/// middle that stay in place are a longest increasing subsequence of their
+/// old positions, so the others are the fewest moves.
+internal fn diffKeys<K: Hashable>(old: [K], new: [K], into: KeyDiff) {
+    let ends = commonEnds(old, new)
+    let start = ends.start
+    into.start = start
+    into.oldEnd = ends.oldEnd
+    into.newEnd = ends.newEnd
+    if ends.oldEnd == start {
+        for j in start..ends.newEnd {
+            into.inserted.push(j)
+        }
+        return
+    }
+    if ends.newEnd == start {
+        for i in start..ends.oldEnd {
+            into.removed.push(i)
+            into.middle.push(-1)
+        }
+        return
+    }
+    var positions: [K: int] = [:]
+    for i in start..ends.oldEnd {
+        positions[old[i]] = i
+        into.middle.push(-1)
+    }
+    var oldIndex: [int] = []
+    for j in start..ends.newEnd {
+        if let i = positions.remove(new[j]) {
+            oldIndex.push(i)
+            into.middle[i - start] = j
+        } else {
+            oldIndex.push(-1)
+            into.inserted.push(j)
+        }
+    }
+    for i in start..ends.oldEnd {
+        if into.middle[i - start] < 0 {
+            into.removed.push(i)
+        }
+    }
+    var keep: [bool] = []
+    markStayers(oldIndex, keep: keep, tails: [], prev: [])
+    for k in 0..oldIndex.len {
+        if oldIndex[k] >= 0 && !keep[k] {
+            into.movedFrom.push(oldIndex[k])
+            into.movedTo.push(start + k)
+        }
+    }
+}
+
+/// The states of a row's views, kept by key while the row is off screen,
+/// in the order the row's composed elements were visited.
+internal struct RowStash {
+    /// The type of each composed element's view, in step with [states].
+    types: [Type] = []
+    /// The state fields of each composed element's view.
+    states: [[reactive.AnyState]] = []
+    /// The next entry to adopt from.
+    cursor = 0
+
+    /// Returns the states of [root]'s subtree, or nil when it holds none.
+    internal static fn take(root: Element) -> RowStash? {
+        let s = RowStash()
+        s.collect(root)
+        return if s.types.isEmpty { nil } else { s }
+    }
+
+    fn collect(e: Element) {
+        if !(e.view is Primitive) {
+            let fields = e.view.fields()
+            if !fields.isEmpty {
+                types.push(e.typeId)
+                states.push(fields)
+            }
+        }
+        for c in e.children {
+            collect(c)
+        }
+    }
+
+    /// Gives [element]'s view the next kept states of its type, if any.
+    fn adoptNext(element: Element) {
+        var i = cursor
+        while i < types.len && types[i] != element.typeId {
+            i += 1
+        }
+        if i == types.len {
+            return
+        }
+        cursor = i + 1
+        let news = element.view.fields()
+        let olds = states[i]
+        if news.len != olds.len {
+            return
+        }
+        for k in 0..news.len {
+            news[k].adopt(olds[k])
+        }
+    }
+}
+
+extension Reconciler {
+    /// Shows [view], a list row, in [cell], a list cell's element: updates
+    /// the row already there when its type is the same, or replaces it. The
+    /// row starts from the states in [stash], or from its views' own, never
+    /// from the row shown before, which had another key.
+    internal fn showRow(cell: Element, view: View, stash: RowStash?) {
+        resetScratch()
+        rowStash = stash
+        rebinding = true
+        if !cell.children.isEmpty && cell.children[0].typeId != view.runtimeType {
+            let old = cell.children[0]
+            unmount(old)
+            ops.push(.remove(old, parent: cell))
+            cell.children = []
+        }
+        if cell.children.isEmpty {
+            let row = mount(Child(view: view), cell)
+            cell.children.push(row)
+            ops.push(.insert(row, parent: cell, before: nil))
+        } else {
+            update(cell.children[0], view)
+        }
+        rebinding = false
+        rowStash = nil
+    }
+
+    /// Updates the row in [cell] to [view], the same row's view built from
+    /// newer data, carrying its states as any update does.
+    internal fn refreshRow(cell: Element, view: View) {
+        if cell.children.isEmpty || cell.children[0].typeId != view.runtimeType {
+            showRow(cell, view, stash: nil)
+            return
+        }
+        resetScratch()
+        update(cell.children[0], view)
+    }
+}
+
+/// Returns a new element for a list cell, showing [view], a primitive with
+/// no native view of its own, as the last child of [list], the list's
+/// element; the caller gives it its native id.
+internal fn cellElement(list: Element, view: View) -> Element {
+    let e = Element(view: view, typeId: view.runtimeType, parent: list, depth: list.depth + 1)
+    reactive.enterScope(e)
+    list.children.push(e)
+    return e
+}
+
+/// Queues the appearance of the effects in [e]'s subtree that haven't
+/// appeared, for a row shown again; they run after the next commit.
+internal fn appearRow(e: Element) {
+    if !e.appeared && e.view is Effect {
+        appearing.push(e)
+    }
+    for c in e.children {
+        appearRow(c)
+    }
+}
+
+/// Cancels the tasks in [e]'s subtree and queues the disappearance of its
+/// effects, for a row that scrolled away; its elements and states stay.
+internal fn parkRow(e: Element) {
+    e.cancelTasks()
+    if e.appeared && e.view is Effect {
+        disappearing.push(e)
+        e.appeared = false
+    }
+    for c in e.children {
+        parkRow(c)
+    }
+}
+
+/// Returns whether effects wait to run after the next commit.
+internal fn effectsPending() -> bool => !appearing.isEmpty || !disappearing.isEmpty || !changes.isEmpty

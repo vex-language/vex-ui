@@ -41,9 +41,11 @@ extern fn vxui_test_host_opened_urls() -> string
 /// own views in the host's window, and the views are read back for the
 /// tester.
 ///
-/// Every buffer is also applied to a headless tree, so after each one the
+/// Every buffer is also applied to a headless tree, so after each frame the
 /// views read back are compared with the tree the records describe, and the
-/// test stops at the first line that differs.
+/// test stops at the first line that differs. The views are read back after
+/// the core's call returns, never while a buffer is applied, since reading
+/// lays lists out and binds their rows.
 struct PlatformBackend: TestBackend {
     /// The tree the records describe, fed the same buffers as the views.
     shadow: HeadlessBackend = HeadlessBackend()
@@ -63,6 +65,7 @@ struct PlatformBackend: TestBackend {
         shadow = HeadlessBackend()
         views = nil
         vxui_test_host_attach(fn(data: Pointer<uint8>, len: int) { applied(data, len) })
+        let _ = readBack()
     }
 
     fn pump() -> bool {
@@ -70,6 +73,7 @@ struct PlatformBackend: TestBackend {
             return false
         }
         vxui_frame(0)
+        let _ = readBack()
         return true
     }
 
@@ -151,7 +155,7 @@ struct PlatformBackend: TestBackend {
 
     fn scroll(id: int, x: float, y: float) {
         let n = existing(id, op: "scroll")
-        if n.kind != "scroll" {
+        if n.kind != "scroll" && n.kind != "list" {
             panic("{title(n)} doesn't scroll")
         }
         shadow.node(id)?.showOffset(x, y: y)
@@ -197,14 +201,52 @@ struct PlatformBackend: TestBackend {
         views = nil
     }
 
-    /// Returns the views, read back when they may have changed.
+    /// Returns the views, read back and compared with [shadow] when they
+    /// may have changed.
     fn readBack() -> PlatformViews {
         if let v = views {
             return v
         }
         let v = PlatformViews.parse(vxui_test_host_read_back())
         views = v
+        compare(v)
         return v
+    }
+
+    /// Places the cells each list of [v] shows under the same list in
+    /// [shadow], at their frames: the platform, not the records, decides
+    /// which rows are bound and where.
+    fn placeCells(v: PlatformViews) {
+        shadow.pendingChanges = []
+        for id, list in v.nodes {
+            guard list.kind == "list", let mirror = shadow.node(id) else {
+                continue
+            }
+            let old = mirror.children
+            for c in old {
+                mirror.drop(c)
+            }
+            for key in ["sections", "offset"] {
+                if let p = list.props[key] {
+                    mirror.props[key] = p
+                } else {
+                    mirror.props.remove(key)
+                }
+            }
+            for cell in list.children {
+                guard let c = shadow.node(cell.id) else {
+                    continue
+                }
+                c.parent?.drop(c)
+                mirror.adopt(c, anchor: nil)
+                if let f = cell.frame {
+                    c.setFrame(f)
+                }
+                if let item = cell.props["item"] {
+                    c.props["item"] = item
+                }
+            }
+        }
     }
 
     /// Returns the live view [id], stopping the program when [op] names one
@@ -217,12 +259,15 @@ struct PlatformBackend: TestBackend {
     }
 
     /// Applies the buffer of [len] bytes at [data], which the views show
-    /// already, to [shadow], and stops the test when the views differ from
-    /// it.
+    /// already, to [shadow].
     fn applied(data: Pointer<uint8>, len: int) {
         shadow.apply(data, len)
         views = nil
-        let v = readBack()
+    }
+
+    /// Stops the test when the views [v] differ from [shadow].
+    fn compare(v: PlatformViews) {
+        placeCells(v)
         let want = printTree("", shadow.window, types: false)
         var i = 1
         while i < want.len && i < v.lines.len && sameLine(want[i], v.lines[i]) {

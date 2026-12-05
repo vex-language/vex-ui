@@ -37,6 +37,13 @@ pub fn app(root: View, config: AppConfig = AppConfig()) {
     render.vxui_set_frame_handler(fn(time: float) { renderer?.frame() })
     render.vxui_set_event_sink(fn(event: render.NativeEvent, text: string?) { renderer?.dispatch(event, text) })
     render.vxui_set_shutdown_handler(fn() { shutdown() })
+    render.vxui_set_list_handlers(
+        fn(list: int, section: int, item: int) -> int { return renderer?.listCellType(list, section: section, item: item) ?? 0 },
+        fn(list: int, cell: int, section: int, item: int, width: float, interrupted: int) -> float {
+            return renderer?.listBind(list, cell: cell, section: section, item: item, width: width, interrupted: interrupted) ?? 0.0
+        },
+        fn(list: int, cell: int, interrupted: int) { renderer?.listUnbind(list, cell: cell) }
+    )
     if os.isDebug {
         render.vxui_set_save_handler(fn() {
             if let bytes = saveStates() {

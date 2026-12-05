@@ -1,0 +1,291 @@
+import ".." as ui
+
+/// Binds the cell [cell] of the list [list], 0 for a new one, to a row,
+/// as a platform's cell callback does.
+extern fn vxui_list_bind(list: uint32, cell: uint32, section: int32, item: int32, width: float) -> float
+/// Returns the reuse group of a row, as a platform asks before it takes a
+/// cell.
+extern fn vxui_list_cell_type(list: uint32, section: int32, item: int32) -> uint32
+/// Tells the core a cell left the screen.
+extern fn vxui_list_unbind(list: uint32, cell: uint32)
+
+/// How far past the visible area the headless backend binds rows, below
+/// and above it, as a platform prefetches.
+pub const listMargin = 50.0
+
+/// What the headless backend keeps of a list, as a platform's list does: its
+/// item count, the heights the core gave, its cells and its offset.
+internal struct HeadlessList {
+    node: NativeNode
+    count = 0
+    /// The height of each item once bound, or -1.
+    heights: [float] = []
+    /// The cell showing each bound item.
+    bound: [int: NativeNode] = [:]
+    /// Unbound cells by reuse group.
+    pool: [int: [NativeNode]] = [:]
+    /// The reuse group of each cell, by id.
+    groups: [int: int] = [:]
+    /// The item each bound cell shows, by cell id.
+    items: [int: int] = [:]
+
+    /// Returns the height of item [i], or the estimate.
+    fn height(i: int) -> float => if heights[i] >= 0.0 { heights[i] } else { 44.0 }
+
+    /// Applies the listUpdate payload [data].
+    fn change(data: Bytes) {
+        let n = read32(data, 0)
+        // Old item for each new position, built from removes, inserts and
+        // moves as a platform applies a batch.
+        var removed: [bool] = []
+        for _ in 0..count {
+            removed.push(false)
+        }
+        var inserts: [int] = []
+        var movesFrom: [int] = []
+        var movesTo: [int] = []
+        var reset = false
+        for k in 0..n {
+            let at = 4 + k * 16
+            let kind = read32(data, at)
+            let item = read32(data, at + 8)
+            let to = read32(data, at + 12)
+            if kind == 1 {
+                reset = true
+            } else if kind == 2 {
+                count = item
+            } else if kind == 3 {
+                removed[item] = true
+            } else if kind == 4 {
+                inserts.push(item)
+            } else if kind == 5 {
+                removed[item] = true
+                movesFrom.push(item)
+                movesTo.push(to)
+            }
+        }
+        if reset {
+            heights = []
+            for _ in 0..count {
+                heights.push(-1.0)
+            }
+            var rebound: [int: NativeNode] = [:]
+            for _, cell in bound {
+                items[cell.id] = -1
+                rebound[-1 - cell.id] = cell
+            }
+            bound = rebound
+            return
+        }
+        // The old items kept in place, in order, fill the new positions not
+        // taken by inserts and moves.
+        var fixed: [int: int] = [:]
+        for i in inserts {
+            fixed[i] = -1
+        }
+        for k in 0..movesTo.len {
+            fixed[movesTo[k]] = movesFrom[k]
+        }
+        let total = count - countTrue(removed) + inserts.len + movesTo.len
+        var order: [int] = []
+        var next = 0
+        for j in 0..total {
+            if let f = fixed[j] {
+                order.push(f)
+            } else {
+                while next < count && removed[next] {
+                    next += 1
+                }
+                order.push(next)
+                next += 1
+            }
+        }
+        var newHeights: [float] = []
+        var newIndex: [int: int] = [:]
+        for j in 0..total {
+            let old = order[j]
+            newHeights.push(if old >= 0 { heights[old] } else { -1.0 })
+            if old >= 0 {
+                newIndex[old] = j
+            }
+        }
+        for id, item in items {
+            items[id] = newIndex[item] ?? -1
+        }
+        var rebound: [int: NativeNode] = [:]
+        for _, cell in bound {
+            let j = items[cell.id] ?? -1
+            // A cell whose item went is unbound by the next layout.
+            rebound[if j >= 0 { j } else { -1 - cell.id }] = cell
+        }
+        bound = rebound
+        count = total
+        heights = newHeights
+    }
+}
+
+/// Returns the number of true values in [list].
+fn countTrue(list: [bool]) -> int {
+    var n = 0
+    for b in list {
+        if b {
+            n += 1
+        }
+    }
+    return n
+}
+
+/// Returns the little-endian signed 32-bit integer at [at] in [data].
+fn read32(data: Bytes, at: int) -> int {
+    let u = data[at] | (data[at + 1] << 8) | (data[at + 2] << 16) | (data[at + 3] << 24)
+    return if u >= 0x80000000 { u - 0x100000000 } else { u }
+}
+
+extension HeadlessBackend {
+    /// Binds the cell [cell] of the list [list], 0 for a new one, to [item]
+    /// at [width] and returns its height, as a platform's cell callback does.
+    pub fn bindCell(list: int, cell: int, item: int, width: float) -> float => vxui_list_bind(list, cell, 0, item, width)
+
+    /// Lays out the lists whose data, size or offset changed, as a platform
+    /// does after a frame: binds the rows in their visible area and margin,
+    /// and unbinds the rest.
+    fn layOutLists() {
+        while !listQueue.isEmpty {
+            let queued = listQueue
+            listQueue = []
+            for id in queued {
+                if let l = lists[id] {
+                    layOutList(l)
+                }
+            }
+        }
+    }
+
+    /// Lays out [l] at its frame and offset.
+    fn layOutList(l: HeadlessList) {
+        guard let f = l.node.frame else {
+            return
+        }
+        let list = l.node.id
+        let top = l.node.offset.y - listMargin
+        let bottom = l.node.offset.y + f.size.height + listMargin
+        // Cells whose item went or scrolled away go back to the pool.
+        var keep: [int: NativeNode] = [:]
+        var y = 0.0
+        var visible: [int] = []
+        for i in 0..l.count {
+            let h = l.height(i)
+            if y + h > top && y < bottom {
+                visible.push(i)
+            }
+            y += h
+            if y >= bottom {
+                break
+            }
+        }
+        for item, cell in l.bound {
+            if visible.contains(item) && (l.items[cell.id] ?? -1) == item {
+                keep[item] = cell
+            } else {
+                vxui_list_unbind(list, cell.id)
+                cell.parent?.drop(cell)
+                let g = l.groups[cell.id] ?? 0
+                var p = l.pool[g] ?? []
+                p.push(cell)
+                l.pool[g] = p
+                l.items.remove(cell.id)
+            }
+        }
+        l.bound = keep
+        y = 0.0
+        for i in 0..l.count {
+            if y >= bottom {
+                break
+            }
+            var h = l.height(i)
+            if y + h > top {
+                var cell = l.bound[i]
+                if cell == nil {
+                    let g = vxui_list_cell_type(list, 0, i)
+                    var id = 0
+                    if let p = l.pool[g], !p.isEmpty {
+                        id = p.pop().id
+                    }
+                    lastCell = nil
+                    h = vxui_list_bind(list, id, 0, i, f.size.width)
+                    let c = if id == 0 { lastCell } else { node(id) }
+                    guard let made = c else {
+                        panic("headless: the bind of item {i} of {list} gave no cell")
+                    }
+                    l.groups[made.id] = g
+                    l.items[made.id] = i
+                    l.bound[i] = made
+                    l.node.adopt(made, anchor: nil)
+                    cell = made
+                } else {
+                    h = l.heights[i]
+                }
+                l.heights[i] = h
+                cell?.setFrame(ui.Rect.make(x: 0, y: y, width: f.size.width, height: h))
+                cell?.props["item"] = "0.{i}"
+            }
+            y += h
+        }
+        l.node.props["sections"] = "[{l.count}]"
+        // Cells print in item order.
+        var cells = l.node.children
+        cells.sort(by: fn(a, b) => (l.items[a.id] ?? 0) < (l.items[b.id] ?? 0))
+        for c in cells {
+            l.node.drop(c)
+        }
+        for c in cells {
+            l.node.adopt(c, anchor: nil)
+        }
+    }
+
+    /// Notes a record that changes the list [n] or its cell [n], for the
+    /// next layout of lists.
+    fn listRecord(n: NativeNode, name: string, r: PatchReader) {
+        if n.kind == "list" {
+            let l = lists[n.id] ?? HeadlessList(node: n)
+            lists[n.id] = l
+            if name == "listUpdate" {
+                // Applied after apply returns, as the platform contract asks.
+                pendingChanges.push(PendingChange(list: l, data: readBytes(r)))
+            }
+            queueList(n.id)
+        } else if n.kind == "listCell", let p = n.parent {
+            if let l = lists[p.id], let item = l.items[n.id], item >= 0 {
+                l.heights[item] = vxui_reader_float(r)
+                queueList(p.id)
+            }
+        }
+    }
+
+    /// Queues the list [id] for the next layout of lists.
+    fn queueList(id: int) {
+        if !listQueue.contains(id) {
+            listQueue.push(id)
+        }
+    }
+
+    /// Applies the list changes queued while a buffer was applied, then lays
+    /// the lists out.
+    fn settleLists() {
+        let changes = pendingChanges
+        pendingChanges = []
+        for c in changes {
+            c.list.change(c.data)
+        }
+        layOutLists()
+        if !pendingChanges.isEmpty {
+            settleLists()
+        }
+    }
+}
+
+/// A listUpdate waiting for its buffer's apply to return.
+internal struct PendingChange {
+    list: HeadlessList
+    data: Bytes
+}

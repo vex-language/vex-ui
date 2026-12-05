@@ -222,6 +222,10 @@ extension Renderer {
         scrollQueue = []
         for box in queue {
             box.queued = false
+            if let st = lists[box.host] {
+                scrollList(st, box)
+                continue
+            }
             guard let e = hosts[box.host], let s = e.native as? ScrollState else {
                 continue
             }

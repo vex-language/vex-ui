@@ -120,6 +120,7 @@ static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity acti
     pump();
     if (core->frame_requested()) {
         core->frame(CACurrentMediaTime());
+        vxui_ios_flush_lists();
         framed = true;
         pump();
     }
@@ -345,6 +346,7 @@ static __weak VXUIViewController *controller;
     reported_locale = locale();
     max_fps = self.view.window.windowScene.screen.maximumFramesPerSecond;
     core->attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
+    vxui_ios_flush_lists();
     report_launch();
 #ifdef VEX_DEBUG
     // Tells a run that the first frame is committed, which ends its restart
@@ -421,6 +423,7 @@ static __weak VXUIViewController *controller;
                          [self report];
                          if (core->frame_requested()) core->frame(CACurrentMediaTime());
                          vxui_ios_set_animated_apply(false);
+                         vxui_ios_flush_lists();
                      }
                      completion:nil];
 }
@@ -433,6 +436,7 @@ static __weak VXUIViewController *controller;
             (void)context;
             [self reportAt:size];
             if (self.attached) core->frame(CACurrentMediaTime());
+            vxui_ios_flush_lists();
         }
                         completion:nil];
 }
@@ -571,6 +575,7 @@ static void swap_to(void *handle, const vxui_entry *next, int64_t request, doubl
     if (saved != NULL) core->restore_state(saved, saved_len);
     free(saved);
     if (attached) core->attach(vxui_ios_backend(vc.view), &reported, reported_locale.UTF8String);
+    vxui_ios_flush_lists();
     [CATransaction commit];
     double mount = ms_since(t);
     swapping = false;
@@ -720,6 +725,7 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     reported = environment_of(root, root.bounds.size);
     reported_locale = locale();
     core->attach(&checked_backend, &reported, reported_locale.UTF8String);
+    vxui_ios_flush_lists();
 }
 
 static bool test_tap(uint32_t id) {
@@ -789,6 +795,7 @@ static const char *test_opened_urls(void) {
 }
 
 static const char *test_read_back(void) {
+    vxui_ios_settle_lists();
     free(read_back);
     read_back = strdup(vxui_ios_dump_ids().UTF8String);
     return read_back;

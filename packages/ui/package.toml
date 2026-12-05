@@ -8,8 +8,8 @@ sources = ["runtime/core.c", "runtime/decode.c", "runtime/ids.c", "runtime/ops.c
 
 [c.ios]
 sources = ["platform/entry.c"]
-host = ["platform/ios/backend.m", "platform/ios/measure.m", "platform/ios/text.m", "platform/ios/dump.m", "platform/ios/events.m", "platform/ios/controls.m", "platform/ios/pickers.m", "platform/ios/host.m"]
-exports = ["vxui_entry_get", "vxui_decoder_init", "vxui_decode_next", "vxui_event_kinds", "vxui_event_name", "vxui_kind_name", "vxui_op_name", "vxui_prop_lookup", "vxui_value_fits", "vxui_spans_count", "vxui_spans_get", "vxui_spans_family", "vxui_case_name", "vxui_menu_count", "vxui_menu_get"]
+host = ["platform/ios/backend.m", "platform/ios/measure.m", "platform/ios/text.m", "platform/ios/dump.m", "platform/ios/events.m", "platform/ios/controls.m", "platform/ios/pickers.m", "platform/ios/list.m", "platform/ios/host.m"]
+exports = ["vxui_entry_get", "vxui_decoder_init", "vxui_decode_next", "vxui_event_kinds", "vxui_event_name", "vxui_kind_name", "vxui_op_name", "vxui_prop_lookup", "vxui_value_fits", "vxui_spans_count", "vxui_spans_get", "vxui_spans_family", "vxui_case_name", "vxui_menu_count", "vxui_menu_get", "vxui_list_cell_type", "vxui_list_bind", "vxui_list_unbind"]
 frameworks = ["UIKit", "QuartzCore", "CoreGraphics"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations", "-Werror=unguarded-availability-new"]
 

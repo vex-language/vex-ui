@@ -1,0 +1,795 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "vex:math"
+import "vex:os"
+import "vex:runtime"
+
+/// What a list view gives the renderer.
+internal interface ListContent {
+    /// The rows, [core.ForEach]es and groups of them, in order.
+    get rows -> [core.View]
+    /// How many rows that scrolled away keep their state.
+    get keptRows -> int
+    /// The columns, or nil for one row per line.
+    get gridColumns -> layout.GridColumns?
+    /// Where the list scrolls to, by key, if anywhere.
+    get scrollPosition -> reactive.ScrollPosition?
+}
+
+/// The key of a row given directly in a list rather than by a
+/// [core.ForEach]: its position among those rows.
+struct FixedKey: Hashable {
+    ordinal: int
+
+    fn toString() -> string => "row {ordinal}"
+}
+
+/// A run of a list's rows: one row given directly, or the rows of a
+/// [core.ForEach].
+struct Segment {
+    source: core.RowSource? = nil
+    view: core.View? = nil
+    start: int
+    count: int
+}
+
+/// One version of a list's rows: where each comes from and their keys.
+internal struct ListData {
+    segments: [Segment]
+    internal count: int
+    internal keys: core.KeySnapshot
+    internal generation: int
+
+    /// Returns the view of row [i].
+    internal fn view(i: int) -> core.View {
+        for s in segments {
+            if i < s.start + s.count {
+                if let v = s.view {
+                    return v
+                }
+                if let src = s.source {
+                    return src.rowView(i - s.start)
+                }
+            }
+        }
+        return core.EmptyView()
+    }
+}
+
+/// Returns the rows of [views] as list data numbered [generation].
+fn listData(views: [core.View], generation: int) -> ListData {
+    let segments: [Segment] = []
+    let total = collectSegments(views, segments, at: 0)
+    if segments.len == 1, let src = segments[0].source {
+        return ListData(segments: segments, count: total, keys: src.rowKeys(), generation: generation)
+    }
+    var keys: [AnyHashable] = []
+    var ordinal = 0
+    for s in segments {
+        if let src = s.source {
+            for i in 0..s.count {
+                keys.push(src.rowKey(i))
+            }
+        } else {
+            keys.push(FixedKey(ordinal: ordinal))
+            ordinal += 1
+        }
+    }
+    return ListData(segments: segments, count: total, keys: core.KeysOf(keys: keys), generation: generation)
+}
+
+/// Adds the segments of [views], starting at row [at], to [out]: groups are
+/// flattened, empty views left out and every other view is one row; returns
+/// the row after the last.
+fn collectSegments(views: [core.View], out: [Segment], at: int) -> int {
+    var next = at
+    for v in views {
+        if v is core.EmptyView {
+            continue
+        }
+        if let g = v as? core.Group {
+            next = collectSegments(g.children, out, at: next)
+        } else if let src = v as? core.RowSource {
+            out.push(Segment(source: src, start: next, count: src.rowCount))
+            next += src.rowCount
+        } else {
+            out.push(Segment(view: v, start: next, count: 1))
+            next += 1
+        }
+    }
+    return next
+}
+
+/// The layout of a list cell's root: its row at the cell's width and its own
+/// height.
+struct CellLayout: layout.NodeLayout {
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        if children.isEmpty {
+            return layout.Measured(size: layout.Size(width: proposal.width ?? 0.0, height: 0.0))
+        }
+        let m = children[0].measure(layout.Proposal(width: proposal.width))
+        return layout.Measured(size: layout.Size(width: proposal.width ?? m.size.width, height: m.size.height))
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        if !children.isEmpty {
+            children[0].place(layout.Rect.make(x: 0, y: 0, width: size.width, height: size.height))
+        }
+    }
+}
+
+/// The layout of a list: the size offered, or 0 along an axis with no limit.
+internal struct ListLayout: layout.NodeLayout {
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
+        layout.Measured(size: layout.Size(width: proposal.width ?? 0.0, height: proposal.height ?? 0.0))
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+
+    fn sameAs(other: layout.NodeLayout) -> bool => other is ListLayout
+}
+
+/// Sends the data of [content], the view of [leaf]'s list, and the changes
+/// from the data sent before.
+internal fn patchList(leaf: Leaf, content: ListContent) {
+    leaf.renderer?.patchList(leaf, content)
+}
+
+/// The view of a list cell's element, which holds the row it shows.
+struct CellView: core.Primitive {
+    fn fields() -> [reactive.AnyState] => []
+}
+
+/// A cell the platform made for a list, with the row it shows.
+internal struct ListCell {
+    /// The cell's native id.
+    internal id: int
+    /// The cell's element, whose one child is the row.
+    internal element: core.Element
+    /// The layout engine of the cell's row.
+    engine: layout.LayoutEngine
+    /// Whether the cell is on screen, or about to be, showing its row.
+    internal bound = false
+    /// The item the cell shows, in the data numbered [generation].
+    internal item = -1
+    /// The data generation of [item], or -1 once the item's key left the data.
+    generation = -1
+    /// Whether the item's row must be built again from newer data before the
+    /// cell is shown.
+    needsRefresh = false
+    /// The width the row was laid out at.
+    width = -1.0
+    /// The row's height.
+    internal height = 0.0
+}
+
+/// A bind the re-entry guard put off until the interrupted call returned.
+struct DeferredBind {
+    list: int
+    cell: int
+    item: int
+    width: float
+}
+
+/// What a list's element keeps: its data, its cells and the states of its
+/// rows that scrolled away.
+internal struct ListState: core.NativeState {
+    internal element: core.Element
+    internal data: ListData? = nil
+    /// Newer data waiting for its diff, run on a worker isolate.
+    waiting: ListData? = nil
+    /// Whether a diff runs on a worker isolate.
+    diffing = false
+    /// A diff that came back, with the data it leads to.
+    ready: core.KeyDiff? = nil
+    readyData: ListData? = nil
+    /// The height of each item once bound, or -1.
+    internal heights: [float] = []
+    /// The sum and count of the heights bound, for the estimate.
+    heightSum = 0.0
+    heightCount = 0
+    /// The cells, by native id.
+    internal cells: [int: ListCell] = [:]
+    /// The reuse group of each row type.
+    groups: [Type: int] = [:]
+    /// The row view built when the platform asked for an item's group.
+    pendingItem = -1
+    pendingGeneration = -1
+    pendingView: core.View? = nil
+    /// The kept states of rows that scrolled away, by key, oldest first in
+    /// [stashOrder].
+    stashes: [AnyHashable: core.RowStash] = [:]
+    stashOrder: [AnyHashable] = []
+    /// How many rows that scrolled away keep their state.
+    keep = 1000
+    /// The columns asked for, and the count and width last sent.
+    columns: layout.GridColumns? = nil
+    sentColumns = 1
+    width = -1.0
+
+    /// The height to give an item not bound yet.
+    internal get estimate -> float => if heightCount == 0 { 44.0 } else { heightSum / float(heightCount) }
+
+    /// Returns the height item [i] had when last bound, or the estimate.
+    internal fn heightOf(i: int) -> float {
+        if i >= 0 && i < heights.len && heights[i] >= 0.0 {
+            return heights[i]
+        }
+        return estimate
+    }
+
+    /// Records [h] as the height of item [i].
+    fn noteHeight(i: int, h: float) {
+        if i < 0 || i >= heights.len {
+            return
+        }
+        if heights[i] < 0.0 {
+            heightSum += h
+            heightCount += 1
+        } else {
+            heightSum += h - heights[i]
+        }
+        heights[i] = h
+    }
+
+    /// Keeps [stash] for [key], dropping the oldest past [keep].
+    fn keepStash(key: AnyHashable, stash: core.RowStash) {
+        if stashes[key] == nil {
+            stashOrder.push(key)
+        }
+        stashes[key] = stash
+        if stashOrder.len > keep {
+            let n = stashOrder.len - keep
+            for i in 0..n {
+                stashes.remove(stashOrder[i])
+            }
+            stashOrder = stashOrder.slice(n, stashOrder.len)
+        }
+    }
+
+    /// Takes the kept states of [key], if any.
+    fn takeStash(key: AnyHashable) -> core.RowStash? {
+        guard let s = stashes.remove(key) else {
+            return nil
+        }
+        stashOrder.removeWhere { it == key }
+        return s
+    }
+}
+
+/// The number of keys in a list's changed middle from which its diff runs
+/// on a worker isolate.
+internal var offThreadDiff = 4096
+
+/// Returns the column count of [columns] for a list [width] wide.
+fn columnCount(columns: layout.GridColumns?, width: float) -> int {
+    guard let c = columns else {
+        return 1
+    }
+    return match c {
+        fixed(n) => math.max(n, 1)
+        adaptive(minWidth) => if minWidth <= 0.0 || width <= 0.0 { 1 } else { math.max(int(math.floor(width / minWidth)), 1) }
+    }
+}
+
+/// Appends [v] to [out] as 4 little-endian bytes.
+fn put32(out: Bytes, v: int) {
+    let u = v & 0xffffffff
+    out.push(u & 0xff)
+    out.push((u >> 8) & 0xff)
+    out.push((u >> 16) & 0xff)
+    out.push((u >> 24) & 0xff)
+}
+
+/// Writes listUpdate payloads, as vxui_list_change describes them.
+struct ChangeWriter {
+    body: Bytes = Bytes()
+    count = 0
+
+    fn add(kind: int, section: int, item: int, to: int) {
+        put32(body, kind)
+        put32(body, section)
+        put32(body, item)
+        put32(body, to)
+        count += 1
+    }
+
+    fn bytes() -> Bytes {
+        let out = Bytes()
+        put32(out, count)
+        out.append(body)
+        return out
+    }
+}
+
+/// The kinds of a listUpdate change.
+const changeSections = 1
+const changeCount = 2
+const changeRemove = 3
+const changeInsert = 4
+const changeMove = 5
+
+/// Returns the name of the call a re-entry guard value names.
+fn guardName(g: int) -> string => match g {
+    1 => "apply"
+    2 => "measure_text"
+    3 => "measure_control"
+    4 => "request_frame"
+    _ => "a core call"
+}
+
+/// Whether [bindAllocations] counts, for tests.
+internal var countBindAllocations = false
+/// The objects the core allocated in list binds while counted, the records
+/// they apply excluded.
+internal var bindAllocations = 0
+
+/// The list binds the guard put off.
+var deferredBinds: [DeferredBind] = []
+
+extension Renderer {
+    /// Returns what [e], a list's element, keeps, registering it.
+    fn listState(e: core.Element) -> ListState {
+        if let s = e.native as? ListState {
+            return s
+        }
+        let s = ListState(element: e)
+        e.native = s
+        lists[e.host] = s
+        return s
+    }
+
+    /// Sends the data of [content], the view of [leaf]'s list, and the
+    /// changes from the data sent before.
+    internal fn patchList(leaf: Leaf, content: ListContent) {
+        guard let e = leaf.element else {
+            return
+        }
+        let st = listState(e)
+        st.keep = math.max(content.keptRows, 0)
+        if st.keep == 0 && !st.stashes.isEmpty {
+            st.stashes = [:]
+            st.stashOrder = []
+        }
+        if st.columns != content.gridColumns {
+            st.columns = content.gridColumns
+            sendColumns(st)
+        }
+        if let box = content.scrollPosition?.box {
+            box.host = e.host
+            if !box.requests.isEmpty {
+                queueScroll(box)
+            }
+        }
+        let previous = st.waiting ?? st.data
+        let generation = (previous?.generation ?? 0) + 1
+        let data = listData(content.rows, generation: generation)
+        if os.isDebug {
+            let dup = data.keys.firstDuplicate()
+            if dup >= 0 {
+                panic("duplicate key {data.keys.key(dup)} among the rows of the list {e.path()}: row {dup + 1}; keys must be unique within a list, such as an item's id")
+            }
+        }
+        guard let old = st.data else {
+            reload(st, data)
+            return
+        }
+        if st.diffing {
+            st.waiting = data
+            return
+        }
+        if let future = data.keys.diffAway(old.keys, threshold: offThreadDiff) {
+            st.diffing = true
+            st.waiting = data
+            awaitDiff(st, future)
+            return
+        }
+        let d = core.KeyDiff()
+        if !data.keys.diff(old.keys, d) {
+            reload(st, data)
+            return
+        }
+        applyDiff(st, data, d)
+    }
+
+    /// Waits for [future], the diff of [st]'s waiting data, and applies it
+    /// in the next frame.
+    fn awaitDiff(st: ListState, future: Future<core.KeyDiff>) {
+        let data = st.waiting
+        st.element.start(async fn() {
+            let d = await future
+            st.ready = d
+            st.readyData = data
+            reactive.requestFrame()
+        })
+    }
+
+    /// Applies the diffs that came back from worker isolates and the binds
+    /// the guard put off; called in a frame, after the element changes are
+    /// recorded.
+    fn flushLists() {
+        for _, st in lists {
+            if let d = st.ready, let data = st.readyData {
+                st.ready = nil
+                st.readyData = nil
+                st.diffing = false
+                let newest = st.waiting
+                st.waiting = nil
+                applyDiff(st, data, d)
+                if let n = newest, n !== data {
+                    let next = core.KeyDiff()
+                    if let future = n.keys.diffAway(data.keys, threshold: offThreadDiff) {
+                        st.diffing = true
+                        st.waiting = n
+                        awaitDiff(st, future)
+                    } else if n.keys.diff(data.keys, next) {
+                        applyDiff(st, n, next)
+                    } else {
+                        reload(st, n)
+                    }
+                }
+            }
+        }
+        if deferredBinds.isEmpty {
+            return
+        }
+        let binds = deferredBinds
+        deferredBinds = []
+        for b in binds {
+            guard let st = lists[b.list] else {
+                continue
+            }
+            let h = bindCell(st, b.cell, item: b.item, width: b.width)
+            if let c = st.cells[b.cell] {
+                vxui_set_float(buffer, c.id, .rowHeight, h)
+            }
+        }
+    }
+
+    /// Sends [data] as the whole of [st]'s list, which the platform loads
+    /// again.
+    fn reload(st: ListState, data: ListData) {
+        st.data = data
+        st.heights = []
+        for _ in 0..data.count {
+            st.heights.push(-1.0)
+        }
+        st.heightSum = 0.0
+        st.heightCount = 0
+        for _, c in st.cells {
+            c.generation = -1
+        }
+        let w = ChangeWriter()
+        w.add(changeSections, 0, 1, 0)
+        w.add(changeCount, 0, data.count, 0)
+        vxui_command_bytes(buffer, st.element.host, .listUpdate, w.bytes())
+    }
+
+    /// Sends the changes [d] from [st]'s data to [data], moves the heights
+    /// and cells along, and rebuilds the bound rows from [data].
+    fn applyDiff(st: ListState, data: ListData, d: core.KeyDiff) {
+        guard let old = st.data else {
+            reload(st, data)
+            return
+        }
+        if !d.isEmpty {
+            let w = ChangeWriter()
+            for i in d.removed {
+                w.add(changeRemove, 0, i, 0)
+            }
+            for j in d.inserted {
+                w.add(changeInsert, 0, j, 0)
+            }
+            for k in 0..d.movedFrom.len {
+                w.add(changeMove, 0, d.movedFrom[k], d.movedTo[k])
+            }
+            vxui_command_bytes(buffer, st.element.host, .listUpdate, w.bytes())
+            var heights: [float] = []
+            for _ in 0..data.count {
+                heights.push(-1.0)
+            }
+            for i in 0..st.heights.len {
+                let j = d.newIndex(i)
+                if j >= 0 {
+                    heights[j] = st.heights[i]
+                }
+            }
+            st.heights = heights
+            if !st.stashes.isEmpty {
+                for i in d.removed {
+                    st.takeStash(old.keys.key(i))
+                }
+            }
+        }
+        st.data = data
+        st.pendingItem = -1
+        st.pendingView = nil
+        for _, c in st.cells {
+            if c.generation != old.generation {
+                continue
+            }
+            let j = d.newIndex(c.item)
+            if j < 0 {
+                c.generation = -1
+                continue
+            }
+            c.item = j
+            c.generation = data.generation
+            if c.bound {
+                reconciler.refreshRow(c.element, data.view(j))
+            } else {
+                c.needsRefresh = true
+            }
+        }
+    }
+
+    /// Sends the column count of [st]'s list for its width, when it changed.
+    fn sendColumns(st: ListState) {
+        let n = columnCount(st.columns, width: st.width)
+        if n != st.sentColumns {
+            st.sentColumns = n
+            vxui_set_int(buffer, st.element.host, .columns, n)
+        }
+    }
+
+    /// Notes the widths of the lists laid out in this frame, and lays out
+    /// again the bound rows that changed, sending the heights that did.
+    fn layOutLists() {
+        for _, st in lists {
+            if let n = st.element.node {
+                let w = n.hostFrame.size.width
+                if w != st.width {
+                    st.width = w
+                    sendColumns(st)
+                }
+            }
+            for _, c in st.cells {
+                if c.bound && c.engine.needsLayout {
+                    let was = c.height
+                    layOutCell(st, c, width: c.width)
+                    if c.height != was {
+                        vxui_set_float(buffer, c.id, .rowHeight, c.height)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Returns the reuse group of item [item] of the list [list].
+    internal fn listCellType(list: int, section: int, item: int) -> int {
+        guard let st = lists[list], let data = st.data, item >= 0 && item < data.count else {
+            return 0
+        }
+        let view = data.view(item)
+        st.pendingItem = item
+        st.pendingGeneration = data.generation
+        st.pendingView = view
+        return groupOf(st, view)
+    }
+
+    /// Returns the reuse group of rows of [view]'s type.
+    fn groupOf(st: ListState, view: core.View) -> int {
+        let t = view.runtimeType
+        if let g = st.groups[t] {
+            return g
+        }
+        let g = st.groups.len + 1
+        st.groups[t] = g
+        return g
+    }
+
+    /// Binds the cell [cell] of [list], 0 for a new one, to item [item],
+    /// laid out at [width], and returns its height; [interrupted] is the
+    /// re-entry guard's value.
+    internal fn listBind(list: int, cell: int, section: int, item: int, width: float, interrupted: int) -> float {
+        guard let st = lists[list], let data = st.data else {
+            return 0.0
+        }
+        if interrupted != 0 {
+            let message = "vxui_list_bind called during {guardName(interrupted)}: apply listUpdate after apply returns (platform contract, re-entry guard)"
+            if os.isDebug {
+                panic("{message}; list {st.element.path()}, item {item}")
+            }
+            core.report(Error(message), .body(view: core.ownerName(st.element)))
+            deferredBinds.push(DeferredBind(list: list, cell: cell, item: item, width: width))
+            reactive.requestFrame()
+            return st.heightOf(item)
+        }
+        if item < 0 || item >= data.count {
+            return 0.0
+        }
+        let main = buffer
+        buffer = bindBuffer
+        leaf.out = bindBuffer
+        let before = if countBindAllocations { runtime.stats().allocations } else { 0 }
+        let h = bindCell(st, cell, item: item, width: width)
+        if countBindAllocations {
+            bindAllocations += runtime.stats().allocations - before
+        }
+        buffer = main
+        leaf.out = main
+        vxui_commit(bindBuffer)
+        vxui_ids_commit(ids)
+        if core.effectsPending() {
+            reactive.requestFrame()
+        }
+        return h
+    }
+
+    /// Unbinds the cell [cell] of [list]: its row is parked.
+    internal fn listUnbind(list: int, cell: int) {
+        guard let st = lists[list], let c = st.cells[cell] else {
+            return
+        }
+        park(st, c)
+        if core.effectsPending() {
+            reactive.requestFrame()
+        }
+    }
+
+    /// Shows item [item] in the cell [cellId] of [st], made first when 0,
+    /// lays it out at [width] and records the changes; returns its height.
+    fn bindCell(st: ListState, cellId: int, item: int, width: float) -> float {
+        guard let data = st.data else {
+            return 0.0
+        }
+        var c = st.cells[cellId]
+        if c == nil {
+            c = newCell(st)
+        }
+        guard let cell = c else {
+            return 0.0
+        }
+        let shown = cell.generation == data.generation && cell.item == item && !cell.element.children.isEmpty
+        if shown {
+            if cell.needsRefresh {
+                cell.needsRefresh = false
+                reconciler.refreshRow(cell.element, takeView(st, item))
+            }
+            if !cell.bound {
+                core.appearRow(cell.element)
+            }
+        } else {
+            park(st, cell)
+            var stash: core.RowStash? = nil
+            if !st.stashes.isEmpty {
+                stash = st.takeStash(data.keys.key(item))
+            }
+            reconciler.showRow(cell.element, takeView(st, item), stash: stash)
+            cell.item = item
+            cell.generation = data.generation
+            cell.needsRefresh = false
+            core.appearRow(cell.element)
+        }
+        cell.bound = true
+        recordOps()
+        layOutCell(st, cell, width: width)
+        st.noteHeight(item, cell.height)
+        return cell.height
+    }
+
+    /// Returns the view of [item], the one built for its group when it is.
+    fn takeView(st: ListState, item: int) -> core.View {
+        if let v = st.pendingView, let data = st.data, st.pendingItem == item && st.pendingGeneration == data.generation {
+            st.pendingView = nil
+            st.pendingItem = -1
+            return v
+        }
+        return st.data?.view(item) ?? core.EmptyView()
+    }
+
+    /// Makes a cell for [st]'s list, telling the backend its id.
+    fn newCell(st: ListState) -> ListCell {
+        let e = core.cellElement(st.element, CellView())
+        let id = vxui_id_alloc(ids)
+        e.host = id
+        hosts[id] = e
+        vxui_create(buffer, id, .listCell)
+        let node = layout.LayoutNode(layout: CellLayout())
+        let engine = layout.LayoutEngine(root: node, size: layout.Size(width: 0, height: 0), scale: self.engine.scale, direction: self.engine.direction)
+        node.nativeId = id
+        e.node = node
+        let cell = ListCell(id: id, element: e, engine: engine)
+        st.cells[id] = cell
+        return cell
+    }
+
+    /// Parks the row [cell] shows, when bound: its effects disappear, its
+    /// tasks stop and its states are kept by key.
+    fn park(st: ListState, cell: ListCell) {
+        if !cell.bound {
+            return
+        }
+        cell.bound = false
+        if cell.element.children.isEmpty {
+            return
+        }
+        core.parkRow(cell.element)
+        guard st.keep > 0, let data = st.data, cell.generation == data.generation else {
+            return
+        }
+        if let stash = core.RowStash.take(cell.element.children[0]) {
+            st.keepStash(data.keys.key(cell.item), stash)
+        }
+    }
+
+    /// Lays [cell]'s row out at [width] and appends the frames that changed.
+    fn layOutCell(st: ListState, cell: ListCell, width: float) {
+        let root = cell.engine.root
+        if cell.width != width {
+            cell.width = width
+            root.markDirty()
+        }
+        let scale = engine.scale
+        let m = root.measure(layout.Proposal(width: width))
+        let h = math.ceil(m.size.height * scale) / scale
+        cell.engine.size = layout.Size(width: width, height: h)
+        cell.engine.scale = scale
+        cell.engine.direction = engine.direction
+        for node in cell.engine.layout() {
+            let id = node.nativeId
+            if id != 0 && vxui_id_live(ids, id) {
+                let f = node.hostFrame
+                vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
+            }
+        }
+        cell.height = h
+    }
+
+    /// Drops the cells of [st]'s list, whose window went, and sends its data
+    /// again to the new one, which makes cells of its own.
+    fn replayList(st: ListState) {
+        for _, c in st.cells {
+            park(st, c)
+            reconciler.unmount(c.element)
+            release(c.element)
+        }
+        st.cells = [:]
+        st.element.children = []
+        st.sentColumns = 1
+        st.width = -1.0
+        if let data = st.data {
+            reload(st, data)
+        }
+    }
+
+    /// Makes the scrolls [box] asks of [st]'s list: to the item of a key,
+    /// or to its first or last item.
+    fn scrollList(st: ListState, box: reactive.ScrollBox) {
+        guard let data = st.data else {
+            return
+        }
+        for r in box.requests {
+            var item = -1
+            var animated = true
+            match r {
+                item(id, _, a) => {
+                    animated = a
+                    for i in 0..data.count {
+                        if data.keys.key(i) == id {
+                            item = i
+                            break
+                        }
+                    }
+                }
+                edge(edge, a) => {
+                    animated = a
+                    item = if edge == .bottom { data.count - 1 } else { 0 }
+                }
+            }
+            if item >= 0 {
+                vxui_command_vector(buffer, st.element.host, .scrollToItem, 0.0, float(item), if animated { 1 } else { 0 })
+            }
+        }
+        box.requests.clear()
+    }
+
+    /// Forgets the list [e] showed, when its element goes.
+    fn forgetList(e: core.Element) {
+        if let st = e.native as? ListState {
+            lists.remove(e.host)
+            st.cells = [:]
+            st.stashes = [:]
+        }
+    }
+}

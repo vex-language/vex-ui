@@ -84,7 +84,7 @@ pub extension View {
 /// each keyed by [id] of its item.
 ///
 /// When items move, their elements, with their state, move with them.
-pub struct ForEach<T, K: Hashable>: View, Located {
+pub struct ForEach<T, K: Hashable>: View, Located, RowSource {
     /// The items shown, in order.
     pub items: [T]
     /// Returns the key of an item, unique among the items and stable across
@@ -97,4 +97,20 @@ pub struct ForEach<T, K: Hashable>: View, Located {
 
     /// Returns the rows as a [Group] of views keyed by [id].
     pub fn body() -> View => Group(children: [for item in items row(item).id(id(item))], origin: origin)
+
+    get rowCount -> int => items.len
+
+    fn rowKeys() -> KeySnapshot {
+        var keys: [K] = []
+        for item in items {
+            keys.push(id(item))
+        }
+        return KeysOf(keys: keys)
+    }
+
+    fn rowKey(i: int) -> AnyHashable => AnyHashable(id(items[i]))
+
+    fn rowView(i: int) -> View => row(items[i])
+
+    get rowsOrigin -> SourceLocation? => origin
 }

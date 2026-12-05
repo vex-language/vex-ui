@@ -114,7 +114,15 @@ pub struct NativeNode {
         } else if kind == "datePicker" {
             props["date"] = localIso(value)
         } else {
-            props["value"] = number(value)
+            // A slider or stepper keeps its value inside its bounds.
+            var v = value
+            if let lo = float.parse(props["minValue"] ?? "") {
+                v = math.max(v, lo)
+            }
+            if let hi = float.parse(props["maxValue"] ?? "") {
+                v = math.min(v, hi)
+            }
+            props["value"] = number(v)
         }
     }
 
@@ -212,6 +220,18 @@ pub struct HeadlessBackend: TestBackend {
     /// The text input with the keyboard focus, if any.
     focused: NativeNode? = nil
     metrics: layout.FixedMetrics = layout.FixedMetrics()
+    /// The lists, by id, and those to lay out again.
+    lists: [int: HeadlessList] = [:]
+    listQueue: [int] = []
+    /// The listUpdate payloads waiting for their buffer's apply to return.
+    pendingChanges: [PendingChange] = []
+    /// The number of native views made.
+    pub private(set) created = 0
+    /// The cell a bind made last.
+    lastCell: NativeNode? = nil
+    /// Runs at the end of each apply, inside it, when set: for tests of
+    /// what a backend may not do there.
+    pub onApply: (fn())? = nil
 
     /// Attaches this backend, which mounts the app's root view and applies
     /// its first frame.
@@ -229,6 +249,7 @@ pub struct HeadlessBackend: TestBackend {
             environment(),
             locale
         )
+        settleLists()
     }
 
     /// Reports the window and settings in this backend's fields to the core
@@ -272,6 +293,7 @@ pub struct HeadlessBackend: TestBackend {
             return false
         }
         vxui_frame(0)
+        settleLists()
         return true
     }
 
@@ -340,6 +362,12 @@ pub struct HeadlessBackend: TestBackend {
     /// Stops the program, naming the view, when it isn't a scroll view.
     pub fn scroll(id: int, x: float, y: float) {
         let n = existing(id, op: "scroll")
+        if n.kind == "list" {
+            n.showOffset(x, y: y)
+            queueList(id)
+            settleLists()
+            return
+        }
         if n.kind != "scroll" {
             panic("{title(n)} doesn't scroll")
         }
@@ -517,6 +545,9 @@ pub struct HeadlessBackend: TestBackend {
             lastFrame.push(applyRecord(r, h))
         }
         frames += 1
+        if let f = onApply {
+            f()
+        }
     }
 
     /// Applies the record [h] that [r] read last, and returns it as a line of
@@ -537,12 +568,17 @@ pub struct HeadlessBackend: TestBackend {
                 nodes.push(nil)
             }
             nodes[i] = n
+            created += 1
+            if kind == "listCell" {
+                lastCell = n
+            }
             return "create {h.id} {kind}"
         }
         if op == "destroy" {
             let n = existing(h.id, op: op)
             n.parent?.drop(n)
             forget(n)
+            lists.remove(h.id)
             return "destroy {h.id}"
         }
         if op == "insert" || op == "move" {
@@ -585,12 +621,18 @@ pub struct HeadlessBackend: TestBackend {
             if name == "secure" && n.props["text"] != nil {
                 n.showInput(n.plainText)
             }
+            if name == "rowHeight" || n.kind == "list" {
+                listRecord(n, name: name, r: r)
+            }
             return "set {h.id} {name} {v}"
         }
         if op == "frame" {
             let n = existing(h.id, op: op)
             let f = vxui_reader_rect(r)
             n.setFrame(ui.Rect.make(x: f.x, y: f.y, width: f.width, height: f.height))
+            if n.kind == "list" {
+                listRecord(n, name: "frame", r: r)
+            }
             return "frame {h.id} {number(f.x)} {number(f.y)} {number(f.width)} {number(f.height)}"
         }
         if op == "event" {
@@ -617,6 +659,19 @@ pub struct HeadlessBackend: TestBackend {
                 }
             } else if name == "blur" && (h.id == 0 || focused === node(h.id)) {
                 moveFocus(nil, notify: false)
+            } else if name == "scrollToItem" {
+                let v = vxui_reader_vector(r)
+                let n = existing(h.id, op: op)
+                if let l = lists[h.id] {
+                    var y = 0.0
+                    for i in 0..math.min(int(v.y), l.count) {
+                        y += l.height(i)
+                    }
+                    n.showOffset(0, y: y)
+                    queueList(h.id)
+                }
+            } else if name == "listUpdate" {
+                listRecord(existing(h.id, op: op), name: name, r: r)
             } else if name == "scrollTo" {
                 let v = vxui_reader_vector(r)
                 existing(h.id, op: op).showOffset(v.x, y: v.y)
