@@ -1193,6 +1193,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_pickerStyle:
         ((VXUIPicker *)v).look = r->as.e;
         break;
+    case VXUI_PROP_showsTitle:
+        ((VXUIPicker *)v).showsTitle = r->as.b;
+        break;
     case VXUI_PROP_date:
         ((VXUIDatePicker *)v).date = r->as.f;
         break;

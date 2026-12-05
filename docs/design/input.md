@@ -256,7 +256,7 @@ Form {
 
 - **Composed, not native.** Neither platform has a form widget: a form is a vertical `ScrollView` holding its sections in a `Column`, made from today's primitives, so it is the same in tests and on devices and needs no backend work. Long collections use `List` (U-521), which recycles rows; a form lays out every row.
 - **A native look on each platform**, chosen by `Environment.platform`:
-  - iOS: the grouped background; each section's rows on a `groupedSurface` card with the theme's `radius.large` (10 points when the theme sets none), inset by the theme's `spacing.medium`, a hairline `Divider` between rows inset to the text; the title above in `footnote` and secondary colour, the footer below in the same.
+  - iOS: the grouped background; each section's rows on a `groupedSurface` card with the theme's `radius.large` (10 points when the theme sets none, since UIKit publishes no metric for its grouped sections), inset by the theme's `spacing.medium`, a hairline `Divider` between rows inset to the text; the title above in `footnote` and secondary colour, the footer below in the same.
   - Android: the background colour; rows flush with the edges, 16 dp of padding; the title in `label` style and the accent colour; no cards; dividers between sections only.
   
   The headless backend reports `ios` unless the test sets `ViewTester(root, platform: .android)`, so snapshots stay stable and both looks can be tested.

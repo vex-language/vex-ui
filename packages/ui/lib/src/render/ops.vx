@@ -235,6 +235,8 @@ internal extern enum Prop: uint16 {
     datePickerStyle = 69
     /// The menu a menu button opens when tapped, or any other view when long-pressed, encoded as the VXUI_MENU entries describe; empty for none.
     menu = 70
+    /// Whether a menu picker draws its title on its leading edge, as a form's row label, and fills the width offered.
+    showsTitle = 71
 }
 
 /// A kind of event a backend sends.

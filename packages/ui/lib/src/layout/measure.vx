@@ -462,7 +462,13 @@ internal struct FixedMetrics: Measurer {
                 if style == render.PickerStyleCase.wheel.rawValue {
                     return Measured(size: Size(width: proposal.width ?? 320, height: 216))
                 }
-                return Measured(size: Size(width: widest + 40, height: math.max(height + 16, 36.0)))
+                let button = widest + 40
+                if boolOf(props[.showsTitle]) {
+                    let title = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                    let natural = title.width + 8 + button
+                    return Measured(size: Size(width: math.max(natural, proposal.width ?? 0), height: math.max(math.max(height, title.height) + 16, 36.0)))
+                }
+                return Measured(size: Size(width: button, height: math.max(height + 16, 36.0)))
             }
             datePicker => {
                 let style = caseOf(props[.datePickerStyle])
@@ -522,6 +528,16 @@ fn caseOf(value: render.PlatformValue?) -> int {
         }
     }
     return 0
+}
+
+/// Returns whether [value] holds true.
+fn boolOf(value: render.PlatformValue?) -> bool {
+    if let v = value {
+        if v case boolValue(on) {
+            return on
+        }
+    }
+    return false
 }
 
 /// Returns the text [value] holds, or "" when it holds none.

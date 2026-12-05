@@ -213,6 +213,7 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
 #pragma mark - Pickers
 
 @implementation VXUIPicker {
+    UILabel *_label;
     UIButton *_button;
     UISegmentedControl *_segments;
     UIPickerView *_wheel;
@@ -225,6 +226,9 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         _options = @[];
         _chosen = -1;
         _font = [UIFont systemFontOfSize:16];
+        _label = [UILabel new];
+        _label.isAccessibilityElement = NO;
+        [self addSubview:_label];
         [self rebuild];
     }
     return self;
@@ -262,8 +266,18 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     [self refresh];
 }
 
+// Whether the title is drawn: by a menu picker asked to.
+- (bool)titled {
+    return self.showsTitle && _button != nil;
+}
+
 // Shows the options, the selection, the font and the colours again.
 - (void)refresh {
+    _label.text = self.title;
+    _label.font = self.font;
+    _label.textColor = self.titleColor ?: [UIColor labelColor];
+    _label.enabled = self.enabled;
+    _label.hidden = ![self titled];
     if (_segments != nil) {
         [_segments removeAllSegments];
         for (NSUInteger i = 0; i < self.options.count; i++) {
@@ -326,6 +340,16 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
       return out;
     };
     return c;
+}
+
+- (void)setTitle:(NSString *)title {
+    _title = [title copy];
+    [self refresh];
+}
+
+- (void)setShowsTitle:(BOOL)showsTitle {
+    _showsTitle = showsTitle;
+    [self refresh];
 }
 
 - (void)setOptions:(NSArray<NSString *> *)options {
@@ -405,7 +429,11 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         CGSize s = [sizer sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
         most = CGSizeMake(MAX(most.width, s.width), MAX(most.height, s.height));
     }
-    return CGSizeMake(ceil(most.width), MAX(ceil(most.height), 36));
+    CGSize button = CGSizeMake(ceil(most.width), MAX(ceil(most.height), 36));
+    if (![self titled]) return button;
+    CGSize text = [_label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CGFloat natural = ceil(text.width) + gap + button.width;
+    return CGSizeMake(offered(size.width) ? MAX(natural, size.width) : natural, MAX(button.height, ceil(text.height)));
 }
 
 - (void)layoutSubviews {
@@ -414,9 +442,14 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     if (_button != nil) {
         CGSize s = [_button sizeThatFits:b.size];
         CGFloat w = MIN(s.width, b.size.width);
-        // The button keeps its own width, on the leading edge.
-        CGFloat x = right_to_left(self) ? b.size.width - w : 0;
+        bool rtl = right_to_left(self);
+        // The button keeps its own width: on the leading edge, or on the
+        // trailing edge after the title.
+        bool trailing = [self titled] != rtl;
+        CGFloat x = trailing ? b.size.width - w : 0;
         _button.frame = CGRectMake(x, 0, w, b.size.height);
+        CGFloat lw = MAX(b.size.width - w - gap, 0);
+        _label.frame = CGRectMake(rtl ? b.size.width - lw : 0, 0, lw, b.size.height);
     } else {
         (_segments ?: (UIView *)_wheel).frame = b;
     }

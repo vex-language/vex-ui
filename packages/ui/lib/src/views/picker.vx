@@ -10,7 +10,8 @@ import "../render"
 /// selected option that opens a menu of them, the default; `.segmented`,
 /// the options side by side, for two to five short ones; or `.wheel`, a
 /// spinning wheel. A selection that isn't among the options shows nothing
-/// selected.
+/// selected. The title isn't drawn, except by a menu picker in a [Form]'s
+/// row, where it is the row's label.
 pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
     /// What the picker sets, read by assistive technologies but not drawn.
     pub title: string
@@ -45,12 +46,27 @@ pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, rend
 
     get lookKey -> reactive.EnvironmentKey<int> => pickerLookKey
 
+    /// Returns whether this picker draws its title, read for [element]: a
+    /// menu picker in a form's row.
+    fn titled(element: core.Element, look: int) -> bool {
+        if look != 0 && look != render.PickerStyleCase.menu.rawValue {
+            return false
+        }
+        var inRow = false
+        reactive.reading(element) { inRow = reactive.Environment.current().value(formRowKey) }
+        return inRow
+    }
+
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
         if let e = leaf.element {
             let labels = pickerState(e).labels
             if !labels.isEmpty {
                 props[.options] = .stringValue(render.joinStrings(labels))
+            }
+            if titled(e, look: leaf.style.look) {
+                props[.showsTitle] = .boolValue(true)
+                props[.text] = .stringValue(title)
             }
         }
         if leaf.style.look != 0 {
@@ -75,8 +91,15 @@ pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, rend
             resized = true
         }
         let o = if let old { old as? Picker<T> } else { nil }
+        let drawn = titled(element, look: look)
         if (o?.title ?? "") != title {
             render.vxui_set_string(out, id, .text, title)
+            resized = resized || drawn
+        }
+        if shown.titled != drawn {
+            render.vxui_set_bool(out, id, .showsTitle, drawn)
+            shown.titled = drawn
+            resized = true
         }
         // A selection read again keeps the options it was built with.
         let reread = if let o { o === self } else { false }
@@ -122,6 +145,8 @@ struct PickerState: core.NativeState {
     labels: [string] = []
     /// The index of the option it shows selected, or -1.
     index = -1
+    /// Whether it draws its title.
+    titled = false
 }
 
 /// Returns what [element], a picker's, keeps about its native picker.

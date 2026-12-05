@@ -182,6 +182,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return [NSString stringWithFormat:@"%lld", (long long)((VXUIPicker *)v).chosen];
     case VXUI_PROP_pickerStyle:
         return case_name(prop, ((VXUIPicker *)v).look);
+    case VXUI_PROP_showsTitle:
+        return ((VXUIPicker *)v).showsTitle ? @"true" : @"false";
     case VXUI_PROP_date:
         return local_iso(((VXUIDatePicker *)v).date);
     case VXUI_PROP_minDate:

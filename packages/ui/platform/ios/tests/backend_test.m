@@ -1001,17 +1001,29 @@ static void test_pickers_and_menus(void) {
     p.chosen = 0;
     CHECK(same([p sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, menuSize.width) && menuSize.height >= 36);
     p.chosen = 1;
+    // In a form's row it draws its title and fills the width offered.
+    p.showsTitle = YES;
+    CGSize titled = [p sizeThatFits:CGSizeMake(326, CGFLOAT_MAX)];
+    CHECK(same(titled.width, 326) && [p sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width > menuSize.width);
+    p.showsTitle = NO;
     VXUIPicker *segments = (VXUIPicker *)vxui_ios_view(2);
-    UISegmentedControl *sc = (UISegmentedControl *)segments.subviews.firstObject;
+    UISegmentedControl *sc = (UISegmentedControl *)segments.subviews.lastObject;
     CHECK([sc isKindOfClass:[UISegmentedControl class]] && sc.numberOfSegments == 3 && sc.selectedSegmentIndex == 0);
     CHECK(same([segments sizeThatFits:CGSizeMake(390, CGFLOAT_MAX)].width, 390));
     VXUIPicker *wheel = (VXUIPicker *)vxui_ios_view(3);
-    CHECK([wheel.subviews.firstObject isKindOfClass:[UIPickerView class]]);
+    CHECK([wheel.subviews.lastObject isKindOfClass:[UIPickerView class]]);
     CHECK(same([wheel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, 320));
     VXUIDatePicker *dp = (VXUIDatePicker *)vxui_ios_view(4);
     CHECK(dp.picker.datePickerMode == UIDatePickerModeDate && dp.picker.preferredDatePickerStyle == UIDatePickerStyleCompact);
     CHECK(same(dp.picker.date.timeIntervalSince1970, noon) && same(dp.picker.minimumDate.timeIntervalSince1970, noon - 86400));
     CHECK(dp.picker.maximumDate == nil && [dp.label.text isEqualToString:@"Due"]);
+    // An inline picker is as tall as the platform's own, whatever its parts.
+    dp.look = VXUI_CASE_datePickerStyle_inline;
+    dp.components = VXUI_CASE_dateComponents_dateAndTime;
+    CGFloat own = ceil([dp.picker sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].height);
+    CHECK(own > 0 && same([dp sizeThatFits:CGSizeMake(390, CGFLOAT_MAX)].height, own));
+    dp.look = VXUI_CASE_datePickerStyle_automatic;
+    dp.components = VXUI_CASE_dateComponents_date;
     VXUIButton *more = (VXUIButton *)vxui_ios_view(5);
     CHECK(more.showsMenuAsPrimaryAction && more.menu.children.count == 3);
     UIAction *pin = (UIAction *)more.menu.children[0];

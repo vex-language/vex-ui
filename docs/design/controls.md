@@ -220,9 +220,11 @@ New native kind `picker`; the backend builds the widget for the style inside it 
 | `segmented` | `UISegmentedControl`, `selectedSegmentTintColor` from the tint | a row of `VexButton`s drawn as one outlined segmented shape, the selected one tinted, one always selected |
 | `wheel` | `UIPickerView` with one component | `NumberPicker` with `displayedValues` |
 
-Properties: `text` (the title; drawn by no style but read by assistive technologies), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
+Properties: `text` (the title; read by assistive technologies, and drawn only by a menu picker in a form's row), `options` (new value kind `strings`, affects layout), `selectedIndex` (int, no, -1 for none), `pickerStyle` (enum, affects layout, `automatic`, a menu), font, `tint`, `enabled`. A choice sends `valueChange` with the index in `value`; the core writes `options[index]`.
 
 ### Headless
+
+A menu picker in a `Form` row also gets `showsTitle` (bool, affects layout): it draws its title on the leading edge as the row's label, the button on the trailing edge, and fills the width offered; standing alone it draws no title.
 
 `picker (Picker<Sort>) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 traits=button on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", within: finder)` sends the choice (`in` is a keyword).
 
@@ -273,7 +275,7 @@ New native kind `datePicker`:
 
 ### Headless
 
-`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 on=valueChange 0,0 ...`, the dates printed as local ISO text, `dateComponents` only when not `date`. Sizes: compact, the width offered (the title's width plus 128 with none) by 36; inline, the width offered (320 with none) by 330 (date), 216 (time) or 376 (date and time); wheel, the width offered (320 with none) by 216. `tester.pickDate(..., within: finder)` sends the change.
+`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 on=valueChange 0,0 ...`, the dates printed as local ISO text, `dateComponents` only when not `date`. Sizes: compact, the width offered (the title's width plus 128 with none) by 36; inline, the width offered (320 with none) by 330 (date), 216 (time) or 376 (date and time), headless only, since iOS measures the platform's own picker; wheel, the width offered (320 with none) by 216. `tester.pickDate(..., within: finder)` sends the change.
 
 ### Accessibility
 

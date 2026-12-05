@@ -165,6 +165,9 @@
 // The colour of the options' text, or nil for the look's own.
 @property(nonatomic, strong) UIColor *titleColor;
 @property(nonatomic, strong) UIFont *font;
+// Whether a menu picker draws its title on its leading edge and fills the
+// width offered, as a form's row label.
+@property(nonatomic) BOOL showsTitle;
 // Chooses the option [index] as the user does, sending the change.
 - (void)choose:(NSInteger)index;
 @end

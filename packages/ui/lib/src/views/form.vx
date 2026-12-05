@@ -117,6 +117,10 @@ pub struct Section: core.View, core.Located {
     }
 }
 
+/// Whether a view is in a row of a form's section, where a menu picker
+/// draws its title as the row's label.
+internal let formRowKey = reactive.EnvironmentKey(false)
+
 /// The corner radius of grouped sections on iOS, when the theme sets none.
 let iosGroupRadius = 10.0
 
@@ -128,6 +132,7 @@ fn row(content: core.View, padding: float, minHeight: float) -> core.View =>
     .paddingAxes(horizontal: padding, vertical: 6)
     .frameLimits(minHeight: minHeight, alignment: .leading)
     .fill(axes: .horizontal, alignment: .leading)
+    .environment(formRowKey, value: true)
 
 /// Returns [text] as a section's title or footer: small secondary text.
 fn note(text: string) -> core.View => Text(text).font(.footnote).foregroundColor(render.Color.secondary)

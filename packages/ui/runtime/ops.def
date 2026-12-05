@@ -287,6 +287,8 @@ VXUI_PROP(dateComponents, 68, enum, DATE_PICKER, 1, "date", 0x20000)
 VXUI_PROP(datePickerStyle, 69, enum, DATE_PICKER, 1, "automatic", 0x20000)
 // The menu a menu button opens when tapped, or any other view when long-pressed, encoded as the VXUI_MENU entries describe; empty for none.
 VXUI_PROP(menu, 70, bytes, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0, "", 0x20000)
+// Whether a menu picker draws its title on its leading edge, as a form's row label, and fills the width offered.
+VXUI_PROP(showsTitle, 71, bool, PICKER, 1, "false", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)

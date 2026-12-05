@@ -450,3 +450,24 @@ test "picking allocates the same bounded amount each time" {
     expect(first <= 48, "{first}")
     expect(allocated(t, change: step) == first)
 }
+
+test "a menu picker in a form draws its title as the row's label" {
+    let hour = State(8)
+    let sort = State(Sort.newest)
+    let t = ViewTester(Column {
+        Form {
+            Section("Notifications") {
+                Picker("Time", selection: hour, options: [7, 8, 9]) { h in "{h}:00" }
+                Picker("Show", selection: sort, options: [Sort.newest, .oldest], label: sortLabel).style(.segmented)
+            }
+        }
+        Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)
+    }, backend: HeadlessBackend())
+    let row = lineWith(t, text: "Time")
+    expect(row.contains(" showsTitle=true "), row)
+    // The title, the gap and the button take the row's width.
+    expect(frameOf(row).endsWith(" 326x36"), row)
+    expect(!lineWith(t, text: "Show").contains("showsTitle"), lineWith(t, text: "Show"))
+    let alone = lineWith(t, text: "Sort by")
+    expect(!alone.contains("showsTitle") && frameOf(alone).endsWith(" 88x36"), alone)
+}
