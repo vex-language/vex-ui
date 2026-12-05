@@ -9,6 +9,8 @@ void vex_start(void) __attribute__((weak));
 int64_t vex_poll(void);
 int vex_wake_fd(void);
 void vex_stop(void);
+int vex_collect_idle(int64_t deadline_ns);
+int64_t vex_now_ns(void);
 
 // Defined by a test library. A program's build has only this one, which the
 // host never calls, since that build has vex_start.
@@ -28,6 +30,7 @@ static const vxui_entry entry = {
     NULL, NULL, NULL,
 #endif
     vex_test_main, vxui_test_host_register,
+    vex_collect_idle, vex_now_ns,
 };
 
 const vxui_entry *vxui_entry_get(void) {

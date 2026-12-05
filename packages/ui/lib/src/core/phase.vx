@@ -1,4 +1,5 @@
 import "../reactive"
+import "vex:runtime"
 
 /// Whether the app is in front of the user and taking input.
 pub enum AppPhase {
@@ -62,6 +63,11 @@ internal fn phaseChanged(phase: AppPhase) {
         if e.mounted, let p = e.view as? PhaseEffect {
             try p.action(phase) catch err { report(err, .phaseChange(view: ownerName(e))) }
         }
+    }
+    // Once, after the handlers let go of what they hold, so the app waits
+    // in the background with the smallest heap and does nothing more.
+    if phase == .background {
+        runtime.collect()
     }
 }
 

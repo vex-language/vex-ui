@@ -50,6 +50,10 @@ internal object Native {
     // Detaches the backend; the core keeps its tree.
     @JvmStatic external fun detach()
 
+    // Collects garbage when the pause fits before [deadlineNanos], on
+    // System.nanoTime's clock, and no frame is pending.
+    @JvmStatic external fun collectIdle(deadlineNanos: Long)
+
     @JvmStatic
     fun setBuffers(patch: ByteBuffer, scratch: ByteBuffer) {
         this.patch = patch.order(ByteOrder.LITTLE_ENDIAN)

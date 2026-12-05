@@ -13,6 +13,10 @@ import android.view.ViewGroup
 import android.widget.TextView
 import java.nio.ByteBuffer
 
+// The time an idle collection leaves before the next vsync, for the input
+// and animation work that starts the next frame.
+private const val IDLE_MARGIN_NANOS = 1_000_000L
+
 // The Android backend: the id table, and the patch records the native half
 // checked, applied to Android views.
 internal object Backend {
@@ -42,6 +46,28 @@ internal object Backend {
     private val frameCallback = Choreographer.FrameCallback { nanos ->
         framePosted = false
         apply(Native.frame(nanos))
+        frameNanos = nanos
+        // Runs after this frame's traversal, which follows the callbacks.
+        handler.post(collectIdle)
+    }
+
+    // When the latest frame's vsync was, on System.nanoTime's clock.
+    private var frameNanos = 0L
+    // The vsync period of the display's fastest mode, so a deadline taken
+    // from it holds at any rate the display switches to.
+    private var periodNanos = 0L
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // Moves the collector's pause between frames: after a frame's views are
+    // laid out and handed to the render thread, until shortly before the
+    // next vsync, unless another frame is already pending.
+    private val collectIdle = Runnable {
+        if (framePosted || root == null) return@Runnable
+        if (periodNanos == 0L) {
+            val hz = root?.display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f
+            periodNanos = if (hz > 0f) (1e9 / hz).toLong() else 16_666_667L
+        }
+        Native.collectIdle(frameNanos + periodNanos - IDLE_MARGIN_NANOS)
     }
 
     // Makes [r], the root view of [activity], id 0, with the views' theme.
@@ -568,6 +594,8 @@ internal object Backend {
         root = null
         if (framePosted) Choreographer.getInstance().removeFrameCallback(frameCallback)
         framePosted = false
+        handler.removeCallbacks(collectIdle)
+        periodNanos = 0L
         Measure.release()
     }
 }
