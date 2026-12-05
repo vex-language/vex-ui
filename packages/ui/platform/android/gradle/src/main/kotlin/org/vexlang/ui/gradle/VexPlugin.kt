@@ -57,12 +57,6 @@ private val targets = linkedMapOf(
     "x86_64" to "android-x64",
 )
 
-// The libraries the Kotlin host needs.
-private val hostDependencies = listOf(
-    "androidx.activity:activity:1.12.4",
-    "androidx.core:core:1.17.0",
-)
-
 // Builds an app's Vex code into libapp.so for each ABI, adds package:ui's
 // Kotlin host to the app, and offers the app's version and API levels as
 // the `vex` extension.
@@ -80,7 +74,6 @@ class VexPlugin : Plugin<Project> {
             vex.ndkVersion?.let { android.ndkVersion = it }
             val rules = File(vex.ui, "platform/android/proguard-rules.pro")
             android.buildTypes.configureEach { proguardFile(rules) }
-            for (d in hostDependencies) project.dependencies.add("implementation", d)
 
             val app = project.rootDir.parentFile
             val injected = (project.findProperty("android.injected.build.abi") as String?)

@@ -229,7 +229,7 @@ void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 |---|---|
 | Fragments on the activity's `FragmentManager` | Rejected. Transactions are asynchronous unless committed with `commitNow`, which can't take part in the back stack, so a frame's changes wouldn't land in its vsync. After process death the `FragmentManager` restores its own back stack by recreating fragments through reflection before Vex runs, a second owner of the stack beside the store, and every fragment class needs a no-argument constructor kept from the shrinker. Each screen pays the fragment lifecycle and its saved-state machinery, which this design ignores anyway. |
 | One activity per screen | Rejected. One core per window (the [Android layer](android.md)'s rule), activity transitions between processes' worth of state, and a back stack the system owns. |
-| **A view stack in the activity** | **Chosen.** Changes apply synchronously in the frame's buffer, the store is the only owner of the stack, nothing is recreated behind the core's back, and predictive back animates plain views through `BackEventCompat` progress. The cost is code the platform would otherwise give: the transitions, the toolbar's up button and the predictive back preview, all written by the backend and tested on the emulator. |
+| **A view stack in the activity** | **Chosen.** Changes apply synchronously in the frame's buffer, the store is the only owner of the stack, nothing is recreated behind the core's back, and predictive back animates plain views through the platform's `BackEvent` progress. The cost is code the platform would otherwise give: the transitions, the toolbar's up button and the predictive back preview, all written by the backend and tested on the emulator. |
 
 | Vex | Android |
 |---|---|
@@ -665,20 +665,20 @@ Alerts and dialogs handle back themselves (dismissed without a choice). The core
 
 ### Android
 
-One `OnBackPressedCallback` on the activity's dispatcher, enabled while `back` is on, with `android:enableOnBackInvokedCallback="true"` in the template's manifest.
+One callback on the window's `OnBackInvokedDispatcher`, registered while `back` is on: an `OnBackAnimationCallback` on API 34 and later, a plain `OnBackInvokedCallback` on 33, and the activity's `onBackPressed` before 33 ([Android layer](android.md), Back), with `android:enableOnBackInvokedCallback="true"` in the template's manifest.
 
 | Callback | Intercepted | A stack target | A sheet target |
 |---|---|---|---|
-| `handleOnBackStarted` | `back` began | sends `reveal`, then starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `VexSheet` follows the progress toward its lowest detent |
-| `handleOnBackProgressed` | `back` changed, `value` the progress | moves the preview | moves the sheet with the progress |
-| `handleOnBackCancelled` | `back` cancelled | animates back | settles the sheet back at its detent |
-| `handleOnBackPressed` | `back` ended: the handler runs | pops natively, sends `pop` | slides the sheet out, sends `dismiss` |
+| `onBackStarted` | `back` began | sends `reveal`, then starts the predictive preview: the top screen shrinks toward 90% and moves with the swiped edge, rounded, over the screen below | `VexSheet` follows the progress toward its lowest detent |
+| `onBackProgressed` | `back` changed, `value` the progress | moves the preview | moves the sheet with the progress |
+| `onBackCancelled` | `back` cancelled | animates back | settles the sheet back at its detent |
+| `onBackInvoked`, `onBackPressed` | `back` ended: the handler runs | pops natively, sends `pop` | slides the sheet out, sends `dismiss` |
 
-API 29 to 33, which have no back progress for apps, and three-button navigation call only `handleOnBackPressed`. The handler's action runs only on `ended`; the progress phases are for Phase 9's custom animations.
+API 29 to 33, which have no back progress for apps, and three-button navigation give only the last row. The handler's action runs only on `ended`; the progress phases are for Phase 9's custom animations.
 
 ### Revealing a covered screen
 
-A gesture shows the screen below from its first frame, so that screen's held scopes must be flushed before the platform draws it. When a swipe-back or predictive back gesture starts on a stack (not intercepted), the backend sends `reveal` on the `navStack` with `value` the depth about to show, before it starts the transition; the core flushes that screen's held scopes and commits in the same event, so the reveal's first frame shows current content. iOS sends it when the interactive pop begins (the stack's `transitionCoordinator` appears in `navigationController:willShowViewController:animated:`); Android sends it from `handleOnBackStarted` before the preview starts. An abandoned gesture leaves the screen covered and up to date. Pops the app writes and tab switches need no event: the core flushes in the frame that makes the change.
+A gesture shows the screen below from its first frame, so that screen's held scopes must be flushed before the platform draws it. When a swipe-back or predictive back gesture starts on a stack (not intercepted), the backend sends `reveal` on the `navStack` with `value` the depth about to show, before it starts the transition; the core flushes that screen's held scopes and commits in the same event, so the reveal's first frame shows current content. iOS sends it when the interactive pop begins (the stack's `transitionCoordinator` appears in `navigationController:willShowViewController:animated:`); Android sends it from `onBackStarted` before the preview starts. An abandoned gesture leaves the screen covered and up to date. Pops the app writes and tab switches need no event: the core flushes in the frame that makes the change.
 
 ### Store updates from native pops
 
