@@ -288,6 +288,9 @@ pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Ha
             props[.text] = .stringValue(title)
         }
         props[.buttonStyle] = .intValue(render.ButtonStyleCase.text.rawValue)
+        if flushButton(leaf.element, look: render.ButtonStyleCase.text.rawValue) {
+            props[.flush] = .boolValue(true)
+        }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
     }
@@ -299,6 +302,9 @@ pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         if o == nil {
             render.vxui_set_enum(leaf.out, leaf.id, .buttonStyle, render.ButtonStyleCase.text.rawValue)
             render.vxui_set_enum(leaf.out, leaf.id, .role, render.RoleCase.link.rawValue)
+            if flushButton(leaf.element, look: render.ButtonStyleCase.text.rawValue) {
+                render.vxui_set_bool(leaf.out, leaf.id, .flush, true)
+            }
         }
         if (o?.title ?? "") != title {
             render.vxui_set_string(leaf.out, leaf.id, .text, title)

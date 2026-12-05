@@ -471,3 +471,63 @@ test "a menu picker in a form draws its title as the row's label" {
     let alone = lineWith(t, text: "Sort by")
     expect(!alone.contains("showsTitle") && frameOf(alone).endsWith(" 88x36"), alone)
 }
+
+test "a picker laid out with other views in a row draws no title" {
+    let hour = State(8)
+    let t = ViewTester(Form {
+        Section {
+            Row {
+                Text("Time")
+                Spacer()
+                Picker("Time", selection: hour, options: [7, 8, 9]) { h in "{h}:00" }
+            }
+        }
+    }, backend: HeadlessBackend())
+    let l = t.printout().split("\n").filter { it.contains("picker (") }[0]
+    expect(!l.contains("showsTitle") && frameOf(l).endsWith(" 72x36"), l)
+}
+
+test "a text button or link that is a form's row lines its title up with the rows' text" {
+    let t = ViewTester(Form {
+        Section {
+            Text("Signed in")
+            Link("Terms of service", url: "https://example.com/terms")
+            Button("Create account") {}
+            Button("Delete") {}.style(.filled)
+            Row {
+                Button("Cancel") {}
+                Button("Done") {}
+            }
+        }
+    }, backend: HeadlessBackend())
+    let text = lineWith(t, text: "Signed in")
+    let link = lineWith(t, text: "Terms of service")
+    let create = lineWith(t, text: "Create account")
+    expect(link.contains(" flush=true ") && create.contains(" flush=true "), "{link}\n{create}")
+    // No insets: as wide as the title, starting where the text does.
+    expect(frameOf(link).endsWith(" 128x36"), link)
+    expect(frameOf(link).split(",")[0] == frameOf(text).split(",")[0], "{text}\n{link}")
+    expect(!lineWith(t, text: "Delete").contains("flush"), lineWith(t, text: "Delete"))
+    expect(!lineWith(t, text: "Cancel").contains("flush") && !lineWith(t, text: "Done").contains("flush"))
+    let alone = ViewTester(Link("Terms of service", url: "https://example.com/terms"), backend: HeadlessBackend())
+    expect(!lineWith(alone, text: "Terms of service").contains("flush"))
+    // With no look set, a button has a shape on Android.
+    let android = ViewTester(Form {
+        Section {
+            Button("Create account") {}
+        }
+    }, backend: HeadlessBackend(), platform: .android)
+    expect(!lineWith(android, text: "Create account").contains("flush"), lineWith(android, text: "Create account"))
+}
+
+test "a compact date picker in a form keeps its title as the row's label" {
+    let due = State(datetime.local(2026, month: 12, day: 24))
+    let t = ViewTester(Form {
+        Section("Reminders") {
+            DatePicker("Due", selection: due)
+        }
+    }, backend: HeadlessBackend())
+    let l = lineWith(t, text: "Due")
+    expect(l.contains("datePicker (DatePicker) \"Due\" date=2026-12-24T00:00:00 "), l)
+    expect(frameOf(l).endsWith(" 326x36"), l)
+}

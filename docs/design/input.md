@@ -260,7 +260,7 @@ Form {
   - Android: the background colour; rows flush with the edges, 16 dp of padding; the title in `label` style and the accent colour; no cards; dividers between sections only.
   
   The headless backend reports `ios` unless the test sets `ViewTester(root, platform: .android)`, so snapshots stay stable and both looks can be tested.
-- **Rows** are any views. Each row is padded to the platform's row height: at least 44 points on iOS and 56 dp on Android.
+- **Rows** are any views. Each row is padded to the platform's row height: at least 44 points on iOS and 56 dp on Android. A view that is a row itself, with no view laying it out beside others, takes the row's look: a menu picker draws its title as the row's label, a compact date picker keeps its title on the leading edge, and a button with no shape (a `Link`, a `text` or `plain` button, or on iOS a button with no look) gets the `flush` property (bool, affects layout), dropping its leading and trailing insets so its title lines up with the text of the other rows.
 - **`Section` is shared with `List`**: in a list it becomes the list's native section (U-522); in a form it is composed as above.
 - **Keyboard.** The form's scroll view keeps the focused field above the keyboard (U-518).
 

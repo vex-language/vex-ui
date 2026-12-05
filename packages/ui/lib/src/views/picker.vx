@@ -10,8 +10,8 @@ import "../render"
 /// selected option that opens a menu of them, the default; `.segmented`,
 /// the options side by side, for two to five short ones; or `.wheel`, a
 /// spinning wheel. A selection that isn't among the options shows nothing
-/// selected. The title isn't drawn, except by a menu picker in a [Form]'s
-/// row, where it is the row's label.
+/// selected. The title isn't drawn, except by a menu picker that is a row
+/// of a [Form] itself, where it is the row's label.
 pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
     /// What the picker sets, read by assistive technologies but not drawn.
     pub title: string
@@ -46,15 +46,13 @@ pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, rend
 
     get lookKey -> reactive.EnvironmentKey<int> => pickerLookKey
 
-    /// Returns whether this picker draws its title, read for [element]: a
-    /// menu picker in a form's row.
+    /// Returns whether this picker draws its title: a menu picker that is
+    /// a form's row itself, its view being [element]'s.
     fn titled(element: core.Element, look: int) -> bool {
         if look != 0 && look != render.PickerStyleCase.menu.rawValue {
             return false
         }
-        var inRow = false
-        reactive.reading(element) { inRow = reactive.Environment.current().value(formRowKey) }
-        return inRow
+        return isFormRow(element)
     }
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {

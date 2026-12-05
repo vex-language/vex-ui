@@ -128,6 +128,10 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
     self.role = self.actionRole == VXUI_CASE_role_destructive ? UIButtonRoleDestructive
                 : self.actionRole == VXUI_CASE_role_cancel    ? UIButtonRoleCancel
                                                               : UIButtonRoleNormal;
+    if (self.flush && !shaped) {
+        NSDirectionalEdgeInsets in = c.contentInsets;
+        c.contentInsets = NSDirectionalEdgeInsetsMake(in.top, 0, in.bottom, 0);
+    }
     c.title = self.iconOnly ? nil : self.title;
     if (self.icon.length > 0) {
         c.image = [UIImage systemImageNamed:self.icon];
@@ -1061,6 +1065,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         paint_of(v).clipOutline = r->as.e;
         clip(v);
         if ([v isKindOfClass:[VXUIButton class]]) [(VXUIButton *)v restyle];
+        break;
+    case VXUI_PROP_flush:
+        ((VXUIButton *)v).flush = r->as.b;
+        [(VXUIButton *)v restyle];
         break;
     case VXUI_PROP_buttonRadius:
         ((VXUIButton *)v).radius = r->as.f;
