@@ -58,17 +58,17 @@ Button.content(action: openProfile) {
 
 | Style | iOS | Android |
 |---|---|---|
-| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `VexButton` (an unstyled `android.widget.Button`), the title in the tint, a ripple only |
+| `text` | `UIButtonConfiguration.plainButtonConfiguration` with `baseForegroundColor` the tint | `VexButton` (an unstyled `android.widget.Button`), the title in the tint, no background |
 | `tinted` | `tintedButtonConfiguration` | the shape in the tint at 16% |
 | `filled` | `filledButtonConfiguration` | the shape in the tint, the title `onAccent` |
 | `outlined` | `plainButtonConfiguration` with a `background.strokeColor` of the tint and `strokeWidth` 1 | the shape with a 1 dp stroke in the tint |
-| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | no background of its own, the title in `label`, a ripple only |
+| `plain` | `plainButtonConfiguration`, foreground the label colour, no insets added beyond today's | no background of its own, the title in `label` |
 
-On Android every look is a `GradientDrawable` of the shape under a `RippleDrawable` masked by the same shape ([Android layer](android.md), Buttons); no Material Components library is used.
+On Android every look is a `GradientDrawable` of the shape, and a press dims the button ([Android layer](android.md), Buttons); no Material Components library is used.
 
 - **Icon baseline.** An `Icon`, alone or in a `Label`, has its baseline 0.8 of its height down (`iconBaseline`), a chosen ratio about where text of the icon's font sits, so baseline alignment lines it up with text beside it ([images](images.md)).
 - **Icons.** iOS sets the configuration's `image` to the symbol (U-528) with `imagePadding` 6; Android a compound drawable at the start of the title (`setCompoundDrawablesRelative`) with 6 dp of padding. `iconOnly` drops the title from the drawn button and sends it as the accessibility label.
-- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `Button` can't hold views, so a content button is a container instead: a `VexContainer` whose background is the style's drawn look, the same `RippleDrawable` over a `GradientDrawable`.
+- **Content buttons.** iOS: the `UIButton` holds the content's views, with the style's background drawn behind them, and takes every touch over them, so the whole button is tappable whatever its content holds. Android's `Button` can't hold views, so a content button is a container instead: a `VexContainer` whose background is the style's drawn look, the same `GradientDrawable`, dimmed when pressed as a button is.
 - **Touch area.** A button or control whose frame is less than 44 points on a side takes touches in an area grown evenly around it to 44 points (48 dp on Android); its frame and drawing stay as laid out, so layout reserves no extra space. On iOS a toggle, slider or stepper hands the touches of that area to its switch, box, track or buttons. The area reaches only as far as the parent's bounds, where touches go, and a later sibling over it takes them first.
 - **New properties** for `button`: `buttonStyle` (enum, affects layout, default `automatic`, the platform's own; the core sends the button family's style when one is set), `role` (enum, no, `normal`), `icon` (string, the platform's symbol name, affects layout, `""`), `iconOnly` (bool, affects layout, `false`), `tint`, `enabled`.
 
