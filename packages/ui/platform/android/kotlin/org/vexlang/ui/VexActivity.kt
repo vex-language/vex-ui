@@ -96,6 +96,7 @@ open class VexActivity : Activity() {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 ready = true
                 if (testing) {
+                    android.system.Os.setenv("VEX_UI_SNAPSHOTS", "$filesDir/snapshots", true)
                     TestHost.start(this@VexActivity, root, testArguments())
                     return true
                 }

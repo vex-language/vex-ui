@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
+import kotlin.math.abs
 
 // The content of a scroll view: the views Vex places in it, at the size
 // the core gives the content.
@@ -151,8 +152,9 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
     private fun dpOf(px: Int) = px / resources.displayMetrics.density.toDouble()
 
     // The offset of the content from its place at rest, in dp.
-    val offsetX: Double get() = if (pixelX() == px(this, shownX)) shownX else dpOf(pixelX())
-    val offsetY: Double get() = if (pixelY() == px(this, shownY)) shownY else dpOf(pixelY())
+    // The platform may land a pixel off the offset asked for.
+    val offsetX: Double get() = if (abs(pixelX() - px(this, shownX)) <= 1) shownX else dpOf(pixelX())
+    val offsetY: Double get() = if (abs(pixelY() - px(this, shownY)) <= 1) shownY else dpOf(pixelY())
 
     private fun most(content: Double, viewport: Int, before: Double, after: Double): Double =
         maxOf(0.0, content - (dpOf(viewport) - before - after))
@@ -232,7 +234,7 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
     // with [force] the offset shown.
     fun flush(force: Boolean = false) {
         if (!force) {
-            if (pixelX() == px(this, shownX) && pixelY() == px(this, shownY)) return
+            if (abs(pixelX() - px(this, shownX)) <= 1 && abs(pixelY() - px(this, shownY)) <= 1) return
             shownX = dpOf(pixelX())
             shownY = dpOf(pixelY())
         }

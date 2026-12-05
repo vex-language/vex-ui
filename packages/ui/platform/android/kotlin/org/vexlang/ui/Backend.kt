@@ -102,6 +102,8 @@ internal object Backend {
         val b = Native.patch
         var pos = 0
         applying = true
+        applied = length
+        scanned = false
         try {
             while (pos < length) {
                 val size = b.getInt(pos + 4)
@@ -130,6 +132,39 @@ internal object Backend {
             focusOn.clear()
             applying = false
         }
+    }
+
+    // The length of the buffer being applied, the id being made, and the
+    // parents the buffer inserts views into, read when a button is made.
+    private var applied = 0
+    private var making = 0
+    private var scanned = false
+    private var parents = IntArray(64)
+    private var parentCount = 0
+
+    // Returns whether the buffer being applied inserts a view into [id], so
+    // a button is made to hold views.
+    private fun parent(id: Int): Boolean {
+        if (!scanned) {
+            scanned = true
+            parentCount = 0
+            val b = Native.patch
+            var pos = 0
+            while (pos < applied) {
+                val count = b.getInt(pos + 8)
+                var at = pos + 16
+                repeat(count) {
+                    if (b.getShort(at).toInt() == Op.INSERT) {
+                        if (parentCount == parents.size) parents = parents.copyOf(parentCount * 2)
+                        parents[parentCount++] = b.getInt(at + 12)
+                    }
+                    at += b.getInt(at + 4)
+                }
+                pos += b.getInt(pos + 4)
+            }
+        }
+        for (i in 0 until parentCount) if (parents[i] == id) return true
+        return false
     }
 
     private fun fail(b: ByteBuffer, at: Int, message: String): Nothing {
@@ -270,7 +305,7 @@ internal object Backend {
                 labelDefaults(it)
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
-            Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
+            Kind.BUTTON -> if (parent(making)) VexContentButton(c).also { it.restyle() } else VexButton(c).also { buttonDefaults(it) }
             Kind.IMAGE -> VexImage(c).also {
                 it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 it.isClickable = false
@@ -307,6 +342,7 @@ internal object Backend {
         if (ids[i] != 0) fail(b, at, "the id is live")
         if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
         var k = kind
+        making = id
         val v = make(kind) ?: run {
             unknown(b, at, "unknown native kind")
             k = Kind.CONTAINER
@@ -340,6 +376,7 @@ internal object Backend {
     // a scroll view's content, or null for a kind that takes none.
     fun hostOf(v: View): VexContainer? = when (v) {
         is VexScroll -> v.content
+        is VexContentButton -> v
         is VexContainer -> v
         else -> null
     }
@@ -348,7 +385,7 @@ internal object Backend {
         val child = live(b, at, id)
         val parent = hostOf(live(b, at, parentId)) ?: fail(b, at, "the parent's kind takes no children")
         val kind = kindOf(parentId)
-        if (kind != Kind.CONTAINER && kind != Kind.SCROLL) fail(b, at, "the parent's kind takes no children")
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON) fail(b, at, "the parent's kind takes no children")
         if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
         if (op == Op.MOVE) {
             if (child.parent !== parent) fail(b, at, "the view isn't a child of the parent")
@@ -558,7 +595,7 @@ internal object Backend {
             }
             Prop.ENABLED -> {
                 v.isEnabled = b.getLong(at + 16) != 0L
-                if (v is VexButton) buttonBackground(v)
+                restyleButton(v)
                 if (v is VexStyled) v.restyle()
             }
             Prop.ACCESSIBILITY_LABEL -> {
@@ -582,7 +619,11 @@ internal object Backend {
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {
                 state.alpha = b.getDouble(at + 16)
-                if (v is VexButton) v.opacity = state.alpha.toFloat() else v.alpha = state.alpha.toFloat()
+                when (v) {
+                    is VexButton -> v.opacity = state.alpha.toFloat()
+                    is VexContentButton -> v.opacity = state.alpha.toFloat()
+                    else -> v.alpha = state.alpha.toFloat()
+                }
                 if (state.shadow != null) (v.parent as? View)?.invalidate()
             }
             Prop.BORDER_WIDTH -> {
@@ -598,13 +639,13 @@ internal object Backend {
                 state.shadowY = b.getDouble(at + 24)
             }
             Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
-                if (v !is VexButton) return false
+                val bt = buttonOf(v) ?: return false
                 when (prop) {
-                    Prop.BUTTON_STYLE -> v.look = b.getInt(at + 16)
-                    Prop.ROLE -> v.role = b.getInt(at + 16)
-                    else -> v.radius = b.getDouble(at + 16)
+                    Prop.BUTTON_STYLE -> bt.look = b.getInt(at + 16)
+                    Prop.ROLE -> bt.role = b.getInt(at + 16)
+                    else -> bt.radius = b.getDouble(at + 16)
                 }
-                buttonBackground(v)
+                restyleButton(v)
             }
             Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN, Prop.ITALIC, Prop.FONT_FAMILY -> {
                 if (v !is VexFont) return false
@@ -785,7 +826,7 @@ internal object Backend {
         for (i in ids.indices) {
             val v = views[i] ?: continue
             val state = (v as VexView).state
-            if (v is VexButton) buttonBackground(v)
+            restyleButton(v)
             if (v is VexText) v.setLinkTextColor(state.tint ?: semantic(SemanticColor.ACCENT))
             if (v is VexShape && state.colorOrNull(ColorSlot.FILL) == null) v.paint.fill = semantic(SemanticColor.LABEL)
             if (v is VexText && state.colorOrNull(ColorSlot.COLOR) == null) v.setTextColor(semantic(SemanticColor.LABEL))
@@ -800,10 +841,14 @@ internal object Backend {
     fun context(): Context = context!!
 
     fun release() {
+        // Views that go report nothing, such as a focused field's blur.
+        applying = true
         for (i in ids.indices) {
             val v = views[i] ?: continue
+            if (v is VexScroll) v.stop()
             (v.parent as? ViewGroup)?.removeView(v)
         }
+        applying = false
         views = arrayOfNulls(64)
         ids = IntArray(64)
         kinds = IntArray(64)

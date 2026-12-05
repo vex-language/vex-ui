@@ -315,6 +315,60 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
     }
 }
 
+// A button showing views: its look drawn from [face], which holds the
+// button's style, role, tint and shape but is never shown, under the views
+// Vex places in it.
+internal class VexContentButton(context: Context) : VexContainer(context), VexControl {
+    val face = VexButton(context).also { buttonDefaults(it) }
+
+    init {
+        isClickable = true
+        isFocusable = true
+    }
+
+    // The opacity set on the button; a press dims it to [VexButton.PRESSED]
+    // of it.
+    var opacity = 1f
+        set(value) {
+            field = value
+            animate().cancel()
+            alpha = if (isPressed) value * VexButton.PRESSED else value
+        }
+
+    // Draws the look of [face] as the button's background.
+    fun restyle() {
+        face.isEnabled = isEnabled
+        buttonBackground(face)
+        background = face.background
+    }
+
+    override fun hasOverlappingRendering() = false
+
+    override fun setPressed(pressed: Boolean) {
+        val was = isPressed
+        super.setPressed(pressed)
+        if (pressed == was) return
+        animate().cancel()
+        if (pressed) {
+            alpha = opacity * VexButton.PRESSED
+        } else {
+            animate().alpha(opacity).setDuration(VexButton.RELEASE_MILLIS)
+        }
+    }
+
+    // Presses show on the button, not on the views in it.
+    override fun dispatchSetPressed(pressed: Boolean) {}
+}
+
+// Returns the button [v] is or draws its look with, or null for a view
+// that isn't a button.
+internal fun buttonOf(v: View): VexButton? = v as? VexButton ?: (v as? VexContentButton)?.face
+
+// Draws the look of the button [v] again.
+internal fun restyleButton(v: View) {
+    if (v is VexContentButton) v.restyle() else if (v is VexButton) buttonBackground(v)
+}
+
 // An image, scaled to fit its frame: an asset, or a shared icon drawn in
 // its font's size and its foreground colour.
 internal class VexImage(context: Context) : ImageView(context), VexView, VexFont {
@@ -397,9 +451,10 @@ internal fun setCornerRadius(v: View, radius: Double) {
 
 // Sets the background of [v] to [color]; a button draws it under its look.
 internal fun setBackground(v: View, color: Int) {
-    if (v is VexButton) {
-        v.fill = color
-        buttonBackground(v)
+    val bt = buttonOf(v)
+    if (bt != null) {
+        bt.fill = color
+        restyleButton(v)
     } else if (v is VexShape) {
         v.backColor = color
         v.invalidate()
@@ -432,9 +487,10 @@ internal fun setTextColor(v: View, color: Int) {
 // look and a label's links.
 internal fun setTint(v: View, color: Int?) {
     (v as VexView).state.tint = color
-    if (v is VexButton) {
-        v.tint = color
-        buttonBackground(v)
+    val bt = buttonOf(v)
+    if (bt != null) {
+        bt.tint = color
+        restyleButton(v)
     } else if (v is VexStyled) {
         v.restyle()
     } else if (v is VexField) {

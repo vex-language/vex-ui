@@ -28,13 +28,16 @@ internal object TestHost {
     fun attach() {
         val a = activity!!
         val r = root!!
+        // The last test's focused view reports nothing as it goes, and the
+        // root takes the focus now rather than once the views are gone.
+        (r.findFocus() as? VexView)?.vexId = 0
+        r.requestFocus()
         r.removeAllViews()
         Backend.attachRoot(a, r)
         // Tests read the views back at once, so scrolls land at once, and
         // no keyboard comes up over the window.
         Backend.keyboards = false
         Backend.scrollAnimations = false
-        r.findFocus()?.let { VexField.blur(it) }
         opened.clear()
         Backend.openUrl = { opened.add(it) }
         keyboard = 0.0

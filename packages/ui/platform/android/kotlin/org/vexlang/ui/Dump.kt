@@ -25,6 +25,9 @@ internal object Dump {
         if (Backend.view(id) !== v) return
         val kind = Backend.kindOf(id)
         val st = v.state
+        out.append('\n').append(id.toUInt()).append('\t')
+        repeat(depth) { out.append("  ") }
+        out.append(kindNames.getOrElse(kind) { "$kind" })
         // An input the user edited shows its text and cursor, as the
         // headless backend's does, though the core never set them.
         val edited = v is VexField && v.serial > 0
@@ -65,7 +68,7 @@ internal object Dump {
             else -> "button"
         }
         v.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO -> null
-        kind == Kind.BUTTON -> if ((v as VexButton).role == RoleCase.LINK) "link" else "button"
+        kind == Kind.BUTTON -> if (buttonOf(v)!!.role == RoleCase.LINK) "link" else "button"
         kind == Kind.CONTAINER && v.contentDescription != null && v.isScreenReaderFocusable -> "staticText"
         else -> null
     }
@@ -120,7 +123,7 @@ internal object Dump {
         val s = (v as VexView).state
         return when (prop) {
             Prop.TEXT -> quoted(textOf(v))
-            Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { v !is VexButton && v !is VexShape })
+            Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { buttonOf(v) == null && v !is VexShape })
             Prop.HIDDEN -> bool(v.visibility != View.VISIBLE)
             Prop.COLOR -> color(v, ColorSlot.COLOR, if (v is VexText) v.currentTextColor else null)
             Prop.ENABLED -> bool(v.isEnabled)
@@ -165,9 +168,9 @@ internal object Dump {
             Prop.FILL -> color(v, ColorSlot.FILL, (v as VexShape).paint.fill)
             Prop.STROKE_COLOR -> color(v, ColorSlot.STROKE, (v as VexShape).paint.stroke)
             Prop.STROKE_WIDTH -> number(s.borderWidth)
-            Prop.BUTTON_STYLE -> case(prop, (v as VexButton).look)
-            Prop.ROLE -> case(prop, (v as VexButton).role)
-            Prop.BUTTON_RADIUS -> number((v as VexButton).radius)
+            Prop.BUTTON_STYLE -> case(prop, buttonOf(v)!!.look)
+            Prop.ROLE -> case(prop, buttonOf(v)!!.role)
+            Prop.BUTTON_RADIUS -> number(buttonOf(v)!!.radius)
             Prop.ICON -> quoted((v as VexButton).icon)
             Prop.ICON_ONLY -> bool((v as VexButton).iconOnly)
             Prop.FLUSH -> bool((v as VexButton).flush)
