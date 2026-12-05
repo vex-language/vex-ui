@@ -303,6 +303,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return quoted(((VXUIButton *)v).icon);
     case VXUI_PROP_flush:
         return ((VXUIButton *)v).flush ? @"true" : @"false";
+    case VXUI_PROP_content:
+        return ((VXUIButton *)v).content ? @"true" : @"false";
     case VXUI_PROP_iconOnly:
         return ((VXUIButton *)v).iconOnly ? @"true" : @"false";
     case VXUI_PROP_symbol:

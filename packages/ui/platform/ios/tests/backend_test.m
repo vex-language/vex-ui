@@ -1134,6 +1134,7 @@ static void test_progress_and_icons(void) {
 static void test_content_button(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_bool(buf, 1, VXUI_PROP_content, true);
     vxui_set_enum(buf, 1, VXUI_PROP_buttonStyle, VXUI_CASE_buttonStyle_tinted);
     vxui_set_string(buf, 1, VXUI_PROP_accessibilityLabel, "Inbox, 3 new");
     vxui_create(buf, 2, VXUI_KIND_container);
@@ -1160,7 +1161,7 @@ static void test_content_button(void) {
     CHECK([root hitTest:CGPointMake(125, 45) withEvent:nil] == b);
     CHECK([root hitTest:CGPointMake(200, 30) withEvent:nil] != b);
     CHECK(b.isAccessibilityElement && [b.accessibilityLabel isEqualToString:@"Inbox, 3 new"]);
-    CHECK([tree() isEqualToString:@"  button accessibilityLabel=\"Inbox, 3 new\" buttonStyle=tinted traits=button 10,10 120x40\n"
+    CHECK([tree() isEqualToString:@"  button accessibilityLabel=\"Inbox, 3 new\" buttonStyle=tinted content=true traits=button 10,10 120x40\n"
                                   @"    container 0,0 120x40\n"
                                   @"      image symbol=\"envelope\" 0,10 20x20\n"
                                   @"      label \"Inbox\" 28,10 60x20"]);

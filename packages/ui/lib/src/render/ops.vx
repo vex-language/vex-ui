@@ -239,6 +239,8 @@ internal extern enum Prop: uint16 {
     showsTitle = 71
     /// Whether a button drawn with no shape drops its leading and trailing insets, so its title lines up with the text of the rows around it; set on a button that is a form's row.
     flush = 72
+    /// Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
+    content = 73
 }
 
 /// A kind of event a backend sends.

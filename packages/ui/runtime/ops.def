@@ -291,6 +291,8 @@ VXUI_PROP(menu, 70, bytes, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUT
 VXUI_PROP(showsTitle, 71, bool, PICKER, 1, "false", 0x20000)
 // Whether a button drawn with no shape drops its leading and trailing insets, so its title lines up with the text of the rows around it; set on a button that is a form's row.
 VXUI_PROP(flush, 72, bool, BUTTON, 1, "false", 0x20000)
+// Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
+VXUI_PROP(content, 73, bool, BUTTON, 0, "false", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)

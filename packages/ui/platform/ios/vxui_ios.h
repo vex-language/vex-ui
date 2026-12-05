@@ -85,6 +85,8 @@
 @property(nonatomic) double radius;
 // Whether a button with no shape drops its leading and trailing insets.
 @property(nonatomic) BOOL flush;
+// Whether the button shows views placed in it rather than a title and icon.
+@property(nonatomic) BOOL content;
 // Builds the configuration again from the properties above.
 - (void)restyle;
 @end

@@ -53,6 +53,7 @@ Button.content(action: openProfile) {
 - `destructive` draws the title (or fill) in the palette's error colour; `cancel` changes nothing on its own and is read by dialogs and menus (U-605, U-513).
 - **Corners.** `filled`, `tinted` and `outlined` take their corner from, in order: a `clipShape` on the button, whose outline is the shape, the background's own corner dropped; the theme's `radius.small` when the theme sets it, any value, 6 included; the platform's own corner, when `radius.small` is nil, as in the default theme. The radius goes to the button as the `buttonRadius` property (float, no, NaN for the platform's corner), sent only while the theme sets one; the clip goes as the clip shape's own properties, and the platform puts it first.
 - `disabled()` and `tint()` come from the environment (U-505).
+- **Content.** A button made with `Button.content` is sent `content` (bool, no layout) as its first property, in the buffer that creates it, before any view is inserted into it. Only such a button takes children: iOS keeps them in its `UIButton`; Android puts a container drawing the button's look in its place.
 
 ### Platforms
 

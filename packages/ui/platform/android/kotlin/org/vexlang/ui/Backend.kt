@@ -102,8 +102,6 @@ internal object Backend {
         val b = Native.patch
         var pos = 0
         applying = true
-        applied = length
-        scanned = false
         try {
             while (pos < length) {
                 val size = b.getInt(pos + 4)
@@ -132,39 +130,6 @@ internal object Backend {
             focusOn.clear()
             applying = false
         }
-    }
-
-    // The length of the buffer being applied, the id being made, and the
-    // parents the buffer inserts views into, read when a button is made.
-    private var applied = 0
-    private var making = 0
-    private var scanned = false
-    private var parents = IntArray(64)
-    private var parentCount = 0
-
-    // Returns whether the buffer being applied inserts a view into [id], so
-    // a button is made to hold views.
-    private fun parent(id: Int): Boolean {
-        if (!scanned) {
-            scanned = true
-            parentCount = 0
-            val b = Native.patch
-            var pos = 0
-            while (pos < applied) {
-                val count = b.getInt(pos + 8)
-                var at = pos + 16
-                repeat(count) {
-                    if (b.getShort(at).toInt() == Op.INSERT) {
-                        if (parentCount == parents.size) parents = parents.copyOf(parentCount * 2)
-                        parents[parentCount++] = b.getInt(at + 12)
-                    }
-                    at += b.getInt(at + 4)
-                }
-                pos += b.getInt(pos + 4)
-            }
-        }
-        for (i in 0 until parentCount) if (parents[i] == id) return true
-        return false
     }
 
     private fun fail(b: ByteBuffer, at: Int, message: String): Nothing {
@@ -305,7 +270,7 @@ internal object Backend {
                 labelDefaults(it)
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
-            Kind.BUTTON -> if (parent(making)) VexContentButton(c).also { it.restyle() } else VexButton(c).also { buttonDefaults(it) }
+            Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
             Kind.IMAGE -> VexImage(c).also {
                 it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 it.isClickable = false
@@ -342,7 +307,6 @@ internal object Backend {
         if (ids[i] != 0) fail(b, at, "the id is live")
         if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
         var k = kind
-        making = id
         val v = make(kind) ?: run {
             unknown(b, at, "unknown native kind")
             k = Kind.CONTAINER
@@ -518,6 +482,18 @@ internal object Backend {
                 }
                 buttonIcon(bt)
                 buttonBackground(bt)
+            }
+            Prop.CONTENT -> {
+                if (b.getLong(at + 16) == 0L) return true
+                // Sent before the button's other properties and its
+                // insertion, so the button holding views takes its place.
+                if (v !is VexButton || v.parent != null) fail(b, at, "content is set only on a button just created")
+                val held = VexContentButton(v.context)
+                held.vexId = v.vexId
+                held.layoutParams = v.layoutParams
+                held.state.mark(Prop.CONTENT)
+                held.restyle()
+                views[index(v.vexId)] = held
             }
             Prop.SYMBOL -> {
                 val i = v as VexImage
