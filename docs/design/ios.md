@@ -231,8 +231,8 @@ ios/
   Runner.xcodeproj/        one app target, Runner; the shared scheme Runner
   Runner/main.m            the five lines above
   Runner/Info.plist
-  Runner/Assets.xcassets/  AppIcon and AccentColor
-  Runner/Base.lproj/LaunchScreen.storyboard
+  Runner/Assets.xcassets/  AppIcon, AccentColor and VexMark, a vector
+  Runner/Base.lproj/LaunchScreen.storyboard  the mark, 112 points wide, centred on the system background
   Runner/PrivacyInfo.xcprivacy
   Vex/Debug.xcconfig       committed; includes Generated.xcconfig
   Vex/Release.xcconfig     committed; includes Generated.xcconfig
