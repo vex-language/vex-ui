@@ -49,7 +49,8 @@ internal object Dump {
         if (events.isNotEmpty()) out.append(" on=").append(events.joinToString(","))
         out.append(' ').append(number(v.left / d)).append(',').append(number(v.top / d))
             .append(' ').append(number(v.width / d)).append('x').append(number(v.height / d))
-        val host = Backend.hostOf(v)
+        // A list's cells on screen, in the order it added them.
+        val host = Backend.hostOf(v) ?: (v as? VexListView)
         if (host != null) {
             for (i in 0 until host.childCount) describe(host.getChildAt(i), depth + 1, d, out)
         }

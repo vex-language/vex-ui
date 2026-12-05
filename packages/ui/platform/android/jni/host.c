@@ -346,6 +346,58 @@ static void native_detach(JNIEnv *env, jclass cls) {
     core->detach();
 }
 
+// The list cell callbacks, made by Kotlin outside any call of the core into
+// the backend. Each leaves the length of the patch bytes the core committed
+// meanwhile at the start of the scratch buffer, for Kotlin to apply once it
+// returns. A test library's core runs on the tests' thread, so its lists
+// bind nothing.
+static void list_done(int32_t len) {
+    memcpy(vxui_android_scratch(sizeof len), &len, sizeof len);
+}
+
+static jint native_list_cell_type(JNIEnv *env, jclass cls, jint list, jint section, jint item) {
+    (void)env;
+    (void)cls;
+    jint group = 0;
+    int32_t len = 0;
+    if (!testing) {
+        vxui_android_begin();
+        group = (jint)vxui_list_cell_type((uint32_t)list, section, item);
+        len = vxui_android_end();
+        vxui_android_flush();
+    }
+    list_done(len);
+    return group;
+}
+
+static jdouble native_list_bind(JNIEnv *env, jclass cls, jint list, jint cell, jint section, jint item, jdouble width) {
+    (void)env;
+    (void)cls;
+    double height = 0;
+    int32_t len = 0;
+    if (!testing) {
+        vxui_android_begin();
+        height = vxui_list_bind((uint32_t)list, (uint32_t)cell, section, item, width);
+        len = vxui_android_end();
+        vxui_android_flush();
+    }
+    list_done(len);
+    return height;
+}
+
+static void native_list_unbind(JNIEnv *env, jclass cls, jint list, jint cell) {
+    (void)env;
+    (void)cls;
+    int32_t len = 0;
+    if (!testing) {
+        vxui_android_begin();
+        vxui_list_unbind((uint32_t)list, (uint32_t)cell);
+        len = vxui_android_end();
+        vxui_android_flush();
+    }
+    list_done(len);
+}
+
 static jmethodID method(JNIEnv *env, const char *name, const char *signature) {
     jmethodID m = (*env)->GetStaticMethodID(env, vxui_android_native, name, signature);
     if (m == NULL) vxui_android_stop("org.vexlang.ui.Native has no %s%s", name, signature);
@@ -370,6 +422,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         {"detach", "()V", (void *)native_detach},
         {"runTests", "([Ljava/lang/String;)V", (void *)native_run_tests},
         {"collectIdle", "(J)V", (void *)native_collect_idle},
+        {"listCellType", "(III)I", (void *)native_list_cell_type},
+        {"listBind", "(IIIID)D", (void *)native_list_bind},
+        {"listUnbind", "(II)V", (void *)native_list_unbind},
     };
     if ((*env)->RegisterNatives(env, vxui_android_native, methods, sizeof methods / sizeof methods[0]) != 0) {
         vxui_android_stop("registering the methods of org.vexlang.ui.Native failed");
