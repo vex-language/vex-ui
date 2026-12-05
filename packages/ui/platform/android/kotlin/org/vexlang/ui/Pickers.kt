@@ -436,6 +436,9 @@ internal class VexDatePicker(context: Context) : ViewGroup(context), VexView, Ve
     private var wheel: DatePicker? = null
     private var hours: NumberPicker? = null
     private var minutes: NumberPicker? = null
+    // The AM and PM wheel of a 12-hour clock, and whether it comes first.
+    private var meridiem: NumberPicker? = null
+    private var markerFirst = false
     private var built = -1
     private var builtComponents = -1
     private var quiet = false
@@ -456,13 +459,14 @@ internal class VexDatePicker(context: Context) : ViewGroup(context), VexView, Ve
     private fun build() {
         val s = style()
         if (s == built && components == builtComponents) return
-        for (v in arrayOf<View?>(button, calendar, clock, wheel, hours, minutes)) v?.let { removeView(it) }
+        for (v in arrayOf<View?>(button, calendar, clock, wheel, hours, minutes, meridiem)) v?.let { removeView(it) }
         button = null
         calendar = null
         clock = null
         wheel = null
         hours = null
         minutes = null
+        meridiem = null
         built = s
         builtComponents = components
         when (s) {
@@ -493,16 +497,38 @@ internal class VexDatePicker(context: Context) : ViewGroup(context), VexView, Ve
                     addView(d)
                 }
                 if (hasTime) {
+                    // The hours follow the user's 12- or 24-hour setting,
+                    // with the locale's AM and PM marker where it puts it.
                     val h = NumberPicker(context)
-                    h.minValue = 0
-                    h.maxValue = 23
-                    h.setFormatter { String.format(java.util.Locale.getDefault(), "%02d", it) }
+                    val locale = java.util.Locale.getDefault()
+                    if (DateFormat.is24HourFormat(context)) {
+                        h.minValue = 0
+                        h.maxValue = 23
+                        h.setFormatter { String.format(locale, "%02d", it) }
+                    } else {
+                        h.minValue = 1
+                        h.maxValue = 12
+                        h.setFormatter { String.format(locale, "%d", it) }
+                        val a = NumberPicker(context)
+                        a.minValue = 0
+                        a.maxValue = 1
+                        a.displayedValues = java.text.DateFormatSymbols.getInstance(locale).amPmStrings
+                        a.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+                        a.setOnValueChangedListener { _, _, n -> if (!quiet) pick(seconds(local(date).withHour(Clock.hour(h.value, n == 1)))) }
+                        markerFirst = Clock.markerFirst(DateFormat.getBestDateTimePattern(locale, "hm"))
+                        meridiem = a
+                        addView(a)
+                    }
                     h.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-                    h.setOnValueChangedListener { _, _, n -> if (!quiet) pick(seconds(local(date).withHour(n))) }
+                    h.setOnValueChangedListener { _, _, n ->
+                        if (quiet) return@setOnValueChangedListener
+                        val a = meridiem
+                        pick(seconds(local(date).withHour(if (a == null) n else Clock.hour(n, a.value == 1))))
+                    }
                     val m = NumberPicker(context)
                     m.minValue = 0
                     m.maxValue = 59
-                    m.setFormatter { String.format(java.util.Locale.getDefault(), "%02d", it) }
+                    m.setFormatter { String.format(locale, "%02d", it) }
                     m.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
                     m.setOnValueChangedListener { _, _, n -> if (!quiet) pick(seconds(local(date).withMinute(n))) }
                     hours = h
@@ -568,7 +594,11 @@ internal class VexDatePicker(context: Context) : ViewGroup(context), VexView, Ve
             d.isEnabled = isEnabled
         }
         hours?.let {
-            it.value = t.hour
+            it.value = if (meridiem == null) t.hour else Clock.twelve(t.hour)
+            it.isEnabled = isEnabled
+        }
+        meridiem?.let {
+            it.value = if (Clock.pm(t.hour)) 1 else 0
             it.isEnabled = isEnabled
         }
         minutes?.let {
@@ -661,9 +691,22 @@ internal class VexDatePicker(context: Context) : ViewGroup(context), VexView, Ve
         val hp = hours
         val mp = minutes
         if (hp != null && mp != null) {
-            val half = w / 2
-            place(hp, mirrored(0, half, w, rtl), y, half, h - y)
-            place(mp, mirrored(half, w - half, w, rtl), y, w - half, h - y)
+            val a = meridiem
+            val n = if (a == null) 2 else 3
+            val part = w / n
+            // The columns in reading order: the marker, if it leads, the
+            // hour and the minute, then the marker if it follows.
+            var x = 0
+            if (a != null && markerFirst) {
+                place(a, mirrored(x, part, w, rtl), y, part, h - y)
+                x += part
+            }
+            place(hp, mirrored(x, part, w, rtl), y, part, h - y)
+            x += part
+            val mw = if (a != null && !markerFirst) part else w - x
+            place(mp, mirrored(x, mw, w, rtl), y, mw, h - y)
+            x += mw
+            if (a != null && !markerFirst) place(a, mirrored(x, w - x, w, rtl), y, w - x, h - y)
         }
     }
 }
