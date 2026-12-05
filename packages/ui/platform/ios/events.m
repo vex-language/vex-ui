@@ -10,7 +10,7 @@ static NSString *const long_press_name = @"vxui.longPress";
 static NSString *const link_name = @"vxui.link";
 
 // Receives the callbacks of every view.
-@interface VXUIEventTarget : NSObject <UITextFieldDelegate, UITextViewDelegate, UIGestureRecognizerDelegate>
+@interface VXUIEventTarget : NSObject <UITextFieldDelegate, UITextViewDelegate, UIGestureRecognizerDelegate, UIScrollViewDelegate>
 @end
 
 static VXUIEventTarget *target(void) {
@@ -73,6 +73,34 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
     case UIGestureRecognizerStateEnded: return VXUI_PHASE_ended;
     default: return VXUI_PHASE_cancelled;
     }
+}
+
+// The scroll views that scrolled since the last frame with their scroll
+// event on.
+static NSHashTable<UIScrollView *> *scrolled;
+
+static void send_scroll(UIScrollView *s, uint16_t kind, uint8_t phase) {
+    vxui_event e = event_for(s, kind);
+    CGPoint at = vxui_ios_rest_offset(s);
+    e.phase = phase;
+    e.dx = at.x;
+    e.dy = at.y;
+    send(&e, nil);
+}
+
+void vxui_ios_flush_scrolls(void) {
+    if (scrolled.count == 0) return;
+    for (UIScrollView *s in scrolled) {
+        if (wanted(s, VXUI_EVENT_scroll)) send_scroll(s, VXUI_EVENT_scroll, VXUI_PHASE_changed);
+    }
+    [scrolled removeAllObjects];
+}
+
+// Reports that [s] came to rest: its last offset, then where it rests.
+static void scroll_ended(UIScrollView *s) {
+    if (vxui_ios_kind((uint32_t)s.tag) != VXUI_KIND_scroll) return;
+    vxui_ios_flush_scrolls();
+    if (wanted(s, VXUI_EVENT_scrollEnd)) send_scroll(s, VXUI_EVENT_scrollEnd, 0);
 }
 
 @implementation VXUIEventTarget
@@ -176,6 +204,28 @@ static uint8_t phase_of(UIGestureRecognizerState s) {
         [f resignFirstResponder];
     }
     return YES;
+}
+
+// A text view is a scroll view whose delegate this is too, so each callback
+// checks the view is one of the scroll kind.
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+    if (!wanted(s, VXUI_EVENT_scroll) || vxui_ios_kind((uint32_t)s.tag) != VXUI_KIND_scroll) return;
+    // Sent once per frame, with the latest offset, by the host's frame.
+    if (scrolled == nil) scrolled = [NSHashTable weakObjectsHashTable];
+    [scrolled addObject:s];
+    delivered = true;
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)decelerate {
+    if (!decelerate) scroll_ended(s);
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
+    scroll_ended(s);
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s {
+    scroll_ended(s);
 }
 
 - (void)textViewDidChange:(UITextView *)t {
@@ -320,5 +370,19 @@ bool vxui_ios_submit(UIView *v) {
     if (![v isKindOfClass:[VXUITextField class]]) return false;
     UITextField *f = (UITextField *)v;
     [f.delegate textFieldShouldReturn:f];
+    return true;
+}
+
+void vxui_ios_watch_scroll(UIScrollView *s) {
+    s.delegate = target();
+}
+
+bool vxui_ios_drag_scroll(UIView *v, CGPoint offset) {
+    uint32_t id = (uint32_t)v.tag;
+    if (id == 0 || vxui_ios_kind(id) != VXUI_KIND_scroll) return false;
+    UIScrollView *s = (UIScrollView *)v;
+    vxui_ios_scroll_to(s, offset, false);
+    vxui_ios_flush_scrolls();
+    scroll_ended(s);
     return true;
 }

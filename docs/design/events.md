@@ -64,7 +64,7 @@ fn elementFor(id: int) -> Element? {
 
 There is no bubbling in the core. Which view receives a touch is decided by the platform's own hit-testing and gesture arbitration (below); the core routes what it is given to exactly one handler.
 
-**`back`** goes to the most recently mounted, still-mounted `.onBack` whose `enabled` is true; navigation (Phase 6) gives screens their place in that order. While any such handler exists, the core keeps `back` switched on for id 0, so the platform doesn't act on its own: Android's predictive back has to know before the gesture starts whether the app will handle it (`OnBackPressedCallback.isEnabled`), so a handler can't decide by returning a value.
+**`back`** goes to the most recently mounted, still-mounted `.onBack` whose `enabled` is true; navigation (Phase 6) gives screens their place in that order. While any such handler exists, the core keeps `back` switched on for id 0, so the platform doesn't act on its own: Android's predictive back has to know before the gesture starts whether the app will handle it (a callback registered with `OnBackInvokedDispatcher`), so a handler can't decide by returning a value.
 
 ## Running handlers
 

@@ -245,6 +245,21 @@ pub struct ViewTester {
         return (backend.node(n.id) ?? n).props["focused"] == "true"
     }
 
+    /// Scrolls the scroll view [finder] finds to [to], the offset of its
+    /// content from its place at rest, as a user's drag does, and runs the
+    /// frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// scroll view.
+    pub fn scroll(finder: Finder, to: ui.Point) {
+        let n = only(finder, op: "scroll")
+        if n.kind != "scroll" {
+            panic("scroll: {title(n)} isn't a scroll view\n{printout()}")
+        }
+        backend.scroll(n.id, x: to.x, y: to.y)
+        backend.pump()
+    }
+
     /// Shows the keyboard overlapping the window by [height] from its
     /// bottom edge, or hides it for 0, as the platform reports it, and runs
     /// the frame it asks for.

@@ -49,6 +49,8 @@ internal extern enum ValueKind: uint8 {
     dynamicColorValue = 9
     /// Two 64-bit floats, x then y, such as an offset.
     vectorValue = 10
+    /// Four 64-bit floats: top, leading, bottom and trailing, such as a scroll view's content inset.
+    insetsValue = 11
 }
 
 /// A kind of native view.
@@ -197,6 +199,16 @@ internal extern enum Prop: uint16 {
     fieldStyle = 55
     /// Whether a text field hides what is typed; correction and capitalisation are then off whatever is set.
     secure = 56
+    /// The size of a scroll view's content, which its children are placed in.
+    contentSize = 57
+    /// The space a scroll view adds around its content, past the bars and the keyboard it extends under; offsets count from the content's place at rest inside it.
+    contentInset = 58
+    /// The axes a scroll view scrolls along, of the scrollAxes cases.
+    scrollAxes = 59
+    /// Whether a scroll view shows its indicators while it scrolls.
+    showsIndicators = 60
+    /// When a scroll view hides the keyboard, of the keyboardDismiss cases.
+    keyboardDismiss = 61
 }
 
 /// A kind of event a backend sends.
@@ -213,7 +225,7 @@ internal extern enum EventKind: uint16 {
     submit = 5
     /// The view gained focus (began) or lost it (ended).
     focus = 6
-    /// The scroll offset changed, with phases.
+    /// The scroll offset changed, with phases, once per frame at most; dx and dy carry the offset from the content's place at rest.
     scroll = 7
     /// An event of a platform view, named by an interned number.
     platform = 8
@@ -225,6 +237,8 @@ internal extern enum EventKind: uint16 {
     link = 11
     /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper; a slider's drag has phases.
     valueChange = 12
+    /// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
+    scrollEnd = 13
 }
 
 /// The phase of a continuous event.
@@ -279,6 +293,8 @@ internal extern enum Command: uint32 {
     focus = 2
     /// Takes the keyboard focus from the text input [id], or from any text input for the window, hiding the keyboard; no payload.
     blur = 3
+    /// Scrolls the scroll view [id] to the offset in the vector payload, from the content's place at rest, animated when bit 0 of the flags is set.
+    scrollTo = 4
 }
 
 /// The cases of the [Prop.textAlignment] property.
@@ -425,6 +441,26 @@ internal extern enum FieldStyleCase: uint32 {
     bordered = 1
     /// The text alone, for fields whose look comes from around them.
     borderless = 2
+}
+
+/// The cases of the [Prop.scrollAxes] property.
+internal extern enum ScrollAxesCase: uint32 {
+    /// Up and down only.
+    vertical = 0
+    /// Leading and trailing only.
+    horizontal = 1
+    /// Along both axes.
+    both = 2
+}
+
+/// The cases of the [Prop.keyboardDismiss] property.
+internal extern enum KeyboardDismissCase: uint32 {
+    /// Scrolling leaves the keyboard up.
+    never = 0
+    /// A drag that scrolls hides the keyboard.
+    onDrag = 1
+    /// The keyboard follows a drag down and hides when the drag carries it off; Android hides it when the drag starts.
+    interactive = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

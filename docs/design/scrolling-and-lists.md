@@ -58,7 +58,8 @@ struct Chat: View {
 ```
 
 - **Scrolling to an item** finds the descendant keyed `id` (by `.id(...)` or a `ForEach` key), takes its frame from layout, which the core already has, works out the offset that places it by `anchor`, clamped to the content, and sends one `scrollTo` command. No platform code finds views.
-- **Reading the offset** is opt-in: only views that read `offset` in `body` rebuild while scrolling, and the `scroll` event is switched on only while something reads it.
+- **Reading the offset** is opt-in: only views that read `offset` in `body` rebuild while scrolling, and the `scroll` event is switched on only while something reads it. With no reader, a scroll or fling never calls into Vex until it comes to rest; with one, the backend sends at most one `scroll` event per frame, carrying the latest offset, and the readers rebuild once in the next frame. Handling either event runs no handler and allocates nothing.
+- **Offsets count from the content's place at rest**, inside the insets, so a scroll view at rest is at `0,0` whatever its insets; `offset` grows as the content moves up and towards the leading edge. In right-to-left layouts, horizontal offsets count from the physical left for now; the lists slice (U-521) brings leading-based offsets.
 - **Keyboard avoidance.** A scroll view that reaches the bottom of the safe region adds the keyboard's overlap to its bottom content inset, so content can scroll above the keyboard (layout, section 5). When a text input inside it gains focus and its frame is behind the keyboard, the core scrolls it into view, the field's bottom 16 points above the keyboard, in the same frame as the keyboard's environment change.
 - `dismissesKeyboard` defaults to `never`, as both platforms do.
 
@@ -70,15 +71,17 @@ The `scroll` kind exists. New properties and commands:
 |---|---|---|---|---|---|
 | `contentSize` | vector | no | 0x0 | `contentSize` | the size of its single content child, which it measures to that size |
 | `contentInset` | insets | no | 0,0,0,0 | `contentInset` and `verticalScrollIndicatorInsets` | `setPadding` with `clipToPadding` off |
-| `scrollAxes` | enum: vertical, horizontal, both | no | vertical | bounce and indicators per axis | a `NestedScrollView`, a `HorizontalScrollView`, or one inside the other for both |
+| `scrollAxes` | enum: vertical, horizontal, both | no | vertical | bounce and indicators per axis | a platform `ScrollView` (nested scrolling is built into `View`), a `HorizontalScrollView`, or one inside the other for both |
 | `showsIndicators` | bool | no | true | `showsVerticalScrollIndicator`, `showsHorizontalScrollIndicator` | `setVerticalScrollBarEnabled`, `setHorizontalScrollBarEnabled` |
 | `keyboardDismiss` | enum | no | never | `keyboardDismissMode` | `onDrag` and `interactive` both hide the keyboard when a drag starts, since Android has no interactive dismissal |
 
-`command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases.
+`command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases, at most once per frame. The `scrollEnd` event (new, always on for scroll views) reports the offset where a drag, a fling or an animated scroll comes to rest, which keyboard avoidance and `scrollToEdge` start from; it builds nothing unless the offset is read.
+
+On iOS the frame that follows a keyboard change runs inside the keyboard's animation block, with the keyboard's duration and curve, so the new frames, the bottom inset and the scroll that keeps the focused field in view move with the keyboard and no Vex work runs while it moves.
 
 ### Headless
 
-`scroll (ScrollView) contentInset=0,0,336,0 contentSize=390x1480 offset=0,640 on=scroll 0,0 390x844`. `offset` is printed from the last `scrollTo` or scroll event, since the headless backend has no scrolling of its own. `tester.scroll(finder, to: Point(...))` sends a scroll event.
+`scroll (ScrollView) contentInset=47,0,336,0 contentSize=390x1480 offset=0,640 on=scroll,scrollEnd 0,0 390x844`. `offset` is printed from the last `scrollTo` or scroll event, unless it is `0,0`, since the headless backend has no scrolling of its own. `tester.scroll(finder, to: Point(...))` moves the offset as a drag does: a `scroll` event while one is switched on, then `scrollEnd`. A `scrollTo` command prints as `command 4 scrollTo 0x640 animated`.
 
 ### Accessibility
 
@@ -199,11 +202,11 @@ void     vxui_list_unbind(uint32_t list, uint32_t cell);
 1. `vxui_list_cell_type` builds the item's row view (not its elements) and returns its reuse group: a number for its root type.
 2. The backend dequeues or creates a cell of that group. A new cell gets an id from the core in `vxui_list_bind`; the backend registers it as the `listCell` with that id.
 3. `vxui_list_bind` checks the re-entry guard (rule 2 below), then mounts or unparks the key's elements, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
-4. `vxui_list_unbind` (cell reuse, `prepareForReuse`, `onViewRecycled`) parks the key's elements and leaves the cell's native views as they are for the next bind.
+4. `vxui_list_unbind` (cell reuse: `prepareForReuse`, or `VexListView` recycling the cell) parks the key's elements and leaves the cell's native views as they are for the next bind.
 
 This is the one exception to the contract's "no re-entry" rule, allowed only under three rules, which are part of the ABI 2.0 contract ([platform contract](platform-contract.md), Re-entry guard):
 
-1. **Structural changes after `apply` returns.** UIKit and Android call cell callbacks synchronously inside `reloadData`, `performBatchUpdates:`, `notifyItem…` and `layoutIfNeeded`. So a backend never makes those calls while it applies a buffer: it queues each `listUpdate` it decodes and applies the queue at the end of the batch, after the call into the core that produced the buffer has returned (`vxui_frame`, `vxui_attach` or `vxui_list_bind`), outside any core call. On iOS, where the core calls `apply` from inside `vxui_frame`, the host's run loop observer applies the queue right after `vxui_frame` returns and before Core Animation commits; on Android, Kotlin decodes the buffer after `nativeFrame` has returned and applies the queue at the end of its decode loop. Property and frame records inside cells are applied in order as usual; only the calls that make the platform bind cells wait.
+1. **Structural changes after `apply` returns.** UIKit calls cell callbacks synchronously inside `reloadData`, `performBatchUpdates:` and `layoutIfNeeded`, and Android's `VexListView` binds inside its batch updates and layout passes. So a backend never makes those calls while it applies a buffer: it queues each `listUpdate` it decodes and applies the queue at the end of the batch, after the call into the core that produced the buffer has returned (`vxui_frame`, `vxui_attach` or `vxui_list_bind`), outside any core call. On iOS, where the core calls `apply` from inside `vxui_frame`, the host's run loop observer applies the queue right after `vxui_frame` returns and before Core Animation commits; on Android, Kotlin decodes the buffer after `nativeFrame` has returned and applies the queue at the end of its decode loop. Property and frame records inside cells are applied in order as usual; only the calls that make the platform bind cells wait.
 2. **A re-entry guard in the core.** The core sets a flag while it is inside `apply`, `measure_text`, `measure_control` or `request_frame`. A `vxui_list_bind` that arrives while it is set stops the program in debug builds, naming the list, the item and the call it interrupted: `vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard)`. In release builds the bind is deferred and logged to the app's error handler: the call returns the row's last height, or the list's estimate, and the core binds the cell when the interrupted call has returned, sending its height in the next frame's `listUpdate` as a `resize`.
 3. **Binding is synchronous layout only.** `vxui_list_bind` runs the row's `body`s and lays it out, and nothing else: it never awaits, runs no task and flushes no frame. The row's `onAppear` actions and tasks are queued and run after the next frame's commit, like any effect. A row that needs data it doesn't have yet (an image from a URL, a record still loading) shows its placeholder in the bind and is updated in a later frame when the data arrives.
 
@@ -219,10 +222,10 @@ New native kinds `list` (holding `listCell`s, which the platform creates) and `l
 
 | | iOS | Android |
 |---|---|---|
-| list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `RecyclerView` with `LinearLayoutManager`, or `GridLayoutManager` with columns; an adapter of the counts the core sent, applying `listUpdate` with `notifyItemRange…` and `notifyItemMoved` |
-| cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `ViewHolder` whose `ViewGroup` measures to the height the core gave and places children at their frames |
-| separators, insets, card corners | the list configuration's, inset to the row's leading text | a divider decoration drawing `separator` lines for `plain`; a decoration drawing the rounded card behind each section for `inset` and `grouped` |
-| scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `LinearSmoothScroller` to the index |
+| list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `VexListView`, the host's own recycling `ViewGroup` on platform classes ([performance](performance.md), The Android recycler): a linear or, with columns, grid layout by anchor over the counts the core sent, cells tracked by key, applying `listUpdate` as one batch |
+| cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `VexListCell` that measures to the height the core gave and places children at their frames |
+| separators, insets, card corners | the list configuration's, inset to the row's leading text | `VexListView` drawing `separator` lines for `plain`, and the rounded card behind each section for `inset` and `grouped` |
+| scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `VexListView` scrolling to the index with its `OverScroller` |
 
 Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
 
@@ -246,10 +249,10 @@ On the headless backend, beside the view tests above:
 - rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
 - a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
 - `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
-- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@expectFatal("...")` (V-622, merged at vex-lang 67ab7ec), which needs a way to expect the error in debug builds only, since the release pass runs the same test;
+- **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@debugOnly @expectFatal("...")` (merged at vex-lang 408f16f), so the release pass skips it;
 - binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
 
-On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `notifyItem…` only after the core call returns, and that no cell callback reaches the core while the guard is set.
+On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `VexListView`'s batch only after the core call returns, and that no cell callback reaches the core while the guard is set.
 
 ### Accessibility
 
@@ -263,7 +266,7 @@ The list reads the tint, for selection. Its styles are drawn by each platform's 
 
 `Section(title:, footer:) { ... }` (defined with forms, [input](input.md), U-517) inside a `List` becomes one native section:
 
-- **Header and footer.** iOS: supplementary views with `UIListContentConfiguration.headerConfiguration` (`groupedHeaderConfiguration` for inset and grouped lists) and `footerConfiguration`; pinned in `plain` lists. Android: header and footer items in the adapter, a `TextView` in the `label` text style; in `plain` lists an item decoration draws the current section's header pinned at the top.
+- **Header and footer.** iOS: supplementary views with `UIListContentConfiguration.headerConfiguration` (`groupedHeaderConfiguration` for inset and grouped lists) and `footerConfiguration`; pinned in `plain` lists. Android: header and footer items of `VexListView`, a `TextView` in the `label` text style; in `plain` lists the list keeps the current section's header pinned at the top.
 - An empty title or footer shows none. Custom header views are left out of 1.0.
 - **Rows outside sections** form one section without a header.
 - **Headless.** `listHeader "Pinned"` and `listFooter "…"` lines before and after a section's cells.
@@ -329,9 +332,9 @@ ForEach(tasks, id: fn(t) => t.id) { t in
 
 | | iOS | Android |
 |---|---|---|
-| swipe actions | `leadingSwipeActionsConfigurationProvider` and `trailing…` returning `UIContextualAction`s read from the cell's `swipeActions` property | `ItemTouchHelper` with a swipe callback drawing the actions' buttons behind the row and running the tapped one |
+| swipe actions | `leadingSwipeActionsConfigurationProvider` and `trailing…` returning `UIContextualAction`s read from the cell's `swipeActions` property | the host's gesture layer on `VexListView`'s cells, revealing the actions' buttons behind the row and running the tapped one |
 | delete | a destructive `UIContextualAction`; the `delete` cell accessory in edit mode | the same swipe handling; a delete button accessory in edit mode |
-| move | `reorderingHandlers` on the data source, the `reorder` accessory in edit mode | `ItemTouchHelper` drag, started by the handle in edit mode or a long press |
+| move | `reorderingHandlers` on the data source, the `reorder` accessory in edit mode | the host's own reorder on the platform's drag events (`startDragAndDrop`, `OnDragListener`), started by the handle in edit mode or a long press, scrolling the list near its edges |
 
 New `listCell` properties: `swipeActions` (bytes: each action's edge, title, icon, colour, role, and the full-swipe flag), `deletable`, `movable` (bool). Events: `swipeAction` (the cell, the action's index in `serial`), `listEdit` (the list: a delete with the section and item in `start` and `end`, or a move with the old and new index paths).
 
@@ -341,7 +344,7 @@ New `listCell` properties: `swipeActions` (bytes: each action's edge, title, ico
 
 ### Accessibility
 
-Swipe actions, delete and move are offered as custom actions of the row on both platforms (iOS `accessibilityCustomActions`, Android `AccessibilityActionCompat`), so they need no swipe.
+Swipe actions, delete and move are offered as custom actions of the row on both platforms (iOS `accessibilityCustomActions`, Android `AccessibilityNodeInfo.AccessibilityAction`), so they need no swipe.
 
 ## U-524 Pull to refresh and loading more
 
@@ -377,7 +380,7 @@ List {
 
 ### Platforms
 
-`refreshable` (bool) on `scroll` and `list` switches on the `refresh` event: iOS a `UIRefreshControl` (`tintColor` the tint), Android a `SwipeRefreshLayout` around the scroll view or recycler (`setColorSchemeColors` from the tint). When the action ends the core sends `command endRefreshing`: `endRefreshing`, `setRefreshing(false)`.
+`refreshable` (bool) on `scroll` and `list` switches on the `refresh` event: iOS a `UIRefreshControl` (`tintColor` the tint), Android a refresh view of the host's own around the scroll view or list, taking the overscroll through nested scrolling and showing a platform `ProgressBar` in the tint. When the action ends the core sends `command endRefreshing`: `endRefreshing`, and the host's view hiding its spinner.
 
 ### Headless
 
@@ -456,5 +459,5 @@ Selected rows are announced as selected (iOS `UIAccessibilityTraitSelected`, And
 
 ## Language features missing
 
-- **Enums that can grow** (before 1.0, syntax pending; [views and styling](views.md)): `KeyboardDismissMode` and `HorizontalEdge` must be complete until it lands.
-- **A fatal error expected in debug builds only (new):** `@expectFatal` (V-622, merged at vex-lang 67ab7ec) fails a test that ends without one, so a test of a debug-build stop, such as the re-entry guard's, fails in `vex test --release`, where the same misuse is reported and the app goes on. Needed: a form of the attribute, or an argument, that applies it only when `os.isDebug` is true and runs the test as a plain one otherwise.
+- **Enums that can grow** (merged at vex-lang 408f16f, `@nonExhaustive`; [views and styling](views.md)): `KeyboardDismissMode` and `HorizontalEdge` take it when they are built.
+- **A fatal error expected in debug builds only (merged at vex-lang 408f16f):** `@debugOnly` before a test skips it in `vex test --release`, so `@debugOnly @expectFatal("...")` tests a debug-build stop, such as the re-entry guard's.

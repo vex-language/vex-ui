@@ -35,7 +35,7 @@ struct SignIn: View {
 struct SignInScreen {
     email: State<string> = State("")
     password: State<string> = State("")
-    focus: State<Field?> = State<Field?>(nil)
+    focus: State<Field?> = State(nil)
     signIns = 0
     tester: ViewTester? = nil
 
@@ -201,7 +201,7 @@ test "a field's look is set with style" {
 test "a text editor grows with its lines and stops at its limit" {
     let notes = State("")
     let t = ViewTester(TextEditor("Notes", text: notes).frameLimits(maxHeight: 60), backend: HeadlessBackend())
-    expect(lines(t)[0] == "  textEditor (TextEditor) placeholder=\"Notes\" on=composition,selectionChange,textChange 0,419 390x20", lines(t)[0])
+    expect(lines(t)[0] == "  textEditor (TextEditor) placeholder=\"Notes\" on=composition,focus,selectionChange,textChange 0,419 390x20", lines(t)[0])
     t.enterText("One\nTwo", into: t.find(label: "Notes"))
     expect(notes.value == "One\nTwo")
     t.pump()

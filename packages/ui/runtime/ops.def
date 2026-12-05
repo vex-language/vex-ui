@@ -98,6 +98,8 @@ VXUI_VALUE(range, 8, 0x10001)
 VXUI_VALUE(dynamicColor, 9, 0x20000)
 // Two 64-bit floats, x then y, such as an offset.
 VXUI_VALUE(vector, 10, 0x20000)
+// Four 64-bit floats: top, leading, bottom and trailing, such as a scroll view's content inset.
+VXUI_VALUE(insets, 11, 0x20000)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
@@ -241,6 +243,16 @@ VXUI_PROP(autocorrection, 54, bool, TEXT_FIELD | TEXT_EDITOR, 0, "true", 0x20000
 VXUI_PROP(fieldStyle, 55, enum, TEXT_FIELD, 1, "automatic", 0x20000)
 // Whether a text field hides what is typed; correction and capitalisation are then off whatever is set.
 VXUI_PROP(secure, 56, bool, TEXT_FIELD, 0, "false", 0x20000)
+// The size of a scroll view's content, which its children are placed in.
+VXUI_PROP(contentSize, 57, vector, SCROLL, 0, "0x0", 0x20000)
+// The space a scroll view adds around its content, past the bars and the keyboard it extends under; offsets count from the content's place at rest inside it.
+VXUI_PROP(contentInset, 58, insets, SCROLL, 0, "0,0,0,0", 0x20000)
+// The axes a scroll view scrolls along, of the scrollAxes cases.
+VXUI_PROP(scrollAxes, 59, enum, SCROLL, 0, "vertical", 0x20000)
+// Whether a scroll view shows its indicators while it scrolls.
+VXUI_PROP(showsIndicators, 60, bool, SCROLL, 0, "true", 0x20000)
+// When a scroll view hides the keyboard, of the keyboardDismiss cases.
+VXUI_PROP(keyboardDismiss, 61, enum, SCROLL, 0, "never", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -254,7 +266,7 @@ VXUI_EVENT(selectionChange, 4, TEXT_FIELD | TEXT_EDITOR, 0x10000)
 VXUI_EVENT(submit, 5, TEXT_FIELD, 0x10000)
 // The view gained focus (began) or lost it (ended).
 VXUI_EVENT(focus, 6, TEXT_FIELD | TEXT_EDITOR, 0x10000)
-// The scroll offset changed, with phases.
+// The scroll offset changed, with phases, once per frame at most; dx and dy carry the offset from the content's place at rest.
 VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
 // An event of a platform view, named by an interned number.
 VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
@@ -266,6 +278,8 @@ VXUI_EVENT(keyboard, 10, 0, 0x10002)
 VXUI_EVENT(link, 11, LABEL, 0x20000)
 // The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper; a slider's drag has phases.
 VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER, 0x20000)
+// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
+VXUI_EVENT(scrollEnd, 13, SCROLL, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
@@ -311,6 +325,8 @@ VXUI_COMMAND(openUrl, 1, 0x20000)
 VXUI_COMMAND(focus, 2, 0x20000)
 // Takes the keyboard focus from the text input [id], or from any text input for the window, hiding the keyboard; no payload.
 VXUI_COMMAND(blur, 3, 0x20000)
+// Scrolls the scroll view [id] to the offset in the vector payload, from the content's place at rest, animated when bit 0 of the flags is set.
+VXUI_COMMAND(scrollTo, 4, 0x20000)
 
 // The lines line up on the leading edge.
 VXUI_CASE(textAlignment, leading, 0, 0x20000)
@@ -410,6 +426,18 @@ VXUI_CASE(fieldStyle, automatic, 0, 0x20000)
 VXUI_CASE(fieldStyle, bordered, 1, 0x20000)
 // The text alone, for fields whose look comes from around them.
 VXUI_CASE(fieldStyle, borderless, 2, 0x20000)
+// Up and down only.
+VXUI_CASE(scrollAxes, vertical, 0, 0x20000)
+// Leading and trailing only.
+VXUI_CASE(scrollAxes, horizontal, 1, 0x20000)
+// Along both axes.
+VXUI_CASE(scrollAxes, both, 2, 0x20000)
+// Scrolling leaves the keyboard up.
+VXUI_CASE(keyboardDismiss, never, 0, 0x20000)
+// A drag that scrolls hides the keyboard.
+VXUI_CASE(keyboardDismiss, onDrag, 1, 0x20000)
+// The keyboard follows a drag down and hides when the drag carries it off; Android hides it when the drag starts.
+VXUI_CASE(keyboardDismiss, interactive, 2, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

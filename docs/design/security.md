@@ -63,6 +63,8 @@ R8 renames and removes Kotlin code it can't see being used; C reaching Kotlin th
 -keepclassmembers class * { @org.vexlang.ui.UsedFromNative *; }
 ```
 
+Resource shrinking (`isShrinkResources`, on in the template's release build) can't see the drawables the backend looks up by name, so the plugin lists the app's own drawables in a generated `tools:keep` file ([Android layer](android.md), The Gradle plugin).
+
 The template's `proguard-rules.pro` stays empty for the app's own rules. Everything else in the host is renamed. R8's `mapping.txt` goes into the bundle, where Play reads it for Kotlin stack traces, and is copied to `build/android/`.
 
 R8 breakage shows only at run time, so the test is a run: the release APK of the template launches on an emulator and passes the same smoke test as debug (U-408). A rule that lists a member C no longer uses is harmless; a member C uses without the annotation fails that test.
@@ -365,7 +367,7 @@ The patch buffer and the event stream cross between Vex, C, Objective-C and Kotl
 |---|---|---|
 | **Package checksums.** `package.lock` records a SHA-256 hash of each package version; every build checks it. `vex get` checks new versions against the checksum log. | Built (V-607). The public log isn't running, so its check is off by default. | vex-lang: run the public log and turn the check on (listed below) |
 | **Reproducible builds.** The same sources, lock file and toolchain give the same `App.framework` and `libapp.so`, byte for byte, on any machine. | Not built. | vex-lang: no absolute paths (`-ffile-prefix-map`) or timestamps in outputs, deterministic archives, a fixed order of inputs. Vex UI: U-1217 tests the app library; the signed `.ipa` and `.aab` aren't reproducible, since signing and the platform tools add their own data. |
-| **SBOM per release build.** | Not built. | vex-lang: `vex build --sbom <file>` in SPDX JSON, listing the toolchain, the standard library's C (SQLite, zlib) with versions, and every package with its lock hash. Vex UI (U-1217): `vex build --target ios|android` writes `build/<target>/sbom.spdx.json`, adding the native components the framework brings (the AndroidX versions its Gradle plugin pins). |
+| **SBOM per release build.** | Not built. | vex-lang: `vex build --sbom <file>` in SPDX JSON, listing the toolchain, the standard library's C (SQLite, zlib) with versions, and every package with its lock hash. Vex UI (U-1217): `vex build --target ios|android` writes `build/<target>/sbom.spdx.json`, adding the native components the framework brings (the Android Gradle plugin version its Gradle plugin pins; the host itself takes no libraries). |
 | **Signed toolchain releases.** | Not built. | vex-lang: SDK archives signed and checksummed, macOS binaries notarized, and verified by the installer and self-update. Vex UI: U-1209 signs the framework's archives the same way. |
 
 The framework's own repository pins its toolchain by commit (`VEX_COMMIT`). The template's Gradle wrapper names its Gradle version but no checksum; U-1217 adds `distributionSha256Sum` to `gradle-wrapper.properties`, so a changed download fails the build.

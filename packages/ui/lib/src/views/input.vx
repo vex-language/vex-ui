@@ -49,6 +49,7 @@ pub enum Capitalization {
 /// The shared set below covers the common kinds; an app adds one the
 /// platforms know with their names for it:
 /// `ContentType(ios: "bday", android: "birthDateFull")`.
+@valueStruct
 pub struct ContentType: Equatable {
     /// The platform's name for it on iOS (a `UITextContentType`).
     pub let ios: string
@@ -174,9 +175,7 @@ struct Focused<T: Hashable>: core.Primitive, core.Parent, core.Reading, render.P
     fn events() -> [render.EventKind] => [.focus]
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
-        let began = event.phase == render.Phase.began.rawValue
-        render.focusChanged(event.id, began: began)
-        if began {
+        if event.phase == render.Phase.began.rawValue {
             binding.value = equals
         } else if let v = binding.value, v == equals {
             binding.value = nil

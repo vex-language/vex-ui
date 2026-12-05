@@ -1,0 +1,164 @@
+import "../core"
+import "vex:math"
+
+/// The window's layout: it proposes each child the safe region, whose
+/// bottom edge is above the keyboard unless the root ignores it, and
+/// centres the child in it.
+internal struct WindowLayout: NodeLayout {
+    /// The safe area insets, leading and trailing resolved.
+    internal insets: EdgeInsets
+    /// The keyboard's overlap from the bottom edge.
+    internal keyboard: float = 0
+    /// Whether the root ignored the keyboard when it was last placed.
+    ignoring = false
+
+    /// The inset of the safe region from the bottom edge.
+    get bottomInset -> float => math.max(insets.bottom, if ignoring { 0.0 } else { keyboard })
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: Size, children: [LayoutChild]) {
+        ignoring = !children.isEmpty && ignoresKeyboard(children[0])
+        let bottom = bottomInset
+        let inner = Size(
+            width: math.max(size.width - insets.horizontal, 0.0),
+            height: math.max(size.height - insets.top - bottom, 0.0)
+        )
+        for c in children {
+            let s = c.measure(Proposal.exactly(inner)).size
+            let x = insets.leading + (inner.width - s.width) / 2.0
+            let y = insets.top + (inner.height - s.height) / 2.0
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+        }
+    }
+
+    /// Returns the safe region's insets from the window's edges, the
+    /// keyboard included, with left in [EdgeInsets.leading] and right in
+    /// [EdgeInsets.trailing] whatever [direction] is.
+    fn physical(direction: LayoutDirection) -> EdgeInsets {
+        let rtl = direction == .rightToLeft
+        return EdgeInsets(
+            top: insets.top,
+            leading: if rtl { insets.trailing } else { insets.leading },
+            bottom: bottomInset,
+            trailing: if rtl { insets.leading } else { insets.trailing }
+        )
+    }
+}
+
+/// A layout that passes the window's root on to its first child, such as
+/// the debug badge's corner, which [ignoresKeyboard] looks through.
+internal interface HoldsRoot {}
+
+/// Returns whether [child], the window's, is or holds through single-child
+/// modifiers a view that ignores the keyboard.
+fn ignoresKeyboard(child: LayoutChild) -> bool {
+    guard let first = child as? LayoutNode else {
+        return false
+    }
+    var node = first
+    while true {
+        if node.layout is IgnoresKeyboardLayout {
+            return true
+        }
+        guard (node.isModifier || node.layout is HoldsRoot) && !node.children.isEmpty else {
+            return false
+        }
+        node = node.children[0]
+    }
+}
+
+/// The bits of a [Reaching] layout's edges, physical rather than leading
+/// and trailing.
+const reachTop = 1
+const reachLeft = 2
+const reachBottom = 4
+const reachRight = 8
+
+/// A layout whose node reaches past the frame its parent gives it to the
+/// window's edges, on each of its edges where that frame touches the safe
+/// region's boundary.
+internal interface Reaching {
+    /// Returns the edges the node reaches on, as `reach` bits, for a node
+    /// laid out in [direction].
+    fn reachMask(direction: LayoutDirection) -> int
+
+    /// Takes how far the node's frame now reaches past the safe region on
+    /// each edge, with left in [EdgeInsets.leading] and right in
+    /// [EdgeInsets.trailing], for a node laid out in [direction].
+    fn reached(outside: EdgeInsets, direction: LayoutDirection)
+}
+
+/// A modifier layout that grows its child to the window's edges in [edges]
+/// where it touches the safe region's boundary, changing no other frame.
+internal struct IgnoresSafeAreaLayout: ForwardLayout, Reaching {
+    /// The edges grown.
+    internal edges: Set<Edge>
+
+    fn reachMask(direction: LayoutDirection) -> int {
+        let rtl = direction == .rightToLeft
+        var mask = 0
+        if edges.contains(.top) { mask |= reachTop }
+        if edges.contains(.bottom) { mask |= reachBottom }
+        if edges.contains(.leading) { mask |= if rtl { reachRight } else { reachLeft } }
+        if edges.contains(.trailing) { mask |= if rtl { reachLeft } else { reachRight } }
+        return mask
+    }
+
+    fn reached(outside: EdgeInsets, direction: LayoutDirection) {}
+}
+
+/// A modifier layout that marks the root of a window as laid out as if the
+/// keyboard were hidden.
+internal struct IgnoresKeyboardLayout: ForwardLayout {}
+
+extension LayoutEngine {
+    /// Returns the frame of a node whose layout is [r], placed at [origin]
+    /// with [size] in window coordinates, grown to the window's edges where
+    /// it reaches, and tells [r] how far it now reaches past the safe
+    /// region.
+    fn reach(r: Reaching, origin: Point, size: Size, direction: LayoutDirection, scale: float) -> Rect {
+        let mask = r.reachMask(direction)
+        let safe = if let w = root.layout as? WindowLayout { w.physical(self.direction) } else { EdgeInsets() }
+        // A boundary met within half a pixel is touched.
+        let slack = 0.5 / scale
+        var top = origin.y
+        var left = origin.x
+        var bottom = origin.y + size.height
+        var right = origin.x + size.width
+        let safeBottom = self.size.height - safe.bottom
+        let safeRight = self.size.width - safe.trailing
+        if (mask & reachTop) != 0 && top <= safe.top + slack {
+            top = math.min(top, 0.0)
+        }
+        if (mask & reachLeft) != 0 && left <= safe.leading + slack {
+            left = math.min(left, 0.0)
+        }
+        if (mask & reachBottom) != 0 && bottom >= safeBottom - slack {
+            bottom = math.max(bottom, self.size.height)
+        }
+        if (mask & reachRight) != 0 && right >= safeRight - slack {
+            right = math.max(right, self.size.width)
+        }
+        r.reached(EdgeInsets(
+            top: math.max(safe.top - top, 0.0),
+            leading: math.max(safe.leading - left, 0.0),
+            bottom: math.max(bottom - safeBottom, 0.0),
+            trailing: math.max(right - safeRight, 0.0)
+        ), direction: direction)
+        return Rect.make(x: left, y: top, width: right - left, height: bottom - top)
+    }
+}
+
+pub extension core.View {
+    /// Returns this view grown to the window's edges in [edges] where it
+    /// touches the safe region's boundary, so a background reaches under the
+    /// bars; no other view moves.
+    fn ignoresSafeArea(edges: Set<Edge> = [.top, .leading, .bottom, .trailing]) -> core.View =>
+        modified(IgnoresSafeAreaLayout(edges: edges))
+
+    /// Returns this view laid out as if the keyboard were hidden, on the root
+    /// of a window; elsewhere it has no effect.
+    fn ignoresKeyboard() -> core.View => modified(IgnoresKeyboardLayout())
+}

@@ -93,7 +93,7 @@ The root view controller builds the whole `vxui_environment` on each change noti
 | `width`, `height` | the root view's bounds | `viewWillTransitionToSize:`, first layout |
 | `scale` | `traitCollection.displayScale` | trait registration |
 | `safe_*` | the root view's `safeAreaInsets`, physical edges | `viewSafeAreaInsetsDidChange` |
-| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification`, which first sends the `keyboard` event (id 0) with the overlap, the system's duration and its curve |
+| `keyboard` | the keyboard's end frame converted to the root view, overlap from the bottom | `UIKeyboardWillChangeFrameNotification`, which first sends the `keyboard` event (id 0) with the overlap, the system's duration and its curve, then reports the environment and runs the frame inside a `UIView` animation with that duration and curve, so the frame's changes move with the keyboard; views that frame creates get their first frames at once |
 | `text_scale` | `UIFontMetrics` scaling of 16 points for `preferredContentSizeCategory`, divided by 16 | trait registration |
 | `color_scheme`, `contrast` | `userInterfaceStyle`, `accessibilityContrast` | trait registration |
 | `direction` | `effectiveUserInterfaceLayoutDirection` | trait registration |
@@ -119,7 +119,7 @@ The id table is an `NSMutableArray` of views indexed by the id's index, holding 
 | `image` | `VXUIImageView`, a `UIImageView` that keeps its asset, address and symbol | `scaleAspectFit`, user interaction on only with a tap or long press |
 | `textField` | `VXUITextField`, a `UITextField` that keeps its edit serials, its look and the correction and capitalisation asked for, which secure entry turns off | rounded border style, 16-point system font, `labelColor`, the shared delegate |
 | `textEditor` | `VXUITextView`, a `UITextView` with `textContainerInset` zero and `lineFragmentPadding` 0, a `UILabel` placeholder shown while it is empty, and the edit serials of a field | 16-point system font, `labelColor`, no background, the shared delegate |
-| `scroll` | `UIScrollView` | `contentInsetAdjustmentBehavior` never; children placed relative to its content |
+| `scroll` | `UIScrollView` | `contentInsetAdjustmentBehavior` never; children placed relative to its content; offsets in records and events count from the content's place at rest, `contentOffset` plus the top and left insets; its offsets of a frame go as one `scroll` event, sent at `beforeWaiting` before the frame |
 | `platform` | the registered factory's view (U-1102) | until factories exist, a `create` of it stops the program |
 | `shape` | `VXUIShapeView`, a `UIView` whose layer is a `CAShapeLayer` | rectangle outline filled with `labelColor`, user interaction off |
 | `toggle` | `VXUIToggle`, a `UIControl` holding a `UILabel`, a `UISwitch` and a `UIButton` drawing the `checkmark.square.fill` or `square` symbol, one of the two shown by the look; one accessibility element with the switch's traits, or a toggle button's for a checkbox | off, a switch, an empty 16-point title |
@@ -205,6 +205,7 @@ Answers are finite and not negative, in points; the core caches and rounds them.
 - The return key of a field with no `submit` handler resigns first responder, so it hides the keyboard as it does on Android; with one, it sends `submit` and keeps the keyboard.
 - `focus` and `blur` commands become `becomeFirstResponder` and `resignFirstResponder` on a text input, and a `blur` on the window `endEditing:`; a command on a view that isn't a text input is ignored. They run after the buffer's transaction commits, still under `applying`, so the core hears nothing of them; the keyboard notifications they cause are reported once the buffer is applied.
 - A field or editor shorter than 44 points takes touches in the area grown to 44 around it (`vxui_ios_in_target`).
+- `scrollTo` commands become `setContentOffset:animated:`, clamped to the content; an animated one starts after the buffer's transaction commits. The test host turns scroll animations off so the read-back sees the end offset at once.
 - The read-back prints `focused=true` on the first responder and `keyboard=N` on the window line while the keyboard is up.
 
 ## Building an app
@@ -231,8 +232,8 @@ ios/
   Runner.xcodeproj/        one app target, Runner; the shared scheme Runner
   Runner/main.m            the five lines above
   Runner/Info.plist
-  Runner/Assets.xcassets/  AppIcon and AccentColor
-  Runner/Base.lproj/LaunchScreen.storyboard
+  Runner/Assets.xcassets/  AppIcon, AccentColor and VexMark, a vector
+  Runner/Base.lproj/LaunchScreen.storyboard  the mark, 112 points wide, centred on the system background
   Runner/PrivacyInfo.xcprivacy
   Vex/Debug.xcconfig       committed; includes Generated.xcconfig
   Vex/Release.xcconfig     committed; includes Generated.xcconfig
