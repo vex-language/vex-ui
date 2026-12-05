@@ -57,6 +57,9 @@ static void gather_labels(UIView *v, NSMutableArray<NSString *> *out) {
         if (c.hidden || c.alpha < 0.01) continue;
         if (c.isAccessibilityElement) {
             NSString *l = c.accessibilityLabel;
+            // A label's own text, when the accessibility runtime hasn't
+            // derived its label yet.
+            if (l.length == 0 && [c isKindOfClass:[UILabel class]]) l = ((UILabel *)c).attributedText.string;
             if (l.length > 0) [out addObject:l];
             continue;
         }
