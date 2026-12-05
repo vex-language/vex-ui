@@ -287,3 +287,21 @@ test "a disconnect ends the subscriptions" {
     expect(render.frameObserver == nil)
     tester.backend.shutdown()
 }
+
+test "frames that are not finite are sent as null" {
+    for v in [float.infinity, -float.infinity, float.nan, 1.0e300] {
+        expect(json.write(rounded(v)) == "null")
+    }
+    expect(json.write(rounded(1.234)) == "1.23")
+}
+
+test "tree.get of a scrolling view with unbounded content answers" {
+    guard os.isDebug else {
+        return
+    }
+    let tester = ViewTester(ScrollView { Text("Unbounded") }, config: AppConfig(debugBanner: true))
+    let p = authorized()
+    let answer = p.ask("tree.get")
+    expect(answer.get("result")?.get("root") != nil, "{answer}")
+    tester.backend.shutdown()
+}
