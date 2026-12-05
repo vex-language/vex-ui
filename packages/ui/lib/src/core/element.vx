@@ -51,6 +51,21 @@ internal struct Element {
     internal native: NativeState? = nil
     /// The palette a paint modifier's properties were last set with.
     internal painted: render.Palette? = nil
+    /// The view shown before the first update since the changes were last
+    /// recorded, or nil when none is waiting; see [TreeOp.update].
+    internal replaced: View? = nil
+    /// The [TreeOp.update] of this element, made once and reused.
+    updateOp: TreeOp? = nil
+
+    /// Returns this element's [TreeOp.update].
+    internal fn updated() -> TreeOp {
+        if let op = updateOp {
+            return op
+        }
+        let op = TreeOp.update(self)
+        updateOp = op
+        return op
+    }
 
     /// Moves the state of [old], the view this element showed before, into
     /// [view], which has just replaced it; called on each update of a composed
@@ -202,6 +217,22 @@ fn flattenKeyed(view: View, key: AnyHashable, out: [Child], list: SourceLocation
     }
 }
 
+/// Returns [view] when it is its own one child, not a [Group], [EmptyView],
+/// [ForEach] or keyed view that flattens to other children, or nil.
+internal fn plainChild(view: View) -> View? {
+    if view is EmptyView || view is Group || view is ForEach || view is Identified {
+        return nil
+    }
+    return view
+}
+
+/// Runs the body of [element]'s view, a composed view, and returns it.
+fn runBody(element: Element) -> View {
+    element.rebuilds += 1
+    bodyRuns += 1
+    return element.view.body()
+}
+
 /// Returns the child views of [element]'s view: the children of a
 /// [layout.Layout] or a [Parent], the result of its body for a composed
 /// view, and none for other primitives.
@@ -211,9 +242,7 @@ internal fn childViews(element: Element) -> [View] {
         return l.children
     }
     guard let p = view as? Primitive else {
-        element.rebuilds += 1
-        bodyRuns += 1
-        return [view.body()]
+        return [runBody(element)]
     }
     if p is Identified {
         return [p]
@@ -224,8 +253,12 @@ internal fn childViews(element: Element) -> [View] {
     if let c = p as? ElementParent {
         return c.childViews(element)
     }
-    return []
+    return noViews
 }
+
+/// The child views of a primitive that has none, shared so a leaf's update
+/// makes no list. Never changed.
+let noViews: [View] = []
 
 extension Reconciler {
     /// Mounts [view] as the root of a new tree and inserts it into the host.
@@ -284,7 +317,7 @@ extension Reconciler {
         let old = element.view
         element.view = view
         element.dirty = false
-        ops.push(.update(element, old: old))
+        queueUpdate(element, old)
         if !(view is Primitive) {
             element.carryState(old)
         }
@@ -292,9 +325,29 @@ extension Reconciler {
         if let s = view as? reactive.Setting, let scope = element.scope {
             s.refresh(scope)
         }
-        reactive.tracking(element) {
-            readOwn(element)
+        // Not a closure for [reactive.tracking], which would be made on
+        // every update.
+        let previous = reactive.startRun(element)
+        readOwn(element)
+        if !(view is Primitive) {
+            reconcileChild(element, runBody(element))
+        } else if let p = view as? Parent, let only = p.soleChild() {
+            reconcileChild(element, only)
+        } else {
             reconcileChildren(element, childViews(element))
+        }
+        reactive.endRun(previous)
+    }
+
+    /// Matches [view], the one child view of [parent], against its children
+    /// as [reconcileChildren] does, updating the one child in place without
+    /// flattening when it keeps its slot.
+    fn reconcileChild(parent: Element, view: View) {
+        let old = parent.children
+        if old.len == 1 && old[0].key == nil && old[0].typeId == view.runtimeType && plainChild(view) != nil {
+            update(old[0], view)
+        } else {
+            reconcileChildren(parent, [view])
         }
     }
 
@@ -308,11 +361,21 @@ extension Reconciler {
         }
     }
 
+    /// Records the update of [element] from [old], once until the changes
+    /// are recorded: a later update in the same frame keeps the first old
+    /// view, so the native view is compared with what it shows.
+    fn queueUpdate(element: Element, old: View) {
+        if element.replaced == nil {
+            element.replaced = old
+            ops.push(element.updated())
+        }
+    }
+
     /// Updates [element], a primitive, after a value it read changed: its
     /// native view is compared with its view again, and its children are
     /// left alone.
     internal fn reread(element: Element) {
-        ops.push(.update(element, old: element.view))
+        queueUpdate(element, element.view)
         reactive.tracking(element) { readOwn(element) }
     }
 
@@ -320,7 +383,9 @@ extension Reconciler {
     /// values with the element as their reader.
     fn readOwn(element: Element) {
         if let r = element.view as? Reading {
-            reactive.reading(element) { r.read() }
+            let previous = reactive.startReading(element)
+            r.read()
+            reactive.endRun(previous)
         }
     }
 

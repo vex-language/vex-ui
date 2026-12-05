@@ -95,7 +95,7 @@ test "stayers keep a longest increasing subsequence" {
 test "appending a keyed child inserts it last" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1, 2]))
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, keyedBox([1, 2, 3]))
     expect(r.ops.map { str(it) } == [
         "update TestBox",
@@ -109,7 +109,7 @@ test "appending a keyed child inserts it last" {
 test "inserting a keyed child places it before its next sibling" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1, 3]))
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, keyedBox([1, 2, 3]))
     expect(str(r.ops[r.ops.len - 1]) == "insert TestLabel#2 into TestBox before TestLabel#3")
 }
@@ -117,7 +117,7 @@ test "inserting a keyed child places it before its next sibling" {
 test "moving one child of many is one move" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([0, 1, 2, 3, 4, 5, 6, 7]))
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, keyedBox([0, 1, 6, 2, 3, 4, 5, 7]))
     let moves = r.ops.filter { "{it}".startsWith("move") }
     expect(moves.map { str(it) } == ["move TestLabel#6 in TestBox before TestLabel#2"])
@@ -184,7 +184,7 @@ test "random reorders reach the target with the fewest moves" {
         let r = Reconciler()
         let root = r.mountRoot(keyedBox(old))
         let before = root.children.copy()
-        r.ops = []
+        r.dropOps()
         r.updateRoot(root, keyedBox(next))
 
         let list = before.copy()
@@ -209,7 +209,7 @@ test "an unchanged child list updates each child in place" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1, 2, 3]))
     let before = root.children.copy()
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, keyedBox([1, 2, 3]))
     expect(r.ops.map { str(it) } == [
         "update TestBox",
@@ -226,7 +226,7 @@ test "the same keys in a new order move children" {
     let r = Reconciler()
     let root = r.mountRoot(keyedBox([1, 2, 3]))
     let before = root.children.copy()
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, keyedBox([3, 1, 2]))
     let list = before.copy()
     expect(apply(r.ops, root, list) == 1)
@@ -244,7 +244,7 @@ test "a type change at one position replaces that child" {
         support.TestLabel("c"),
     ]))
     let before = root.children.copy()
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, support.TestBox(children: [
         support.TestLabel("a"),
         support.TestBox(),
@@ -276,7 +276,7 @@ test "keyed and unkeyed children keep their elements" {
     let r = Reconciler()
     let root = r.mountRoot(mixedBox(1, middle: "x", last: 2))
     let before = root.children.copy()
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, mixedBox(1, middle: "y", last: 2))
     expect(r.ops.map { str(it) } == [
         "update TestBox",
@@ -288,7 +288,7 @@ test "keyed and unkeyed children keep their elements" {
         expect(root.children[i] === before[i])
     }
 
-    r.ops = []
+    r.dropOps()
     r.updateRoot(root, mixedBox(2, middle: "z", last: 1))
     let list = before.copy()
     expect(apply(r.ops, root, list) == 2)
@@ -328,7 +328,7 @@ test "one reconciler reorders nested lists across many frames" {
         }
         inner = next
         let before = root.children.copy()
-        r.ops = []
+        r.dropOps()
         r.updateRoot(root, nestedBox(outer, inner: inner))
         let list = before.copy()
         apply(r.ops, root, list)

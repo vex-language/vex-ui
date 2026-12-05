@@ -181,6 +181,8 @@ internal struct EnvironmentSetter<T: Equatable>: core.Primitive, core.Parent, Se
 
     fn childViews() -> [core.View] => [content]
 
+    fn soleChild() -> core.View? => core.plainChild(content)
+
     fn makeScope(above: EnvironmentScope) -> EnvironmentScope {
         let s = EnvironmentScope(parent: above)
         s.entries[key.id] = Entry(value: value)

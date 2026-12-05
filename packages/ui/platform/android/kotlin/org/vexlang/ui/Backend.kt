@@ -289,7 +289,7 @@ internal object Backend {
             Prop.URL -> if (v is VexImage) v.url = string(b, at)
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
-            Prop.ALPHA -> v.alpha = b.getDouble(at + 16).toFloat()
+            Prop.ALPHA -> if (v is VexButton) v.opacity = b.getDouble(at + 16).toFloat() else v.alpha = b.getDouble(at + 16).toFloat()
             Prop.TINT, Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
                 if (v !is VexButton) return false
                 when (prop) {

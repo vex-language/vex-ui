@@ -10,7 +10,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
@@ -170,18 +169,37 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
         gravity = Gravity.CENTER
     }
 
-    // Sizes a ripple drawn on the parent to reach the parent's farthest
-    // corner, so it fills the parent's shape.
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        val ripple = background as? RippleDrawable ?: return
-        val p = parent as? View
-        if (!projects(this) || p == null) return
-        val cx = left + (right - left) / 2.0
-        val cy = top + (bottom - top) / 2.0
-        val dx = maxOf(cx, p.width - cx)
-        val dy = maxOf(cy, p.height - cy)
-        ripple.radius = kotlin.math.ceil(kotlin.math.hypot(dx, dy)).toInt()
+    // The opacity set on the button; a press dims it to [PRESSED] of it.
+    var opacity = 1f
+        set(value) {
+            field = value
+            animate().cancel()
+            alpha = if (isPressed) value * PRESSED else value
+        }
+
+    // The alpha applies to each thing the button draws rather than to a
+    // layer of them all, so a press dims it with no offscreen buffer.
+    override fun hasOverlappingRendering() = false
+
+    // Dims the button at once when pressed and fades it back when
+    // released.
+    override fun setPressed(pressed: Boolean) {
+        val was = isPressed
+        super.setPressed(pressed)
+        if (pressed == was) return
+        animate().cancel()
+        if (pressed) {
+            alpha = opacity * PRESSED
+        } else {
+            animate().alpha(opacity).setDuration(RELEASE_MILLIS)
+        }
+    }
+
+    companion object {
+        // The opacity of a pressed button, as a fraction of its own.
+        const val PRESSED = 0.55f
+        // How long a released button takes to fade back.
+        const val RELEASE_MILLIS = 150L
     }
 }
 
@@ -291,16 +309,8 @@ private fun shapeOf(v: VexButton): GradientDrawable {
     return g
 }
 
-// Returns whether the ripple of [v] is drawn on its nearest ancestor with
-// a background, so it follows that ancestor's shape: a plain button with
-// no background or clip shape of its own, such as one inside a shaped
-// background.
-private fun projects(v: VexButton): Boolean =
-    v.look == ButtonStyleCase.PLAIN && v.fill == null && clipShape(v) == ClipOutlineCase.NONE
-
 // Draws the button's look: its background colour, the look's shape in the
-// tint, the title colour, and a ripple bounded by the shape for its pressed
-// and focused states.
+// tint and the title colour. A press dims the button ([VexButton.setPressed]).
 internal fun buttonBackground(v: VexButton) {
     val density = v.resources.displayMetrics.density
     val accent = v.tint ?: Backend.semantic(if (v.role == RoleCase.DESTRUCTIVE) SemanticColor.ERROR else SemanticColor.ACCENT)
@@ -327,13 +337,11 @@ internal fun buttonBackground(v: VexButton) {
         }
         layers.add(shape)
     }
-    val content = when (layers.size) {
+    v.background = when (layers.size) {
         0 -> null
         1 -> layers[0]
         else -> LayerDrawable(layers.toTypedArray())
     }
-    val mask = if (projects(v)) null else shapeOf(v).apply { setColor(Color.WHITE) }
-    v.background = RippleDrawable(ColorStateList.valueOf(fade(ink, 16)), content, mask)
     v.requestLayout()
     val h = ((if (shaped(look)) 24 else 12) * density).toInt()
     val pv = ((if (look == ButtonStyleCase.PLAIN) 6 else 10) * density).toInt()

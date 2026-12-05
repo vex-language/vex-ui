@@ -95,7 +95,7 @@ pub struct Text: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         return resized
     }
 
-    fn events() -> [render.EventKind] => if hasLinks(runs) { [.link] } else { [] }
+    fn events() -> int => if hasLinks(runs) { render.event(.link) } else { 0 }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         let i = event.serial

@@ -8,13 +8,20 @@ import "../core"
 /// view when an event arrives, so a handler that captured new values in the
 /// last rebuild is the one that runs.
 internal interface Handler {
-    /// Returns the kinds of event this view responds to.
-    fn events() -> [EventKind]
+    /// Returns the kinds of event this view responds to, as an [events] set.
+    fn events() -> int
 
     /// Responds to [event], with [text] when it carries one; [element] is
     /// this view's element.
     fn handle(event: NativeEvent, text: string?, element: core.Element)
 }
+
+/// Returns the set holding only [kind], one bit for each kind, as
+/// [Handler.events] answers; sets are joined with `|`.
+internal fn event(kind: EventKind) -> int => 1 << int(kind.rawValue)
+
+/// Returns whether the set [events] holds [kind].
+internal fn has(events: int, kind: EventKind) -> bool => (events & event(kind)) != 0
 
 /// A handler whose events are switched off, and dropped, below a disabled
 /// view.
@@ -62,11 +69,13 @@ extension Renderer {
         if focus {
             focusChanged(event.id, began: event.phase == Phase.began.rawValue)
         }
-        for x in [e, ...foldedInto(e)] {
-            if let h = x.view as? Handler, h.events().contains(kind), handles(x) {
+        var at: core.Element? = e
+        while let x = at {
+            if let h = x.view as? Handler, has(h.events(), kind), handles(x) {
                 h.handle(event, text, x)
                 return
             }
+            at = nextFolded(x, host: e)
         }
         if !focus {
             droppedEvents += 1
@@ -78,45 +87,48 @@ extension Renderer {
     fn syncEvents(e: core.Element) {
         let id = e.host
         let native = if let n = e.view as? NativePrimitive { n.nativeKind } else { NativeKind.container }
-        var wanted: [EventKind] = []
-        for x in [e, ...foldedInto(e)] {
+        var asked = 0
+        var at: core.Element? = e
+        while let x = at {
             if let h = x.view as? Handler, handles(x) {
-                for kind in h.events() {
-                    if takes(native, event: kind) && !wanted.contains(kind) {
-                        wanted.push(kind)
-                    }
-                }
+                asked |= h.events()
+            }
+            at = nextFolded(x, host: e)
+        }
+        var wanted = 0
+        for k in 1..16 {
+            if (asked & (1 << k)) != 0, let kind = EventKind(rawValue: k), takes(native, event: kind) {
+                wanted |= 1 << k
             }
         }
-        if isTextInput(e) && !wanted.contains(.focus) {
-            wanted.push(.focus)
+        if isTextInput(e) {
+            wanted |= event(.focus)
         }
         if let s = e.native as? ScrollState {
             // A scroll view always reports where it comes to rest, which
             // keyboard avoidance starts from, and each frame of scrolling
             // only while its offset is read.
-            wanted.push(.scrollEnd)
+            wanted |= event(.scrollEnd)
             s.watching = false
             if let box = s.box {
                 s.watching = box.hasReaders
                 box.watched = s.watching
             }
             if s.watching {
-                wanted.push(.scroll)
+                wanted |= event(.scroll)
             }
         }
-        let sent = switchedOn[id] ?? []
-        for kind in wanted {
-            if !sent.contains(kind) {
-                vxui_set_event(buffer, id, kind, true)
+        let sent = switchedOn[id] ?? 0
+        if wanted == sent {
+            return
+        }
+        for k in 1..16 {
+            let bit = 1 << k
+            if (wanted & bit) != (sent & bit), let kind = EventKind(rawValue: k) {
+                vxui_set_event(buffer, id, kind, (wanted & bit) != 0)
             }
         }
-        for kind in sent {
-            if !wanted.contains(kind) {
-                vxui_set_event(buffer, id, kind, false)
-            }
-        }
-        if wanted.isEmpty {
+        if wanted == 0 {
             switchedOn.remove(id)
         } else {
             switchedOn[id] = wanted

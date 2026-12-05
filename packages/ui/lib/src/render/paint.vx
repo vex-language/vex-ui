@@ -70,8 +70,9 @@ internal fn enabled(e: core.Element) -> bool {
 /// Returns the palette [e], a paint modifier's element, paints with,
 /// reading it with [e] as the reader.
 fn readPalette(e: core.Element) -> Palette {
-    var colors = defaultTheme.colors
-    reactive.reading(e) { colors = reactive.Environment.current().theme.colors }
+    let previous = reactive.startReading(e)
+    let colors = reactive.Environment.current().theme.colors
+    reactive.endRun(previous)
     return colors
 }
 
@@ -123,28 +124,27 @@ internal interface Styled {
 /// Returns the style [e], a native primitive's element, shows now, reading
 /// it with [e] as the reader.
 fn readStyle(e: core.Element) -> Style {
-    var style: Style? = nil
     let tinted = e.view as? Tinted
     let styled = e.view as? Styled
     let tints = tinted?.showsTint ?? false
     let control = tinted?.takesInput ?? false
-    reactive.reading(e) {
-        let env = reactive.Environment.current()
-        let sizes = env.textStyleSizes
-        let theme = env.theme
-        let colors = theme.colors
-        let tint = if tints { colors.resolve(env.tint ?? Color.accent) } else { Color.accent }
-        style = Style(
-            font: resolved(env.font, sizes: sizes, typography: theme.typography),
-            color: if let c = env.foregroundColor { colors.resolve(c) } else { nil },
-            sizes: sizes,
-            theme: theme,
-            tint: if tint == Color.accent { nil } else { tint },
-            enabled: if control { env.isEnabled } else { true },
-            look: if let s = styled { env.value(s.lookKey) } else { 0 }
-        )
-    }
-    return style ?? Style()
+    let previous = reactive.startReading(e)
+    let env = reactive.Environment.current()
+    let sizes = env.textStyleSizes
+    let theme = env.theme
+    let colors = theme.colors
+    let tint = if tints { colors.resolve(env.tint ?? Color.accent) } else { Color.accent }
+    let style = Style(
+        font: resolved(env.font, sizes: sizes, typography: theme.typography),
+        color: if let c = env.foregroundColor { colors.resolve(c) } else { nil },
+        sizes: sizes,
+        theme: theme,
+        tint: if tint == Color.accent { nil } else { tint },
+        enabled: if control { env.isEnabled } else { true },
+        look: if let s = styled { env.value(s.lookKey) } else { 0 }
+    )
+    reactive.endRun(previous)
+    return style
 }
 
 /// Appends to [Leaf.out] the font and colour of [leaf] that differ from the
@@ -247,20 +247,32 @@ fn opaque(view: core.View) -> bool =>
 /// innermost first.
 fn foldedInto(host: core.Element) -> [core.Element] {
     var out: [core.Element] = []
-    var at = host.parent
+    var at = nextFolded(host, host: host)
+    while let a = at {
+        out.push(a)
+        at = nextFolded(a, host: host)
+    }
+    return out
+}
+
+/// Returns the paint modifier folded into the native view of [host] next
+/// above [from], which is [host] or one folded into it, or nil when there
+/// is none.
+fn nextFolded(from: core.Element, host: core.Element) -> core.Element? {
+    var at = from.parent
     while let a = at {
         if a.host != 0 {
-            break
+            return nil
         }
         if a.view is Paint {
             guard let t = foldTarget(a), t === host else {
-                break
+                return nil
             }
-            out.push(a)
+            return a
         } else if opaque(a.view) {
-            break
+            return nil
         }
         at = a.parent
     }
-    return out
+    return nil
 }

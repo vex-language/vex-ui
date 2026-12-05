@@ -54,11 +54,11 @@ internal struct TestTap: core.Primitive, render.NativePrimitive, render.Handler 
         return true
     }
 
-    fn events() -> [render.EventKind] {
+    fn events() -> int {
         if action != nil {
-            return [.tap]
+            return render.event(.tap)
         }
-        return []
+        return 0
     }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {

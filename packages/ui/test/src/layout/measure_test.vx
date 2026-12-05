@@ -48,6 +48,21 @@ test "the text cache answers a repeated request without measuring" {
     expect(cache.misses == 2)
 }
 
+test "the text cache reuses one unwrapped line at any wider width" {
+    let cache = headless()
+    cache.measure(TextRequest(text: "Buy milk", width: 300))
+    cache.measure(TextRequest(text: "Buy milk", width: 200))
+    cache.measure(TextRequest(text: "Buy milk", width: 64))
+    cache.measure(TextRequest(text: "Buy milk"))
+    expect(cache.misses == 1)
+    cache.measure(TextRequest(text: "Buy milk", width: 40))
+    cache.measure(TextRequest(text: "Buy milk", width: 50))
+    expect(cache.misses == 3, "wrapped answers aren't reused")
+    cache.measure(TextRequest(text: "Buy milk and eggs", lineLimit: 1, width: 40))
+    cache.measure(TextRequest(text: "Buy milk and eggs", lineLimit: 1, width: 300))
+    expect(cache.misses == 5, "a line cut short by its limit isn't reused")
+}
+
 test "the text cache drops the least recently used entry" {
     let cache = TextCache(measurer: FixedMetrics(), capacity: 2)
     cache.measure(TextRequest(text: "a"))

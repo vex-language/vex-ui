@@ -279,6 +279,14 @@ internal fn currentElement() -> core.Element? => currentReader
 /// reader of its nearest composed ancestor in place, and reads its own values
 /// through [reading].
 internal fn tracking(element: core.Element, build: fn()) {
+    let previous = startRun(element)
+    build()
+    currentReader = previous
+}
+
+/// Starts a new run of [element] as [tracking] does and returns the reader
+/// to restore with [endRun] when it ends.
+internal fn startRun(element: core.Element) -> core.Element? {
     let previous = currentReader
     element.runs += 1
     if !(element.view is core.Primitive) {
@@ -287,8 +295,21 @@ internal fn tracking(element: core.Element, build: fn()) {
         }
         currentReader = element
     }
-    build()
+    return previous
+}
+
+/// Ends a run begun with [startRun], restoring [previous] as the reader.
+internal fn endRun(previous: core.Element?) {
     currentReader = previous
+}
+
+/// Makes [element], a primitive, the current reader for the reads that
+/// follow, as [reading] does, and returns the reader to restore with
+/// [endRun].
+internal fn startReading(element: core.Element) -> core.Element? {
+    let previous = currentReader
+    currentReader = element
+    return previous
 }
 
 /// Runs [read] with [element], a primitive, as the current reader, so the

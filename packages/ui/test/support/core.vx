@@ -15,6 +15,6 @@ internal struct TestBox: core.Primitive, core.Parent {
 /// Returns the recorded operations as text, and clears them.
 internal fn take(r: core.Reconciler) -> [string] {
     let out = r.ops.map { str(it) }
-    r.ops = []
+    r.dropOps()
     return out
 }
