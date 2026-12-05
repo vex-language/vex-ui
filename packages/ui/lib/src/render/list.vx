@@ -13,6 +13,8 @@ internal interface ListContent {
     get keptRows -> int
     /// The columns, or nil for one row per line.
     get gridColumns -> layout.GridColumns?
+    /// Where the list scrolls to, by key, if anywhere.
+    get scrollPosition -> reactive.ScrollPosition?
 }
 
 /// The key of a row given directly in a list rather than by a
@@ -352,6 +354,12 @@ extension Renderer {
         if st.columns != content.gridColumns {
             st.columns = content.gridColumns
             sendColumns(st)
+        }
+        if let box = content.scrollPosition?.box {
+            box.host = e.host
+            if !box.requests.isEmpty {
+                queueScroll(box)
+            }
         }
         let previous = st.waiting ?? st.data
         let generation = (previous?.generation ?? 0) + 1
@@ -743,6 +751,37 @@ extension Renderer {
         if let data = st.data {
             reload(st, data)
         }
+    }
+
+    /// Makes the scrolls [box] asks of [st]'s list: to the item of a key,
+    /// or to its first or last item.
+    fn scrollList(st: ListState, box: reactive.ScrollBox) {
+        guard let data = st.data else {
+            return
+        }
+        for r in box.requests {
+            var item = -1
+            var animated = true
+            match r {
+                item(id, _, a) => {
+                    animated = a
+                    for i in 0..data.count {
+                        if data.keys.key(i) == id {
+                            item = i
+                            break
+                        }
+                    }
+                }
+                edge(edge, a) => {
+                    animated = a
+                    item = if edge == .bottom { data.count - 1 } else { 0 }
+                }
+            }
+            if item >= 0 {
+                vxui_command_vector(buffer, st.element.host, .scrollToItem, 0.0, float(item), if animated { 1 } else { 0 })
+            }
+        }
+        box.requests.clear()
     }
 
     /// Forgets the list [e] showed, when its element goes.

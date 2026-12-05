@@ -651,6 +651,17 @@ pub struct HeadlessBackend: TestBackend {
                 }
             } else if name == "blur" && (h.id == 0 || focused === node(h.id)) {
                 moveFocus(nil, notify: false)
+            } else if name == "scrollToItem" {
+                let v = vxui_reader_vector(r)
+                let n = existing(h.id, op: op)
+                if let l = lists[h.id] {
+                    var y = 0.0
+                    for i in 0..math.min(int(v.y), l.count) {
+                        y += l.height(i)
+                    }
+                    n.showOffset(0, y: y)
+                    queueList(h.id)
+                }
             } else if name == "listUpdate" {
                 listRecord(existing(h.id, op: op), name: name, r: r)
             } else if name == "scrollTo" {
