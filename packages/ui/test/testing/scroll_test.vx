@@ -348,3 +348,51 @@ test "a 30-field form keeps the focused field above the keyboard in its first fr
     t.showKeyboard(0)
     expect(scrollLine(t).contains(" contentInset=47,0,34,0 "), scrollLine(t))
 }
+
+// The tests below run on the backend of the device running them, so on a
+// simulator the platform's own scroll view is read back and compared with
+// what headless prints.
+
+test "a scroll view scrolls and is scrolled on every backend" {
+    let position = ScrollPosition()
+    let t = ViewTester(NumberedRows(count: 40, position: position))
+    expect(scrollLine(t).contains(" contentSize="), scrollLine(t))
+    let frames = t.backend.frames
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 300))
+    expect(scrollLine(t).contains(" offset=0,300 "), scrollLine(t))
+    expect(t.backend.frames == frames, "an unread offset sends no frame")
+    position.scrollTo(id: 10, animated: false)
+    t.pump()
+    expect(scrollLine(t).contains(" offset=0,500 "), scrollLine(t))
+    position.scrollToEdge(.top, animated: false)
+    t.pump()
+    expect(!scrollLine(t).contains("offset="), scrollLine(t))
+}
+
+test "a reader of the offset follows a drag on every backend" {
+    let position = ScrollPosition()
+    let t = ViewTester(OffsetLabel(position: position))
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 220))
+    expect(t.find(text: "at 220").exists, t.printout())
+}
+
+test "a focused field stays above the keyboard on every backend" {
+    let names = [for i in 0..14 State("")]
+    let t = ViewTester(LongForm(names: names))
+    t.focus(t.find(label: "Field 13"))
+    t.showKeyboard(336)
+    expect(scrollLine(t).contains(" offset=0,"), t.printout())
+    t.showKeyboard(0)
+    t.printout()
+}
+
+test "a grid, a divider and a size reader on every backend" {
+    let t = ViewTester(SizeReader { size in
+        Column {
+            Text("{int(size.width) > 0}")
+            Divider()
+            Grid(columns: .adaptive(minWidth: 80), spacing: 8) { ...cells(6) }
+        }
+    })
+    expect(t.find(text: "true").exists && t.find(text: "c5").exists, t.printout())
+}
