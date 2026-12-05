@@ -47,14 +47,22 @@ function bits(mask, n, parts, i, v, out) {
 	if (macro == "VXUI_VERSION") { major = a[1]; minor = a[2] }
 	else if (macro == "VXUI_OP") add("Op", a[1], a[2])
 	else if (macro == "VXUI_VALUE") add("Value", a[1], a[2])
-	else if (macro == "VXUI_KIND") { add("Kind", a[1], a[3]); masks[a[2]] = a[3] }
+	else if (macro == "VXUI_KIND") {
+		add("Kind", a[1], a[3])
+		masks[a[2]] = a[3]
+		kindName[a[3]] = a[1]
+		if (a[3] > maxKind) maxKind = a[3]
+	}
 	else if (macro == "VXUI_PROP") {
 		add("Prop", a[1], a[2])
+		propName[a[2]] = a[1]
+		propNumber[a[1]] = a[2]
 		props[a[2]] = bits(a[4]) "," valueOf[a[3]]
 		if (a[2] > maxProp) maxProp = a[2]
 	}
 	else if (macro == "VXUI_EVENT") {
 		add("Event", a[1], a[2])
+		eventName[a[2]] = a[1]
 		events[a[2]] = bits(a[3])
 		if (a[2] > maxEvent) maxEvent = a[2]
 	}
@@ -65,10 +73,21 @@ function bits(mask, n, parts, i, v, out) {
 		name = toupper(substr(a[1], 1, 1)) substr(a[1], 2) "Case"
 		if (!(name in consts)) caseGroups[++caseCount] = name
 		add(name, a[2], a[3])
+		caseName[propNumber[a[1]], a[3]] = a[2]
+		if (a[3] > maxCase[propNumber[a[1]]]) maxCase[propNumber[a[1]]] = a[3]
 	}
 	else if (macro == "VXUI_SPAN") add("SpanBit", a[1], a[2])
 	else { print "opsgen: unknown entry " macro > "/dev/stderr"; exit 1 }
 	if (macro == "VXUI_VALUE") valueOf[a[1]] = a[2]
+}
+# Prints the Kotlin array of the names in [names] from 0 to [max], "" for
+# the numbers with none.
+function names(doc, decl, max, list, i) {
+	print ""
+	print "// " doc
+	printf "internal val %s = arrayOf(", decl
+	for (i = 0; i <= max; i++) printf "%s\"%s\"", i ? ", " : "", list[i]
+	print ")"
 }
 function group(name, doc) {
 	printf "\n// %s\ninternal object %s {\n%s}\n", doc, name, consts[name]
@@ -103,6 +122,21 @@ END {
 	print "// The bits (1 shl kind) of the native kinds that send each event, by number."
 	printf "internal val eventKinds = intArrayOf("
 	for (i = 0; i <= maxEvent; i++) printf "%s%d", i ? ", " : "", events[i] + 0
+	print ")"
+	names("The name of each native kind, by number.", "kindNames", maxKind, kindName)
+	names("The name of each property, by number.", "propNames", maxProp, propName)
+	names("The name of each event kind, by number.", "eventNames", maxEvent, eventName)
+	print ""
+	print "// The names of the cases of each enum property, by property and case, or"
+	print "// null for a property of no enum."
+	printf "internal val caseNames = arrayOf("
+	for (i = 0; i <= maxProp; i++) {
+		printf "%s", i ? ", " : ""
+		if (!(i in maxCase)) { printf "null"; continue }
+		printf "arrayOf("
+		for (c = 0; c <= maxCase[i]; c++) printf "%s\"%s\"", c ? ", " : "", caseName[i, c]
+		printf ")"
+	}
 	print ")"
 }
 ' "$root/packages/ui/runtime/ops.def"
