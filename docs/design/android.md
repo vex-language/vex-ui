@@ -62,6 +62,15 @@ class MainActivity : VexActivity()
 
 **The first frame.** The core attaches once the window has a size and insets. A one-shot `OnPreDrawListener` on the root does it: by the first draw the first traversal has measured the root and dispatched the window insets, so the host builds the environment, calls `nativeAttach`, applies the buffer the attach committed and returns `false`, which cancels that draw and runs the traversal again with the new views. The first frame shown is complete, and the window's background (the theme's, or the splash screen's) stays until then, as the launch screen does on iOS.
 
+**The launch splash and the icon.** The template's launch looks the same as on iOS: the mark alone, centred, on the window's background, light or dark as the system is, until the first frame replaces it with nothing in between.
+
+- On API 31 and later the theme (`values-v31/themes.xml`, on the application, so the launching activity has it) sets `windowSplashScreenBackground` to the window's background and `windowSplashScreenAnimatedIcon` to `drawable/splash_icon`, a vector of the mark alone. With no `windowSplashScreenIconBackgroundColor` the system draws no plate and shows the icon at 192 dp: the drawable spans a 288 dp canvas whose centre 192 dp circle shows, and the mark, 112 dp wide, fits inside it. A plain vector is used rather than an adaptive icon, whose background layer the system would draw as a plate.
+- `VexActivity` sets an exit listener that removes the splash at once, so the system hands it to the app instead of fading it, and the first draw it waits for is the second traversal, which already holds the first frame's views.
+- The launcher icon is an adaptive icon of vectors: the mark inside the 66 dp safe zone of the 108 dp foreground, a white background as the iOS app icon has, and a `monochrome` layer of the mark's outline for themed icons on API 33 and later. `minSdk` 29 always takes the adaptive icon, so no bitmap mipmaps ship.
+- APIs 29 and 30 have no splash API; the window's background shows until the first frame.
+
+The earlier template's icon layers were bitmaps whose foreground carried an opaque white 72 dp square behind the mark, and whose monochrome layer was that square filled. The splash icon used that foreground, so the splash showed the white square on the dark window, on every device, and a themed icon was a blank square.
+
 **Approved:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, which mirrors `[c.ios]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
 
 ### Driving the loop from the main Looper
@@ -338,7 +347,7 @@ android/
   app/build.gradle.kts     namespace, applicationId; applies org.vexlang.ui
   app/src/main/AndroidManifest.xml  the activity, configChanges, adjustResize
   app/src/main/kotlin/<id>/MainActivity.kt  class MainActivity : VexActivity()
-  app/src/main/res/        strings, theme, adaptive launcher icon
+  app/src/main/res/        strings, theme, launch splash, adaptive launcher icon
   vex.properties           git-ignored; written by vex for this machine
   local.properties         git-ignored; sdk.dir, written by vex when missing
 ```
