@@ -114,14 +114,16 @@ internal struct ScrollBox {
     }
 
     /// Takes [next] as the offset, rebuilding the views that read it when it
-    /// changed.
-    internal fn moved(next: layout.Point) {
+    /// changed; returns whether it marked any.
+    internal fn moved(next: layout.Point) -> bool {
         if next == offset {
-            return
+            return false
         }
         offset = next
-        if !readers.list.isEmpty {
-            readers.invalidate()
+        if readers.list.isEmpty {
+            return false
         }
+        readers.invalidate()
+        return true
     }
 }

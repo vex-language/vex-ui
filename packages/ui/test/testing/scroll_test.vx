@@ -20,18 +20,42 @@ fn rowNumbers(n: int) -> [int] => [for i in 0..n i]
 /// The number of builds of [OffsetLabel] and [QuietRows].
 var scrollBuilds = 0
 
-/// A view that shows the offset of the rows it scrolls, and counts its
-/// builds.
-struct OffsetLabel: View {
+/// A header that shows the offset of the rows below it, as a parallax
+/// header reads it, and counts its builds.
+struct OffsetHeader: View {
     position: ScrollPosition
 
     fn body() -> View {
         scrollBuilds += 1
-        return Column {
-            support.TestText("at {int(position.offset.y)}")
-            NumberedRows(count: 200, position: position).flex()
-        }
+        return support.TestText("at {int(position.offset.y)}")
     }
+}
+
+/// An [OffsetHeader] above 200 rows; only the header reads the offset.
+struct OffsetLabel: View {
+    position: ScrollPosition
+
+    fn body() -> View => Column {
+        OffsetHeader(position: position)
+        NumberedRows(count: 200, position: position).flex()
+    }
+}
+
+/// A header showing [shown] above 200 rows.
+struct StateHeaderRows: View {
+    shown: State<int>
+
+    fn body() -> View => Column {
+        StateHeader(shown: shown)
+        NumberedRows(count: 200).flex()
+    }
+}
+
+/// A label showing [shown].
+struct StateHeader: View {
+    shown: Binding<int>
+
+    fn body() -> View => support.TestText("at {shown.value}")
 }
 
 /// A view that counts its builds and holds rows it never reads the offset
@@ -149,11 +173,25 @@ test "the offset's readers build within a bounded allocation per frame" {
         let before = runtime.stats()
         dragTo(id, y: 20 + float(frame) * 10, n: 4)
         t.pump()
-        counts.push(runtime.stats().since(before).allocations)
+        let total = runtime.stats().since(before).allocations
+        // Less the events themselves, which a platform makes in C.
+        runtime.collect()
+        let sending = runtime.stats()
+        dragTo(0, y: 0, n: 4)
+        counts.push(total - runtime.stats().since(sending).allocations)
     }
-    // Each frame rebuilds the label's view, its text and the column; the
-    // count stays the same however far it scrolls.
-    expect(counts[1] == counts[0] && counts[2] == counts[0], "{counts}")
+    // Each frame rebuilds only the header, the same work as a state change
+    // the header reads; the 200 rows build nothing.
+    let shown = State(0)
+    let plain = ViewTester(StateHeaderRows(shown: shown), backend: HeadlessBackend())
+    shown.value = 1
+    plain.pump()
+    runtime.collect()
+    let before = runtime.stats()
+    shown.value = 2
+    plain.pump()
+    let changed = runtime.stats().since(before).allocations
+    expect(counts[0] <= changed && counts[1] == counts[0] && counts[2] == counts[0], "{counts} against {changed}")
 }
 
 test "a view that stops reading the offset stops the scroll event" {

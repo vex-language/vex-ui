@@ -26,6 +26,9 @@ internal struct ScrollState: core.NativeState {
     watching = false
     /// Whether the scroll view waits in [watchQueue].
     watchQueued = false
+    /// The frame count when a scroll event last marked the offset's
+    /// readers.
+    invalidatedIn = -1
 }
 
 /// Returns what [element], a scroll view's, keeps.
@@ -60,7 +63,7 @@ internal fn bindScroll(leaf: Leaf, position: reactive.ScrollPosition?, axes: lay
             was.host = 0
         }
         // The native view keeps its offset when the box changes.
-        box.moved(was.offset)
+        let _ = box.moved(was.offset)
     }
     s.box = box
     box.host = leaf.id
@@ -130,9 +133,12 @@ extension Renderer {
         guard let box = s.box else {
             return
         }
-        box.moved(layout.Point(x: event.dx, y: event.dy))
-        // A view that stopped reading the offset stops its events.
-        if s.watching && !s.watchQueued && !box.hasReaders {
+        if box.moved(layout.Point(x: event.dx, y: event.dy)) {
+            s.invalidatedIn = frameCount
+        }
+        // A view that stopped reading the offset stops its events; readers
+        // marked since the last frame read it again in the next.
+        if s.watching && !s.watchQueued && s.invalidatedIn != frameCount && !box.hasReaders {
             s.watchQueued = true
             watchQueue.push(e.host)
             reactive.requestFrame()
@@ -278,7 +284,9 @@ extension Renderer {
     /// and takes it as its offset.
     fn scroll(e: core.Element, s: ScrollState, to: layout.Point, animated: bool) {
         vxui_command_vector(buffer, e.host, .scrollTo, to.x, to.y, if animated { 1 } else { 0 })
-        s.box?.moved(to)
+        if let box = s.box {
+            let _ = box.moved(to)
+        }
     }
 
     /// Returns the offset that places the view keyed [id] in the content of
