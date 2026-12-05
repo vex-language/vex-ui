@@ -122,7 +122,7 @@ pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, rend
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.valueChange]
+    fn events() -> int => render.event(.valueChange)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         let shown = pickerState(element)
