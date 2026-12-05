@@ -152,7 +152,7 @@ test "a text field fills the width offered and switches its events on" {
     let h = attached(NameForm(name: name))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          textField (TextField) placeholder="Name" on=composition,selectionChange,textChange 0,397 390x36
+          textField (TextField) placeholder="Name" on=composition,focus,selectionChange,textChange 0,397 390x36
           label (Text) "Hello, " 0,441 56x20
         """)
 }
@@ -160,7 +160,7 @@ test "a text field fills the width offered and switches its events on" {
 test "a text field offered no width takes its placeholder's" {
     let name = State("")
     let h = attached(Row { TextField("Name", text: name) })
-    expect(h.printout().contains("textField (TextField) placeholder=\"Name\" on=composition,selectionChange,textChange 171,411 48x36"))
+    expect(h.printout().contains("textField (TextField) placeholder=\"Name\" on=composition,focus,selectionChange,textChange 171,411 48x36"))
 }
 
 test "a text field shows its binding's value" {

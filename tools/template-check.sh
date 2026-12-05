@@ -5,7 +5,8 @@
 # .vx edit reaches the app in both, builds its Gradle project's debug APK
 # when the Android SDK, an NDK and a vex that builds for Android are there
 # (Gradle needs JDK 17 or later: JAVA_HOME, else the java on PATH) and
-# checks that its release build brings no Material Components or AndroidX,
+# checks that its release build brings no Material Components or AndroidX
+# and that its shrunk release APK keeps the drawables found by name,
 # checks that git sees no build outputs or machine-specific files, and
 # checks that the examples' ios/ folders match the template. Needs a Mac
 # with Xcode; installs and runs nothing on a simulator or emulator.
@@ -198,6 +199,27 @@ elif (cd android && ./gradlew -q :app:dependencies --configuration releaseRuntim
 else
 	tail -n 20 "$out/deps.log" >&2
 	failed="$failed dependencies"
+fi
+
+# The release build shrinks code and resources. The backend finds images'
+# drawables by name, so the shrunk APK must still hold the template's.
+step "release APK keeps drawables found by name"
+aapt2=$(ls -d "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)
+if [ ! -f "$out/gradle.log" ] || grep -q 'What went wrong' "$out/gradle.log"; then
+	echo "skipped: no Gradle build"
+elif [ -z "$aapt2" ]; then
+	echo "skipped: no aapt2 in $sdk/build-tools"
+elif (cd android && ./gradlew -q assembleRelease -Pandroid.injected.build.abi=arm64-v8a) >"$out/release.log" 2>&1; then
+	apk=$(find build/android/app -name 'app-release*.apk' | head -n 1)
+	if "$aapt2" dump resources "$apk" | grep -q 'drawable/vexmark$'; then
+		echo "built $apk ($(wc -c <"$apk" | tr -d ' ') bytes) with drawable/vexmark"
+	else
+		echo "template-check: the release APK lost drawable/vexmark to the resource shrinker" >&2
+		failed="$failed shrink"
+	fi
+else
+	grep -E '^e: |error:|What went wrong' -A 5 "$out/release.log" >&2 || tail -n 30 "$out/release.log" >&2
+	failed="$failed release-apk"
 fi
 
 step "git ignores generated files"

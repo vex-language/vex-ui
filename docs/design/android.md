@@ -62,6 +62,15 @@ class MainActivity : VexActivity()
 
 **The first frame.** The core attaches once the window has a size and insets. A one-shot `OnPreDrawListener` on the root does it: by the first draw the first traversal has measured the root and dispatched the window insets, so the host builds the environment, calls `nativeAttach`, applies the buffer the attach committed and returns `false`, which cancels that draw and runs the traversal again with the new views. The first frame shown is complete, and the window's background (the theme's, or the splash screen's) stays until then, as the launch screen does on iOS.
 
+**The launch splash and the icon.** The template's launch looks the same as on iOS: the mark alone, centred, on the window's background, light or dark as the system is, until the first frame replaces it with nothing in between.
+
+- On API 31 and later the theme (`values-v31/themes.xml`, on the application, so the launching activity has it) sets `windowSplashScreenBackground` to the window's background and `windowSplashScreenAnimatedIcon` to `drawable/splash_icon`, a vector of the mark alone. With no `windowSplashScreenIconBackgroundColor` the system draws no plate and shows the icon at 192 dp: the drawable spans a 288 dp canvas whose centre 192 dp circle shows, and the mark, 112 dp wide, fits inside it. A plain vector is used rather than an adaptive icon, whose background layer the system would draw as a plate.
+- `VexActivity` sets an exit listener that removes the splash at once, so the system hands it to the app instead of fading it, and the first draw it waits for is the second traversal, which already holds the first frame's views.
+- The launcher icon is an adaptive icon of vectors: the mark inside the 66 dp safe zone of the 108 dp foreground, a white background as the iOS app icon has, and a `monochrome` layer of the mark's outline for themed icons on API 33 and later. `minSdk` 29 always takes the adaptive icon, so no bitmap mipmaps ship.
+- APIs 29 and 30 have no splash API; the window's background shows until the first frame.
+
+The earlier template's icon layers were bitmaps whose foreground carried an opaque white 72 dp square behind the mark, and whose monochrome layer was that square filled. The splash icon used that foreground, so the splash showed the white square on the dark window, on every device, and a themed icon was a blank square.
+
 **Approved:** the host lives in the package, as on iOS: Kotlin sources the plugin adds and the C half in `[c.android]`, which mirrors `[c.ios]`, not code in the app's `android/` folder. The app's activity stays one line that never changes, and a framework update changes the host with no edit to the user's project.
 
 ### Driving the loop from the main Looper
@@ -263,6 +272,8 @@ The template app, release build with R8 (`isMinifyEnabled`), signed, before (`ma
 | ARM64 | 3,032,522 (gzip 1,313,049) | 793,411 (gzip 367,962) | −74% |
 | ARM64, `isShrinkResources` | 1,777,555 (gzip 775,355) | 725,723 (gzip 333,158) | −59% |
 
+The template's release build type turns on both shrinkers, `isMinifyEnabled` (R8) and `isShrinkResources`. Measured again from `main` at 4040d22, ARM64, signed: 805,699 bytes (gzip 371,881) with R8 alone, 742,219 (gzip 345,621) with resource shrinking too, −7.9%: `resources.arsc` 53,368 to 8,196, `res/` 78,285 to 65,770 compressed, signatures 13,447 to 10,665; `classes.dex` and `libapp.so` are unchanged. `tools/template-check.sh` builds the release APK and checks that it still holds `drawable/vexmark`.
+
 ARM64 parts, after (before): `libapp.so` 435,968 (434,640), `classes.dex` 167,184 (929,952), `resources.arsc` 53,372 (1,096,268), `res/` 78,285 (357,483), signatures 13,442 (76,649). With `isShrinkResources`: dex 167,236 (377,848), `resources.arsc` 7,764 (534,120), `res/` 61,742 (260,810).
 
 After that, what remained besides `libapp.so` was mostly AndroidX, so `androidx.activity` and `androidx.core` went too (main at c72a3c7 before, the platform-only host after; `libapp.so` is about 442 KB in both):
@@ -347,7 +358,7 @@ android/
   app/build.gradle.kts     namespace, applicationId; applies org.vexlang.ui
   app/src/main/AndroidManifest.xml  the activity, configChanges, adjustResize
   app/src/main/kotlin/<id>/MainActivity.kt  class MainActivity : VexActivity()
-  app/src/main/res/        strings, theme, adaptive launcher icon
+  app/src/main/res/        strings, theme, launch splash, adaptive launcher icon
   vex.properties           git-ignored; written by vex for this machine
   local.properties         git-ignored; sdk.dir, written by vex when missing
 ```
@@ -381,6 +392,7 @@ Applied from `app/build.gradle.kts`, the plugin:
 - **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
 - **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, no library dependencies, since the host uses only platform classes, and `proguard-rules.pro` as a rules file of every build type.
+- **Keeps the drawables found by name.** An image's drawable is looked up by name with `Resources.getIdentifier`, from a name in the Vex code, which the resource shrinker can't see. One task per variant, `vexKeep<Variant>`, lists every drawable in the app's own resource folders in a generated `raw/vex_keep.xml` (`tools:keep="@drawable/vexmark,..."`), so the shrinker keeps them and drops the file itself. Libraries' drawables are shrunk as usual. Without it the template's release APK loses `drawable/vexmark` and the image draws nothing.
 - **Sets `ndkVersion`** from `ndk.version`.
 
 Gradle's outputs stay out of `android/`: the template's `build.gradle.kts` puts every project's build folder under the app's `build/android/`, so the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`, which `vex build --target android --format apk` copies to `build/android/<name>.apk` (tool.md). `vex run` installs it with `adb install -r` and starts it with `adb shell am start -n <id>/.MainActivity`.
@@ -445,6 +457,6 @@ For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets thr
 
 - **Opt-in AndroidX.** An app can still add AndroidX libraries itself (with `android.useAndroidX=true` in its `gradle.properties`); whether `package:ui` should offer packages built on them is open. Lists don't need it: Android lists are the backend's own `VexListView`, with `RecyclerView` only as a gated fallback behind the same interface ([performance](performance.md), Large lists, The Android recycler).
 - **Material as an opt-in package.** A later package could bring Material looks for apps that want them, as a style, without the backend depending on it.
-- **Asset lookup.** Drawable resources by name need `Resources.getIdentifier`, which Android discourages and resource shrinking can break. U-529's pipeline may replace both platforms' lookups sooner than planned.
+- **Asset lookup.** Drawable resources by name need `Resources.getIdentifier`, which Android discourages; the plugin's `vexKeep` task keeps them from the resource shrinker. U-529's pipeline may replace both platforms' lookups sooner than planned, with a table of resource ids the shrinker sees.
 - **Several windows.** Whether a second `VexActivity` should take over the window (as proposed) or the template should default to `singleTask`.
 - **NDK floor.** Which NDK major the toolchain check (U-1210) requires; this design needs only one with API 29 sysroots and 16 KB page support, r27 or later.

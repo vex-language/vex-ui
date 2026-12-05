@@ -186,6 +186,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Scrolling and lists](scrolling-and-lists.md) | U-518 to U-525 | Scroll positions, grids, dividers, lists with recycled cells, sections, swipe actions, refresh, selection |
 | [Images](images.md) | U-526 to U-529 | Images from assets, bytes and URLs, icons, the assets pipeline |
 | [Navigation](navigation.md) | U-601 to U-610 | Route values in stores, stacks, tabs, sheets, dialogs, toasts and toolbars, back handling, links and their validation, restoration, ABI 2.0 additions, build slices |
+| [Performance](performance.md) | U-1074 to U-1083 | Principles, frame and scenario budgets, large lists and the Android recycler, animation on the platform, threading, the device benchmark suite and its release gates, comparison runs |
 
 ## Decisions of Phase 1
 

@@ -147,6 +147,13 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
         memcpy(&r->as.vector.x, p, 8);
         memcpy(&r->as.vector.y, p + 8, 8);
         return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_insets:
+        if (n != 32) return fail(d, "insets payload not 32 bytes");
+        memcpy(&r->as.insets.top, p, 8);
+        memcpy(&r->as.insets.leading, p + 8, 8);
+        memcpy(&r->as.insets.bottom, p + 16, 8);
+        memcpy(&r->as.insets.trailing, p + 24, 8);
+        return VXUI_DECODE_RECORD;
     case VXUI_VALUE_string:
     case VXUI_VALUE_bytes: {
         if (n < 8) return fail(d, "payload shorter than its count");
@@ -229,7 +236,10 @@ vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r) {
     d->pos += h.size;
     d->seen++;
     if (vxui_op_name(h.op) == NULL) return VXUI_DECODE_UNKNOWN;
-    if (h.flags != 0 && !(h.op == VXUI_OP_event && h.flags == VXUI_EVENT_ON)) return fail(d, "unknown flags");
+    if (h.flags != 0 && !(h.op == VXUI_OP_event && h.flags == VXUI_EVENT_ON) &&
+        !(h.op == VXUI_OP_command && h.arg == VXUI_COMMAND_scrollTo && h.flags == VXUI_SCROLL_ANIMATED)) {
+        return fail(d, "unknown flags");
+    }
     if (!valid_id(h.id)) return fail(d, "id with index 0");
     switch (h.op) {
     case VXUI_OP_create:
@@ -319,6 +329,11 @@ vxui_range vxui_reader_range(const vxui_reader *r) {
 vxui_vector vxui_reader_vector(const vxui_reader *r) {
     vxui_vector none = {0, 0};
     return r->r.value == VXUI_VALUE_vector ? r->r.as.vector : none;
+}
+
+vxui_insets vxui_reader_insets(const vxui_reader *r) {
+    vxui_insets none = {0, 0, 0, 0};
+    return r->r.value == VXUI_VALUE_insets ? r->r.as.insets : none;
 }
 
 const char *vxui_reader_string(const vxui_reader *r) {

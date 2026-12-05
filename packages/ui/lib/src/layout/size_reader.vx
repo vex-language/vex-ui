@@ -1,0 +1,83 @@
+import "../core"
+
+/// A view that builds its content for the size it is offered, for layouts
+/// that change shape with the width.
+///
+/// It fills the space offered. [content] runs during layout, once the size
+/// is known, and again only when the size changes, at most once per frame;
+/// an axis offered no limit counts as 0.
+///
+/// ```
+/// SizeReader { size in
+///     return if size.width >= 600 { TwoPanes() } else { Detail() }
+/// }
+/// ```
+pub struct SizeReader: core.Primitive, core.ElementParent, core.Located {
+    /// Returns the view shown at the size offered.
+    pub content: fn(Size) -> core.View
+    /// Where the reader was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    fn childViews(element: core.Element) -> [core.View] {
+        guard let size = sizeState(element).size else {
+            return []
+        }
+        return [content(size)]
+    }
+}
+
+/// What a [SizeReader]'s element keeps: the size its content was built for
+/// and the size layout gave it since.
+internal struct SizeState: core.NativeState {
+    /// The element of the reader.
+    internal let element: core.Element
+    /// The size the content was built for, or nil before the first layout.
+    internal size: Size? = nil
+    /// The size layout gave the reader last.
+    internal offered: Size? = nil
+    /// The frame number in which the content was last built.
+    internal builtIn = -1
+    /// Whether the reader waits in [sizesPending].
+    internal queued = false
+}
+
+/// The readers whose size changed in layout, whose content is built again
+/// before the frame ends.
+internal var sizesPending: [SizeState] = []
+
+/// Returns what [element], a [SizeReader]'s, keeps.
+internal fn sizeState(element: core.Element) -> SizeState {
+    if let n = element.native, let s = n as? SizeState {
+        return s
+    }
+    let s = SizeState(element: element)
+    element.native = s
+    return s
+}
+
+/// The layout of a [SizeReader]: it takes its whole proposal and centres
+/// its content in it, and notes a size its content wasn't built for.
+internal struct SizeReaderLayout: NodeLayout {
+    internal state: SizeState
+
+    /// Returns the proposal, 0 on an axis with none.
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        if proposal.width == nil || proposal.height == nil {
+            gridWarning("a SizeReader offered no limit on an axis reads 0 there")
+        }
+        return Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+    }
+
+    /// Proposes [size] to the content and centres it, and queues the reader
+    /// to be built again when [size] is new.
+    fn place(size: Size, children: [LayoutChild]) {
+        state.offered = size
+        if state.size != size && !state.queued {
+            state.queued = true
+            sizesPending.push(state)
+        }
+        for c in children {
+            placeAligned(c, proposal: Proposal.exactly(size), size: size, alignment: .center)
+        }
+    }
+}

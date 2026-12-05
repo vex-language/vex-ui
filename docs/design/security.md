@@ -63,6 +63,8 @@ R8 renames and removes Kotlin code it can't see being used; C reaching Kotlin th
 -keepclassmembers class * { @org.vexlang.ui.UsedFromNative *; }
 ```
 
+Resource shrinking (`isShrinkResources`, on in the template's release build) can't see the drawables the backend looks up by name, so the plugin lists the app's own drawables in a generated `tools:keep` file ([Android layer](android.md), The Gradle plugin).
+
 The template's `proguard-rules.pro` stays empty for the app's own rules. Everything else in the host is renamed. R8's `mapping.txt` goes into the bundle, where Play reads it for Kotlin stack traces, and is copied to `build/android/`.
 
 R8 breakage shows only at run time, so the test is a run: the release APK of the template launches on an emulator and passes the same smoke test as debug (U-408). A rule that lists a member C no longer uses is harmless; a member C uses without the annotation fails that test.

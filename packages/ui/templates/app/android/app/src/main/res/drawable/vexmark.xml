@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark, 22 dp wide, for Image("VexMark"). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="18.88dp"
+    android:viewportWidth="593"
+    android:viewportHeight="509">
+    <path android:fillColor="#2563EB" android:pathData="M0,0H176L361,509H233Z" />
+    <path android:fillColor="#38BDF8" android:pathData="M417,0H593L361,509H233Z" />
+    <path android:fillColor="#1E3A8A" android:pathData="M296.83,332.44L361,509H233Z" />
+</vector>

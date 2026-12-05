@@ -20,6 +20,14 @@ internal interface Handler {
 /// view.
 internal interface Disableable {}
 
+/// Returns whether [e]'s native view is a text field or editor.
+fn isTextInput(e: core.Element) -> bool {
+    guard let n = e.view as? NativePrimitive else {
+        return false
+    }
+    return n.nativeKind == .textField || n.nativeKind == .textEditor
+}
+
 /// Returns whether the handler of [x], the element of a [Handler], takes
 /// events now.
 fn handles(x: core.Element) -> bool => !(x.view is Disableable) || enabled(x)
@@ -36,9 +44,23 @@ extension Renderer {
         if event.id == 0 && event.kind == EventKind.keyboard.rawValue {
             return
         }
+        // Scrolling runs no handler and builds nothing: the offset is stored
+        // for the views that read it, which rebuild once in the next frame.
+        if event.kind == EventKind.scroll.rawValue || event.kind == EventKind.scrollEnd.rawValue {
+            if let e = hosts[event.id], e.mounted, let s = e.native as? ScrollState {
+                scrolled(e, s, event: event)
+                return
+            }
+        }
         guard let kind = EventKind(rawValue: event.kind), let e = hosts[event.id], e.mounted else {
             droppedEvents += 1
             return
+        }
+        // The core follows the focus of every text input, which keyboard
+        // avoidance scrolls to.
+        let focus = kind == .focus && isTextInput(e)
+        if focus {
+            focusChanged(event.id, began: event.phase == Phase.began.rawValue)
         }
         for x in [e, ...foldedInto(e)] {
             if let h = x.view as? Handler, h.events().contains(kind), handles(x) {
@@ -46,7 +68,9 @@ extension Renderer {
                 return
             }
         }
-        droppedEvents += 1
+        if !focus {
+            droppedEvents += 1
+        }
     }
 
     /// Switches the events of [e]'s native view on or off so they match the
@@ -62,6 +86,23 @@ extension Renderer {
                         wanted.push(kind)
                     }
                 }
+            }
+        }
+        if isTextInput(e) && !wanted.contains(.focus) {
+            wanted.push(.focus)
+        }
+        if let s = e.native as? ScrollState {
+            // A scroll view always reports where it comes to rest, which
+            // keyboard avoidance starts from, and each frame of scrolling
+            // only while its offset is read.
+            wanted.push(.scrollEnd)
+            s.watching = false
+            if let box = s.box {
+                s.watching = box.hasReaders
+                box.watched = s.watching
+            }
+            if s.watching {
+                wanted.push(.scroll)
             }
         }
         let sent = switchedOn[id] ?? []

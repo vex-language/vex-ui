@@ -200,6 +200,8 @@ internal extern fn vxui_set_enum(b: PatchBuffer, id: uint32, prop: Prop, c: uint
 internal extern fn vxui_set_range(b: PatchBuffer, id: uint32, prop: Prop, start: int, end: int)
 /// Appends a set of the vector property [prop] of [id] to [x] and [y].
 internal extern fn vxui_set_vector(b: PatchBuffer, id: uint32, prop: Prop, x: float, y: float)
+/// Appends a set of the insets property [prop] of [id].
+internal extern fn vxui_set_insets(b: PatchBuffer, id: uint32, prop: Prop, top: float, leading: float, bottom: float, trailing: float)
 /// Appends the frame of [id].
 extern fn vxui_set_frame(b: PatchBuffer, id: uint32, x: float, y: float, width: float, height: float)
 /// Appends a record switching the event [kind] of [id] on or off.
@@ -212,6 +214,9 @@ internal extern fn vxui_command_string(b: PatchBuffer, id: uint32, command: Comm
 /// Appends a command record running [command] on [id], or on the window for
 /// id 0, with no payload.
 extern fn vxui_command_none(b: PatchBuffer, id: uint32, command: Command)
+/// Appends a command record running [command] on [id] with the vector [x],
+/// [y] and [flags] in the record's flags.
+internal extern fn vxui_command_vector(b: PatchBuffer, id: uint32, command: Command, x: float, y: float, flags: uint8)
 
 /// Returns a new, empty spans writer.
 internal extern fn vxui_spans_new() -> SpansWriter
