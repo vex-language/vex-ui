@@ -114,7 +114,15 @@ pub struct NativeNode {
         } else if kind == "datePicker" {
             props["date"] = localIso(value)
         } else {
-            props["value"] = number(value)
+            // A slider or stepper keeps its value inside its bounds.
+            var v = value
+            if let lo = float.parse(props["minValue"] ?? "") {
+                v = math.max(v, lo)
+            }
+            if let hi = float.parse(props["maxValue"] ?? "") {
+                v = math.min(v, hi)
+            }
+            props["value"] = number(v)
         }
     }
 
