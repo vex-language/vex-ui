@@ -3,6 +3,8 @@
 # Android phone: taps a button of an installed app at about 50 a second,
 # after a fresh start each run, and reports its frames from
 # `dumpsys gfxinfo ... framestats`. Exits 1 when a frame was over budget.
+# With --fling it runs the list fling benchmark (P2) instead: flings down
+# and up the app's first screen, a list, 400 ms apart.
 #
 # Usage: tools/android-frames.sh [options] <apk>
 #   --runs n      runs of taps (default 5)
@@ -12,6 +14,7 @@
 #   --keep        leave the app installed afterwards
 #   --from dir    report on the files a run kept with --out, without a phone
 #   --hz 60       run at 60 Hz, putting the refresh rate settings back after
+#   --fling n     fling n times down, then n times up, instead of tapping
 #
 # The phone is the one adb sees, or ANDROID_SERIAL's; emulators are refused.
 # The app's package comes from the APK, and its activity is
@@ -31,6 +34,7 @@ out=
 keep=
 from=
 hz=
+fling=
 apk=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -41,7 +45,8 @@ while [ $# -gt 0 ]; do
 	--keep) keep=1; shift ;;
 	--from) from=$2; shift 2 ;;
 	--hz) hz=$2; shift 2 ;;
-	-*) sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+	--fling) fling=$2; shift 2 ;;
+	-*) sed -n '9,19s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 	*) apk=$1; shift ;;
 	esac
 done
@@ -83,7 +88,7 @@ if [ -n "$from" ]; then
 	[ "$runs" -gt 0 ] || { echo "android-frames: no framestats in $from" >&2; exit 2; }
 	cp "$from"/*-framestats.txt "$work/"
 else
-[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '9,19s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 if [ -z "${ANDROID_SERIAL:-}" ]; then
 	ANDROID_SERIAL=$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
@@ -129,7 +134,7 @@ for i in $(seq "$runs"); do
 	sleep 1
 	sh am start -W -n "$pkg/.MainActivity" >/dev/null
 	sleep 2
-	if [ -z "${x:-}" ]; then
+	if [ -z "${x:-}" ] && [ -z "$fling" ]; then
 		sh uiautomator dump /data/local/tmp/frames-ui.xml >/dev/null
 		sh cat /data/local/tmp/frames-ui.xml >"$work/ui.xml"
 		sh rm -f /data/local/tmp/frames-ui.xml
@@ -146,7 +151,12 @@ for i in $(seq "$runs"); do
 	# framestats keeps the last 120 frames, so it is read every 0.3 s.
 	sh "rm -f /data/local/tmp/frames.txt; nohup sh -c 'echo \$\$ >/data/local/tmp/frames.pid; while :; do dumpsys gfxinfo $pkg framestats; sleep 0.3; done' </dev/null >/data/local/tmp/frames.txt 2>&1 &"
 	sleep 0.5
-	sh "for k in \$(seq $taps); do input tap $x $y; done"
+	if [ -n "$fling" ]; then
+		# A 50 ms swipe over 1,600 pixels is the fastest repeatable fling.
+		sh "for k in \$(seq $fling); do input swipe 540 1900 540 300 50; sleep 0.4; done; for k in \$(seq $fling); do input swipe 540 300 540 1900 50; sleep 0.4; done"
+	else
+		sh "for k in \$(seq $taps); do input tap $x $y; done"
+	fi
 	sleep 1
 	sh 'kill $(cat /data/local/tmp/frames.pid); rm -f /data/local/tmp/frames.pid'
 	sh cat /data/local/tmp/frames.txt >"$work/$i-framestats.txt"
@@ -180,7 +190,12 @@ for i in $(seq "$runs"); do
 		}'
 done >"$work/frames"
 
-awk -v runs="$runs" -v taps="$taps" '
+unit=tap
+if [ -n "$fling" ]; then
+	taps=$((fling * 2))
+	unit=fling
+fi
+awk -v runs="$runs" -v taps="$taps" -v unit="$unit" '
 	function sort(a, n,   i, j, t) {
 		for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
 	}
@@ -207,7 +222,7 @@ awk -v runs="$runs" -v taps="$taps" '
 	}
 	END {
 		sort(budget, n)
-		printf "%d runs of %d taps: %d frames, %.2f per tap, %d drawn by the render thread alone, budget %.2f ms\n", runs, taps, n, n / (runs * taps), rt, pct(budget, n, .5)
+		printf "%d runs of %d %ss: %d frames, %.2f per %s, %d drawn by the render thread alone, budget %.2f ms\n", runs, taps, unit, n, n / (runs * taps), unit, rt, pct(budget, n, .5)
 		printf "frames over budget: %d\n", over
 		line("frame (vsync to completed)", total, n)
 		line("UI thread (input to sync)", ui, n)
