@@ -5,12 +5,10 @@
 // note for the run.
 #include "vxui_android.h"
 
-#include <android/log.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "../../../lib/testing/platform.h"
 
@@ -151,6 +149,12 @@ static void text_main(void *arg) {
     (*env)->DeleteLocalRef(env, bytes);
 }
 
+static bool test_choose_menu(uint32_t id, int64_t index) {
+    (void)id;
+    (void)index;
+    return false;
+}
+
 static const char *test_read_back(void) {
     text_call c = {vxui_android_calls.test_read_back, "Native.testReadBack", &read_back};
     vxui_android_on_main(text_main, &c);
@@ -164,42 +168,22 @@ static const char *test_opened_urls(void) {
 }
 
 static const vxui_test_host test_host = {
-    test_attach, test_tap, test_enter_text, test_tap_link, test_change_value, test_id,
-    test_id,     test_show_keyboard, test_scroll, test_read_back, test_opened_urls};
+    test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_id,
+    test_id,     test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls};
 
 static int argc_;
 static char **argv_;
-static int output[2] = {-1, -1};
-static pthread_t logger;
 
-// Writes each line the tests print to logcat.
-static void *log_output(void *arg) {
-    (void)arg;
-    FILE *in = fdopen(output[0], "r");
-    char line[4096];
-    while (in != NULL && fgets(line, sizeof line, in) != NULL) {
-        size_t n = strlen(line);
-        if (n > 0 && line[n - 1] == '\n') line[n - 1] = 0;
-        __android_log_write(ANDROID_LOG_INFO, "vex", line);
-    }
-    return NULL;
-}
-
+// Runs the tests and prints their status in the note the runner reads,
+// which then stops the app. Exiting here would run the process's exit
+// handlers under the runtime's threads.
 static void *run(void *arg) {
     (void)arg;
     core->test_host(&test_host);
     int status = core->test_main(argc_, argv_);
-    fflush(stdout);
     printf("\x1evxui {\"testExit\":%d}\n", status);
     fflush(stdout);
-    fflush(stderr);
-    // Ends the output so the logging thread writes every line, then exits
-    // with the tests' status.
-    close(STDOUT_FILENO);
-    close(STDERR_FILENO);
-    close(output[1]);
-    pthread_join(logger, NULL);
-    _exit(status);
+    return NULL;
 }
 
 void vxui_android_run_tests(int argc, char **argv) {
@@ -209,12 +193,6 @@ void vxui_android_run_tests(int argc, char **argv) {
     core = vxui_entry_get();
     argc_ = argc;
     argv_ = argv;
-    if (pipe(output) != 0) vxui_android_stop("no pipe for the tests' output");
-    dup2(output[1], STDOUT_FILENO);
-    dup2(output[1], STDERR_FILENO);
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    setvbuf(stderr, NULL, _IONBF, 0);
-    if (pthread_create(&logger, NULL, log_output, NULL) != 0) vxui_android_stop("no thread for the tests' output");
     // The tests' thread needs a stack as deep as a main thread's.
     pthread_attr_t attr;
     pthread_attr_init(&attr);

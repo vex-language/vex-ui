@@ -357,7 +357,9 @@ struct AndroidTests {
     async fn launch(name: string) throws -> int? {
         let adb = devices.adb()
         let _ = try? await process.output([adb, "-s", device.id, "logcat", "-c"])
-        let p = try process.start([adb, "-s", device.id, "logcat", "-v", "raw", "-s", "vex:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"],
+        // The runtime logs the tests' output under the package's name.
+        let tag = packageName(project) ?? "vex"
+        let p = try process.start([adb, "-s", device.id, "logcat", "-v", "raw", "-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"],
             stdin: .discard, stdout: .pipe, stderr: .pipe)
         s.out.emit(protocol.event("launching").text("appId", id))
         var args = [adb, "-s", device.id]
