@@ -686,6 +686,11 @@ static bool test_change_value(uint32_t id, double value, uint8_t phase) {
     return v != nil && id != 0 && vxui_ios_change_value(v, value, phase);
 }
 
+static bool test_choose_menu(uint32_t id, int64_t index) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_choose_menu(v, (NSInteger)index);
+}
+
 static bool test_focus(uint32_t id) {
     UIView *v = vxui_ios_view(id);
     return v != nil && id != 0 && vxui_ios_focus(v);
@@ -734,7 +739,7 @@ static const char *test_read_back(void) {
 
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
-    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_read_back, test_opened_urls};
+    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

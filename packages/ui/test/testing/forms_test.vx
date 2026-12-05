@@ -1,0 +1,452 @@
+import "package:ui"
+import "vex:datetime"
+import "vex:runtime"
+
+enum Sort { newest, oldest, title }
+
+let allSorts = [Sort.newest, .oldest, .title]
+
+fn sortLabel(s: Sort) -> string => match s {
+    newest => "Newest"
+    oldest => "Oldest"
+    title => "Title"
+}
+
+/// Returns the line of [t]'s printout for the native view showing [text],
+/// trimmed, or "".
+fn lineWith(t: ViewTester, text: string) -> string {
+    for l in t.printout().split("\n") {
+        if l.contains("\"{text}\"") {
+            return l.trim()
+        }
+    }
+    return ""
+}
+
+/// Returns the words of [l] after its view type, but its frame.
+fn propsOf(l: string) -> string {
+    let words = l.split(" ")
+    return words.slice(2, words.len - 2).join(" ")
+}
+
+/// Returns the frame at the end of [l]: `x,y wxh`.
+fn frameOf(l: string) -> string {
+    let words = l.split(" ")
+    return words.slice(words.len - 2, words.len).join(" ")
+}
+
+/// Returns the id of the native view of [t] showing [text].
+fn nativeId(t: ViewTester, text: string) -> int {
+    guard let window = t.backend.node(0) else {
+        return 0
+    }
+    return nativeShowing(text, n: window)
+}
+
+/// Returns the id of the native view showing [text] at or under [n], or 0.
+fn nativeShowing(text: string, n: NativeNode) -> int {
+    if n.props["text"] == "\"{text}\"" {
+        return n.id
+    }
+    for c in n.children {
+        let id = nativeShowing(text, n: c)
+        if id != 0 {
+            return id
+        }
+    }
+    return 0
+}
+
+test "a picker shows its options and the selected one, as a menu unless styled" {
+    let sort = State(Sort.oldest)
+    let t = ViewTester(Column {
+        Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)
+        Picker("Show", selection: sort, options: [Sort.newest, .oldest], label: sortLabel).style(.segmented)
+        Picker("Order", selection: sort, options: allSorts, label: sortLabel).style(.wheel)
+    }, backend: HeadlessBackend())
+    let menu = lineWith(t, text: "Sort by")
+    expect(propsOf(menu) == "\"Sort by\" options=[\"Newest\",\"Oldest\",\"Title\"] selectedIndex=1 traits=button on=valueChange", menu)
+    // The widest option plus 40 by 36.
+    expect(frameOf(menu).endsWith(" 88x36"), menu)
+    let segments = lineWith(t, text: "Show")
+    expect(propsOf(segments) == "\"Show\" options=[\"Newest\",\"Oldest\"] pickerStyle=segmented selectedIndex=1 on=valueChange", segments)
+    // Segments take the width offered when it is wider than they are.
+    expect(frameOf(segments).endsWith(" 390x32"), segments)
+    let wheel = lineWith(t, text: "Order")
+    expect(wheel.contains(" pickerStyle=wheel ") && wheel.contains(" traits=adjustable "), wheel)
+    expect(frameOf(wheel).endsWith(" 390x216"), wheel)
+}
+
+test "picking an option writes the selection" {
+    let sort = State(Sort.newest)
+    let t = ViewTester(Picker("Sort by", selection: sort, options: allSorts, label: sortLabel))
+    t.pick("Title", within: t.find(text: "Sort by"))
+    expect(sort.value == .title)
+    expect(lineWith(t, text: "Sort by").contains(" selectedIndex=2 "))
+}
+
+test "a selection written elsewhere updates the picker alone" {
+    let sort = State(Sort.newest)
+    var builds = 0
+    let t = ViewTester(Built(builds: fn() { builds += 1 }, content: fn() => Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)), backend: HeadlessBackend())
+    let id = nativeId(t, text: "Sort by")
+    let before = builds
+    sort.value = .oldest
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} selectedIndex 1"], "{t.backend.lastFrame}")
+    expect(builds == before)
+}
+
+/// A view that counts its body runs through [builds] and shows [content].
+struct Built: View {
+    builds: fn()
+    content: fn() -> View
+
+    fn body() -> View {
+        builds()
+        return content()
+    }
+}
+
+test "picking rebuilds only the views that read the selection" {
+    let sort = State(Sort.newest)
+    var builds = 0
+    let t = ViewTester(Built(builds: fn() { builds += 1 }, content: fn() => Column {
+        Text("Sorted")
+        Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)
+    }))
+    let before = builds
+    t.pick("Oldest", within: t.find(text: "Sort by"))
+    expect(sort.value == .oldest)
+    expect(builds == before)
+}
+
+test "a selection that isn't among the options shows none selected" {
+    let sort = State(Sort.title)
+    let t = ViewTester(Picker("Show", selection: sort, options: [Sort.newest, .oldest], label: sortLabel), backend: HeadlessBackend())
+    expect(lineWith(t, text: "Show").contains(" selectedIndex=-1 ") == false)
+    expect(!lineWith(t, text: "Show").contains("selectedIndex"), lineWith(t, text: "Show"))
+    sort.value = .oldest
+    t.pump()
+    expect(lineWith(t, text: "Show").contains(" selectedIndex=1 "))
+    sort.value = .title
+    t.pump()
+    expect(lineWith(t, text: "Show").contains(" selectedIndex=-1 "), lineWith(t, text: "Show"))
+}
+
+test "an optional selection gives a none option" {
+    let country = State<string?>(nil)
+    let t = ViewTester(Picker<string?>("Country", selection: country, options: [nil, "France", "Japan"]) { c in c ?? "None" })
+    expect(lineWith(t, text: "Country").contains(" options=[\"None\",\"France\",\"Japan\"] selectedIndex=0 "), lineWith(t, text: "Country"))
+    t.pick("Japan", within: t.find(text: "Country"))
+    expect(country.value == "Japan")
+    t.pick("None", within: t.find(text: "Country"))
+    expect(country.value == nil)
+}
+
+test "a picker whose binding refuses the choice is turned back" {
+    let sort = State(Sort.newest)
+    let t = ViewTester(Picker("Sort by", selection: Refusing(state: sort), options: allSorts, label: sortLabel))
+    t.pick("Oldest", within: t.find(text: "Sort by"))
+    expect(sort.value == .newest)
+    expect(lineWith(t, text: "Sort by").contains(" selectedIndex=0 "), lineWith(t, text: "Sort by"))
+}
+
+/// A binding that reads [state] and ignores writes.
+struct Refusing<T>: Binding<T> {
+    state: State<T>
+
+    get value -> T => state.value
+    set value(v: T) {}
+}
+
+test "new options are sent, and the picker measured again" {
+    let sort = State(Sort.newest)
+    let long = State(false)
+    let t = ViewTester(Built(builds: fn() {}, content: fn() -> View {
+        let prefix = if long.value { "By " } else { "" }
+        return Picker("Sort by", selection: sort, options: allSorts) { s in prefix + sortLabel(s) }
+    }), backend: HeadlessBackend())
+    long.value = true
+    t.pump()
+    let l = lineWith(t, text: "Sort by")
+    expect(l.contains(" options=[\"By Newest\",\"By Oldest\",\"By Title\"] "), l)
+    expect(frameOf(l).endsWith(" 112x36"), l)
+}
+
+test "a date picker shows its moment as local time, compact unless styled" {
+    let due = State(datetime.local(2026, month: 12, day: 4))
+    let alarm = State(datetime.local(2026, month: 12, day: 4, hour: 7, minute: 30))
+    let t = ViewTester(Column {
+        DatePicker("Due", selection: due)
+        DatePicker("Alarm", selection: alarm, components: .time).style(.wheel)
+        DatePicker("Start", selection: due, components: .dateAndTime, min: datetime.local(2026, month: 1, day: 1)).style(.inline)
+    }, backend: HeadlessBackend())
+    let compact = lineWith(t, text: "Due")
+    expect(propsOf(compact) == "\"Due\" date=2026-12-04T00:00:00 on=valueChange", compact)
+    expect(frameOf(compact).endsWith(" 390x36"), compact)
+    let wheel = lineWith(t, text: "Alarm")
+    expect(propsOf(wheel) == "\"Alarm\" date=2026-12-04T07:30:00 dateComponents=time datePickerStyle=wheel on=valueChange", wheel)
+    expect(frameOf(wheel).endsWith(" 390x216"), wheel)
+    let inline = lineWith(t, text: "Start")
+    expect(inline.contains(" datePickerStyle=inline ") && inline.contains(" minDate=2026-01-01T00:00:00 "), inline)
+    expect(frameOf(inline).endsWith(" 390x376"), inline)
+}
+
+test "a date picker sets local midnight, and a time picker keeps the day" {
+    let due = State(datetime.local(2026, month: 12, day: 4))
+    let alarm = State(datetime.local(2026, month: 12, day: 4, hour: 7))
+    let t = ViewTester(Column {
+        DatePicker("Due", selection: due)
+        DatePicker("Alarm", selection: alarm, components: .time)
+    })
+    t.pickDate(datetime.local(2026, month: 12, day: 25, hour: 15, minute: 10), within: t.find(text: "Due"))
+    expect(due.value == datetime.local(2026, month: 12, day: 25), "{due.value}")
+    expect(lineWith(t, text: "Due").contains(" date=2026-12-25T00:00:00 "), lineWith(t, text: "Due"))
+    t.pickDate(datetime.local(2027, month: 3, day: 1, hour: 6, minute: 45), within: t.find(text: "Alarm"))
+    expect(alarm.value == datetime.local(2026, month: 12, day: 4, hour: 6, minute: 45), "{alarm.value}")
+    expect(lineWith(t, text: "Alarm").contains(" date=2026-12-04T06:45:00 "), lineWith(t, text: "Alarm"))
+}
+
+test "a moment outside the bounds is moved to the nearer one and sent back" {
+    let low = datetime.local(2026, month: 12, day: 1)
+    let high = datetime.local(2026, month: 12, day: 31)
+    let due = State(datetime.local(2026, month: 12, day: 4))
+    let t = ViewTester(DatePicker("Due", selection: due, min: low, max: high))
+    t.pickDate(datetime.local(2027, month: 2, day: 1), within: t.find(text: "Due"))
+    expect(due.value == high)
+    expect(lineWith(t, text: "Due").contains(" date=2026-12-31T00:00:00 "), lineWith(t, text: "Due"))
+}
+
+test "wheel on a container styles its pickers and date pickers alike" {
+    let sort = State(Sort.newest)
+    let due = State(datetime.local(2026, month: 12, day: 4))
+    let t = ViewTester(Column {
+        Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)
+        DatePicker("Due", selection: due)
+    }
+            .style(.wheel), backend: HeadlessBackend())
+    expect(lineWith(t, text: "Sort by").contains(" pickerStyle=wheel "))
+    expect(lineWith(t, text: "Due").contains(" datePickerStyle=wheel "))
+}
+
+test "a menu prints its entries in order and runs the item chosen" {
+    var ran: [string] = []
+    let t = ViewTester(Menu("More", icon: .more) {
+        MenuItem("Rename", icon: .edit) { ran.push("rename") }
+        MenuItem("Pin") { ran.push("pin") }.checked()
+        MenuSection {
+            MenuItem("Delete", icon: .trash) { ran.push("delete") }.role(.destructive)
+        }
+        Menu("Move to") {
+            MenuItem("Inbox") { ran.push("inbox") }
+            MenuItem("Later") { ran.push("later") }.disabled()
+        }
+    }
+            .iconOnly(), backend: HeadlessBackend())
+    let l = lineWith(t, text: "More")
+    expect(propsOf(l) == "\"More\" icon=\"ellipsis\" iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later ~]] traits=button on=menuSelect", l)
+    expect(frameOf(l).endsWith(" 44x44"), l)
+    t.chooseMenu("Delete", within: t.find(text: "More"))
+    t.chooseMenu("Inbox", within: t.find(text: "More"))
+    expect(ran == ["delete", "inbox"], "{ran}")
+    // A disabled item, or a section, runs nothing.
+    let id = nativeId(t, text: "More")
+    t.backend.chooseMenu(6, id: id)
+    t.backend.chooseMenu(2, id: id)
+    t.pump()
+    expect(ran == ["delete", "inbox"], "{ran}")
+}
+
+test "the action that runs is the one in the latest view" {
+    let count = State(0)
+    var seen: [int] = []
+    let t = ViewTester(Built(builds: fn() {}, content: fn() => Menu("More") {
+        let n = count.value
+        MenuItem("Note") { seen.push(n) }
+    }))
+    count.value = 3
+    t.pump()
+    t.chooseMenu("Note", within: t.find(text: "More"))
+    expect(seen == [3], "{seen}")
+}
+
+test "a changed menu sends only the menu, and an unchanged one nothing" {
+    let pinned = State(false)
+    let other = State(0)
+    let t = ViewTester(Built(builds: fn() {}, content: fn() => Column {
+        Text("{other.value}")
+        Menu("More") {
+            MenuItem("Pin") {}.checked(pinned.value)
+        }
+    }), backend: HeadlessBackend())
+    let id = nativeId(t, text: "More")
+    other.value = 1
+    t.pump()
+    expect(!t.backend.lastFrame.any { it.contains(" menu ") }, "{t.backend.lastFrame}")
+    pinned.value = true
+    t.pump()
+    expect(t.backend.lastFrame.contains("set {id} menu [Pin ✓]"), "{t.backend.lastFrame}")
+}
+
+test "a context menu folds into the view it wraps, or takes a container" {
+    var copied = 0
+    let t = ViewTester(Column {
+        Text("Row").contextMenu { MenuItem("Copy", icon: .copy) { copied += 1 } }
+        Row {
+            Text("A")
+            Text("B")
+        }
+            .contextMenu { MenuItem("Share") {} }
+    }, backend: HeadlessBackend())
+    expect(propsOf(lineWith(t, text: "Row")) == "\"Row\" menu=[Copy] on=menuSelect", lineWith(t, text: "Row"))
+    let lines = t.printout().split("\n")
+    expect(lines.any { it.contains("container (ContextMenu) menu=[Share] on=menuSelect") }, t.printout())
+    t.chooseMenu("Copy", within: t.find(text: "Row"))
+    expect(copied == 1)
+}
+
+test "a link is a text button opening its URL through the opener" {
+    let t = ViewTester(Link("Terms of service", url: "https://example.com/terms"), backend: HeadlessBackend())
+    let l = lineWith(t, text: "Terms of service")
+    expect(propsOf(l) == "\"Terms of service\" buttonStyle=text role=link traits=link on=tap", l)
+    expect(frameOf(l).endsWith(" 152x36"), l)
+    t.tap(t.find(text: "Terms of service"))
+    expect(t.openedUrls == ["https://example.com/terms"])
+    var opened: [string] = []
+    let u = ViewTester(Link("Help", url: "https://example.com/help").urlOpener(UrlOpener(open: fn(url: string) { opened.push(url) })))
+    u.tap(u.find(text: "Help"))
+    expect(opened == ["https://example.com/help"])
+    expect(u.openedUrls.isEmpty)
+}
+
+test "a form lays its sections out as grouped cards on iOS" {
+    let name = State("")
+    let on = State(true)
+    let t = ViewTester(Form {
+        Section("Account") {
+            TextField("Name", text: name).style(.borderless)
+        }
+        Section("Notifications", footer: "Sent at most once a day.") {
+            Toggle("Daily summary", isOn: on)
+            Text("Quiet hours")
+        }
+    }, backend: HeadlessBackend())
+    let lines = t.printout().split("\n")
+    expect(lines[1].trim() == "scroll (ScrollView) background=semantic(12) contentInset=47,0,34,0 contentSize=390x258 on=scrollEnd 0,0 390x844", lines[1])
+    expect(lines[2].trim() == "label (Text) \"Account\" color=semantic(2) fontSize=13 32,16 46x17", lines[2])
+    expect(lines[3].trim() == "container (Background) background=semantic(13) clipOutline=roundedRectangle cornerRadius=10 16,39 358x44", lines[3])
+    // Rows are at least 44 tall, a hairline between them inset to the text.
+    expect(lines[7].trim() == "toggle (Toggle) \"Daily summary\" isOn=true traits=switch on=valueChange 16,7 326x31", lines[7])
+    expect(lines[8].trim() == "container (Divider) background=semantic(7) 16,44 342x1", lines[8])
+    expect(t.printout().contains("label (Text) \"Sent at most once a day.\" color=semantic(2) fontSize=13 32,"), t.printout())
+}
+
+test "a form lays its sections out flush on Android" {
+    let on = State(true)
+    let t = ViewTester(Form {
+        Section("Notifications") {
+            Toggle("Daily summary", isOn: on)
+        }
+    }, backend: HeadlessBackend(), platform: .android)
+    let lines = t.printout().split("\n")
+    expect(lines[1].contains("scroll (ScrollView) background=semantic(3) "), lines[1])
+    expect(lines[2].trim() == "label (Text) \"Notifications\" color=semantic(4) fontSize=14 fontWeight=500 16,16 91x18", lines[2])
+    expect(lines[3].trim() == "toggle (Toggle) \"Daily summary\" isOn=true traits=switch on=valueChange 16,55 358x31", lines[3])
+    expect(lines[4].trim() == "container (Divider) background=semantic(7) 0,98 390x1", lines[4])
+}
+
+/// The validation pattern of forms: errors show after the first submit.
+struct SignUp: View {
+    email = State("")
+    submitted = State(false)
+    created = State(0)
+
+    fn emailError() -> string? {
+        if !submitted.value {
+            return nil
+        }
+        if !email.value.contains("@") {
+            return "Enter an email address"
+        }
+        return nil
+    }
+
+    fn body() -> View => Form {
+        Section("Email") {
+            TextField("you@example.com", text: email).style(.borderless).keyboard(.email)
+            if let err = emailError() {
+                Text(err).font(.footnote).foregroundColor(.error)
+            }
+        }
+        Section {
+            Button("Create account") {
+                submitted.value = true
+                if emailError() == nil {
+                    created.value += 1
+                }
+            }
+        }
+    }
+}
+
+test "a form shows its errors after the first submit" {
+    let t = ViewTester(SignUp())
+    t.enterText("ada", into: t.find(label: "you@example.com"))
+    expect(!t.find(text: "Enter an email address").exists)
+    t.tap(t.find(text: "Create account"))
+    expect(t.find(text: "Enter an email address").exists)
+    t.enterText("ada@example.com", into: t.find(label: "you@example.com"))
+    expect(!t.find(text: "Enter an email address").exists)
+    t.tap(t.find(text: "Create account"))
+    expect(!t.find(text: "Enter an email address").exists)
+}
+
+/// Returns the objects allocated by [change] and the frame after it, with
+/// one change and frame first to warm shared tables.
+fn allocated(t: ViewTester, change: fn()) -> int {
+    change()
+    t.pump()
+    runtime.collect()
+    let before = runtime.stats()
+    change()
+    t.pump()
+    return runtime.stats().since(before).allocations
+}
+
+test "a selection changed elsewhere allocates a bounded amount" {
+    // Measured in debug builds: 43 for a picker, read again alone as a
+    // toggle or slider is, no option label built again; and 73 for a date
+    // picker, of which about 25 are the headless backend printing the date
+    // as local time. The bounds leave about 15%.
+    let sort = State(Sort.newest)
+    let due = State(datetime.local(2026, month: 12, day: 4))
+    let t = ViewTester(Column {
+        Picker("Sort by", selection: sort, options: allSorts, label: sortLabel)
+        DatePicker("Due", selection: due)
+    }, backend: HeadlessBackend())
+    let pick = allocated(t) { sort.value = if sort.value == .newest { .oldest } else { .newest } }
+    expect(pick <= 50, "{pick}")
+    expect(allocated(t) { sort.value = if sort.value == .newest { .oldest } else { .newest } } == pick)
+    let a = datetime.local(2026, month: 12, day: 4)
+    let b = datetime.local(2026, month: 12, day: 5)
+    let date = allocated(t) { due.value = if due.value == a { b } else { a } }
+    expect(date <= 84, "{date}")
+    expect(allocated(t) { due.value = if due.value == a { b } else { a } } == date)
+}
+
+test "picking allocates the same bounded amount each time" {
+    // Measured in debug builds: 42, as for a selection written elsewhere,
+    // since the choice writes the binding and the picker alone reads it.
+    let sort = State(Sort.newest)
+    let t = ViewTester(Picker("Sort by", selection: sort, options: allSorts, label: sortLabel), backend: HeadlessBackend())
+    let id = nativeId(t, text: "Sort by")
+    var i = 0
+    let step = fn() {
+        i += 1
+        t.backend.changeValue(id, value: float(i % 3), phase: 0)
+    }
+    let first = allocated(t, change: step)
+    expect(first <= 48, "{first}")
+    expect(allocated(t, change: step) == first)
+}

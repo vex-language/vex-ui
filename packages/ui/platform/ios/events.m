@@ -256,10 +256,21 @@ bool vxui_ios_send_link(UIView *v, NSInteger index, CGPoint at) {
     return true;
 }
 
+void vxui_ios_send_menu(UIView *v, int64_t index) {
+    if (!wanted(v, VXUI_EVENT_menuSelect)) return;
+    vxui_event e = event_for(v, VXUI_EVENT_menuSelect);
+    e.serial = index;
+    send(&e, nil);
+}
+
 void vxui_ios_send_value(UIView *v, double value, uint8_t phase) {
     uint32_t id = (uint32_t)v.tag;
     if (vxui_ios_applying() || id == 0 || vxui_ios_view(id) != v) return;
-    vxui_ios_mark_set(id, vxui_ios_kind(id) == VXUI_KIND_toggle ? VXUI_PROP_isOn : VXUI_PROP_value);
+    uint16_t kind = vxui_ios_kind(id);
+    vxui_ios_mark_set(id, kind == VXUI_KIND_toggle       ? VXUI_PROP_isOn
+                          : kind == VXUI_KIND_picker     ? VXUI_PROP_selectedIndex
+                          : kind == VXUI_KIND_datePicker ? VXUI_PROP_date
+                                                         : VXUI_PROP_value);
     if (!wanted(v, VXUI_EVENT_valueChange)) return;
     vxui_event e = event_for(v, VXUI_EVENT_valueChange);
     e.value = value;
@@ -321,7 +332,9 @@ void vxui_ios_switch_event(UIView *v, uint16_t kind, uint16_t event, bool on) {
     UIGestureRecognizer *tap = recognizer(v, tap_name), *linkTap = recognizer(v, link_name);
     if (tap != nil && linkTap != nil) [tap requireGestureRecognizerToFail:linkTap];
     // Labels and images take touches only while a recogniser listens.
-    if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) v.userInteractionEnabled = v.gestureRecognizers.count > 0;
+    if (kind == VXUI_KIND_label || kind == VXUI_KIND_image) {
+        v.userInteractionEnabled = v.gestureRecognizers.count > 0 || vxui_ios_has_menu(v);
+    }
 }
 
 bool vxui_ios_tap(UIView *v) {

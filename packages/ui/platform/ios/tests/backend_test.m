@@ -918,6 +918,141 @@ static void test_controls(void) {
     detach();
 }
 
+// Appends one entry of an encoded menu to [out].
+static void menu_entry(NSMutableData *out, uint8_t kind, uint8_t flags, uint16_t children, const char *title,
+                       const char *icon) {
+    uint8_t head[4] = {kind, flags, (uint8_t)(children & 0xff), (uint8_t)(children >> 8)};
+    [out appendBytes:head length:4];
+    [out appendBytes:title length:strlen(title) + 1];
+    [out appendBytes:icon length:strlen(icon) + 1];
+}
+
+static void test_pickers_and_menus(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    static const char options[] = "Newest\0Oldest\0Title";
+    vxui_create(buf, 1, VXUI_KIND_picker);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Sort by");
+    vxui_set_strings(buf, 1, VXUI_PROP_options, (const uint8_t *)options, sizeof options);
+    vxui_set_int(buf, 1, VXUI_PROP_selectedIndex, 1);
+    vxui_set_event(buf, 1, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 2, VXUI_KIND_picker);
+    vxui_set_enum(buf, 2, VXUI_PROP_pickerStyle, VXUI_CASE_pickerStyle_segmented);
+    vxui_set_strings(buf, 2, VXUI_PROP_options, (const uint8_t *)options, sizeof options);
+    vxui_set_int(buf, 2, VXUI_PROP_selectedIndex, 0);
+    vxui_create(buf, 3, VXUI_KIND_picker);
+    vxui_set_enum(buf, 3, VXUI_PROP_pickerStyle, VXUI_CASE_pickerStyle_wheel);
+    vxui_set_strings(buf, 3, VXUI_PROP_options, (const uint8_t *)options, sizeof options);
+    vxui_create(buf, 4, VXUI_KIND_datePicker);
+    vxui_set_string(buf, 4, VXUI_PROP_text, "Due");
+    // Local noon of a day, so the day is the same in every time zone.
+    NSDateComponents *c = [NSDateComponents new];
+    c.year = 2026;
+    c.month = 12;
+    c.day = 4;
+    c.hour = 12;
+    double noon = [[NSCalendar currentCalendar] dateFromComponents:c].timeIntervalSince1970;
+    vxui_set_float(buf, 4, VXUI_PROP_date, noon);
+    vxui_set_float(buf, 4, VXUI_PROP_minDate, noon - 86400);
+    vxui_set_event(buf, 4, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 5, VXUI_KIND_menuButton);
+    vxui_set_string(buf, 5, VXUI_PROP_text, "More");
+    vxui_set_string(buf, 5, VXUI_PROP_icon, "ellipsis");
+    vxui_set_bool(buf, 5, VXUI_PROP_iconOnly, true);
+    NSMutableData *menu = [NSMutableData data];
+    uint32_t count = 6;
+    [menu appendBytes:&count length:4];
+    menu_entry(menu, VXUI_MENU_item, VXUI_MENU_FLAG_checked, 0, "Pin", "");
+    menu_entry(menu, VXUI_MENU_section, 1, 1, "", "");
+    menu_entry(menu, VXUI_MENU_item, VXUI_MENU_FLAG_destructive, 0, "Delete", "trash");
+    menu_entry(menu, VXUI_MENU_submenu, 0, 2, "Move to", "");
+    menu_entry(menu, VXUI_MENU_item, 0, 0, "Inbox", "");
+    menu_entry(menu, VXUI_MENU_item, VXUI_MENU_FLAG_disabled, 0, "Later", "");
+    vxui_set_bytes(buf, 5, VXUI_PROP_menu, menu.bytes, (int64_t)menu.length);
+    vxui_set_event(buf, 5, VXUI_EVENT_menuSelect, true);
+    vxui_create(buf, 6, VXUI_KIND_label);
+    vxui_set_string(buf, 6, VXUI_PROP_text, "Row");
+    NSMutableData *copy = [NSMutableData data];
+    count = 1;
+    [copy appendBytes:&count length:4];
+    menu_entry(copy, VXUI_MENU_item, 0, 0, "Copy", "doc.on.doc");
+    vxui_set_bytes(buf, 6, VXUI_PROP_menu, copy.bytes, (int64_t)copy.length);
+    vxui_set_event(buf, 6, VXUI_EVENT_menuSelect, true);
+    vxui_create(buf, 7, VXUI_KIND_button);
+    vxui_set_string(buf, 7, VXUI_PROP_text, "Terms");
+    vxui_set_enum(buf, 7, VXUI_PROP_buttonStyle, VXUI_CASE_buttonStyle_text);
+    vxui_set_enum(buf, 7, VXUI_PROP_role, VXUI_CASE_role_link);
+    for (uint32_t i = 1; i <= 7; i++) vxui_insert(buf, i, 0, 0);
+    vxui_commit(buf);
+
+    VXUIPicker *p = (VXUIPicker *)vxui_ios_view(1);
+    CHECK([p isKindOfClass:[VXUIPicker class]] && p.options.count == 3 && p.chosen == 1);
+    CHECK([p.accessibilityLabel isEqualToString:@"Sort by"] && [p.accessibilityValue isEqualToString:@"Oldest"]);
+    // A menu picker is as wide as its widest option, whichever is chosen.
+    CGSize menuSize = [p sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    p.chosen = 0;
+    CHECK(same([p sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, menuSize.width) && menuSize.height >= 36);
+    p.chosen = 1;
+    VXUIPicker *segments = (VXUIPicker *)vxui_ios_view(2);
+    UISegmentedControl *sc = (UISegmentedControl *)segments.subviews.firstObject;
+    CHECK([sc isKindOfClass:[UISegmentedControl class]] && sc.numberOfSegments == 3 && sc.selectedSegmentIndex == 0);
+    CHECK(same([segments sizeThatFits:CGSizeMake(390, CGFLOAT_MAX)].width, 390));
+    VXUIPicker *wheel = (VXUIPicker *)vxui_ios_view(3);
+    CHECK([wheel.subviews.firstObject isKindOfClass:[UIPickerView class]]);
+    CHECK(same([wheel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, 320));
+    VXUIDatePicker *dp = (VXUIDatePicker *)vxui_ios_view(4);
+    CHECK(dp.picker.datePickerMode == UIDatePickerModeDate && dp.picker.preferredDatePickerStyle == UIDatePickerStyleCompact);
+    CHECK(same(dp.picker.date.timeIntervalSince1970, noon) && same(dp.picker.minimumDate.timeIntervalSince1970, noon - 86400));
+    CHECK(dp.picker.maximumDate == nil && [dp.label.text isEqualToString:@"Due"]);
+    VXUIButton *more = (VXUIButton *)vxui_ios_view(5);
+    CHECK(more.showsMenuAsPrimaryAction && more.menu.children.count == 3);
+    UIAction *pin = (UIAction *)more.menu.children[0];
+    CHECK([pin isKindOfClass:[UIAction class]] && pin.state == UIMenuElementStateOn);
+    UIMenu *section = (UIMenu *)more.menu.children[1];
+    CHECK([section isKindOfClass:[UIMenu class]] && (section.options & UIMenuOptionsDisplayInline));
+    UIAction *del = (UIAction *)section.children[0];
+    CHECK((del.attributes & UIMenuElementAttributesDestructive) && del.image != nil);
+    UIMenu *move = (UIMenu *)more.menu.children[2];
+    CHECK([move.title isEqualToString:@"Move to"] && move.children.count == 2);
+    CHECK(((UIAction *)move.children[1]).attributes & UIMenuElementAttributesDisabled);
+    UIView *row = vxui_ios_view(6);
+    CHECK(row.userInteractionEnabled && row.interactions.count == 1);
+    VXUIButton *link = (VXUIButton *)vxui_ios_view(7);
+    CHECK(link.accessibilityTraits & UIAccessibilityTraitLink);
+
+    NSString *t = tree();
+    CHECK([t hasPrefix:@"  picker \"Sort by\" options=[\"Newest\",\"Oldest\",\"Title\"] selectedIndex=1 traits=button on=valueChange "]);
+    CHECK([t containsString:@"\n  picker options=[\"Newest\",\"Oldest\",\"Title\"] pickerStyle=segmented selectedIndex=0 0,0 0x0\n"]);
+    CHECK([t containsString:@"\n  picker options=[\"Newest\",\"Oldest\",\"Title\"] pickerStyle=wheel traits=adjustable 0,0 0x0\n"]);
+    CHECK([t containsString:@"\n  datePicker \"Due\" date=2026-12-04T12:00:00 minDate=2026-12-03T12:00:00 on=valueChange "]);
+    CHECK([t containsString:@"\n  menuButton \"More\" icon=\"ellipsis\" iconOnly=true menu=[Pin ✓, —, Delete !, Move to >[Inbox, Later ~]] traits=button on=menuSelect "]);
+    CHECK([t containsString:@"\n  label \"Row\" menu=[Copy] on=menuSelect "]);
+    CHECK([t containsString:@"\n  button \"Terms\" buttonStyle=text role=link traits=link "]);
+
+    // A user's choices are sent, and read back once made.
+    CHECK(vxui_ios_change_value(p, 2, 0));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_valueChange && received[0].value == 2 && p.chosen == 2);
+    CHECK(!vxui_ios_change_value(p, 5, 0));
+    CHECK(vxui_ios_change_value(dp, noon + 3600, 0));
+    CHECK(received_count == 2 && received[1].value == noon + 3600);
+    CHECK([tree() containsString:@" date=2026-12-04T13:00:00 "]);
+    CHECK(vxui_ios_choose_menu(more, 2));
+    CHECK(received_count == 3 && received[2].kind == VXUI_EVENT_menuSelect && received[2].serial == 2);
+    CHECK(vxui_ios_choose_menu(row, 0) && received_count == 4 && received[3].id == 6);
+    // Sections, submenus and disabled items can't be chosen.
+    CHECK(!vxui_ios_choose_menu(more, 1) && !vxui_ios_choose_menu(more, 3) && !vxui_ios_choose_menu(more, 5));
+    CHECK(received_count == 4);
+    // Values the core sets are sent nowhere; an empty menu takes the
+    // interaction away.
+    vxui_set_int(buf, 1, VXUI_PROP_selectedIndex, 0);
+    vxui_set_bytes(buf, 6, VXUI_PROP_menu, NULL, 0);
+    vxui_commit(buf);
+    CHECK(received_count == 4 && p.chosen == 0 && row.interactions.count == 0 && !row.userInteractionEnabled);
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_progress_and_icons(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_progress);
@@ -1516,6 +1651,7 @@ static void run(void) {
     RUN(test_button_looks);
     RUN(test_controls);
     RUN(test_progress_and_icons);
+    RUN(test_pickers_and_menus);
     RUN(test_content_button);
     RUN(test_touch_targets);
     RUN(test_accessibility);

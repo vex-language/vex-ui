@@ -105,6 +105,8 @@ static NSString *masked(NSString *s) {
 }
 
 static NSString *text_of(UIView *v, uint16_t kind) {
+    if (kind == VXUI_KIND_picker) return ((VXUIPicker *)v).title;
+    if (kind == VXUI_KIND_datePicker) return ((VXUIDatePicker *)v).title;
     if (kind == VXUI_KIND_label) return ((VXUILabel *)v).plain;
     if (kind == VXUI_KIND_button) return ((VXUIButton *)v).title;
     if (kind == VXUI_KIND_toggle) return ((VXUIToggle *)v).title;
@@ -124,6 +126,8 @@ static UIColor *text_color(UIView *v, uint16_t kind) {
     case VXUI_KIND_button: return ((VXUIButton *)v).titleColor;
     case VXUI_KIND_toggle: return ((VXUIToggle *)v).titleColor;
     case VXUI_KIND_stepper: return ((VXUIStepper *)v).titleColor;
+    case VXUI_KIND_picker: return ((VXUIPicker *)v).titleColor;
+    case VXUI_KIND_datePicker: return ((VXUIDatePicker *)v).titleColor;
     case VXUI_KIND_image: return ((VXUIImageView *)v).symbolColor;
     case VXUI_KIND_textEditor: return ((UITextView *)v).textColor;
     default: return ((UITextField *)v).textColor;
@@ -141,10 +145,55 @@ static double range_value(UIView *v, uint16_t kind, uint16_t prop) {
     return prop == VXUI_PROP_value ? s.value : prop == VXUI_PROP_minValue ? s.low : prop == VXUI_PROP_maxValue ? s.high : s.stride;
 }
 
+// Returns [secs], seconds since 1970, as local ISO 8601 text with no
+// offset and the fewest fraction digits of milli- or microseconds, or
+// `nan` for no moment.
+static NSString *local_iso(double secs) {
+    if (isnan(secs)) return @"nan";
+    static NSDateFormatter *f;
+    if (f == nil) {
+        f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        f.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+        f.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss";
+    }
+    f.timeZone = [NSTimeZone localTimeZone];
+    long long micros = llround(secs * 1e6);
+    long long whole = micros >= 0 ? micros / 1000000 : -((-micros + 999999) / 1000000);
+    long long frac = micros - whole * 1000000;
+    NSString *text = [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:(double)whole]];
+    if (frac % 1000 != 0) return [text stringByAppendingFormat:@".%06lld", frac];
+    if (frac != 0) return [text stringByAppendingFormat:@".%03lld", frac / 1000];
+    return text;
+}
+
 // Returns the value of the property [prop] that [v] of [kind] shows, in its
 // printed form.
 static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
+    // A menu's button is a button in all else.
+    if (kind == VXUI_KIND_menuButton) kind = VXUI_KIND_button;
     switch (prop) {
+    case VXUI_PROP_options: {
+        NSMutableArray<NSString *> *out = [NSMutableArray array];
+        for (NSString *o in ((VXUIPicker *)v).options) [out addObject:quoted(o)];
+        return [NSString stringWithFormat:@"[%@]", [out componentsJoinedByString:@","]];
+    }
+    case VXUI_PROP_selectedIndex:
+        return [NSString stringWithFormat:@"%lld", (long long)((VXUIPicker *)v).chosen];
+    case VXUI_PROP_pickerStyle:
+        return case_name(prop, ((VXUIPicker *)v).look);
+    case VXUI_PROP_date:
+        return local_iso(((VXUIDatePicker *)v).date);
+    case VXUI_PROP_minDate:
+        return local_iso(((VXUIDatePicker *)v).minDate);
+    case VXUI_PROP_maxDate:
+        return local_iso(((VXUIDatePicker *)v).maxDate);
+    case VXUI_PROP_dateComponents:
+        return case_name(prop, ((VXUIDatePicker *)v).components);
+    case VXUI_PROP_datePickerStyle:
+        return case_name(prop, ((VXUIDatePicker *)v).look);
+    case VXUI_PROP_menu:
+        return vxui_ios_menu_text(v);
     case VXUI_PROP_text:
         return quoted(text_of(v, kind));
     case VXUI_PROP_background:
@@ -342,6 +391,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
 static NSString *traits(UIView *v, uint16_t kind) {
     switch (kind) {
     case VXUI_KIND_button:
+    case VXUI_KIND_menuButton:
+    case VXUI_KIND_picker:
     case VXUI_KIND_toggle:
     case VXUI_KIND_slider:
     case VXUI_KIND_stepper:
@@ -368,6 +419,7 @@ static NSString *traits(UIView *v, uint16_t kind) {
     }
     if (t & UIAccessibilityTraitAdjustable) [names addObject:@"adjustable"];
     if (t & UIAccessibilityTraitButton) [names addObject:@"button"];
+    if (t & UIAccessibilityTraitLink) [names addObject:@"link"];
     if (t & UIAccessibilityTraitStaticText) [names addObject:@"staticText"];
     if (t & UIAccessibilityTraitToggleButton) [names addObject:@"toggleButton"];
     if (t & UIAccessibilityTraitUpdatesFrequently) [names addObject:@"updatesFrequently"];
@@ -382,18 +434,16 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     if (ids) [line appendFormat:@"%u\t", id];
     for (int i = 0; i < depth; i++) [line appendString:@"  "];
     [line appendString:@(vxui_kind_name(kind))];
-    uint64_t props = vxui_ios_props_set(id);
     // An input the user edited shows its text and cursor, as the headless
     // backend's does, though the core never set them.
     bool input = vxui_ios_is_input(v);
-    if (input && ((UIView<VXUITextInput> *)v).serial > 0) {
-        props |= (1ull << VXUI_PROP_text) | (1ull << VXUI_PROP_selection);
-    }
-    if (props & (1ull << VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
+    bool edited = input && ((UIView<VXUITextInput> *)v).serial > 0;
+    if (edited || vxui_ios_prop_set(id, VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
     NSMutableArray<NSString *> *rest = [NSMutableArray array];
-    for (uint16_t p = 0; p < 64; p++) {
+    for (uint16_t p = 0; p < 128; p++) {
         const vxui_prop_info *info = vxui_prop_lookup(p);
-        if (p == VXUI_PROP_text || !(props & (1ull << p)) || info == NULL) continue;
+        bool shown = vxui_ios_prop_set(id, p) || (edited && p == VXUI_PROP_selection);
+        if (p == VXUI_PROP_text || !shown || info == NULL) continue;
         [rest addObject:[NSString stringWithFormat:@"%s=%@", info->name, value(v, kind, p)]];
     }
     NSString *read = traits(v, kind);

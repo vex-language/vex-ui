@@ -1,3 +1,4 @@
+import "vex:datetime"
 import "vex:math"
 import ".." as ui
 import "../src/core"
@@ -26,6 +27,10 @@ pub struct NativeNode {
     internal plainText = ""
     /// The encoded spans of a label, from its spans property.
     internal spanBytes = Bytes()
+    /// The labels of a picker's options, from its options property.
+    internal options: [string] = []
+    /// The entries of the view's menu, depth first, from its menu property.
+    internal menuEntries: [MenuLine] = []
     /// The first and last children, and the siblings before and after this
     /// view, linked so a view is inserted or taken out in constant time.
     first: NativeNode? = nil
@@ -104,6 +109,10 @@ pub struct NativeNode {
     fn change(value: float) {
         if kind == "toggle" {
             props["isOn"] = if value != 0.0 { "true" } else { "false" }
+        } else if kind == "picker" {
+            props["selectedIndex"] = "{int(value)}"
+        } else if kind == "datePicker" {
+            props["date"] = localIso(value)
         } else {
             props["value"] = number(value)
         }
@@ -437,6 +446,18 @@ pub struct HeadlessBackend: TestBackend {
         send(NativeEvent(id: id, kind: render.EventKind.link.rawValue, serial: index), text: nil)
     }
 
+    /// Chooses the entry [index] of the menu of the view [id], counted depth
+    /// first, through the same event path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it has no menu.
+    pub fn chooseMenu(index: int, id: int) {
+        let n = existing(id, op: "chooseMenu")
+        if !n.events.contains("menuSelect") {
+            panic("{title(n)} has no menu")
+        }
+        send(NativeEvent(id: id, kind: render.EventKind.menuSelect.rawValue, serial: index), text: nil)
+    }
+
     /// Delivers [event] to the core, with [text] when it carries one.
     fn send(event: NativeEvent, text: string?) {
         let len = if let text { text.toBytes().len } else { 0 }
@@ -534,6 +555,14 @@ pub struct HeadlessBackend: TestBackend {
             let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
             if name == "spans" {
                 n.spanBytes = readBytes(r)
+            } else if name == "options" {
+                var list: [string] = []
+                for i in 0..vxui_reader_strings_count(r) {
+                    list.push(vxui_reader_strings_at(r, i))
+                }
+                n.options = list
+            } else if name == "menu" {
+                n.menuEntries = menuLines(readBytes(r))
             }
             var v = value(r, h, prop: name)
             if name == "textSerial" {
@@ -647,12 +676,13 @@ pub struct HeadlessBackend: TestBackend {
         let kind = vxui_value_name(h.value) ?? ""
         return match kind {
             "int" => "{vxui_reader_int(r)}"
-            "float" => number(vxui_reader_float(r))
+            "float" => if prop == "date" || prop == "minDate" || prop == "maxDate" { localIso(vxui_reader_float(r)) } else { number(vxui_reader_float(r)) }
             "bool" => "{vxui_reader_bool(r)}"
             "string" => quoted(vxui_reader_string(r))
             "color" => color(vxui_reader_color(r))
             "dynamicColor" => "dynamic({color(vxui_reader_color(r))},{color(vxui_reader_dark_color(r))})"
-            "bytes" => if prop == "spans" { spans(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
+            "bytes" => if prop == "spans" { spans(readBytes(r)) } else if prop == "menu" { menu(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
+            "strings" => strings(r)
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
             "vector" => "{number(vxui_reader_vector(r).x)}x{number(vxui_reader_vector(r).y)}"
@@ -687,6 +717,13 @@ pub struct HeadlessBackend: TestBackend {
                 "float" => props[prop] = .floatValue(vxui_reader_float(r))
                 "bool" => props[prop] = .boolValue(vxui_reader_bool(r))
                 "string" => props[prop] = .stringValue(vxui_reader_string(r))
+                "strings" => {
+                    var list: [string] = []
+                    for i in 0..vxui_reader_strings_count(r) {
+                        list.push(vxui_reader_strings_at(r, i))
+                    }
+                    props[prop] = .stringValue(render.joinStrings(list))
+                }
                 _ => {}
             }
         }
@@ -796,6 +833,144 @@ fn spans(data: Bytes) -> string {
     return "[{out.join(", ")}]"
 }
 
+/// Returns the strings payload that [r] read last in its printed form, each
+/// quoted: `["Newest","Oldest"]`.
+fn strings(r: PatchReader) -> string {
+    var out: [string] = []
+    for i in 0..vxui_reader_strings_count(r) {
+        out.push(quoted(vxui_reader_strings_at(r, i)))
+    }
+    return "[{out.join(",")}]"
+}
+
+/// Returns [secs], seconds since 1970 in UTC, as local ISO 8601 text with
+/// no offset, such as `2026-12-04T09:30:00`, or `nan` for no moment.
+fn localIso(secs: float) -> string {
+    if secs != secs {
+        return "nan"
+    }
+    let d = datetime.fromUnixMicros(int(math.round(secs * 1e6)))
+    var text = "{pad(d.year, 4)}-{pad(d.month, 2)}-{pad(d.day, 2)}T{pad(d.hour, 2)}:{pad(d.minute, 2)}:{pad(d.second, 2)}"
+    let micro = d.microsecond
+    if micro % 1000 != 0 {
+        text += ".{pad(micro, 6)}"
+    } else if micro != 0 {
+        text += ".{pad(micro / 1000, 3)}"
+    }
+    return text
+}
+
+/// Returns [n] with zeros before it to make [width] digits.
+fn pad(n: int, width: int) -> string {
+    var s = "{n}"
+    while s.len < width {
+        s = "0" + s
+    }
+    return s
+}
+
+/// Returns the encoded menu [data] in its printed form: its entries in
+/// order, `✓` after a checked item, `!` after a destructive one, `~` after a
+/// disabled one, `—` for a section break, and `>[...]` after a submenu's
+/// title for its entries, such as `[Rename, Pin ✓, —, Delete !]`.
+fn menu(data: Bytes) -> string {
+    let count = vxui_menu_count(data)
+    if count < 0 {
+        return "malformed({data.len})"
+    }
+    let reader = MenuReader(data: data)
+    var out: [string] = []
+    var left = count
+    while left > 0 {
+        left -= reader.entry(out)
+    }
+    return "[{out.join(", ")}]"
+}
+
+/// One entry of a menu, as a test chooses it.
+internal struct MenuLine {
+    /// The entry's title.
+    let title: string
+    /// Whether it is an item, which can be chosen.
+    let isItem: bool
+    /// Whether it is dimmed and can't be chosen.
+    let disabled: bool
+}
+
+/// Returns the entries of the encoded menu [data], depth first, or none
+/// when it is malformed.
+fn menuLines(data: Bytes) -> [MenuLine] {
+    let count = vxui_menu_count(data)
+    var out: [MenuLine] = []
+    let r = MenuReader(data: data)
+    for _ in 0..math.max(count, 0) {
+        let kind = r.data[r.at]
+        let flags = r.data[r.at + 1]
+        r.at += 4
+        let title = r.text()
+        let _ = r.text()
+        out.push(MenuLine(title: title, isItem: kind == int(render.MenuKind.item.rawValue), disabled: (flags & (1 << render.MenuFlag.disabled.rawValue)) != 0))
+    }
+    return out
+}
+
+/// Reads the entries of an encoded menu in order.
+struct MenuReader {
+    data: Bytes
+    /// The offset of the next entry.
+    at = 4
+
+    /// Reads a NUL-terminated string.
+    fn text() -> string {
+        let start = at
+        while data[at] != 0 {
+            at += 1
+        }
+        let s = data[start..at].decodeUtf8() ?? ""
+        at += 1
+        return s
+    }
+
+    /// Reads the next entry and those inside it, adding their printed forms
+    /// to [out]; returns how many entries were read.
+    fn entry(out: [string]) -> int {
+        let kind = data[at]
+        let flags = data[at + 1]
+        let children = data[at + 2] | (data[at + 3] << 8)
+        at += 4
+        let title = text()
+        let _ = text()
+        var read = 1
+        if kind == int(render.MenuKind.item.rawValue) {
+            var s = title
+            if (flags & (1 << render.MenuFlag.checked.rawValue)) != 0 {
+                s += " ✓"
+            }
+            if (flags & (1 << render.MenuFlag.destructive.rawValue)) != 0 {
+                s += " !"
+            }
+            if (flags & (1 << render.MenuFlag.disabled.rawValue)) != 0 {
+                s += " ~"
+            }
+            out.push(s)
+            return read
+        }
+        var inner: [string] = []
+        for _ in 0..children {
+            read += entry(inner)
+        }
+        if kind == int(render.MenuKind.section.rawValue) {
+            out.push(if title == "" { "—" } else { "— {title}" })
+            for s in inner {
+                out.push(s)
+            }
+        } else {
+            out.push("{title} >[{inner.join(", ")}]")
+        }
+        return read
+    }
+}
+
 /// Returns [i] in its printed form: top, leading, bottom and trailing,
 /// comma-separated.
 fn insets(i: PatchInsets) -> string => "{number(i.top)},{number(i.leading)},{number(i.bottom)},{number(i.trailing)}"
@@ -828,11 +1003,17 @@ fn printTree(header: string, window: NativeNode, types: bool) -> [string] {
 /// give views of its kind, comma-separated, or "" for none: a button, a
 /// switch, a checkbox as a toggle button, an adjustable slider or stepper, a
 /// progress indicator that updates often, and a container with a label as
-/// one element of static text.
+/// one element of static text; a link; a picker by its look, a menu a
+/// button and a wheel adjustable, its segments each a button of their own.
 fn traits(n: NativeNode) -> string {
     let k = n.kind
     if k == "button" {
+        return if n.props["role"] == "link" { "link" } else { "button" }
+    } else if k == "menuButton" {
         return "button"
+    } else if k == "picker" {
+        let style = n.props["pickerStyle"] ?? "automatic"
+        return if style == "wheel" { "adjustable" } else if style == "segmented" { "" } else { "button" }
     } else if k == "toggle" {
         return if n.props["toggleStyle"] == "checkbox" { "button,toggleButton" } else { "switch" }
     } else if k == "slider" || k == "stepper" {
