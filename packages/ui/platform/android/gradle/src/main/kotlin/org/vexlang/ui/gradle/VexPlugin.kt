@@ -6,11 +6,15 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import java.io.File
@@ -100,6 +104,13 @@ class VexPlugin : Plugin<Project> {
                     debug.set(variant.buildType?.contains("debug", ignoreCase = true) == true)
                 }
                 variant.sources.jniLibs?.addGeneratedSourceDirectory(task, VexBuildTask::outputDir)
+                variant.sources.res?.let { res ->
+                    val keep = project.tasks.register("vexKeep$name", VexKeepTask::class.java) {
+                        description = "Lists the app's drawables for the resource shrinker of the ${variant.name} variant to keep."
+                        resources.from(res.static)
+                    }
+                    res.addGeneratedSourceDirectory(keep, VexKeepTask::outputDir)
+                }
                 (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
             }
         }
@@ -152,5 +163,39 @@ abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations
             }
         }
         out.listFiles()?.filter { it.isDirectory && it.name !in abis.get() }?.forEach { it.deleteRecursively() }
+    }
+}
+
+// Writes a resource keep file naming every drawable in the app's own
+// resource folders. The backend finds an image's drawable by name, from
+// the Vex code, which the resource shrinker can't see.
+abstract class VexKeepTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val resources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val names = sortedSetOf<String>()
+        for (dir in resources.files) {
+            val folders = dir.listFiles { f -> f.isDirectory && (f.name == "drawable" || f.name.startsWith("drawable-")) }
+            for (folder in folders.orEmpty()) {
+                folder.listFiles { f -> f.isFile && !f.name.startsWith(".") }?.forEach { names += it.name.substringBefore('.') }
+            }
+        }
+        val out = outputDir.get().asFile
+        out.listFiles()?.forEach { it.deleteRecursively() }
+        if (names.isEmpty()) return
+        val keep = names.joinToString(",") { "@drawable/$it" }
+        File(out, "raw").mkdirs()
+        File(out, "raw/vex_keep.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="$keep" />
+            |""".trimMargin(),
+        )
     }
 }
