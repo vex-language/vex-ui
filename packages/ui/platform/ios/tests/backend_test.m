@@ -10,9 +10,56 @@
 static UIView *root;
 static vxui_buffer *buf;
 
+// The list calls of a program, made up for the list tests: every row is a
+// label reading "Row <item>", 40 points high, or 60 for every third row.
+static uint32_t fake_next;
+static NSMutableDictionary<NSNumber *, NSNumber *> *fake_labels;
+static int fake_binds, fake_creates, fake_unbinds, fake_reentries;
+static vxui_buffer *bind_buf;
+
+static uint32_t fake_cell_type(uint32_t list, int32_t section, int32_t item) {
+    (void)list;
+    (void)section;
+    (void)item;
+    if (vxui_ios_applying()) fake_reentries++;
+    return 1;
+}
+
+static double fake_bind(uint32_t list, uint32_t cell, int32_t section, int32_t item, double width) {
+    (void)list;
+    (void)section;
+    if (vxui_ios_applying()) fake_reentries++;
+    fake_binds++;
+    if (cell == 0) {
+        cell = fake_next++;
+        uint32_t label = fake_next++;
+        vxui_create(bind_buf, cell, VXUI_KIND_listCell);
+        vxui_create(bind_buf, label, VXUI_KIND_label);
+        vxui_insert(bind_buf, label, cell, 0);
+        fake_labels[@(cell)] = @(label);
+        fake_creates++;
+    }
+    uint32_t label = fake_labels[@(cell)].unsignedIntValue;
+    char text[32];
+    snprintf(text, sizeof text, "Row %d", item);
+    double h = item % 3 == 2 ? 60 : 40;
+    vxui_set_string(bind_buf, label, VXUI_PROP_text, text);
+    vxui_set_frame(bind_buf, cell, 0, 0, width, h);
+    vxui_set_frame(bind_buf, label, 16, 10, width - 32, 20);
+    vxui_commit(bind_buf);
+    return h;
+}
+
+static void fake_unbind(uint32_t list, uint32_t cell) {
+    (void)list;
+    (void)cell;
+    if (vxui_ios_applying()) fake_reentries++;
+    fake_unbinds++;
+}
+
 // The core as the host would give it to the backend: this app links the C
 // runtime without a Vex program or the host, so the table holds the
-// runtime's calls and none of the program's.
+// runtime's calls and none of the program's, and made-up list calls.
 static const vxui_entry runtime_core = {
     .version = VXUI_ENTRY_VERSION,
     .abi = VXUI_ABI,
@@ -22,6 +69,9 @@ static const vxui_entry runtime_core = {
     .frame = vxui_frame,
     .detach = vxui_detach,
     .frame_requested = vxui_frame_requested,
+    .list_cell_type = fake_cell_type,
+    .list_bind = fake_bind,
+    .list_unbind = fake_unbind,
 };
 
 const vxui_entry *vxui_ios_core(void) {
@@ -1662,6 +1712,129 @@ static void test_input_targets(void) {
     detach();
 }
 
+// Sends the [n] list changes [c] to the list [list].
+static void list_update(uint32_t list, const vxui_list_change *c, uint32_t n) {
+    uint8_t data[4 + 8 * sizeof(vxui_list_change)];
+    memcpy(data, &n, 4);
+    memcpy(data + 4, c, n * sizeof *c);
+    vxui_command_bytes(buf, list, VXUI_COMMAND_listUpdate, data, (int64_t)(4 + n * sizeof *c));
+}
+
+// Returns the cell of [list] showing [item], or nil.
+static VXUIListCell *cell_at(VXUIListView *list, NSInteger item) {
+    return (VXUIListCell *)[list cellForItemAtIndexPath:[NSIndexPath indexPathForItem:item inSection:0]];
+}
+
+// Returns the label of the row [cell] shows.
+static UILabel *row_label(VXUIListCell *cell) {
+    return cell.contentView.subviews.count == 1 ? (UILabel *)cell.contentView.subviews[0] : nil;
+}
+
+static void test_list(void) {
+    attach();
+    fake_next = 100;
+    fake_labels = [NSMutableDictionary dictionary];
+    fake_binds = fake_creates = fake_unbinds = fake_reentries = 0;
+    bind_buf = vxui_buffer_new();
+    vxui_create(buf, 1, VXUI_KIND_list);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 400);
+    vxui_list_change load[] = {{VXUI_LIST_SECTIONS, 0, 1, 0}, {VXUI_LIST_COUNT, 0, 100, 0}};
+    list_update(1, load, 2);
+    vxui_commit(buf);
+    VXUIListView *l = (VXUIListView *)vxui_ios_view(1);
+    CHECK([l isKindOfClass:[VXUIListView class]] && l.prefetchingEnabled);
+    // The data waits until the call that applied the buffer has returned.
+    CHECK(l.counts.count == 0 && fake_binds == 0);
+    vxui_ios_settle_lists();
+    CHECK(l.counts.count == 1 && l.counts[0].integerValue == 100);
+    CHECK(fake_binds > 0 && fake_reentries == 0);
+
+    // A bound cell holds its row's views at the frames and height given.
+    VXUIListCell *c0 = cell_at(l, 0), *c2 = cell_at(l, 2);
+    CHECK(c0 != nil && vxui_ios_view((uint32_t)c0.tag) == c0 && vxui_ios_kind((uint32_t)c0.tag) == VXUI_KIND_listCell);
+    UILabel *label = row_label(c0);
+    CHECK([label.text isEqualToString:@"Row 0"] && same_rect(label.frame, CGRectMake(16, 10, 268, 20)));
+    CHECK(same_rect(c0.frame, CGRectMake(0, 0, 300, 40)) && same_rect(c2.frame, CGRectMake(0, 80, 300, 60)));
+    CHECK([tree() hasPrefix:@"  list sections=[100] 0,0 300x400\n    listCell item=0.0 0,0 300x40\n"
+                            @"      label \"Row 0\" 16,10 268x20\n    listCell item=0.1 0,40 300x40\n"]);
+    CHECK(c0.isAccessibilityElement && [c0.accessibilityLabel isEqualToString:@"Row 0"]);
+
+    // Cells scrolled away are unbound and bound again to other rows, keeping
+    // their views.
+    NSMutableDictionary<NSNumber *, UILabel *> *labels = [NSMutableDictionary dictionary];
+    for (UICollectionViewCell *c in l.visibleCells) labels[@(c.tag)] = row_label((VXUIListCell *)c);
+    int created = fake_creates;
+    for (int y = 100; y <= 2000; y += 100) {
+        l.contentOffset = CGPointMake(0, y);
+        vxui_ios_settle_lists();
+    }
+    CHECK(fake_unbinds > 0 && fake_reentries == 0);
+    CHECK(fake_creates < created + 6);
+    int reused = 0;
+    for (NSIndexPath *ip in l.indexPathsForVisibleItems) {
+        VXUIListCell *c = (VXUIListCell *)[l cellForItemAtIndexPath:ip];
+        NSString *want = [NSString stringWithFormat:@"Row %ld", (long)ip.item];
+        CHECK([row_label(c).text isEqualToString:want]);
+        if (labels[@(c.tag)] != nil) {
+            CHECK(labels[@(c.tag)] == row_label(c));
+            reused++;
+        }
+    }
+    CHECK(reused > 0);
+
+    // Inserts, removes and moves reach the collection view as one batch
+    // after the call returns.
+    l.contentOffset = CGPointZero;
+    vxui_ios_settle_lists();
+    vxui_list_change batch[] = {{VXUI_LIST_REMOVE, 0, 0, 0}, {VXUI_LIST_INSERT, 0, 5, 0}, {VXUI_LIST_INSERT, 0, 6, 0}};
+    list_update(1, batch, 3);
+    vxui_commit(buf);
+    CHECK(l.counts[0].integerValue == 100 && [l numberOfItemsInSection:0] == 100);
+    vxui_ios_settle_lists();
+    CHECK(l.counts[0].integerValue == 101 && [l numberOfItemsInSection:0] == 101 && fake_reentries == 0);
+
+    // A row's new height lays its cell out again.
+    VXUIListCell *c1 = cell_at(l, 1);
+    vxui_set_float(buf, (uint32_t)c1.tag, VXUI_PROP_rowHeight, 90);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    CHECK(same(cell_at(l, 1).frame.size.height, 90) && same(cell_at(l, 2).frame.origin.y, cell_at(l, 1).frame.origin.y + 90));
+
+    // A new width binds the cells again at it.
+    vxui_set_frame(buf, 1, 0, 0, 200, 400);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    CHECK(same(cell_at(l, 0).frame.size.width, 200) && same(row_label(cell_at(l, 0)).frame.size.width, 168));
+
+    // Scrolling to an item waits too.
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollToItem, 0, 60, 0);
+    vxui_commit(buf);
+    CHECK(l.contentOffset.y == 0);
+    vxui_ios_settle_lists();
+    CHECK(cell_at(l, 60) != nil && l.contentOffset.y > 0);
+
+    // Columns lay the cells out side by side.
+    vxui_set_int(buf, 1, VXUI_PROP_columns, 2);
+    vxui_set_enum(buf, 1, VXUI_PROP_listStyle, VXUI_CASE_listStyle_inset);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    l.contentOffset = CGPointZero;
+    vxui_ios_settle_lists();
+    CHECK(same_rect(cell_at(l, 1).frame, CGRectMake(100, 0, 100, 40)));
+    CHECK(same(row_label(cell_at(l, 1)).frame.size.width, 68));
+
+    // Destroying the list forgets its cells and their views, pooled or not.
+    NSArray<NSNumber *> *ids = fake_labels.allKeys;
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    for (NSNumber *cell in ids) CHECK(vxui_ios_view(cell.unsignedIntValue) == nil && vxui_ios_view(fake_labels[cell].unsignedIntValue) == nil);
+    CHECK(fake_reentries == 0);
+    vxui_buffer_free(bind_buf);
+    bind_buf = NULL;
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -1697,6 +1870,7 @@ static void run(void) {
     RUN(test_input_targets);
     RUN(test_return_key);
     RUN(test_scroll_view);
+    RUN(test_list);
     exit(finish());
 }
 
