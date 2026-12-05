@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
-import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -202,7 +201,7 @@ internal class VexListView(context: Context) :
     private var smoothStart = 0L
     private var smoothMillis = 0
     private var stepPosted = false
-    private val step = Choreographer.FrameCallback { stepFrame() }
+    private val step = Runnable { stepFrame() }
 
     // The direction of the last scroll, 1 up or -1 down, which the prefetch
     // binds ahead of, the average bind time per reuse group and in all, and
@@ -665,7 +664,10 @@ internal class VexListView(context: Context) :
     // Reports a change of the content's place: scroll bars, and screen
     // readers.
     private fun scrolled() {
-        awakenScrollBars()
+        // Without posting an invalidation for the next frame, which this
+        // frame's invalidation covers: posted, it draws a second frame on
+        // the next vsync tick, putting every later frame a buffer behind.
+        awakenScrollBars(ViewConfiguration.getScrollDefaultDelay(), false)
         onScrollChanged(0, 0, 0, 0)
         invalidate()
     }
@@ -673,13 +675,15 @@ internal class VexListView(context: Context) :
     private fun postStep() {
         if (stepPosted) return
         stepPosted = true
-        Choreographer.getInstance().postFrameCallback(step)
+        // Through the view, so the window counts the scroll as an
+        // animation and gives its frames an animation's deadline.
+        postOnAnimation(step)
     }
 
     private fun stopScroll() {
         if (!scroller.isFinished) scroller.abortAnimation()
         target = -1
-        if (stepPosted) Choreographer.getInstance().removeFrameCallback(step)
+        if (stepPosted) removeCallbacks(step)
         stepPosted = false
     }
 
@@ -718,6 +722,9 @@ internal class VexListView(context: Context) :
         val y = scroller.currY
         val dy = y - stepY
         stepY = y
+        // The window picks the display's rate and the frames' deadlines
+        // from the content's speed.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) setFrameContentVelocity(abs(scroller.currVelocity))
         if (dy != 0) {
             val done = scroll(dy)
             if (done != dy) {
