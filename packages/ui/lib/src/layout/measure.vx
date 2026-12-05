@@ -253,7 +253,7 @@ pub interface Measurer {
 ///
 /// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
 ///
-/// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below, 24 wider with an icon, and 44 square showing only its icon; a switch takes the width offered, or its title's width plus 59, and is 31 tall; a checkbox is its title's width plus 32 by 24; a slider takes the width offered, or 200, and is 31 tall; a stepper takes the width offered, or its title's width plus 102, and is 32 tall; a spinner is 20 square and a bar takes the width offered, or 200, and is 4 tall; an icon is a square of its font's line height; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
+/// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below, 24 wider with an icon, and 44 square showing only its icon; a switch takes the width offered, or its title's width plus 59, and is 31 tall; a checkbox is its title's width plus 32 by 24; a slider takes the width offered, or 200, and is 31 tall; a stepper takes the width offered, or its title's width plus 102, and is 32 tall; a spinner is 20 square and a bar takes the width offered, or 200, and is 4 tall; a picker drawn as a menu is its widest option plus 40 by 36, as segments the widest option plus 24 for each option by 32, or the width offered when wider, and as a wheel the width offered, or 320, by 216; a compact date picker takes the width offered, or its title's width plus 128, and is 36 tall, an inline one the width offered, or 320, by 330 for dates, 216 for times and 376 for both, and wheels the width offered, or 320, by 216; a menu button measures as a button; an icon is a square of its font's line height; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
 internal struct FixedMetrics: Measurer {
     /// The size of each image asset, by name; an asset not listed measures zero.
     internal assets: [string: Size] = [:]
@@ -393,7 +393,7 @@ internal struct FixedMetrics: Measurer {
     internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
         let font = fontOf(props)
         match kind {
-            button => {
+            button || menuButton => {
                 if props[.iconOnly] != nil {
                     return Measured(size: Size(width: 44, height: 44))
                 }
@@ -444,6 +444,44 @@ internal struct FixedMetrics: Measurer {
                     return Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
                 }
                 return Measured(size: assets[stringOf(props[.asset])] ?? Size(width: 0, height: 0))
+            }
+            picker => {
+                let labels = render.splitStrings(stringOf(props[.options]))
+                var widest = 0.0
+                var height = font.size * 1.25
+                for l in labels {
+                    let line = text(TextRequest(text: l, font: font)).size
+                    widest = math.max(widest, line.width)
+                    height = math.max(height, line.height)
+                }
+                let style = caseOf(props[.pickerStyle])
+                if style == render.PickerStyleCase.segmented.rawValue {
+                    let natural = (widest + 24) * float(labels.len)
+                    return Measured(size: Size(width: math.max(natural, proposal.width ?? 0), height: math.max(height + 8, 32.0)))
+                }
+                if style == render.PickerStyleCase.wheel.rawValue {
+                    return Measured(size: Size(width: proposal.width ?? 320, height: 216))
+                }
+                return Measured(size: Size(width: widest + 40, height: math.max(height + 16, 36.0)))
+            }
+            datePicker => {
+                let style = caseOf(props[.datePickerStyle])
+                let components = caseOf(props[.dateComponents])
+                if style == render.DatePickerStyleCase.wheel.rawValue {
+                    return Measured(size: Size(width: proposal.width ?? 320, height: 216))
+                }
+                if style == render.DatePickerStyleCase.inline.rawValue {
+                    let height = if components == render.DateComponentsCase.time.rawValue {
+                        216.0
+                    } else if components == render.DateComponentsCase.dateAndTime.rawValue {
+                        376.0
+                    } else {
+                        330.0
+                    }
+                    return Measured(size: Size(width: proposal.width ?? 320, height: height))
+                }
+                let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
+                return Measured(size: Size(width: proposal.width ?? line.width + 128, height: math.max(line.height + 16, 36.0)))
             }
             _ => return Measured(size: Size(width: 0, height: 0))
         }

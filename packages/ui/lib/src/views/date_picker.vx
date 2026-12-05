@@ -1,0 +1,163 @@
+import "vex:datetime"
+import "vex:math"
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// Which parts of a moment a [DatePicker] shows and sets.
+pub enum DateComponents {
+    /// The day; the time is local midnight.
+    date
+    /// The time of day; the day is the selection's.
+    time
+    /// The day and the time of day.
+    dateAndTime
+}
+
+/// A control that picks a moment, its date, its time, or both.
+///
+/// Moments are local times. A picker of [DateComponents.date] sets local
+/// midnight of the chosen day, and one of [DateComponents.time] keeps the
+/// selection's day. A moment outside [min] and [max] is moved to the nearer
+/// one before it is written.
+///
+/// Its look is set with [core.View.style]: `.compact`, the title and the
+/// moment as a button that opens a calendar or clock, the default;
+/// `.inline`, a calendar or clock in place; or `.wheel`, spinning wheels.
+pub struct DatePicker: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
+    /// The text shown beside a compact picker, and read by assistive
+    /// technologies.
+    pub title: string
+    /// The moment picked; each change by the user writes it.
+    pub selection: reactive.Binding<datetime.DateTime>
+    /// The parts of the moment shown and set.
+    pub components: DateComponents = .date
+    /// The earliest moment allowed, or nil for no limit.
+    pub min: datetime.DateTime? = nil
+    /// The latest moment allowed, or nil for no limit.
+    pub max: datetime.DateTime? = nil
+    /// Where the picker was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The value of [selection] read for this view, in microseconds since
+    /// 1970 in UTC.
+    current = 0
+
+    fn read() {
+        current = selection.value.unixMicros
+    }
+
+    get nativeKind -> render.NativeKind => .datePicker
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    get lookKey -> reactive.EnvironmentKey<int> => datePickerLookKey
+
+    /// The case of the dateComponents property for [components].
+    get componentsCase -> render.DateComponentsCase => match components {
+        date => .date
+        time => .time
+        dateAndTime => .dateAndTime
+    }
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if title != "" {
+            props[.text] = .stringValue(title)
+        }
+        if components != .date {
+            props[.dateComponents] = .intValue(componentsCase.rawValue)
+        }
+        if leaf.style.look != 0 {
+            props[.datePickerStyle] = .intValue(leaf.style.look)
+        }
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .datePicker, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let shown = controlState(element)
+        let out = leaf.out
+        let id = leaf.id
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .datePickerStyle, look)
+            resized = true
+        }
+        let o = if let old { old as? DatePicker } else { nil }
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .text, title)
+            resized = true
+        }
+        if (o?.components ?? DateComponents.date) != components {
+            render.vxui_set_enum(out, id, .dateComponents, componentsCase.rawValue)
+            resized = true
+        }
+        let low = seconds(min)
+        if !same(seconds(o?.min), low) {
+            render.vxui_set_float(out, id, .minDate, low)
+        }
+        let high = seconds(max)
+        if !same(seconds(o?.max), high) {
+            render.vxui_set_float(out, id, .maxDate, high)
+        }
+        let value = float(current) / 1e6
+        if o == nil || shown.value != value {
+            render.vxui_set_float(out, id, .date, value)
+            shown.value = value
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.valueChange]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = controlState(element)
+        shown.value = event.value
+        let next = settle(event.value, from: selection.value)
+        if selection.value != next {
+            selection.value = next
+        }
+        if float(selection.value.unixMicros) / 1e6 != shown.value {
+            reactive.invalidate(element)
+        }
+    }
+
+    /// Returns the local moment [secs], seconds since 1970 in UTC, as this
+    /// picker sets it: local midnight of its day for a date picker, the time
+    /// of day on [from]'s day for a time picker, kept within [min] and [max].
+    fn settle(secs: float, from: datetime.DateTime) -> datetime.DateTime {
+        let picked = datetime.fromUnixMicros(int(math.round(secs * 1e6)))
+        let day = from.toLocal()
+        var at = match components {
+            date => datetime.local(picked.year, month: picked.month, day: picked.day)
+            time => datetime.local(day.year, month: day.month, day: day.day, hour: picked.hour, minute: picked.minute, second: picked.second)
+            dateAndTime => picked
+        }
+        if let low = min, at.unixMicros < low.unixMicros {
+            at = low.toLocal()
+        }
+        if let high = max, at.unixMicros > high.unixMicros {
+            at = high.toLocal()
+        }
+        return at
+    }
+}
+
+/// Returns [moment] in seconds since 1970 in UTC, or NaN for nil.
+fn seconds(moment: datetime.DateTime?) -> float {
+    guard let m = moment else {
+        return float.nan
+    }
+    return float(m.unixMicros) / 1e6
+}
+
+/// Returns whether [a] and [b] are the same number, NaN counting as one.
+fn same(a: float, b: float) -> bool => a == b || (a != a && b != b)

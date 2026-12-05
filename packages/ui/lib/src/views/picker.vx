@@ -1,0 +1,153 @@
+import "vex:os"
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A control that picks [selection] from [options], each shown by [label].
+///
+/// Its look is set with [core.View.style]: `.menu`, a button showing the
+/// selected option that opens a menu of them, the default; `.segmented`,
+/// the options side by side, for two to five short ones; or `.wheel`, a
+/// spinning wheel. A selection that isn't among the options shows nothing
+/// selected.
+pub struct Picker<T: Hashable>: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
+    /// What the picker sets, read by assistive technologies but not drawn.
+    pub title: string
+    /// The option picked; each choice by the user writes it.
+    pub selection: reactive.Binding<T>
+    /// The options offered, in order.
+    pub options: [T]
+    /// Returns the text shown for an option.
+    pub label: fn(T) -> string
+    /// Where the picker was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The position in [options] of the value of [selection] read for this
+    /// view, or -1 when it isn't among them.
+    current: int = -1
+
+    fn read() {
+        let value = selection.value
+        current = -1
+        for i in 0..options.len {
+            if options[i] == value {
+                current = i
+                break
+            }
+        }
+    }
+
+    get nativeKind -> render.NativeKind => .picker
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    get lookKey -> reactive.EnvironmentKey<int> => pickerLookKey
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        var props: [render.Prop: render.PlatformValue] = [:]
+        if let e = leaf.element {
+            let labels = pickerState(e).labels
+            if !labels.isEmpty {
+                props[.options] = .stringValue(render.joinStrings(labels))
+            }
+        }
+        if leaf.style.look != 0 {
+            props[.pickerStyle] = .intValue(leaf.style.look)
+        }
+        render.addFont(props, leaf)
+        return layout.ControlLayout(kind: .picker, props: props, measurer: leaf.measurer)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let shown = pickerState(element)
+        let out = leaf.out
+        let id = leaf.id
+        var resized = render.patchStyle(leaf)
+        render.patchControl(leaf)
+        let look = leaf.style.look
+        if (leaf.sentStyle?.look ?? 0) != look {
+            render.vxui_set_enum(out, id, .pickerStyle, look)
+            resized = true
+        }
+        let o = if let old { old as? Picker<T> } else { nil }
+        if (o?.title ?? "") != title {
+            render.vxui_set_string(out, id, .text, title)
+        }
+        // A selection read again keeps the options it was built with.
+        let reread = if let o { o === self } else { false }
+        if !reread {
+            let labels = options.map(label)
+            if labels != shown.labels {
+                render.vxui_set_strings(out, id, .options, render.encodeStrings(labels))
+                shown.labels = labels
+                resized = true
+            }
+        }
+        let index = current
+        if index < 0 && !options.isEmpty {
+            unpicked(title, origin: origin)
+        }
+        if shown.index != index {
+            render.vxui_set_int(out, id, .selectedIndex, index)
+            shown.index = index
+        }
+        return resized
+    }
+
+    fn events() -> [render.EventKind] => [.valueChange]
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let shown = pickerState(element)
+        let index = int(event.value)
+        guard index >= 0 && index < options.len else {
+            return
+        }
+        shown.index = index
+        let next = options[index]
+        selection.value = next
+        if selection.value != next {
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// What a picker's element keeps about its native picker.
+struct PickerState: core.NativeState {
+    /// The labels of the options it shows.
+    labels: [string] = []
+    /// The index of the option it shows selected, or -1.
+    index = -1
+}
+
+/// Returns what [element], a picker's, keeps about its native picker.
+fn pickerState(element: core.Element) -> PickerState {
+    if let n = element.native, let s = n as? PickerState {
+        return s
+    }
+    let s = PickerState()
+    element.native = s
+    return s
+}
+
+/// The pickers warned about, each once.
+var unpickedWarned: Set<string> = Set<string>()
+
+/// Warns once, in debug builds, that the picker [title] made at [origin]
+/// shows nothing selected, since its selection isn't among its options.
+fn unpicked(title: string, origin: SourceLocation?) {
+    if !os.isDebug {
+        return
+    }
+    let at = if let o = origin { " at {o}" } else { "" }
+    let key = "{title}{at}"
+    if unpickedWarned.contains(key) {
+        return
+    }
+    unpickedWarned.insert(key)
+    os.stderr.writeln("warning: the selection of Picker \"{title}\"{at} isn't among its options, so none is shown selected")
+}
