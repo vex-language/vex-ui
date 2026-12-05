@@ -375,6 +375,11 @@ static slot *slots;
 static size_t capacity;
 static NSMutableDictionary<NSNumber *, NSString *> *interned;
 static bool applying;
+// Whether buffers animate along with the animation block around them.
+static bool animated_apply;
+// The views a buffer applied in an animation block created, whose first
+// frames are set at once.
+static NSHashTable<UIView *> *created;
 
 static void fail(const vxui_decoded *r, const char *message) {
     const char *op = vxui_op_name(r->op);
@@ -641,6 +646,8 @@ UIView *vxui_ios_make(uint16_t kind) {
     case VXUI_KIND_scroll: {
         UIScrollView *s = [UIScrollView new];
         s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        s.alwaysBounceVertical = YES;
+        vxui_ios_watch_scroll(s);
         return s;
     }
     case VXUI_KIND_debugBadge:
@@ -865,6 +872,38 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     }
     case VXUI_PROP_background:
         v.backgroundColor = color_of(r);
+        break;
+    case VXUI_PROP_contentSize:
+        ((UIScrollView *)v).contentSize = CGSizeMake(r->as.vector.x, r->as.vector.y);
+        break;
+    case VXUI_PROP_contentInset: {
+        UIScrollView *s = (UIScrollView *)v;
+        CGPoint at = vxui_ios_rest_offset(s);
+        vxui_insets i = r->as.insets;
+        bool rtl = s.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+        s.contentInset = UIEdgeInsetsMake(i.top, rtl ? i.trailing : i.leading, i.bottom, rtl ? i.leading : i.trailing);
+        s.verticalScrollIndicatorInsets = s.contentInset;
+        s.horizontalScrollIndicatorInsets = s.contentInset;
+        // The content keeps its place, kept within the new insets' range.
+        vxui_ios_scroll_to(s, at, false);
+        break;
+    }
+    case VXUI_PROP_scrollAxes: {
+        UIScrollView *s = (UIScrollView *)v;
+        s.alwaysBounceVertical = r->as.e != VXUI_CASE_scrollAxes_horizontal;
+        s.alwaysBounceHorizontal = r->as.e != VXUI_CASE_scrollAxes_vertical;
+        s.directionalLockEnabled = r->as.e == VXUI_CASE_scrollAxes_both;
+        break;
+    }
+    case VXUI_PROP_showsIndicators:
+        ((UIScrollView *)v).showsVerticalScrollIndicator = r->as.b;
+        ((UIScrollView *)v).showsHorizontalScrollIndicator = r->as.b;
+        break;
+    case VXUI_PROP_keyboardDismiss:
+        ((UIScrollView *)v).keyboardDismissMode = r->as.e == VXUI_CASE_keyboardDismiss_onDrag ? UIScrollViewKeyboardDismissModeOnDrag
+                                                  : r->as.e == VXUI_CASE_keyboardDismiss_interactive
+                                                      ? UIScrollViewKeyboardDismissModeInteractive
+                                                      : UIScrollViewKeyboardDismissModeNone;
         break;
     case VXUI_PROP_hidden:
         v.hidden = r->as.b;
@@ -1143,6 +1182,10 @@ static void create(const vxui_decoded *r) {
     }
     v.tag = (NSInteger)r->id;
     views[i] = v;
+    if (animated_apply) {
+        if (created == nil) created = [NSHashTable weakObjectsHashTable];
+        [created addObject:v];
+    }
     slots[i] = (slot){r->id, kind, 0, 0};
     if (kind == VXUI_KIND_textField) vxui_ios_watch_field((UITextField *)v);
     if (kind == VXUI_KIND_textEditor) vxui_ios_watch_text_view((UITextView *)v);
@@ -1179,9 +1222,21 @@ static void set(const vxui_decoded *r) {
     if (s != NULL && r->arg < 64) s->props |= 1ull << r->arg;
 }
 
+static void frame_now(UIView *v, vxui_rect f);
+
 // Sets the frame of [v] through its bounds and center, which a transform
 // leaves alone, keeping the bounds' origin, a scroll view's offset.
 static void frame(UIView *v, vxui_rect f) {
+    if (animated_apply && [created containsObject:v]) {
+        [UIView performWithoutAnimation:^{
+            frame_now(v, f);
+        }];
+        return;
+    }
+    frame_now(v, f);
+}
+
+static void frame_now(UIView *v, vxui_rect f) {
     CGRect b = v.bounds;
     b.size = CGSizeMake(f.width, f.height);
     v.bounds = b;
@@ -1222,6 +1277,23 @@ void vxui_ios_set_url_handler(void (*handler)(NSString *url)) {
 static NSMutableArray<void (^)(void)> *focus_changes;
 
 static void command(const vxui_decoded *r) {
+    if (r->arg == VXUI_COMMAND_scrollTo) {
+        UIView *v = live(r, r->id);
+        if (vxui_ios_kind(r->id) != VXUI_KIND_scroll || r->value != VXUI_VALUE_vector) fail(r, "scrollTo needs a scroll view and a vector");
+        CGPoint to = CGPointMake(r->as.vector.x, r->as.vector.y);
+        bool animated = (r->flags & VXUI_SCROLL_ANIMATED) != 0;
+        if (animated) {
+            // An animated scroll runs once the buffer is applied, outside the
+            // block that turns animations off.
+            if (focus_changes == nil) focus_changes = [NSMutableArray array];
+            [focus_changes addObject:^{
+                vxui_ios_scroll_to((UIScrollView *)v, to, true);
+            }];
+        } else {
+            vxui_ios_scroll_to((UIScrollView *)v, to, false);
+        }
+        return;
+    }
     if (r->arg == VXUI_COMMAND_focus || r->arg == VXUI_COMMAND_blur) {
         UIView *v = r->id == 0 ? root : live(r, r->id);
         if (r->id != 0 && !vxui_ios_is_input(v)) return;
@@ -1290,6 +1362,31 @@ static void apply_record(const vxui_decoded *r) {
     }
 }
 
+void vxui_ios_set_animated_apply(bool on) {
+    animated_apply = on;
+}
+
+static bool scroll_animations = true;
+
+void vxui_ios_set_scroll_animations(bool on) {
+    scroll_animations = on;
+}
+
+CGPoint vxui_ios_rest_offset(UIScrollView *s) {
+    UIEdgeInsets i = s.contentInset;
+    return CGPointMake(s.contentOffset.x + i.left, s.contentOffset.y + i.top);
+}
+
+void vxui_ios_scroll_to(UIScrollView *s, CGPoint offset, bool animated) {
+    UIEdgeInsets i = s.contentInset;
+    CGSize size = s.bounds.size, content = s.contentSize;
+    double maxX = fmax(0, content.width - (size.width - i.left - i.right));
+    double maxY = fmax(0, content.height - (size.height - i.top - i.bottom));
+    CGPoint to = CGPointMake(fmin(fmax(offset.x, 0), maxX) - i.left, fmin(fmax(offset.y, 0), maxY) - i.top);
+    if (CGPointEqualToPoint(to, s.contentOffset)) return;
+    [s setContentOffset:to animated:animated && scroll_animations];
+}
+
 static void apply(void *ctx, const uint8_t *buf, size_t len) {
     (void)ctx;
     vxui_decoder d;
@@ -1302,8 +1399,8 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
     // Objective-C exception ends it too, so applying is never left set.
     applying = true;
     [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    [UIView performWithoutAnimation:^{
+    if (!animated_apply) [CATransaction setDisableActions:YES];
+    void (^records)(void) = ^{
         vxui_decoded r;
         vxui_decode_status s;
         while ((s = vxui_decode_next(dp, &r)) != VXUI_DECODE_END) {
@@ -1317,7 +1414,13 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
             }
             apply_record(&r);
         }
-    }];
+    };
+    if (animated_apply) {
+        records();
+        [created removeAllObjects];
+    } else {
+        [UIView performWithoutAnimation:records];
+    }
     [CATransaction commit];
     // Still applying, so the focus moves report no events of their own.
     if (focus_changes.count > 0) {

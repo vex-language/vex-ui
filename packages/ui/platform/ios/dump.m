@@ -307,6 +307,30 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return case_name(prop, ((VXUITextField *)v).look);
     case VXUI_PROP_secure:
         return ((UITextField *)v).secureTextEntry ? @"true" : @"false";
+    case VXUI_PROP_contentSize: {
+        CGSize c = ((UIScrollView *)v).contentSize;
+        return [NSString stringWithFormat:@"%@x%@", number(c.width), number(c.height)];
+    }
+    case VXUI_PROP_contentInset: {
+        UIEdgeInsets i = ((UIScrollView *)v).contentInset;
+        bool rtl = v.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+        return [NSString stringWithFormat:@"%@,%@,%@,%@", number(i.top), number(rtl ? i.right : i.left),
+                                          number(i.bottom), number(rtl ? i.left : i.right)];
+    }
+    case VXUI_PROP_scrollAxes: {
+        UIScrollView *s = (UIScrollView *)v;
+        return case_name(prop, !s.alwaysBounceHorizontal ? VXUI_CASE_scrollAxes_vertical
+                               : !s.alwaysBounceVertical ? VXUI_CASE_scrollAxes_horizontal
+                                                         : VXUI_CASE_scrollAxes_both);
+    }
+    case VXUI_PROP_showsIndicators:
+        return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
+    case VXUI_PROP_keyboardDismiss: {
+        UIScrollViewKeyboardDismissMode m = ((UIScrollView *)v).keyboardDismissMode;
+        return case_name(prop, m == UIScrollViewKeyboardDismissModeOnDrag        ? VXUI_CASE_keyboardDismiss_onDrag
+                               : m == UIScrollViewKeyboardDismissModeInteractive ? VXUI_CASE_keyboardDismiss_interactive
+                                                                                 : VXUI_CASE_keyboardDismiss_never);
+    }
     default:
         return @"?";
     }
@@ -375,6 +399,10 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     NSString *read = traits(v, kind);
     if (read != nil) [rest addObject:[NSString stringWithFormat:@"traits=%@", read]];
     if (input && v.isFirstResponder) [rest addObject:@"focused=true"];
+    if (kind == VXUI_KIND_scroll) {
+        CGPoint at = vxui_ios_rest_offset((UIScrollView *)v);
+        if (at.x != 0 || at.y != 0) [rest addObject:[NSString stringWithFormat:@"offset=%@,%@", number(at.x), number(at.y)]];
+    }
     [rest sortUsingSelector:@selector(compare:)];
     for (NSString *s in rest) [line appendFormat:@" %@", s];
     NSMutableArray<NSString *> *events = [NSMutableArray array];
