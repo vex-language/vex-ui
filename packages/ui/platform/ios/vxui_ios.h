@@ -83,6 +83,8 @@
 @property(nonatomic) BOOL iconOnly;
 // The corner radius of the button's shape, or NAN for the platform's own.
 @property(nonatomic) double radius;
+// Whether a button with no shape drops its leading and trailing insets.
+@property(nonatomic) BOOL flush;
 // Builds the configuration again from the properties above.
 - (void)restyle;
 @end

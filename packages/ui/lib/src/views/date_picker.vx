@@ -116,7 +116,7 @@ pub struct DatePicker: core.Primitive, core.Located, core.Reading, render.Native
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.valueChange]
+    fn events() -> int => render.event(.valueChange)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         let shown = controlState(element)

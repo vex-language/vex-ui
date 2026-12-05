@@ -597,8 +597,15 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     [self pick:_picker.date.timeIntervalSince1970];
 }
 
+// Returns the size of a compact picker's own button, which, unlike the
+// other looks, takes any width offered to it.
+- (CGSize)compactSize {
+    CGSize s = [_picker systemLayoutSizeFittingSize:UILayoutFittingCompressedSize];
+    return CGSizeMake(ceil(s.width), ceil(s.height));
+}
+
 - (CGSize)sizeThatFits:(CGSize)size {
-    CGSize fit = [_picker sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CGSize fit = [self titled] ? [self compactSize] : [_picker sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
     if (![self titled]) {
         return CGSizeMake(offered(size.width) ? size.width : MAX(ceil(fit.width), 320), ceil(fit.height));
     }
@@ -614,8 +621,7 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         _picker.frame = b;
         return;
     }
-    CGSize fit = [_picker sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
-    CGFloat w = MIN(ceil(fit.width), b.size.width);
+    CGFloat w = MIN([self compactSize].width, b.size.width);
     bool rtl = right_to_left(self);
     _picker.frame = CGRectMake(rtl ? 0 : b.size.width - w, 0, w, b.size.height);
     CGFloat lw = MAX(b.size.width - w - gap, 0);

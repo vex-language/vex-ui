@@ -109,7 +109,7 @@ pub struct Menu: core.Primitive, core.Located, MenuEntry, render.NativePrimitive
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.menuSelect]
+    fn events() -> int => render.event(.menuSelect)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         choose(entries, index: event.serial, element: element)
@@ -131,7 +131,7 @@ struct ContextMenu: core.Primitive, core.Parent, render.Paint, render.Handler, r
         if !render.takes(kind, event: .menuSelect) {
             return false
         }
-        if let h = view as? render.Handler, h.events().contains(.menuSelect) {
+        if let h = view as? render.Handler, render.has(h.events(), .menuSelect) {
             return false
         }
         return true
@@ -142,7 +142,7 @@ struct ContextMenu: core.Primitive, core.Parent, render.Paint, render.Handler, r
         patchMenu(out, id, old: was, entries: entries)
     }
 
-    fn events() -> [render.EventKind] => [.menuSelect]
+    fn events() -> int => render.event(.menuSelect)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         choose(entries, index: event.serial, element: element)
@@ -288,6 +288,9 @@ pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Ha
             props[.text] = .stringValue(title)
         }
         props[.buttonStyle] = .intValue(render.ButtonStyleCase.text.rawValue)
+        if flushButton(leaf.element, look: render.ButtonStyleCase.text.rawValue) {
+            props[.flush] = .boolValue(true)
+        }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
     }
@@ -299,6 +302,9 @@ pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         if o == nil {
             render.vxui_set_enum(leaf.out, leaf.id, .buttonStyle, render.ButtonStyleCase.text.rawValue)
             render.vxui_set_enum(leaf.out, leaf.id, .role, render.RoleCase.link.rawValue)
+            if flushButton(leaf.element, look: render.ButtonStyleCase.text.rawValue) {
+                render.vxui_set_bool(leaf.out, leaf.id, .flush, true)
+            }
         }
         if (o?.title ?? "") != title {
             render.vxui_set_string(leaf.out, leaf.id, .text, title)
@@ -307,7 +313,7 @@ pub struct Link: core.Primitive, core.Located, render.NativePrimitive, render.Ha
         return resized
     }
 
-    fn events() -> [render.EventKind] => [.tap]
+    fn events() -> int => render.event(.tap)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         var opener = platformOpener
