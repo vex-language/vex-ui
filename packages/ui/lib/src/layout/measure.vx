@@ -514,7 +514,7 @@ internal struct ControlLayout: NodeLayout {
 
 /// A cache of text measurements keyed by request, least recently used out first, so a repeated string never reaches the [Measurer] twice.
 ///
-/// Once a text's ideal width is known, any request at that width or more returns the ideal answer. Answers are rounded up to the pixel grid.
+/// Once a text's ideal width is known, any request at that width or more returns the ideal answer; a request answered with one unwrapped line gives the ideal width too. Answers are rounded up to the pixel grid.
 internal struct TextCache {
     /// The measurer asked on a miss.
     internal measurer: Measurer
@@ -549,7 +549,13 @@ internal struct TextCache {
             lineCount: m.lineCount
         )
         entries[request] = rounded
-        if entries.len > capacity {
+        // One line that fit without wrapping is the text's ideal answer
+        // too, which serves every wider request; a limit of one line could
+        // have cut it short.
+        if let width = request.width, rounded.lineCount == 1, request.lineLimit != 1, m.size.width <= width {
+            entries[request.copy(width: nil)] = rounded
+        }
+        while entries.len > capacity {
             for key in entries {
                 entries.remove(key)
                 break
