@@ -11,11 +11,13 @@
 #   --out dir     keep each run's framestats and gfxinfo in dir
 #   --keep        leave the app installed afterwards
 #   --from dir    report on the files a run kept with --out, without a phone
+#   --hz 60       run at 60 Hz, putting the refresh rate settings back after
 #
 # The phone is the one adb sees, or ANDROID_SERIAL's; emulators are refused.
 # The app's package comes from the APK, and its activity is
 # <package>/.MainActivity, as in the app template. Nothing on the phone
-# is changed but the app, which is uninstalled at the end.
+# is changed but the app, which is uninstalled at the end, and with --hz
+# the refresh rate settings, which are restored and read back on any exit.
 #
 # A frame is over budget when it completed after its deadline. This is the
 # quick check of section 1 of performance.md; FrameTimeline in a Perfetto
@@ -28,6 +30,7 @@ label=+
 out=
 keep=
 from=
+hz=
 apk=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -37,19 +40,50 @@ while [ $# -gt 0 ]; do
 	--out) out=$2; shift 2 ;;
 	--keep) keep=1; shift ;;
 	--from) from=$2; shift 2 ;;
-	-*) sed -n '7,15s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+	--hz) hz=$2; shift 2 ;;
+	-*) sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 	*) apk=$1; shift ;;
 	esac
 done
+[ -z "$hz" ] || [ "$hz" = 60 ] || { echo "android-frames: --hz takes 60" >&2; exit 2; }
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Set to 1 by restore when a setting didn't come back, read by the trap.
+# shellcheck disable=SC2034
+status=0
+rc=0
+
+# Puts back the refresh rate settings saved in $work/rates, as
+# `namespace key value` lines, deleting those that were unset, and reads
+# them back. adb reads no input here, which is the file's.
+restore() {
+	[ -f "$work/rates" ] || return 0
+	while read -r ns key value; do
+		if [ "$value" = null ]; then
+			adb shell settings delete "$ns" "$key" </dev/null >/dev/null
+		else
+			adb shell settings put "$ns" "$key" "$value" </dev/null
+		fi
+	done <"$work/rates"
+	while read -r ns key value; do
+		now=$(adb shell settings get "$ns" "$key" </dev/null | tr -d '\r')
+		if [ "$now" = "$value" ]; then
+			echo "restored $ns $key: $now"
+		else
+			echo "android-frames: $ns $key is $now, not $value as before" >&2
+			status=1
+		fi
+	done <"$work/rates"
+	rm -f "$work/rates"
+}
+trap 'rc=$?; restore; rm -rf "$work"; [ "$status" -eq 0 ] || rc=1; exit $rc' EXIT
+trap 'exit 130' INT TERM HUP
 
 if [ -n "$from" ]; then
 	runs=$(find "$from" -name '*-framestats.txt' | wc -l | tr -d ' ')
 	[ "$runs" -gt 0 ] || { echo "android-frames: no framestats in $from" >&2; exit 2; }
 	cp "$from"/*-framestats.txt "$work/"
 else
-[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '7,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 if [ -z "${ANDROID_SERIAL:-}" ]; then
 	ANDROID_SERIAL=$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
@@ -71,6 +105,20 @@ aapt2=$(find "$sdk/build-tools" -name aapt2 2>/dev/null | sort -V | tail -1)
 pkg=$("$aapt2" dump packagename "$apk")
 [ -n "$out" ] && mkdir -p "$out"
 sh() { adb shell "$@"; }
+
+if [ -n "$hz" ]; then
+	# Saved before anything changes, so a failure part way restores all.
+	for setting in system/peak_refresh_rate system/min_refresh_rate secure/refresh_rate_mode; do
+		ns=${setting%/*}
+		key=${setting#*/}
+		echo "$ns $key $(sh settings get "$ns" "$key" | tr -d '\r')"
+	done >"$work/rates.new"
+	mv "$work/rates.new" "$work/rates"
+	sed 's/^/saved /' "$work/rates"
+	sh settings put system peak_refresh_rate 60.0
+	sh settings put system min_refresh_rate 60.0
+	sh settings put secure refresh_rate_mode 0
+fi
 
 adb install -r "$apk" >/dev/null
 echo "device $(sh getprop ro.product.model | tr -d '\r') $(sh getprop ro.build.display.id | tr -d '\r'), $(sh dumpsys battery | tr -d '\r' | awk '/^  level:/ && !l { l = $2 } /^  status:/ && !s { s = $2 } END { print "battery " l "%, status " s }')"
@@ -155,9 +203,11 @@ awk -v runs="$runs" -v taps="$taps" '
 		render[n] = ($7 - $6) / 1e6
 		if ($2 == 2) rt++
 		if ($7 > $8) over++
+		budget[n] = ($8 - $3) / 1e6
 	}
 	END {
-		printf "%d runs of %d taps: %d frames, %.2f per tap, %d drawn by the render thread alone\n", runs, taps, n, n / (runs * taps), rt
+		sort(budget, n)
+		printf "%d runs of %d taps: %d frames, %.2f per tap, %d drawn by the render thread alone, budget %.2f ms\n", runs, taps, n, n / (runs * taps), rt, pct(budget, n, .5)
 		printf "frames over budget: %d\n", over
 		line("frame (vsync to completed)", total, n)
 		line("UI thread (input to sync)", ui, n)
