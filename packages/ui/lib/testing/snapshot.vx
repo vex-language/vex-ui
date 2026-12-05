@@ -1,4 +1,5 @@
 import "vex:fs"
+import "vex:os"
 import "vex:testing" as run
 
 extension ViewTester {
@@ -21,8 +22,11 @@ extension ViewTester {
         guard let key = snapshotKey(run.testName, name: name) else {
             panic("expectSnapshot: a snapshot's test name and name can't hold a line break: {run.testName.replace("\n", "\\n")}")
         }
-        let path = snapshotPath(run.testFile)
         let headless = backend is HeadlessBackend
+        // A device's test host finds the snapshot files under the folder it
+        // names, at their paths on the machine that runs the tests.
+        let root = if headless { "" } else { os.env("VEX_UI_SNAPSHOTS") ?? "" }
+        let path = root + snapshotPath(run.testFile)
         let actual = if headless { lf(printout()) } else { frameless(lf(printout())) }
         var text = ""
         if fs.exists(path) {

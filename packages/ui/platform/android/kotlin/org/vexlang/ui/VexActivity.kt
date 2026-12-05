@@ -35,6 +35,9 @@ open class VexActivity : Activity() {
 
         // Where the locale's length is in an environment in the scratch buffer.
         const val ENV_LOCALE = 80 + 8 * 9
+
+        // How long the keyboard takes to move, as the platform animates it.
+        const val KEYBOARD_SECONDS = 0.25
     }
 
     private lateinit var root: VexRootView
@@ -70,7 +73,14 @@ open class VexActivity : Activity() {
             if (attached && report()) Backend.apply(Native.frame(System.nanoTime()))
         }
         root.setOnApplyWindowInsetsListener { _, insets ->
+            val before = keyboardHeight()
             readInsets(insets)
+            val after = keyboardHeight()
+            // The keyboard is reported as it moves, then the environment.
+            if (attached && !testing && after != before) {
+                val phase = if (before == 0.0) Phase.BEGAN else if (after == 0.0) Phase.ENDED else Phase.CHANGED
+                Backend.apply(Native.event(0, Event.KEYBOARD, phase, 0, 0.0, 0.0, KEYBOARD_SECONDS, 0.0, after, 0, 0, 0, System.nanoTime(), -1))
+            }
             report()
             insets
         }
@@ -86,6 +96,7 @@ open class VexActivity : Activity() {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 ready = true
                 if (testing) {
+                    android.system.Os.setenv("VEX_UI_SNAPSHOTS", "$filesDir/snapshots", true)
                     TestHost.start(this@VexActivity, root, testArguments())
                     return true
                 }
@@ -225,6 +236,11 @@ open class VexActivity : Activity() {
         return args.toTypedArray()
     }
 
+    // Returns how far the keyboard overlaps the window above the safe area's
+    // bottom, in dp.
+    private fun keyboardHeight(): Double =
+        (ime.bottom - safe.bottom).coerceAtLeast(0) / resources.displayMetrics.density.toDouble()
+
     // Returns the safe area in dp: top, left, bottom and right.
     internal fun safeArea(): DoubleArray {
         val d = resources.displayMetrics.density.toDouble()
@@ -256,7 +272,7 @@ open class VexActivity : Activity() {
         s.putDouble(32, safe.left / d.toDouble())
         s.putDouble(40, safe.bottom / d.toDouble())
         s.putDouble(48, safe.right / d.toDouble())
-        s.putDouble(56, if (testing) TestHost.keyboard else (ime.bottom - safe.bottom).coerceAtLeast(0) / d.toDouble())
+        s.putDouble(56, if (testing) TestHost.keyboard else keyboardHeight())
         s.putDouble(64, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, metrics) / (16.0 * d))
         s.put(72, (if (isNight(c)) 1 else 0).toByte())
         s.put(73, (if (highContrast()) 1 else 0).toByte())

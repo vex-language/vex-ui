@@ -24,17 +24,22 @@ internal object Dump {
         val id = (v as? VexView)?.vexId ?: return
         if (Backend.view(id) !== v) return
         val kind = Backend.kindOf(id)
-        val props = v.state.props
+        val st = v.state
         out.append('\n').append(id.toUInt()).append('\t')
         repeat(depth) { out.append("  ") }
         out.append(kindNames.getOrElse(kind) { "$kind" })
-        if (props and (1L shl Prop.TEXT) != 0L) out.append(' ').append(value(v, kind, Prop.TEXT))
+        // An input the user edited shows its text and cursor, as the
+        // headless backend's does, though the core never set them.
+        val edited = v is VexField && v.serial > 0
+        if (edited || st.has(Prop.TEXT)) out.append(' ').append(value(v, kind, Prop.TEXT))
         val rest = ArrayList<String>()
-        for (p in 1 until minOf(64, propNames.size)) {
-            if (p == Prop.TEXT || props and (1L shl p) == 0L) continue
+        for (p in 1 until propNames.size) {
+            if (p == Prop.TEXT || !(st.has(p) || (edited && p == Prop.SELECTION))) continue
             rest.add("${propNames[p]}=${value(v, kind, p)}")
         }
         traits(v, kind)?.let { rest.add("traits=$it") }
+        if (v is VexField && v.isFocused) rest.add("focused=true")
+        if (v is VexScroll && (v.offsetX != 0.0 || v.offsetY != 0.0)) rest.add("offset=${number(v.offsetX)},${number(v.offsetY)}")
         rest.sort()
         for (r in rest) out.append(' ').append(r)
         val on = Backend.eventsOf(id)
@@ -44,18 +49,50 @@ internal object Dump {
         if (events.isNotEmpty()) out.append(" on=").append(events.joinToString(","))
         out.append(' ').append(number(v.left / d)).append(',').append(number(v.top / d))
             .append(' ').append(number(v.width / d)).append('x').append(number(v.height / d))
-        if (v is VexContainer) {
-            for (i in 0 until v.childCount) describe(v.getChildAt(i), depth + 1, d, out)
+        val host = Backend.hostOf(v)
+        if (host != null) {
+            for (i in 0 until host.childCount) describe(host.getChildAt(i), depth + 1, d, out)
         }
     }
 
     // Returns the traits assistive technologies read [v] with, by the names
     // the headless backend prints, or null for none it names.
     private fun traits(v: View, kind: Int): String? = when {
+        kind == Kind.TOGGLE -> if ((v as VexToggle).checkbox) "button,toggleButton" else "switch"
+        kind == Kind.SLIDER || kind == Kind.STEPPER -> "adjustable"
+        kind == Kind.PROGRESS -> "updatesFrequently"
+        kind == Kind.MENU_BUTTON -> "button"
+        kind == Kind.PICKER -> when ((v as VexPicker).look) {
+            PickerStyleCase.WHEEL -> "adjustable"
+            PickerStyleCase.SEGMENTED -> null
+            else -> "button"
+        }
         v.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO -> null
-        kind == Kind.BUTTON -> "button"
+        kind == Kind.BUTTON -> if (buttonOf(v)!!.role == RoleCase.LINK) "link" else "button"
         kind == Kind.CONTAINER && v.contentDescription != null && v.isScreenReaderFocusable -> "staticText"
         else -> null
+    }
+
+    // Returns a bullet for each character of [s], as a secure field shows it.
+    private fun masked(s: String): String {
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(s)
+        var n = 0
+        while (it.next() != java.text.BreakIterator.DONE) n++
+        return "\u2022".repeat(n)
+    }
+
+    // Returns the text of [v] of [kind] as it shows it.
+    private fun textOf(v: View): CharSequence? = when (v) {
+        is VexText -> v.plain
+        is VexButton -> v.title
+        is VexField -> if (v.secure) masked(v.text.toString()) else v.text
+        is VexToggle -> v.title
+        is VexStepper -> v.title
+        is VexProgress -> v.title
+        is VexPicker -> v.title
+        is VexDatePicker -> v.title
+        else -> (v as? TextView)?.text
     }
 
     private fun quoted(s: CharSequence?): String {
@@ -85,8 +122,8 @@ internal object Dump {
     private fun value(v: View, kind: Int, prop: Int): String {
         val s = (v as VexView).state
         return when (prop) {
-            Prop.TEXT -> quoted(if (v is VexText) v.plain else (v as? TextView)?.text)
-            Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { v !is VexButton && v !is VexShape })
+            Prop.TEXT -> quoted(textOf(v))
+            Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { buttonOf(v) == null && v !is VexShape })
             Prop.HIDDEN -> bool(v.visibility != View.VISIBLE)
             Prop.COLOR -> color(v, ColorSlot.COLOR, if (v is VexText) v.currentTextColor else null)
             Prop.ENABLED -> bool(v.isEnabled)
@@ -131,9 +168,63 @@ internal object Dump {
             Prop.FILL -> color(v, ColorSlot.FILL, (v as VexShape).paint.fill)
             Prop.STROKE_COLOR -> color(v, ColorSlot.STROKE, (v as VexShape).paint.stroke)
             Prop.STROKE_WIDTH -> number(s.borderWidth)
-            Prop.BUTTON_STYLE -> case(prop, (v as VexButton).look)
-            Prop.ROLE -> case(prop, (v as VexButton).role)
-            Prop.BUTTON_RADIUS -> number((v as VexButton).radius)
+            Prop.BUTTON_STYLE -> case(prop, buttonOf(v)!!.look)
+            Prop.ROLE -> case(prop, buttonOf(v)!!.role)
+            Prop.BUTTON_RADIUS -> number(buttonOf(v)!!.radius)
+            Prop.ICON -> quoted((v as VexButton).icon)
+            Prop.ICON_ONLY -> bool((v as VexButton).iconOnly)
+            Prop.FLUSH -> bool((v as VexButton).flush)
+            Prop.SYMBOL -> quoted((v as VexImage).symbol)
+            Prop.IS_ON -> bool((v as VexToggle).isOn)
+            Prop.TOGGLE_STYLE -> case(prop, (v as VexToggle).look)
+            Prop.VALUE, Prop.MIN_VALUE, Prop.MAX_VALUE, Prop.STEP -> number(
+                when (v) {
+                    is VexSlider -> when (prop) {
+                        Prop.VALUE -> v.current
+                        Prop.MIN_VALUE -> v.low
+                        Prop.MAX_VALUE -> v.high
+                        else -> v.stride
+                    }
+                    is VexStepper -> when (prop) {
+                        Prop.VALUE -> v.value
+                        Prop.MIN_VALUE -> v.low
+                        Prop.MAX_VALUE -> v.high
+                        else -> v.stride
+                    }
+                    else -> 0.0
+                },
+            )
+            Prop.PROGRESS -> number((v as VexProgress).progress)
+            Prop.PROGRESS_STYLE -> case(prop, (v as VexProgress).look)
+            Prop.PLACEHOLDER -> quoted((v as VexField).placeholder)
+            Prop.TEXT_SERIAL -> "${(v as VexField).textSerial}"
+            Prop.SELECTION -> {
+                val f = v as VexField
+                val t = f.text.toString()
+                "${utf8Offset(t, f.selectionStart)}..${utf8Offset(t, f.selectionEnd)}"
+            }
+            Prop.KEYBOARD_TYPE -> case(prop, (v as VexField).keyboard)
+            Prop.SUBMIT_LABEL -> case(prop, (v as VexField).submit)
+            Prop.CONTENT_TYPE -> quoted((v as VexField).contentType)
+            Prop.CAPITALIZATION -> case(prop, (v as VexField).capitalization)
+            Prop.AUTOCORRECTION -> bool((v as VexField).correction)
+            Prop.FIELD_STYLE -> case(prop, (v as VexField).look)
+            Prop.SECURE -> bool((v as VexField).secure)
+            Prop.CONTENT_SIZE -> "${number((v as VexScroll).contentWidth)}x${number(v.contentHeight)}"
+            Prop.CONTENT_INSET -> (v as VexScroll).insets.joinToString(",") { number(it) }
+            Prop.SCROLL_AXES -> case(prop, (v as VexScroll).axes)
+            Prop.SHOWS_INDICATORS -> bool((v as VexScroll).indicators)
+            Prop.KEYBOARD_DISMISS -> case(prop, (v as VexScroll).dismiss)
+            Prop.OPTIONS -> (v as VexPicker).options.joinToString(",", "[", "]") { quoted(it) }
+            Prop.SELECTED_INDEX -> "${(v as VexPicker).chosen}"
+            Prop.PICKER_STYLE -> case(prop, (v as VexPicker).look)
+            Prop.SHOWS_TITLE -> bool((v as VexPicker).showsTitle)
+            Prop.DATE -> localIso((v as VexDatePicker).date)
+            Prop.MIN_DATE -> localIso((v as VexDatePicker).minDate)
+            Prop.MAX_DATE -> localIso((v as VexDatePicker).maxDate)
+            Prop.DATE_COMPONENTS -> case(prop, (v as VexDatePicker).components)
+            Prop.DATE_PICKER_STYLE -> case(prop, (v as VexDatePicker).look)
+            Prop.MENU -> s.menu?.let { menuText(it) } ?: "[]"
             else -> "?"
         }
     }

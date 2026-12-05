@@ -259,19 +259,41 @@ A button is a `VexButton`, an `android.widget.Button` made with no default style
 - **Touch area.** A button smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, while its frame and drawing stay as laid out, as iOS does at 44 points ([controls](controls.md), Touch area): a `VexContainer` whose child frames don't hold a touch going down gives the gesture to the topmost enabled button whose grown area does, at the nearest point of its frame. The area reaches only as far as the container's bounds, and a later sibling's frame takes the touch first.
 - **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) prints `traits=button` for it, as iOS does.
 
-### Controls to come
+### Controls
 
-The slice 3 controls (U-402) use platform widgets too, styled from the tint like the button:
+The controls use platform widgets, styled from the tint like the button, with no Material Components (`Controls.kt`, `Pickers.kt`):
 
 | Kind | Android widget |
 |---|---|
-| `toggle`, switch | `android.widget.Switch` with its title, `thumbTintList` and `trackTintList` from the tint |
+| `toggle`, switch | `android.widget.Switch` with its title, `thumbTintList` and `trackTintList` from the tint; it fills the width offered |
 | `toggle`, checkbox | `android.widget.CheckBox` with its title, `buttonTintList` from the tint |
-| `slider` | `android.widget.SeekBar`, `progressTintList` and `thumbTintList` from the tint, the range mapped onto integer steps |
-| `stepper` | a `VexContainer` composing the title and two `VexButton`s (`outlined`, capsule) showing − and + |
-| `progress` | `android.widget.ProgressBar`, the spinner indeterminate, the bar in `progressHorizontal` style with `progressTintList` from the tint |
+| `slider` | `android.widget.SeekBar`, the range mapped onto integer steps (the step count, or 1,000 with no step), `progressTintList` and `thumbTintList` from the tint; it keeps the exact value it was given while it shows it |
+| `stepper` | the title and two `VexButton`s (`outlined`, capsule) showing − and +, each disabled at its end of the range |
+| `progress` | `android.widget.ProgressBar`: indeterminate for a spinner, `progressBarStyleHorizontal` for a bar, determinate or not; a ring drawn by the backend for a spinner with a value, which the platform lacks |
+| `picker` | a `VexButton` (outlined) showing the selection and the `expand_more` icon, opening a `PopupMenu` with one checkable group; a row of `VexButton`s, the selected one filled, for segments; a `NumberPicker` with `displayedValues` for a wheel |
+| `datePicker` | compact: a `VexButton` showing the moment as `DateFormat` formats it, opening `DatePickerDialog`, then `TimePickerDialog`; inline: `CalendarView` and `TimePicker`; wheel: `DatePicker` in spinner mode and two `NumberPicker`s for the hour and minute, since the platform has no public spinner style for `TimePicker` |
+| `button` with content | a `VexContentButton`, a container drawing the look of a `VexButton` it keeps unshown as its background, under the views Vex places in it; made when the buffer that creates the button inserts views into it |
+| `menuButton`, `menu` | a `VexButton` opening a `PopupMenu`; any other view with a menu opens it on a long press. Sections are groups with dividers, nested menus `SubMenu`s, destructive titles in `error` |
 
-Each reads its state to assistive technologies with `stateDescription` (API 30 and later, `setStateDescription` in `Views.kt`): "on" or "off", the slider's value as the core formats it, the stepper's value. On API 29 the platform reads the widget's own checked state or progress instead.
+Each control is a `VexControl`: one smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, as buttons do. Each reads its state to assistive technologies with `stateDescription` (API 30 and later): "on" or "off", the slider's value as a percentage, the stepper's value, "In progress" or the progress as a percentage.
+
+**Icons** are vector drawables the Gradle plugin writes from the path data in `platform/android/icons/symbols.txt` (Material Symbols, outlined, Apache 2.0), one `vxi_<name>` per name of the shared set, with a keep rule for the resource shrinker. The whole shared set ships with every app for now, about 21 KB of path data; collecting only the names an app uses is a later step. An `Icon` measures as a square of its font's line height, or empty when the app has no drawable of its name, and is tinted with its foreground colour; a button's icon is a compound drawable at the start of its title, 6 dp before it, in the title's colour.
+
+### Text input
+
+`textField` and `textEditor` are a `VexField`, an `EditText` with no background drawable of the theme's:
+
+- **Looks** are drawn by the field under its text: `automatic` a rounded box (8 dp) filled with `fill`, `bordered` a 1 dp outline in `tertiaryLabel`, either outlined 2 dp in the tint while focused; `borderless` and editors draw nothing and have no padding. 12 dp of padding at the sides and 10 dp above and below otherwise.
+- **Settings** map onto `inputType` (`TYPE_CLASS_TEXT`, `NUMBER`, `NUMBER` with `FLAG_DECIMAL`, `PHONE`, the email and URI variations; the capitalisation flags; `AUTO_CORRECT` or `NO_SUGGESTIONS`; `TYPE_TEXT_VARIATION_PASSWORD` for a secure field; `MULTI_LINE` for an editor), `imeOptions` (the submit label, and no full-screen editor) and `setAutofillHints`.
+- **Events** (U-404): a `TextWatcher` counts each edit the user makes and sends `textChange` with the text, the UTF-8 selection and whether a composition is open (`BaseInputConnection.getComposingSpanStart`), then `composition` while one is; selection moves within an edit are reported with it and not again. `onSelectionChanged` sends `selectionChange`, `onFocusChanged` `focus`, and the editor action `submit`, or without a handler hides the keyboard and takes the focus away. Text the core sends replaces the field's only when the core has seen every edit (`textSerial`) and no composition is open.
+- **Focus** commands run once the buffer is applied, still applying, so they report nothing: `requestFocus` and `InputMethodManager.showSoftInput`, or `clearFocus` and `hideSoftInputFromWindow`. The root view is focusable in touch mode, so a field that gives up the focus never hands it to another field.
+- **Keyboard** (U-405): when the window's IME insets change, the host sends the `keyboard` event with the overlap above the safe area's bottom edge and a duration of 0.25 seconds, then reports the environment with the new overlap. The keyboard isn't animated with the frame yet.
+
+### Scrolling
+
+A `scroll` view is a `VexScroll` holding the platform's `ScrollView`, a `HorizontalScrollView`, or a `ScrollView` around a `HorizontalScrollView` for both axes, rebuilt when the axes change. Their one child is the content, a `VexContainer` measured at `contentSize`, which holds the views Vex places in the scroll view. `contentInset` pads the scroll views with `clipToPadding` off, so an offset of 0 is the content at rest inside its insets, and `showsIndicators` sets the scroll bars.
+
+The platform scrolls and flings with no Vex work. While the app reads the offset (`scroll` switched on) a frame callback reports it at most once a frame; once no finger is down and the offset holds for a frame, `scrollEnd` reports where it came to rest. Offsets the backend sets, and those the platform's layout clamps to a new range, report nothing. `scrollTo` waits for the content's next layout when its size changed in the same buffer, and animates with `smoothScrollTo` when asked. `onDrag` and `interactive` keyboard dismissal hide the keyboard when a drag starts. Horizontal offsets count from the physical left in both directions, as on iOS.
 
 ### Release size
 

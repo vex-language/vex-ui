@@ -103,6 +103,14 @@ internal object Measure {
         }
         val d = v.resources.displayMetrics.density.toDouble()
         if (v is VexImage) {
+            if (v.symbol.isNotEmpty()) {
+                // An icon is a square of its font's line height, or empty
+                // when the app has no drawable of its name.
+                val side = if (iconId(v.context, v.symbol) == 0) 0.0 else lineHeight(v)
+                s.putDouble(0, side)
+                s.putDouble(8, side)
+                return
+            }
             if (v.url.isNotEmpty()) {
                 s.putDouble(0, width.coerceAtLeast(0.0))
                 s.putDouble(8, height.coerceAtLeast(0.0))
@@ -114,8 +122,20 @@ internal object Measure {
             return
         }
         v.measure(spec(width, d), spec(height, d))
-        s.putDouble(0, v.measuredWidth / d)
+        // A field takes the width offered, and its fitting width with none.
+        val w = if (v is VexField && width >= 0 && width.isFinite()) width else v.measuredWidth / d
+        s.putDouble(0, w)
         s.putDouble(8, v.measuredHeight / d)
+    }
+
+    private val paint = android.text.TextPaint()
+
+    // Returns the line height of the font of [v], in dp, whole.
+    private fun lineHeight(v: VexImage): Double {
+        val d = v.resources.displayMetrics.density
+        paint.textSize = (v.fontSize * d).toFloat()
+        paint.typeface = typeface(v.fontDesign, v.fontWeight, v.italic, v.family)
+        return ceil(paint.fontSpacing / d.toDouble())
     }
 
     private fun spec(length: Double, density: Double): Int =

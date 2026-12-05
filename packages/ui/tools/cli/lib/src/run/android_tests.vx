@@ -46,6 +46,26 @@ pub fn logcatExit(line: string) -> int? {
     return note.get("testExit")?.asInt
 }
 
+/// Returns the snapshot files under [dir], leaving out build outputs and
+/// hidden folders.
+fn snapshotFiles(dir: string) -> [string] {
+    var found: [string] = []
+    for name in try fs.list(dir) catch { [] } {
+        let path = "{dir}/{name}"
+        if name.startsWith(".") || name == "build" {
+            continue
+        }
+        if fs.isDir(path) {
+            for f in snapshotFiles(path) {
+                found.push(f)
+            }
+        } else if name.endsWith(".snap") {
+            found.push(path)
+        }
+    }
+    return found
+}
+
 /// Returns [s] quoted for the shell adb runs a command in on the device.
 pub fn deviceQuoted(s: string) -> string => "'{s.replace("'", "'\\''")}'"
 
@@ -348,7 +368,29 @@ struct AndroidTests {
             throw Error("adb install failed: {s.tail.last ?? ""}")
         }
         installed = true
+        try await pushSnapshots()
         return try await launch(name)
+    }
+
+    /// Copies the project's snapshot files into the host's files, under
+    /// `snapshots` at their paths here, where its view tests read them.
+    async fn pushSnapshots() throws {
+        let adb = devices.adb()
+        let staged = "/data/local/tmp/vex-ui-snapshot"
+        for f in snapshotFiles(project) {
+            let pushed = try await process.output([adb, "-s", device.id, "push", f, staged])
+            if !pushed.success {
+                throw Error("adb push {f} failed: {pushed.stderr.trim()}")
+            }
+            let to = "files/snapshots{f}"
+            let folder = to.substring(0, to.lastIndexOf("/") ?? 0)
+            let script = "mkdir -p {deviceQuoted(folder)} && cp {staged} {deviceQuoted(to)}"
+            let copied = try await process.output([adb, "-s", device.id, "shell", "run-as", id, "sh", "-c", deviceQuoted(script)])
+            if !copied.success {
+                throw Error("copying {f} to the test host failed: {copied.stderr.trim()}")
+            }
+        }
+        let _ = try? await process.output([adb, "-s", device.id, "shell", "rm", "-f", staged])
     }
 
     /// Starts the installed host, shows the tests' output from logcat and

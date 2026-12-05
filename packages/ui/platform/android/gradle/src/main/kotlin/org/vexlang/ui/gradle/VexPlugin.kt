@@ -8,9 +8,11 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -108,6 +110,11 @@ class VexPlugin : Plugin<Project> {
                         resources.from(res.static)
                     }
                     res.addGeneratedSourceDirectory(keep, VexKeepTask::outputDir)
+                    val icons = project.tasks.register("vexIcons$name", VexIconsTask::class.java) {
+                        description = "Writes the drawables of the shared icon set for the ${variant.name} variant."
+                        symbols.set(File(vex.ui, "platform/android/icons/symbols.txt"))
+                    }
+                    res.addGeneratedSourceDirectory(icons, VexIconsTask::outputDir)
                 }
                 (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
             }
@@ -202,6 +209,52 @@ abstract class VexKeepTask : DefaultTask() {
             """
             |<?xml version="1.0" encoding="utf-8"?>
             |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="$keep" />
+            |""".trimMargin(),
+        )
+    }
+}
+
+// Writes a vector drawable, vxi_<name>, for each icon of the shared set
+// from its path data, and a keep file for the resource shrinker, since the
+// backend finds them by name. Icons that point along the reading direction
+// are mirrored in right-to-left layouts.
+abstract class VexIconsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val symbols: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val out = File(outputDir.get().asFile, "drawable")
+        out.parentFile.listFiles()?.forEach { it.deleteRecursively() }
+        out.mkdirs()
+        val mirrored = setOf("arrow_back", "arrow_forward", "chevron_left", "chevron_right", "send", "send_fill")
+        for (line in symbols.get().asFile.readLines()) {
+            if (line.isBlank() || line.startsWith("#")) continue
+            val name = line.substringBefore(' ')
+            val path = line.substringAfter(' ').trim()
+            File(out, "vxi_$name.xml").writeText(
+                """
+                |<?xml version="1.0" encoding="utf-8"?>
+                |<vector xmlns:android="http://schemas.android.com/apk/res/android"
+                |    android:width="24dp" android:height="24dp"
+                |    android:viewportWidth="960" android:viewportHeight="960"
+                |    android:autoMirrored="${name in mirrored}">
+                |    <group android:translateY="960">
+                |        <path android:fillColor="#FF000000" android:pathData="$path" />
+                |    </group>
+                |</vector>
+                |""".trimMargin(),
+            )
+        }
+        File(out.parentFile, "raw").mkdirs()
+        File(out.parentFile, "raw/vex_icons_keep.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/vxi_*" />
             |""".trimMargin(),
         )
     }

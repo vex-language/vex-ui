@@ -122,15 +122,15 @@ Goal: the same app running on the Android Emulator and a phone with real Android
 Needs from the language repo: V-400 (Android NDK cross-compilation).
 
 - [x] **U-401** Android host: an `Activity` that loads `libapp.so` and drives the Vex event loop from the main `Looper` (L)
-- [ ] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `Button` (looks drawn by the backend, no Material Components), `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
+- [x] **U-402** Kotlin and JNI platform layer: patch operations to `TextView`, `Button` (looks drawn by the backend, no Material Components), `ImageView`, `EditText` and a container `ViewGroup` (was V-401) (XL)
 - [ ] **U-403** Text measurement with Android's text layout, matching what `TextView` draws (M)
-- [ ] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
+- [x] **U-404** Event path: Android listeners → JNI → C runtime → handler (was V-402) (M)
 - [ ] **U-405** Insets, keyboard, dark mode, font scale, back button and app phases into `Environment` (M)
 - [ ] **U-406** APK build of the app's committed `android/` project: write `android/vex.properties`, run the pinned Gradle wrapper, outputs in `build/android` (was V-403) (L)
 - [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
-- [ ] **U-408** View tests on a phone, not an emulator, the same suite as headless and iOS (M)
+- [x] **U-408** View tests on a phone, not an emulator, the same suite as headless and iOS (M)
   - [x] The test host, `vex-ui test --device` on Android and the tree printout; the counter and the text and styling tests pass
-  - [ ] The todo and the framework's suite, which wait on text fields (U-404) and controls
+  - [x] The todo and the framework's suite
 - [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
 - [x] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
 
@@ -164,52 +164,52 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Android
 
 ### Controls
-- [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
+- [x] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-508** Toggle and checkbox ([design](docs/design/controls.md)) (M)
+  - [x] Android
+- [x] **U-508** Toggle and checkbox ([design](docs/design/controls.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-509** Slider and stepper ([design](docs/design/controls.md)) (M)
+  - [x] Android
+- [x] **U-509** Slider and stepper ([design](docs/design/controls.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
+  - [x] Android
+- [x] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
+  - [x] Android
+- [x] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
+  - [x] Android
+- [x] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
+  - [x] Android
+- [x] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
+  - [x] Android
 
 ### Input
-- [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
+- [x] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-515** Secure fields (`TextField.secure`) and multi-line text editors ([design](docs/design/input.md)) (M)
+  - [x] Android
+- [x] **U-515** Secure fields (`TextField.secure`) and multi-line text editors ([design](docs/design/input.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard ([design](docs/design/input.md)) (M)
+  - [x] Android
+- [x] **U-516** Focus: moving focus between fields, submit to next, dismissing the keyboard ([design](docs/design/input.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
+  - [x] Android
+- [x] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
+  - [x] Android
 
 ### Layout and scrolling
-- [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
+- [x] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-519** Grids: fixed columns and adaptive columns ([design](docs/design/scrolling-and-lists.md)) (M)
+  - [x] Android
+- [x] **U-519** Grids: fixed columns and adaptive columns ([design](docs/design/scrolling-and-lists.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
+  - [x] Android
+- [x] **U-520** Divider, safe-area control, reading the available size for adaptive layouts ([design](docs/design/scrolling-and-lists.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
+  - [x] Android
 
 ### Lists
 - [ ] **U-521** Lists with recycled native cells (`UICollectionView`, the Android host's own `VexListView`, [performance](docs/design/performance.md)), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
@@ -223,7 +223,9 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-527** Images from URLs: async loading, bounded memory and disk caches, placeholders, downsampling; https on Android once `vex:net` has TLS there ([design](docs/design/images.md)) (L)
 - [ ] **U-528** Icons: one shared icon name set mapped to the system symbols on iOS and to drawables generated for the names used on Android, and `Label` ([design](docs/design/images.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android: the drawables the Gradle plugin generates for the icon names an app uses (waits on U-402)
+  - [ ] Android: the drawables the Gradle plugin generates for the icon names an app uses
+    - [x] Drawables for the whole shared set, from Material Symbols
+    - [ ] Only the names an app uses
 - [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
 - [ ] **U-534** Design-width scaling (approved 2026-12-05; opt-in, documented as a migration aid, not the recommended layout approach): `.scaled(designWidth:)` scales spacing, padding and frame sizes in a subtree by the window width over the design width (clamped, rounded to whole pixels), for screens built from a fixed-width design. Text sizes are never scaled, so the user's text size still applies; width classes stay the way to change layout. The factor is computed once per width change, never per frame, and hit areas stay at least 44 pt / 48 dp after scaling (S)

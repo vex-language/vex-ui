@@ -83,9 +83,9 @@ test "a button shows its role and icon" {
         Button("Close") {}.role(.cancel)
         Button("Share", icon: .share) {}.iconOnly()
     })
-    expect(props(controlLine(t, type: "Button", text: "Delete")) == "\"Delete\" icon=\"trash\" role=destructive on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Delete")) == "\"Delete\" icon=\"{symbol(.trash)}\" role=destructive on=tap")
     expect(props(controlLine(t, type: "Button", text: "Close")) == "\"Close\" role=cancel on=tap")
-    expect(props(controlLine(t, type: "Button", text: "Share")) == "\"Share\" icon=\"square.and.arrow.up\" iconOnly=true on=tap")
+    expect(props(controlLine(t, type: "Button", text: "Share")) == "\"Share\" icon=\"{symbol(.share)}\" iconOnly=true on=tap")
 }
 
 test "an icon widens a button and an icon-only button is a square tap target" {
@@ -305,16 +305,19 @@ struct Upload: View {
     fn body() -> View => Progress("Uploading", value: fraction.value)
 }
 
+/// Returns the name of [icon] on the platform the tests run on.
+fn symbol(icon: IconName) -> string => if Environment.current().platform == .android { icon.android } else { icon.ios }
+
 test "an icon is the platform's symbol drawn in the font and foreground colour" {
     let t = ViewTester(Column {
         Icon(.bell)
         Icon(.heartFill, label: "Liked").foregroundColor(.error)
         Icon(.settings).font(Font(size: 32, weight: .bold, relativeTo: nil))
     })
-    expect(props(controlLine(t, type: "Icon")) == "symbol=\"bell\"")
+    expect(props(controlLine(t, type: "Icon")) == "symbol=\"{symbol(.bell)}\"")
     let l = lines(t)
-    expect(props(l[1]) == "accessibilityLabel=\"Liked\" color=semantic(8) symbol=\"heart.fill\"", l[1])
-    expect(props(l[2]) == "fontWeight=700 symbol=\"gearshape\"" && l[2].contains(" fontSize=32 "), l[2])
+    expect(props(l[1]) == "accessibilityLabel=\"Liked\" color=semantic(8) symbol=\"{symbol(.heartFill)}\"", l[1])
+    expect(props(l[2]) == "fontWeight=700 symbol=\"{symbol(.settings)}\"" && l[2].contains(" fontSize=32 "), l[2])
 }
 
 test "an icon measures as a square of its font's line height" {

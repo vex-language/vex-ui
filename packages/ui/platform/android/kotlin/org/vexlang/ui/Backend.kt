@@ -42,6 +42,14 @@ internal object Backend {
     // Whether a patch buffer is being applied, when listeners send nothing.
     var applying = false
         private set
+    // Whether focus shows the keyboard and scrolls asked to animate do;
+    // the test host turns both off.
+    var keyboards = true
+    var scrollAnimations = true
+    // The focus changes of the buffer being applied, made once its views
+    // are in place.
+    private val focusChanges = ArrayList<View>()
+    private val focusOn = ArrayList<Boolean>()
 
     private val frameCallback = Choreographer.FrameCallback { nanos ->
         framePosted = false
@@ -94,6 +102,8 @@ internal object Backend {
         val b = Native.patch
         var pos = 0
         applying = true
+        applied = length
+        scanned = false
         try {
             while (pos < length) {
                 val size = b.getInt(pos + 4)
@@ -106,9 +116,55 @@ internal object Backend {
                 }
                 pos += size
             }
+            // Still applying, so the focus moves report no events.
+            for (i in focusChanges.indices) {
+                val v = focusChanges[i]
+                if (focusOn[i]) {
+                    if (v is VexField) VexField.focus(v)
+                } else if (v === root) {
+                    v.findFocus()?.let { VexField.blur(it) }
+                } else {
+                    VexField.blur(v)
+                }
+            }
         } finally {
+            focusChanges.clear()
+            focusOn.clear()
             applying = false
         }
+    }
+
+    // The length of the buffer being applied, the id being made, and the
+    // parents the buffer inserts views into, read when a button is made.
+    private var applied = 0
+    private var making = 0
+    private var scanned = false
+    private var parents = IntArray(64)
+    private var parentCount = 0
+
+    // Returns whether the buffer being applied inserts a view into [id], so
+    // a button is made to hold views.
+    private fun parent(id: Int): Boolean {
+        if (!scanned) {
+            scanned = true
+            parentCount = 0
+            val b = Native.patch
+            var pos = 0
+            while (pos < applied) {
+                val count = b.getInt(pos + 8)
+                var at = pos + 16
+                repeat(count) {
+                    if (b.getShort(at).toInt() == Op.INSERT) {
+                        if (parentCount == parents.size) parents = parents.copyOf(parentCount * 2)
+                        parents[parentCount++] = b.getInt(at + 12)
+                    }
+                    at += b.getInt(at + 4)
+                }
+                pos += b.getInt(pos + 4)
+            }
+        }
+        for (i in 0 until parentCount) if (parents[i] == id) return true
+        return false
     }
 
     private fun fail(b: ByteBuffer, at: Int, message: String): Nothing {
@@ -167,6 +223,23 @@ internal object Backend {
         return String(bytes, 0, n, Charsets.UTF_8)
     }
 
+    // Returns the strings payload of the record at [at]: a count and a byte
+    // count, then each string's UTF-8 bytes and a NUL.
+    private fun strings(b: ByteBuffer, at: Int): Array<String> {
+        val count = b.getInt(at + 16)
+        val size = b.getInt(at + 20)
+        val raw = ByteArray(size)
+        for (k in 0 until size) raw[k] = b.get(at + 24 + k)
+        var pos = 0
+        return Array(count) {
+            var end = pos
+            while (end < size && raw[end] != 0.toByte()) end++
+            val s = String(raw, pos, end - pos, Charsets.UTF_8)
+            pos = end + 1
+            s
+        }
+    }
+
     private fun byteArray(b: ByteBuffer, at: Int): ByteArray {
         val n = b.getInt(at + 16)
         val out = ByteArray(n)
@@ -195,14 +268,22 @@ internal object Backend {
     }
 
     private fun command(b: ByteBuffer, at: Int, id: Int, command: Int) {
-        if (command != Command.OPEN_URL) {
-            if (command == Command.FOCUS || command == Command.BLUR || command == Command.SCROLL_TO) {
-                live(b, at, id)
-                return
-            }
-            return unknown(b, at, "unknown command")
-        }
         val value = b.get(at + 2).toInt() and 0xff
+        if (command == Command.SCROLL_TO) {
+            val s = live(b, at, id) as? VexScroll
+            if (s == null || value != Value.VECTOR) fail(b, at, "scrollTo needs a scroll view and a vector")
+            s.scrollTo(b.getDouble(at + 16), b.getDouble(at + 24), b.get(at + 3).toInt() and 1 != 0)
+            return
+        }
+        if (command == Command.FOCUS || command == Command.BLUR) {
+            val v = if (id == 0) root!! else live(b, at, id)
+            if (id != 0 && v !is VexField) return
+            if (command == Command.FOCUS && id == 0) fail(b, at, "focus needs a text input")
+            focusChanges.add(v)
+            focusOn.add(command == Command.FOCUS)
+            return
+        }
+        if (command != Command.OPEN_URL) return unknown(b, at, "unknown command")
         if (id != 0 || value != Value.STRING) fail(b, at, "openUrl needs the window and a string")
         val url = string(b, at)
         val open = openUrl
@@ -224,13 +305,27 @@ internal object Backend {
                 labelDefaults(it)
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
-            Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
+            Kind.BUTTON -> if (parent(making)) VexContentButton(c).also { it.restyle() } else VexButton(c).also { buttonDefaults(it) }
             Kind.IMAGE -> VexImage(c).also {
                 it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 it.isClickable = false
             }
             Kind.DEBUG_BADGE -> VexBadge(c)
             Kind.SHAPE -> VexShape(c).also { it.paint.fill = semantic(SemanticColor.LABEL) }
+            Kind.TEXT_FIELD -> VexField(c, multiLine = false)
+            Kind.TEXT_EDITOR -> VexField(c, multiLine = true)
+            Kind.SCROLL -> VexScroll(c)
+            Kind.TOGGLE -> VexToggle(c)
+            Kind.SLIDER -> VexSlider(c)
+            Kind.STEPPER -> VexStepper(c)
+            Kind.PROGRESS -> VexProgress(c)
+            Kind.PICKER -> VexPicker(c)
+            Kind.DATE_PICKER -> VexDatePicker(c)
+            Kind.MENU_BUTTON -> VexButton(c).also { m ->
+                buttonDefaults(m)
+                m.look = ButtonStyleCase.PLAIN
+                m.setOnClickListener { v -> (v as VexView).state.menu?.let { openMenu(v, it) } }
+            }
             else -> null
         }
     }
@@ -247,8 +342,8 @@ internal object Backend {
         if (ids[i] != 0) fail(b, at, "the id is live")
         if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
         var k = kind
+        making = id
         val v = make(kind) ?: run {
-            if (kind in 1..Kind.TEXT_EDITOR) fail(b, at, "native kind $kind isn't on Android yet")
             unknown(b, at, "unknown native kind")
             k = Kind.CONTAINER
             VexContainer(context!!)
@@ -262,9 +357,11 @@ internal object Backend {
     }
 
     private fun forget(v: View) {
-        if (v is VexContainer) {
-            for (c in 0 until v.childCount) forget(v.getChildAt(c))
+        val host = hostOf(v)
+        if (host != null) {
+            for (c in 0 until host.childCount) forget(host.getChildAt(c))
         }
+        if (v is VexScroll) v.stop()
         val id = (v as? VexView)?.vexId ?: return
         val i = index(id)
         if (i < ids.size && ids[i] == id) {
@@ -275,11 +372,20 @@ internal object Backend {
         }
     }
 
+    // Returns the view that holds the children of [v]: a container itself,
+    // a scroll view's content, or null for a kind that takes none.
+    fun hostOf(v: View): VexContainer? = when (v) {
+        is VexScroll -> v.content
+        is VexContentButton -> v
+        is VexContainer -> v
+        else -> null
+    }
+
     private fun place(b: ByteBuffer, at: Int, op: Int, id: Int, parentId: Int, anchor: Int) {
         val child = live(b, at, id)
-        val parent = live(b, at, parentId) as? VexContainer ?: fail(b, at, "the parent's kind takes no children")
+        val parent = hostOf(live(b, at, parentId)) ?: fail(b, at, "the parent's kind takes no children")
         val kind = kindOf(parentId)
-        if (kind != Kind.CONTAINER && kind != Kind.SCROLL) fail(b, at, "the parent's kind takes no children")
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON) fail(b, at, "the parent's kind takes no children")
         if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
         if (op == Op.MOVE) {
             if (child.parent !== parent) fail(b, at, "the view isn't a child of the parent")
@@ -318,7 +424,7 @@ internal object Backend {
         if (propKinds[prop] and (1 shl kind) == 0) fail(b, at, "the view's kind doesn't take the property")
         if (!fits(prop, value)) fail(b, at, "the value is of another kind than the property's")
         if (!setProperty(v, prop, b, at) && debug) fail(b, at, "property $prop isn't on Android yet")
-        if (prop < 64) (v as VexView).state.props = v.state.props or (1L shl prop)
+        (v as VexView).state.mark(prop)
     }
 
     // Returns whether a value of kind [value] fits the property [prop]; a
@@ -342,18 +448,155 @@ internal object Backend {
                     v.refresh()
                 }
                 is VexButton -> {
-                    v.text = string(b, at)
-                    buttonLabel(v)
+                    v.title = string(b, at)
+                    buttonIcon(v)
+                }
+                is VexField -> v.show(string(b, at))
+                is VexToggle -> {
+                    v.title = string(b, at)
+                    v.restyle()
+                }
+                is VexStepper -> {
+                    v.title = string(b, at)
+                    v.restyle()
+                }
+                is VexProgress -> v.title = string(b, at)
+                is VexPicker -> {
+                    v.title = string(b, at)
+                    v.restyle()
+                }
+                is VexDatePicker -> {
+                    v.title = string(b, at)
+                    v.restyle()
                 }
                 else -> return false
             }
+            Prop.PLACEHOLDER -> {
+                val f = v as VexField
+                f.placeholder = string(b, at)
+                f.refresh()
+            }
+            Prop.TEXT_SERIAL -> (v as VexField).textSerial = b.getLong(at + 16)
+            Prop.SELECTION -> (v as VexField).select(b.getLong(at + 16), b.getLong(at + 24))
+            Prop.KEYBOARD_TYPE, Prop.SUBMIT_LABEL, Prop.CAPITALIZATION, Prop.AUTOCORRECTION, Prop.SECURE, Prop.CONTENT_TYPE -> {
+                val f = v as VexField
+                when (prop) {
+                    Prop.KEYBOARD_TYPE -> f.keyboard = b.getInt(at + 16)
+                    Prop.SUBMIT_LABEL -> f.submit = b.getInt(at + 16)
+                    Prop.CAPITALIZATION -> f.capitalization = b.getInt(at + 16)
+                    Prop.AUTOCORRECTION -> f.correction = b.getLong(at + 16) != 0L
+                    Prop.SECURE -> f.secure = b.getLong(at + 16) != 0L
+                    else -> f.contentType = string(b, at)
+                }
+                f.inputs()
+            }
+            Prop.FIELD_STYLE -> {
+                val f = v as VexField
+                f.look = b.getInt(at + 16)
+                f.refresh()
+            }
+            Prop.CONTENT_SIZE -> {
+                val s = v as VexScroll
+                s.contentWidth = b.getDouble(at + 16)
+                s.contentHeight = b.getDouble(at + 24)
+                s.content.requestLayout()
+            }
+            Prop.CONTENT_INSET -> {
+                val s = v as VexScroll
+                for (k in 0 until 4) s.insets[k] = b.getDouble(at + 16 + 8 * k)
+                s.applyInsets()
+            }
+            Prop.SCROLL_AXES -> (v as VexScroll).scrollAxes(b.getInt(at + 16))
+            Prop.SHOWS_INDICATORS -> (v as VexScroll).showIndicators(b.getLong(at + 16) != 0L)
+            Prop.KEYBOARD_DISMISS -> (v as VexScroll).dismiss = b.getInt(at + 16)
+            Prop.ICON, Prop.ICON_ONLY, Prop.FLUSH -> {
+                val bt = v as? VexButton ?: return false
+                when (prop) {
+                    Prop.ICON -> bt.icon = string(b, at)
+                    Prop.ICON_ONLY -> bt.iconOnly = b.getLong(at + 16) != 0L
+                    else -> bt.flush = b.getLong(at + 16) != 0L
+                }
+                buttonIcon(bt)
+                buttonBackground(bt)
+            }
+            Prop.SYMBOL -> {
+                val i = v as VexImage
+                i.symbol = string(b, at)
+                if (i.symbol.isEmpty()) i.setImageDrawable(null) else i.refreshSymbol()
+            }
+            Prop.IS_ON -> (v as VexToggle).let {
+                it.isOn = b.getLong(at + 16) != 0L
+                it.restyle()
+            }
+            Prop.TOGGLE_STYLE -> (v as VexToggle).let {
+                it.look = b.getInt(at + 16)
+                it.restyle()
+            }
+            Prop.VALUE, Prop.MIN_VALUE, Prop.MAX_VALUE, Prop.STEP -> {
+                val x = b.getDouble(at + 16)
+                when (v) {
+                    is VexSlider -> when (prop) {
+                        Prop.VALUE -> v.show(x)
+                        Prop.MIN_VALUE -> { v.low = x; v.range() }
+                        Prop.MAX_VALUE -> { v.high = x; v.range() }
+                        else -> { v.stride = x; v.range() }
+                    }
+                    is VexStepper -> {
+                        when (prop) {
+                            Prop.VALUE -> v.value = x
+                            Prop.MIN_VALUE -> v.low = x
+                            Prop.MAX_VALUE -> v.high = x
+                            else -> v.stride = x
+                        }
+                        v.refresh()
+                    }
+                    else -> return false
+                }
+            }
+            Prop.PROGRESS -> (v as VexProgress).let {
+                it.progress = b.getDouble(at + 16)
+                it.restyle()
+            }
+            Prop.PROGRESS_STYLE -> (v as VexProgress).let {
+                it.look = b.getInt(at + 16)
+                it.restyle()
+            }
+            Prop.OPTIONS -> (v as VexPicker).let {
+                it.options = strings(b, at)
+                it.restyle()
+            }
+            Prop.SELECTED_INDEX -> (v as VexPicker).let {
+                it.chosen = b.getLong(at + 16).toInt()
+                it.restyle()
+            }
+            Prop.PICKER_STYLE -> (v as VexPicker).let {
+                it.look = b.getInt(at + 16)
+                it.restyle()
+            }
+            Prop.SHOWS_TITLE -> (v as VexPicker).let {
+                it.showsTitle = b.getLong(at + 16) != 0L
+                it.restyle()
+            }
+            Prop.DATE, Prop.MIN_DATE, Prop.MAX_DATE, Prop.DATE_COMPONENTS, Prop.DATE_PICKER_STYLE -> {
+                val d = v as VexDatePicker
+                when (prop) {
+                    Prop.DATE -> d.date = b.getDouble(at + 16)
+                    Prop.MIN_DATE -> d.minDate = b.getDouble(at + 16)
+                    Prop.MAX_DATE -> d.maxDate = b.getDouble(at + 16)
+                    Prop.DATE_COMPONENTS -> d.components = b.getInt(at + 16)
+                    else -> d.look = b.getInt(at + 16)
+                }
+                d.restyle()
+            }
+            Prop.MENU -> setMenu(v, kindOf(v.vexId), if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
             Prop.HIDDEN -> {
                 v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
                 if (state.shadow != null) (v.parent as? View)?.invalidate()
             }
             Prop.ENABLED -> {
                 v.isEnabled = b.getLong(at + 16) != 0L
-                if (v is VexButton) buttonBackground(v)
+                restyleButton(v)
+                if (v is VexStyled) v.restyle()
             }
             Prop.ACCESSIBILITY_LABEL -> {
                 val label = string(b, at).ifEmpty { null }
@@ -376,7 +619,11 @@ internal object Backend {
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {
                 state.alpha = b.getDouble(at + 16)
-                if (v is VexButton) v.opacity = state.alpha.toFloat() else v.alpha = state.alpha.toFloat()
+                when (v) {
+                    is VexButton -> v.opacity = state.alpha.toFloat()
+                    is VexContentButton -> v.opacity = state.alpha.toFloat()
+                    else -> v.alpha = state.alpha.toFloat()
+                }
                 if (state.shadow != null) (v.parent as? View)?.invalidate()
             }
             Prop.BORDER_WIDTH -> {
@@ -392,16 +639,16 @@ internal object Backend {
                 state.shadowY = b.getDouble(at + 24)
             }
             Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
-                if (v !is VexButton) return false
+                val bt = buttonOf(v) ?: return false
                 when (prop) {
-                    Prop.BUTTON_STYLE -> v.look = b.getInt(at + 16)
-                    Prop.ROLE -> v.role = b.getInt(at + 16)
-                    else -> v.radius = b.getDouble(at + 16)
+                    Prop.BUTTON_STYLE -> bt.look = b.getInt(at + 16)
+                    Prop.ROLE -> bt.role = b.getInt(at + 16)
+                    else -> bt.radius = b.getDouble(at + 16)
                 }
-                buttonBackground(v)
+                restyleButton(v)
             }
             Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN, Prop.ITALIC, Prop.FONT_FAMILY -> {
-                if (v !is VexFont || v !is TextView) return false
+                if (v !is VexFont) return false
                 when (prop) {
                     Prop.FONT_SIZE -> v.fontSize = b.getDouble(at + 16)
                     Prop.FONT_WEIGHT -> v.fontWeight = b.getLong(at + 16).toInt()
@@ -409,7 +656,17 @@ internal object Backend {
                     Prop.ITALIC -> v.italic = b.getLong(at + 16) != 0L
                     else -> v.family = string(b, at)
                 }
-                if (v is VexText) v.refresh() else styleText(v)
+                when (v) {
+                    is VexText -> v.refresh()
+                    is VexButton -> {
+                        styleText(v)
+                        buttonIcon(v)
+                        buttonBackground(v)
+                    }
+                    is TextView -> styleText(v)
+                    is VexStyled -> v.restyle()
+                    is VexImage -> v.refreshSymbol()
+                }
             }
             Prop.LINE_LIMIT -> {
                 val n = b.getLong(at + 16)
@@ -470,9 +727,11 @@ internal object Backend {
         val c = state.color(slot).resolve()
         when (slot) {
             ColorSlot.BACKGROUND -> setBackground(v, c)
-            ColorSlot.COLOR -> {
-                if (v !is TextView) return v is VexImage
-                setTextColor(v, c)
+            ColorSlot.COLOR -> when (v) {
+                is TextView -> setTextColor(v, c)
+                is VexImage -> v.refreshSymbol()
+                is VexStyled -> v.restyle()
+                else -> return false
             }
             ColorSlot.BORDER -> setBorder(v, c, state.borderWidth)
             ColorSlot.SHADOW -> updateShadow(v)
@@ -567,7 +826,7 @@ internal object Backend {
         for (i in ids.indices) {
             val v = views[i] ?: continue
             val state = (v as VexView).state
-            if (v is VexButton) buttonBackground(v)
+            restyleButton(v)
             if (v is VexText) v.setLinkTextColor(state.tint ?: semantic(SemanticColor.ACCENT))
             if (v is VexShape && state.colorOrNull(ColorSlot.FILL) == null) v.paint.fill = semantic(SemanticColor.LABEL)
             if (v is VexText && state.colorOrNull(ColorSlot.COLOR) == null) v.setTextColor(semantic(SemanticColor.LABEL))
@@ -582,16 +841,22 @@ internal object Backend {
     fun context(): Context = context!!
 
     fun release() {
+        // Views that go report nothing, such as a focused field's blur.
+        applying = true
         for (i in ids.indices) {
             val v = views[i] ?: continue
+            if (v is VexScroll) v.stop()
             (v.parent as? ViewGroup)?.removeView(v)
         }
+        applying = false
         views = arrayOfNulls(64)
         ids = IntArray(64)
         kinds = IntArray(64)
         events = IntArray(64)
         interned.clear()
         root = null
+        keyboards = true
+        scrollAnimations = true
         if (framePosted) Choreographer.getInstance().removeFrameCallback(frameCallback)
         framePosted = false
         handler.removeCallbacks(collectIdle)
