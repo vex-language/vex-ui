@@ -392,6 +392,14 @@ void vxui_ios_watch_scroll(UIScrollView *s) {
 
 bool vxui_ios_drag_scroll(UIView *v, CGPoint offset) {
     uint32_t id = (uint32_t)v.tag;
+    if (id != 0 && vxui_ios_kind(id) == VXUI_KIND_list) {
+        UIScrollView *s = (UIScrollView *)v;
+        UIEdgeInsets i = s.adjustedContentInset;
+        double maxY = fmax(0, s.contentSize.height - (s.bounds.size.height - i.top - i.bottom));
+        s.contentOffset = CGPointMake(-i.left, fmin(fmax(offset.y, 0), maxY) - i.top);
+        vxui_ios_settle_lists();
+        return true;
+    }
     if (id == 0 || vxui_ios_kind(id) != VXUI_KIND_scroll) return false;
     UIScrollView *s = (UIScrollView *)v;
     vxui_ios_scroll_to(s, offset, false);

@@ -315,9 +315,9 @@ void vxui_ios_watch_scroll(UIScrollView *s);
 // Sends one scroll event for each scroll view that scrolled since the last
 // call, carrying its latest offset: at most one per frame.
 void vxui_ios_flush_scrolls(void);
-// Scrolls the scroll view [v] to [offset] from its content's place at rest
-// as a user's drag does, reporting the events a drag reports; returns false
-// when it isn't a scroll view.
+// Scrolls the scroll view or list [v] to [offset] from its content's place
+// at rest as a user's drag does, reporting the events a drag reports;
+// returns false when it doesn't scroll.
 bool vxui_ios_drag_scroll(UIView *v, CGPoint offset);
 // Makes the buffers applied until it is called with false animate along
 // with the animation block around them, such as the keyboard's, instead of

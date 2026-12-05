@@ -194,6 +194,26 @@ test "a list scrolls to a row by its key" {
     h.shutdown()
 }
 
+test "a list shows its rows and binds others as it scrolls" {
+    let t = ViewTester(NumberList(items: State(upTo(1000))))
+    expect(t.find(text: "row 0").exists, t.printout())
+    expect(t.find(text: "row 5").exists, t.printout())
+    t.scroll(t.find(type: "List"), to: Point(x: 0, y: 5000))
+    expect(!t.find(text: "row 0").exists, t.printout())
+    // Rows not yet bound are placed at an estimate, which differs by
+    // platform: 5000 points down shows rows from 90 to 199.
+    let shown = t.printout()
+    expect(!t.find(text: "row 50").exists && (shown.contains("\"row 9") || shown.contains("\"row 1")), shown)
+}
+
+test "a list shows a batch of changes to its rows" {
+    let items = State(upTo(100))
+    let t = ViewTester(NumberList(items: items))
+    items.value = [7, 0, 1, 2, 3]
+    t.pump()
+    expect(t.find(text: "row 7").exists && !t.find(text: "row 50").exists, t.printout())
+}
+
 /// The appearances of [AppearingRow]s, by row.
 var appeared: [int] = []
 
