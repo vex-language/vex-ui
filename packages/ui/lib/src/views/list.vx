@@ -18,9 +18,15 @@ pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimi
     gridColumns: layout.GridColumns? = nil
     /// How many rows that scrolled away keep their state.
     keptRows = 1000
+    /// Where the list scrolls to, by key.
+    scrollPosition: reactive.ScrollPosition? = nil
 
     /// Returns this list laying its rows out in [columns], as a grid.
     pub fn columns(columns: layout.GridColumns) -> List => self.copy(gridColumns: columns)
+
+    /// Returns this list with its position kept in [position], for
+    /// scrolling to a row by its key.
+    pub fn position(position: reactive.ScrollPosition) -> List => self.copy(scrollPosition: position)
 
     /// Returns this list keeping the state of the [count] rows shown most
     /// recently after they scroll away; 0 keeps state only while on screen.

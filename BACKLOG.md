@@ -213,6 +213,9 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 ### Lists
 - [ ] **U-521** Lists with recycled native cells (`UICollectionView`, the Android host's own `VexListView`, [performance](docs/design/performance.md)), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
+  - [x] Headless
+  - [ ] iOS
+  - [ ] Android, ticked when `VexListView` beats the comparison app on P2, P3 and P4 with their gates and the accessibility checks
 - [ ] **U-522** Sections with headers and footers ([design](docs/design/scrolling-and-lists.md)) (M)
 - [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
 - [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)

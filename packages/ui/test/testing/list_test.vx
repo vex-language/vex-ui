@@ -175,6 +175,25 @@ test "past the limit, the rows shown longest ago lose their state first" {
     expect(t.find(text: "tally 1: 0").exists, t.printout())
 }
 
+/// A list of 1,000 [CountedRow]s scrolled by [position].
+struct PositionedList: View {
+    position: ScrollPosition
+
+    fn body() -> View => List {
+        ForEach(upTo(1000), id: fn(i) => i) { i in CountedRow(n: i) }
+    }
+        .position(position)
+}
+
+test "a list scrolls to a row by its key" {
+    let position = ScrollPosition()
+    let h = mounted(PositionedList(position: position))
+    position.scrollTo(id: 500, animated: false)
+    h.pump()
+    expect(shownRows(h).contains("row 500"), "{shownRows(h)}")
+    h.shutdown()
+}
+
 /// The appearances of [AppearingRow]s, by row.
 var appeared: [int] = []
 

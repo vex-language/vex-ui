@@ -462,7 +462,7 @@ static UIView *live(const vxui_decoded *r, uint32_t id) {
 static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
     if (kind == VXUI_KIND_button) return ((VXUIButton *)vxui_ios_view(id)).content;
-    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll;
+    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_listCell;
 }
 
 bool vxui_ios_in_target(UIView *v, CGPoint p) {
@@ -656,6 +656,10 @@ UIView *vxui_ios_make(uint16_t kind) {
         vxui_ios_watch_scroll(s);
         return s;
     }
+    case VXUI_KIND_list:
+        return [VXUIListView new];
+    case VXUI_KIND_listCell:
+        return [VXUIListCell new];
     case VXUI_KIND_debugBadge:
         return [VXUIDebugBadge new];
     case VXUI_KIND_shape:
@@ -898,7 +902,20 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         break;
     }
     case VXUI_PROP_background:
-        v.backgroundColor = color_of(r);
+        if (kind == VXUI_KIND_list) {
+            ((VXUIListView *)v).background = color_of(r);
+        } else {
+            v.backgroundColor = color_of(r);
+        }
+        break;
+    case VXUI_PROP_listStyle:
+        ((VXUIListView *)v).look = r->as.e;
+        break;
+    case VXUI_PROP_columns:
+        ((VXUIListView *)v).columns = r->as.i > 0 ? (NSInteger)r->as.i : 1;
+        break;
+    case VXUI_PROP_rowHeight:
+        vxui_ios_resize_cell(v, r->as.f);
         break;
     case VXUI_PROP_contentSize:
         ((UIScrollView *)v).contentSize = CGSizeMake(r->as.vector.x, r->as.vector.y);
@@ -1234,9 +1251,12 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     }
 }
 
-// Clears the table entries of [v] and of its descendants that are in it.
+// Clears the table entries of [v] and of its descendants that are in it;
+// a list's cells go with it, whether shown or in UIKit's pool.
 static void forget(UIView *v) {
-    for (UIView *child in v.subviews) {
+    NSArray<UIView *> *children =
+        [v isKindOfClass:[VXUIListView class]] ? vxui_ios_drop_list(v) : vxui_ios_children(v);
+    for (UIView *child in children) {
         uint32_t id = (uint32_t)child.tag;
         if (slot_of(id) != NULL && views[id & VXUI_ID_INDEX] == child) forget(child);
     }
@@ -1250,8 +1270,14 @@ static void create(const vxui_decoded *r) {
     grow(i);
     if (slots[i].id != 0) fail(r, "the id is live");
     if (r->arg == VXUI_KIND_platform) fail(r, "platform views need a factory, and none is registered");
-    UIView *v = vxui_ios_make((uint16_t)r->arg);
+    UIView *v = r->arg == VXUI_KIND_listCell ? vxui_ios_claim_cell(r->id) : vxui_ios_make((uint16_t)r->arg);
     uint16_t kind = (uint16_t)r->arg;
+    // A reused cell the core gave a new id leaves its old one.
+    slot *old = slot_of((uint32_t)v.tag);
+    if (old != NULL && views[v.tag & VXUI_ID_INDEX] == v) {
+        views[v.tag & VXUI_ID_INDEX] = [NSNull null];
+        *old = (slot){0};
+    }
     if (v == nil) {
         unknown(r, "unknown native kind");
         v = [VXUIContainerView new];
@@ -1272,6 +1298,7 @@ static void place(const vxui_decoded *r) {
     UIView *child = live(r, r->id);
     UIView *parent = live(r, r->arg);
     if (!takes_children(r->arg)) fail(r, "the parent's kind takes no children");
+    parent = vxui_ios_content(parent);
     if (r->op == VXUI_OP_insert && child.superview != nil) fail(r, "the view already has a parent");
     if (r->op == VXUI_OP_move && child.superview != parent) fail(r, "the view isn't a child of the parent");
     if (r->as.anchor == 0) {
@@ -1353,6 +1380,18 @@ void vxui_ios_set_url_handler(void (*handler)(NSString *url)) {
 static NSMutableArray<void (^)(void)> *focus_changes;
 
 static void command(const vxui_decoded *r) {
+    if (r->arg == VXUI_COMMAND_listUpdate || r->arg == VXUI_COMMAND_scrollToItem) {
+        UIView *v = live(r, r->id);
+        if (vxui_ios_kind(r->id) != VXUI_KIND_list) fail(r, "the command needs a list");
+        if (r->arg == VXUI_COMMAND_scrollToItem) {
+            if (r->value != VXUI_VALUE_vector) fail(r, "scrollToItem needs a vector");
+            vxui_ios_list_scroll(v, (NSInteger)r->as.vector.x, (NSInteger)r->as.vector.y,
+                                 (r->flags & VXUI_SCROLL_ANIMATED) != 0);
+        } else if (r->value != VXUI_VALUE_bytes || !vxui_ios_list_update(v, r->as.bytes.data, r->as.bytes.len)) {
+            fail(r, "listUpdate needs its changes as bytes");
+        }
+        return;
+    }
     if (r->arg == VXUI_COMMAND_scrollTo) {
         UIView *v = live(r, r->id);
         if (vxui_ios_kind(r->id) != VXUI_KIND_scroll || r->value != VXUI_VALUE_vector) fail(r, "scrollTo needs a scroll view and a vector");
@@ -1408,7 +1447,13 @@ static void apply_record(const vxui_decoded *r) {
     case VXUI_OP_destroy: {
         UIView *v = live(r, r->id);
         UIView *parent = v.superview;
-        [v removeFromSuperview];
+        // A cell belongs to its list's pool: only its row goes.
+        if (vxui_ios_kind(r->id) == VXUI_KIND_listCell) {
+            for (UIView *child in [vxui_ios_children(v) copy]) [child removeFromSuperview];
+            parent = nil;
+        } else {
+            [v removeFromSuperview];
+        }
         forget(v);
         if (parent != nil) update_shadow_path(parent);
         break;
@@ -1421,6 +1466,11 @@ static void apply_record(const vxui_decoded *r) {
         set(r);
         break;
     case VXUI_OP_frame:
+        // A cell's frame comes from its list's layout.
+        if (vxui_ios_kind(r->id) == VXUI_KIND_listCell) {
+            live(r, r->id);
+            break;
+        }
         frame(live(r, r->id), r->as.rect);
         break;
     case VXUI_OP_event:
@@ -1446,6 +1496,10 @@ static bool scroll_animations = true;
 
 void vxui_ios_set_scroll_animations(bool on) {
     scroll_animations = on;
+}
+
+bool vxui_ios_scroll_animations(void) {
+    return scroll_animations;
 }
 
 CGPoint vxui_ios_rest_offset(UIScrollView *s) {
@@ -1514,6 +1568,7 @@ static void request_frame(void *ctx) {
 
 static void release(void *ctx) {
     (void)ctx;
+    vxui_ios_release_lists();
     for (size_t i = 0; i < capacity; i++) {
         if (slots[i].id != 0) [views[i] removeFromSuperview];
     }
