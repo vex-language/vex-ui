@@ -128,8 +128,14 @@ fn union(a: layout.Rect, b: layout.Rect) -> layout.Rect {
     return layout.Rect.make(x: x, y: y, width: right - x, height: bottom - y)
 }
 
-/// Returns [v] rounded to a hundredth, as frames are sent.
-fn rounded(v: float) -> json.Json => .number(float(int(v * 100.0 + (if v < 0.0 { -0.5 } else { 0.5 }))) / 100.0)
+/// Returns [v] rounded to a hundredth, as frames are sent; a value that is
+/// not finite, or too large to round, is sent as null.
+internal fn rounded(v: float) -> json.Json {
+    if !v.isFinite || v > 1.0e12 || v < -1.0e12 {
+        return .null
+    }
+    return .number(float(int(v * 100.0 + (if v < 0.0 { -0.5 } else { 0.5 }))) / 100.0)
+}
 
 /// Returns the fields every node has, without its children.
 fn nodeFields(e: core.Element, path: string) -> [string: json.Json] {
