@@ -145,19 +145,23 @@ VXUI_KIND(picker, PICKER, 15, 0x20000)
 VXUI_KIND(datePicker, DATE_PICKER, 16, 0x20000)
 // A button that opens its menu when tapped.
 VXUI_KIND(menuButton, MENU_BUTTON, 17, 0x20000)
+// A scrolling list of rows in cells the platform recycles; it holds listCells, which the platform makes and the core names in vxui_list_bind.
+VXUI_KIND(list, LIST, 18, 0x20000)
+// A cell of a list, made by the platform; it holds the native views of the row the core last bound to it, at their frames.
+VXUI_KIND(listCell, LIST_CELL, 19, 0x20000)
 
 // The text a label, button, text field, text editor, toggle, stepper or menu button shows, or the title of a progress indicator, picker or date picker.
 VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 1, "", 0x10000)
 // The background colour.
-VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x10000)
+VXUI_PROP(background, 2, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x10000)
 // Whether the view is hidden; a hidden view keeps its frame.
-VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "false", 0x10000)
+VXUI_PROP(hidden, 3, bool, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "false", 0x10000)
 // The foreground colour of text, or of an icon.
 VXUI_PROP(color, 4, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PICKER | DATE_PICKER | MENU_BUTTON, 0, "label", 0x10000)
 // Whether a control accepts input.
 VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER | MENU_BUTTON, 0, "true", 0x10000)
 // The label read by assistive technologies.
-VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "", 0x10000)
+VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "", 0x10000)
 // The text a field shows, dimmed, while it is empty.
 VXUI_PROP(placeholder, 7, string, TEXT_FIELD | TEXT_EDITOR, 1, "", 0x10001)
 // The name of the asset an image shows.
@@ -171,7 +175,7 @@ VXUI_PROP(selection, 11, range, TEXT_FIELD | TEXT_EDITOR, 0, "0,0", 0x10001)
 // The size of the font of text or of an icon, in points or dp, text scale applied.
 VXUI_PROP(fontSize, 12, float, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PICKER | DATE_PICKER | MENU_BUTTON, 1, "16", 0x10001)
 // The radius of the corners of a view clipped to a rounded rectangle by clipOutline.
-VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x10003)
+VXUI_PROP(cornerRadius, 13, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x10003)
 // The weight of the font of text, 100 (ultra light) to 900 (black) in steps of 100.
 VXUI_PROP(fontWeight, 14, int, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PICKER | DATE_PICKER | MENU_BUTTON, 1, "400", 0x10003)
 // The design of the system font of text: standard 0, serif 1, rounded 2, monospaced 3.
@@ -191,19 +195,19 @@ VXUI_PROP(selectable, 21, bool, LABEL, 0, "false", 0x20000)
 // The runs of a label's text with styles of their own, encoded as the VXUI_SPAN entries describe; empty for one style.
 VXUI_PROP(spans, 22, bytes, LABEL, 1, "", 0x20000)
 // The colour of a border drawn inside the view's edges, following its clip outline.
-VXUI_PROP(borderColor, 23, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x20000)
+VXUI_PROP(borderColor, 23, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x20000)
 // The width of the view's border, in points or dp.
-VXUI_PROP(borderWidth, 24, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x20000)
+VXUI_PROP(borderWidth, 24, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x20000)
 // The colour of the shadow the view casts, its alpha the shadow's opacity.
-VXUI_PROP(shadowColor, 25, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x20000)
+VXUI_PROP(shadowColor, 25, color, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "clear", 0x20000)
 // How far the view's shadow is blurred, in points or dp; Android sets it as the elevation.
-VXUI_PROP(shadowRadius, 26, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x20000)
+VXUI_PROP(shadowRadius, 26, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x20000)
 // How far the view's shadow is moved, x then y; Android ignores it.
-VXUI_PROP(shadowOffset, 27, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0x0", 0x20000)
+VXUI_PROP(shadowOffset, 27, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0x0", 0x20000)
 // How opaque the view and its content are drawn, from 0 to 1.
-VXUI_PROP(alpha, 28, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "1", 0x20000)
+VXUI_PROP(alpha, 28, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "1", 0x20000)
 // The outline the view's content, background and border are clipped to.
-VXUI_PROP(clipOutline, 29, enum, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "none", 0x20000)
+VXUI_PROP(clipOutline, 29, enum, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "none", 0x20000)
 // The colour of a control's accents, a label's links and selection.
 VXUI_PROP(tint, 30, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "accent", 0x20000)
 // The outline a shape draws.
@@ -262,13 +266,13 @@ VXUI_PROP(secure, 56, bool, TEXT_FIELD, 0, "false", 0x20000)
 // The size of a scroll view's content, which its children are placed in.
 VXUI_PROP(contentSize, 57, vector, SCROLL, 0, "0x0", 0x20000)
 // The space a scroll view adds around its content, past the bars and the keyboard it extends under; offsets count from the content's place at rest inside it.
-VXUI_PROP(contentInset, 58, insets, SCROLL, 0, "0,0,0,0", 0x20000)
+VXUI_PROP(contentInset, 58, insets, SCROLL | LIST, 0, "0,0,0,0", 0x20000)
 // The axes a scroll view scrolls along, of the scrollAxes cases.
 VXUI_PROP(scrollAxes, 59, enum, SCROLL, 0, "vertical", 0x20000)
 // Whether a scroll view shows its indicators while it scrolls.
-VXUI_PROP(showsIndicators, 60, bool, SCROLL, 0, "true", 0x20000)
+VXUI_PROP(showsIndicators, 60, bool, SCROLL | LIST, 0, "true", 0x20000)
 // When a scroll view hides the keyboard, of the keyboardDismiss cases.
-VXUI_PROP(keyboardDismiss, 61, enum, SCROLL, 0, "never", 0x20000)
+VXUI_PROP(keyboardDismiss, 61, enum, SCROLL | LIST, 0, "never", 0x20000)
 // The labels of a picker's options, in order.
 VXUI_PROP(options, 62, strings, PICKER, 1, "", 0x20000)
 // The index of the option a picker shows selected; -1 for none.
@@ -293,6 +297,12 @@ VXUI_PROP(showsTitle, 71, bool, PICKER, 1, "false", 0x20000)
 VXUI_PROP(flush, 72, bool, BUTTON, 1, "false", 0x20000)
 // Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
 VXUI_PROP(content, 73, bool, BUTTON, 0, "false", 0x20000)
+// The look of a list, of the listStyle cases.
+VXUI_PROP(listStyle, 74, enum, LIST, 0, "automatic", 0x20000)
+// The number of columns a list lays its cells out in, each an equal share of its width; 1 for rows.
+VXUI_PROP(columns, 75, int, LIST, 0, "1", 0x20000)
+// The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
+VXUI_PROP(rowHeight, 76, float, LIST_CELL, 0, "0", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -369,6 +379,10 @@ VXUI_COMMAND(focus, 2, 0x20000)
 VXUI_COMMAND(blur, 3, 0x20000)
 // Scrolls the scroll view [id] to the offset in the vector payload, from the content's place at rest, animated when bit 0 of the flags is set.
 VXUI_COMMAND(scrollTo, 4, 0x20000)
+// Changes the sections and items of the list [id], applied as one batch after the call into the core that sent it returns; the bytes payload is described by vxui_list_change.
+VXUI_COMMAND(listUpdate, 5, 0x20000)
+// Scrolls the list [id] so the item in the vector payload, section then item, is in view at its top, animated when bit 0 of the flags is set.
+VXUI_COMMAND(scrollToItem, 6, 0x20000)
 
 // The lines line up on the leading edge.
 VXUI_CASE(textAlignment, leading, 0, 0x20000)
@@ -482,6 +496,14 @@ VXUI_CASE(keyboardDismiss, never, 0, 0x20000)
 VXUI_CASE(keyboardDismiss, onDrag, 1, 0x20000)
 // The keyboard follows a drag down and hides when the drag carries it off; Android hides it when the drag starts.
 VXUI_CASE(keyboardDismiss, interactive, 2, 0x20000)
+// The platform's default look, plain rows on both platforms.
+VXUI_CASE(listStyle, automatic, 0, 0x20000)
+// Rows from edge to edge with separators.
+VXUI_CASE(listStyle, plain, 1, 0x20000)
+// Each section's rows on a rounded card inset from the edges.
+VXUI_CASE(listStyle, inset, 2, 0x20000)
+// Sections on cards from edge to edge, on the grouped background.
+VXUI_CASE(listStyle, grouped, 3, 0x20000)
 // The platform's own look, a button opening a menu.
 VXUI_CASE(pickerStyle, automatic, 0, 0x20000)
 // A button showing the selected option that opens a menu of them.

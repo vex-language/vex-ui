@@ -38,6 +38,16 @@ static void (*on_save)(void *ctx);
 static void *save_ctx;
 static void (*on_restore)(void *ctx, uint8_t *data, int64_t len);
 static void *restore_ctx;
+static int64_t (*on_cell_type)(void *ctx, int64_t list, int64_t section, int64_t item);
+static void *cell_type_ctx;
+static double (*on_bind)(void *ctx, int64_t list, int64_t cell, int64_t section, int64_t item, double width,
+                         int64_t interrupted);
+static void *bind_ctx;
+static void (*on_unbind)(void *ctx, int64_t list, int64_t cell, int64_t interrupted);
+static void *unbind_ctx;
+// The call of the core into the backend in progress, a VXUI_GUARD_ value:
+// the re-entry guard a list call checks.
+static int guarded;
 // The states the save handler kept, and the report of the last adoption.
 static uint8_t *saved;
 static size_t saved_len;
@@ -265,10 +275,50 @@ void vxui_set_restore_handler(void (*f)(void *ctx, uint8_t *data, int64_t len), 
     keep(&restore_ctx, ctx);
 }
 
+void vxui_set_list_handlers(int64_t (*type_f)(void *ctx, int64_t list, int64_t section, int64_t item), void *type_c,
+                            double (*bind_f)(void *ctx, int64_t list, int64_t cell, int64_t section, int64_t item,
+                                             double width, int64_t interrupted),
+                            void *bind_c, void (*unbind_f)(void *ctx, int64_t list, int64_t cell, int64_t interrupted),
+                            void *unbind_c) {
+    on_cell_type = type_f;
+    keep(&cell_type_ctx, type_c);
+    on_bind = bind_f;
+    keep(&bind_ctx, bind_c);
+    on_unbind = unbind_f;
+    keep(&unbind_ctx, unbind_c);
+}
+
+CALLS_CORE uint32_t vxui_list_cell_type(uint32_t list, int32_t section, int32_t item) {
+    if (on_cell_type == NULL) return 0;
+    return (uint32_t)on_cell_type(cell_type_ctx, list, section, item);
+}
+
+// Events that arrive during a bind wait for it, as during a frame; a bind
+// the guard defers is done by the core after the interrupted call.
+CALLS_CORE double vxui_list_bind(uint32_t list, uint32_t cell, int32_t section, int32_t item, double width) {
+    if (on_bind == NULL) return 0;
+    bool was = in_frame;
+    in_frame = true;
+    double h = on_bind(bind_ctx, list, cell, section, item, width, guarded);
+    in_frame = was;
+    if (!in_frame) drain();
+    return h;
+}
+
+CALLS_CORE void vxui_list_unbind(uint32_t list, uint32_t cell) {
+    if (on_unbind == NULL) return;
+    on_unbind(unbind_ctx, list, cell, guarded);
+}
+
 void vxui_request_frame(void) {
     if (requested) return;
     requested = true;
-    if (backend->request_frame != NULL) backend->request_frame(backend->ctx);
+    if (backend->request_frame != NULL) {
+        int outer = guarded;
+        guarded = VXUI_GUARD_REQUEST_FRAME;
+        backend->request_frame(backend->ctx);
+        guarded = outer;
+    }
 }
 
 bool vxui_frame_requested(void) {
@@ -279,7 +329,10 @@ void vxui_commit(vxui_buffer *b) {
     if (vxui_buffer_count(b) > 0 && backend->apply != NULL) {
         bool was = in_frame;
         in_frame = true;
+        int outer = guarded;
+        guarded = VXUI_GUARD_APPLY;
         backend->apply(backend->ctx, vxui_buffer_data(b), (size_t)vxui_buffer_size(b));
+        guarded = outer;
         in_frame = was;
     }
     vxui_buffer_reset(b);
@@ -292,11 +345,19 @@ vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64
     if (backend->measure_text == NULL) return none;
     r.spans = spans_len > 0 ? spans : NULL;
     r.spans_len = spans_len > 0 && spans_len <= UINT32_MAX ? (uint32_t)spans_len : 0;
-    return backend->measure_text(backend->ctx, &r, text, len < 0 ? 0 : (size_t)len);
+    int outer = guarded;
+    guarded = VXUI_GUARD_MEASURE_TEXT;
+    vxui_text_metrics m = backend->measure_text(backend->ctx, &r, text, len < 0 ? 0 : (size_t)len);
+    guarded = outer;
+    return m;
 }
 
 vxui_size vxui_measure_control(uint16_t kind, const uint8_t *props, int64_t len, vxui_size proposal) {
     vxui_size none = {0, 0};
     if (backend->measure_control == NULL) return none;
-    return backend->measure_control(backend->ctx, kind, props, len < 0 ? 0 : (size_t)len, proposal);
+    int outer = guarded;
+    guarded = VXUI_GUARD_MEASURE_CONTROL;
+    vxui_size s = backend->measure_control(backend->ctx, kind, props, len < 0 ? 0 : (size_t)len, proposal);
+    guarded = outer;
+    return s;
 }

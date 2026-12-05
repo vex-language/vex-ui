@@ -105,6 +105,34 @@ typedef enum {
 // The event flag bit of an event record that switches the event on.
 #define VXUI_EVENT_ON 1u
 
+// One change of a listUpdate command's payload, which is a uint32 count
+// followed by that many changes. The changes of one payload are a batch:
+// removes name items by their index before the batch, inserts and the
+// targets of moves by their index after it, as a platform's batch updates
+// take them. A batch that starts with VXUI_LIST_SECTIONS replaces the
+// list's whole data and holds no removes, inserts or moves.
+typedef struct {
+    uint32_t kind;    // a VXUI_LIST_ value
+    int32_t section;  // the section the change is in
+    int32_t item;     // the item: its old index for a remove or a move, its new one for an insert; the count for VXUI_LIST_COUNT; the section count for VXUI_LIST_SECTIONS
+    int32_t to;       // the new index of a moved item; 0 for the others
+} vxui_list_change;
+
+// The kinds of vxui_list_change.
+#define VXUI_LIST_SECTIONS 1u // the list has [item] sections, each empty until a VXUI_LIST_COUNT
+#define VXUI_LIST_COUNT 2u    // section [section] holds [item] items
+#define VXUI_LIST_REMOVE 3u   // the item [item] of [section] is removed
+#define VXUI_LIST_INSERT 4u   // an item is inserted at [item] in [section]
+#define VXUI_LIST_MOVE 5u     // the item [item] of [section] moves to [to]
+
+// What a list bind interrupted, when a backend called it from inside a call
+// of the core into the backend: the re-entry guard.
+#define VXUI_GUARD_NONE 0
+#define VXUI_GUARD_APPLY 1
+#define VXUI_GUARD_MEASURE_TEXT 2
+#define VXUI_GUARD_MEASURE_CONTROL 3
+#define VXUI_GUARD_REQUEST_FRAME 4
+
 // The flag bit of a scrollTo command that animates the scroll.
 #define VXUI_SCROLL_ANIMATED 1u
 
@@ -277,6 +305,9 @@ void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const ch
 // Appends a command record running [command] on [id], or on the window for
 // id 0, with no payload.
 void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command);
+// Appends a command record running [command] on [id] with [len] bytes at
+// [data].
+void vxui_command_bytes(vxui_buffer *b, uint32_t id, uint32_t command, const uint8_t *data, int64_t len);
 // Appends a command record running [command] on [id] with the vector [x],
 // [y] and [flags] in the record's flags.
 void vxui_command_vector(vxui_buffer *b, uint32_t id, uint32_t command, double x, double y, uint8_t flags);
@@ -560,6 +591,21 @@ void vxui_environment_changed(const vxui_environment *env, const char *locale);
 void vxui_send_event(const vxui_event *e, const char *text, size_t len);
 // Runs the frame the core requested.
 void vxui_frame(double time);
+
+// Called by the backend from its list cell callbacks, on the main thread,
+// never from inside apply, measure_text, measure_control or request_frame
+// (the re-entry guard). Returns the reuse group of the row [item] of
+// [section] of the list [list]: a cell is reused only for rows of its group.
+uint32_t vxui_list_cell_type(uint32_t list, int32_t section, int32_t item);
+// Binds the cell [cell] of the list [list] to the row [item] of [section],
+// laid out at [width], and returns the row's height. A cell the platform
+// has just made is passed as 0: the core gives it an id with a create
+// record of kind listCell, the first record of the buffer it applies before
+// returning, which holds the row's native views and their frames.
+double vxui_list_bind(uint32_t list, uint32_t cell, int32_t section, int32_t item, double width);
+// Tells the core the cell [cell] of [list] left the screen or went back to
+// the platform's pool; it keeps its native views for the next bind.
+void vxui_list_unbind(uint32_t list, uint32_t cell);
 // Detaches the backend, which is then released; the core keeps its tree.
 // Does nothing when no backend is attached.
 void vxui_detach(void);
