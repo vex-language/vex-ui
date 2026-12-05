@@ -172,11 +172,17 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-510** Pickers: menu, segmented and wheel styles ([design](docs/design/controls.md)) (L)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-511** Date and time pickers: compact, inline and wheel styles ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 - [ ] **U-512** Progress: spinner and bar, determinate and indeterminate ([design](docs/design/controls.md)) (S)
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-513** Menus, context menus and links, and the URL opener links use ([design](docs/design/controls.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Input
 - [ ] **U-514** Text fields: keyboard types, submit label, autofill content types, capitalisation, correction, length limits ([design](docs/design/input.md)) (L)
@@ -189,6 +195,8 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
   - [x] Headless and iOS
   - [ ] Android (waits on U-402)
 - [ ] **U-517** Forms: grouped sections and validation patterns ([design](docs/design/input.md)) (M)
+  - [x] Headless and iOS
+  - [ ] Android (waits on U-402)
 
 ### Layout and scrolling
 - [ ] **U-518** Scroll views: both axes, indicators, scrolling to an item, keyboard avoidance and dismissal ([design](docs/design/scrolling-and-lists.md)) (L)

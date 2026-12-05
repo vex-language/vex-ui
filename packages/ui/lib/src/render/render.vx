@@ -176,7 +176,11 @@ struct BackendMeasurer: layout.Measurer {
                 }
                 floatValue(v) => vxui_set_float(scratch, 0, prop, v)
                 boolValue(v) => vxui_set_bool(scratch, 0, prop, v)
-                stringValue(v) => vxui_set_string(scratch, 0, prop, v)
+                stringValue(v) => if vxui_prop_value_kind(prop) == .stringsValue {
+                    vxui_set_strings(scratch, 0, prop, encodeStrings(splitStrings(v)))
+                } else {
+                    vxui_set_string(scratch, 0, prop, v)
+                }
             }
         }
         let offer = NativeSize(width: proposal.width ?? -1.0, height: proposal.height ?? -1.0)
@@ -184,6 +188,28 @@ struct BackendMeasurer: layout.Measurer {
         vxui_buffer_reset(scratch)
         return layout.Measured(size: layout.Size(width: s.width, height: s.height))
     }
+}
+
+/// The separator of the strings of a strings property held in one string,
+/// as [joinStrings] joins them for a control's size-affecting properties.
+internal let stringsSeparator = "\u{1f}"
+
+/// Returns [list] joined into one string, for a strings property among a
+/// control's size-affecting properties.
+internal fn joinStrings(list: [string]) -> string => list.join(stringsSeparator)
+
+/// Returns the strings [joined] holds, as [joinStrings] joined them.
+internal fn splitStrings(joined: string) -> [string] => if joined == "" { [] } else { joined.split(stringsSeparator) }
+
+/// Returns [list] encoded for a strings property: each string's UTF-8
+/// followed by a NUL.
+internal fn encodeStrings(list: [string]) -> Bytes {
+    var out = Bytes()
+    for s in list {
+        out.append(s.toBytes())
+        out.push(0)
+    }
+    return out
 }
 
 /// Runs frames for one window: rebuilds the dirty elements, turns the

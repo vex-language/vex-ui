@@ -29,6 +29,9 @@ extern fn vxui_test_host_show_keyboard(height: float)
 /// Scrolls the scroll view [id] to the offset [x], [y] from its content's
 /// place at rest as a user's drag does; false when it doesn't scroll.
 extern fn vxui_test_host_scroll(id: int, x: float, y: float) -> bool
+/// Chooses the entry [index] of the menu of the view [id] as the platform
+/// does; false when it has no such entry.
+extern fn vxui_test_host_choose_menu(id: int, index: int) -> bool
 /// Returns the views read back, each line after the view's id and a tab.
 extern fn vxui_test_host_read_back() -> string
 /// Returns the URLs the platform was asked to open, one per line.
@@ -94,6 +97,14 @@ struct PlatformBackend: TestBackend {
         shadow.node(id)?.change(value)
         if !vxui_test_host_change_value(id, value, phase) {
             panic("{title(n)} takes no value")
+        }
+        views = nil
+    }
+
+    fn chooseMenu(index: int, id: int) {
+        let n = existing(id, op: "chooseMenu")
+        if !n.events.contains("menuSelect") || !vxui_test_host_choose_menu(id, index) {
+            panic("{title(n)} has no menu entry {index}")
         }
         views = nil
     }
@@ -165,6 +176,8 @@ struct PlatformBackend: TestBackend {
         if let s = shadow.node(id) {
             n.plainText = s.plainText
             n.spanBytes = s.spanBytes
+            n.options = s.options
+            n.menuEntries = s.menuEntries
         }
         return n
     }

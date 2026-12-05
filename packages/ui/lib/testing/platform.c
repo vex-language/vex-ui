@@ -87,6 +87,12 @@ bool vxui_test_host_scroll(int64_t id, double x, double y) {
     return host->scroll((uint32_t)id, x, y);
 }
 
+// Chooses the entry [index] of the menu of the view [id]; returns false
+// when it has no such entry.
+bool vxui_test_host_choose_menu(int64_t id, int64_t index) {
+    return host->choose_menu((uint32_t)id, index);
+}
+
 // Returns the views read back, each line after the view's id and a tab.
 const char *vxui_test_host_read_back(void) {
     return host->read_back();

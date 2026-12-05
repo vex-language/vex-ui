@@ -47,6 +47,10 @@ typedef struct {
     // content's place at rest as a user's drag does, reporting the events a
     // drag reports; returns false when it isn't a scroll view.
     bool (*scroll)(uint32_t id, double x, double y);
+    // Chooses the entry [index], counted depth first, of the menu of the
+    // live view [id] as a user's choice does; returns false when it has no
+    // such entry or the entry can't be chosen.
+    bool (*choose_menu)(uint32_t id, int64_t index);
     // Returns the native tree read back from the views, one line per view
     // in the headless printed form without view types, each after the
     // view's id and a tab. The text lasts until the next call.

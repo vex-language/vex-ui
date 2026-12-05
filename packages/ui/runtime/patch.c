@@ -172,6 +172,17 @@ void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *d
     if (len > 0) memcpy(p + 4, data, (size_t)len);
 }
 
+void vxui_set_strings(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *data, int64_t len) {
+    if (len < 0 || (uint64_t)len > UINT32_MAX) fail("patch strings too long");
+    if (len > 0 && data[len - 1] != 0) fail("patch strings not NUL-terminated");
+    uint32_t count = 0;
+    for (int64_t i = 0; i < len; i++) count += data[i] == 0;
+    uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_strings, 0, id, prop, 8 + (size_t)len);
+    put32(p, count);
+    put32(p + 4, (uint32_t)len);
+    if (len > 0) memcpy(p + 8, data, (size_t)len);
+}
+
 void vxui_set_enum(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t c) {
     put32(append(b, VXUI_OP_set, VXUI_VALUE_enum, 0, id, prop, 4), c);
 }

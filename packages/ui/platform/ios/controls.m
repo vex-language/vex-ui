@@ -618,6 +618,17 @@ bool vxui_ios_change_value(UIView *v, double value, uint8_t phase) {
         [(VXUIStepper *)v step:value];
         return true;
     }
+    if (kind == VXUI_KIND_picker) {
+        VXUIPicker *p = (VXUIPicker *)v;
+        NSInteger index = (NSInteger)value;
+        if (index < 0 || index >= (NSInteger)p.options.count) return false;
+        [p choose:index];
+        return true;
+    }
+    if (kind == VXUI_KIND_datePicker) {
+        [(VXUIDatePicker *)v pick:value];
+        return true;
+    }
     if (kind != VXUI_KIND_slider) return false;
     VXUISlider *s = (VXUISlider *)v;
     if (phase != VXUI_PHASE_began) [s show:value];

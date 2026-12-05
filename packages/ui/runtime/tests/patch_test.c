@@ -280,7 +280,8 @@ static void test_tables(void) {
     CHECK(text != NULL && text->value == VXUI_VALUE_string && text->layout == 1);
     CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField) |
                           (1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_stepper) | (1u << VXUI_KIND_progress) |
-                          (1u << VXUI_KIND_textEditor)));
+                          (1u << VXUI_KIND_textEditor) | (1u << VXUI_KIND_picker) |
+                          (1u << VXUI_KIND_datePicker) | (1u << VXUI_KIND_menuButton)));
     CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_color)->initial, "label") == 0);
     CHECK(vxui_prop_lookup(VXUI_PROP_hidden)->value == VXUI_VALUE_bool);
     CHECK(vxui_prop_lookup(VXUI_PROP_enabled)->since == 0x10000);
@@ -303,7 +304,8 @@ static void test_tables(void) {
     CHECK(vxui_prop_value_kind(VXUI_PROP_buttonStyle) == VXUI_VALUE_enum && vxui_prop_value_kind(999) == VXUI_VALUE_none);
     CHECK(strcmp(vxui_case_name(VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_switch), "switch") == 0);
     CHECK(vxui_event_kinds(VXUI_EVENT_valueChange) ==
-          ((1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_slider) | (1u << VXUI_KIND_stepper)));
+          ((1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_slider) | (1u << VXUI_KIND_stepper) |
+           (1u << VXUI_KIND_picker) | (1u << VXUI_KIND_datePicker)));
     CHECK(vxui_event_kinds(VXUI_EVENT_link) == (1u << VXUI_KIND_label));
     CHECK(VXUI_COLOR_onAccent == 14 && VXUI_SPAN_link == 512);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);
@@ -401,6 +403,83 @@ static void test_insets_and_scroll_command(void) {
     vxui_buffer_free(b);
 }
 
+// Checks strings through the writer, decoder and reader, and that a count
+// that differs from the strings is malformed.
+static void test_strings(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    static const uint8_t opts[] = "Newest\0Oldest\0\0";
+    vxui_set_strings(b, 3, VXUI_PROP_options, opts, sizeof opts - 1);
+    vxui_set_strings(b, 3, VXUI_PROP_options, NULL, 0);
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    vxui_decoded r;
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_strings && r.as.strings.count == 3 && r.as.strings.len == 15);
+    CHECK(strcmp(r.as.strings.data, "Newest") == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD && r.as.strings.count == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+    CHECK(vxui_prop_lookup(VXUI_PROP_options)->value == VXUI_VALUE_strings);
+    CHECK(strcmp(vxui_value_name(VXUI_VALUE_strings), "strings") == 0);
+    vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_strings_count(x) == 3);
+    CHECK(strcmp(vxui_reader_strings_at(x, 1), "Oldest") == 0 && strcmp(vxui_reader_strings_at(x, 2), "") == 0);
+    CHECK(strcmp(vxui_reader_strings_at(x, 3), "") == 0);
+    vxui_reader_free(x);
+
+    // A count of 2 for three strings is malformed.
+    vxui_buffer_reset(b);
+    vxui_set_strings(b, 3, VXUI_PROP_options, opts, sizeof opts - 1);
+    uint8_t *raw = (uint8_t *)vxui_buffer_data(b);
+    raw[sizeof(vxui_buffer_header) + sizeof(vxui_record)] = 2;
+    CHECK(vxui_decoder_init(&d, raw, (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_ERROR);
+    vxui_buffer_free(b);
+}
+
+// Appends a menu entry to [m] at [*n].
+static void entry(uint8_t *m, size_t *n, uint8_t kind, uint8_t flags, uint16_t children, const char *title,
+                  const char *icon) {
+    m[(*n)++] = kind;
+    m[(*n)++] = flags;
+    memcpy(m + *n, &children, 2);
+    *n += 2;
+    memcpy(m + *n, title, strlen(title) + 1);
+    *n += strlen(title) + 1;
+    memcpy(m + *n, icon, strlen(icon) + 1);
+    *n += strlen(icon) + 1;
+}
+
+// Checks that menus are read entry by entry, and that malformed ones are found.
+static void test_menus(void) {
+    uint8_t m[256];
+    size_t n = 4;
+    uint32_t count = 5;
+    memcpy(m, &count, 4);
+    entry(m, &n, VXUI_MENU_item, VXUI_MENU_FLAG_checked, 0, "Pin", "pin");
+    entry(m, &n, VXUI_MENU_section, 0, 1, "", "");
+    entry(m, &n, VXUI_MENU_item, VXUI_MENU_FLAG_destructive, 0, "Delete", "trash");
+    entry(m, &n, VXUI_MENU_submenu, 0, 1, "Move to", "");
+    entry(m, &n, VXUI_MENU_item, VXUI_MENU_FLAG_disabled, 0, "Inbox", "");
+    CHECK(vxui_menu_count(m, (int64_t)n) == 5);
+    vxui_menu_entry e = vxui_menu_get(m, (int64_t)n, 2);
+    CHECK(e.kind == VXUI_MENU_item && e.flags == VXUI_MENU_FLAG_destructive && strcmp(e.title, "Delete") == 0);
+    CHECK(strcmp(e.icon, "trash") == 0);
+    e = vxui_menu_get(m, (int64_t)n, 3);
+    CHECK(e.kind == VXUI_MENU_submenu && e.children == 1 && strcmp(e.title, "Move to") == 0);
+    CHECK(strcmp(vxui_menu_get(m, (int64_t)n, 9).title, "") == 0);
+    CHECK(vxui_menu_count(NULL, 0) == 0);
+    // Truncated, owing an entry, or with an unknown flag.
+    CHECK(vxui_menu_count(m, (int64_t)n - 1) == -1);
+    count = 4;
+    memcpy(m, &count, 4);
+    CHECK(vxui_menu_count(m, (int64_t)n) == -1);
+    count = 5;
+    memcpy(m, &count, 4);
+    m[5] = 0x80;
+    CHECK(vxui_menu_count(m, (int64_t)n) == -1);
+}
+
 // Checks that spans written are read back, and that malformed ones are found.
 static void test_spans(void) {
     vxui_spans *s = vxui_spans_new();
@@ -455,5 +534,7 @@ int main(void) {
     RUN(test_vector);
     RUN(test_insets_and_scroll_command);
     RUN(test_spans);
+    RUN(test_strings);
+    RUN(test_menus);
     return finish();
 }

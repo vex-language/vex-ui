@@ -152,6 +152,59 @@
 - (void)refresh;
 @end
 
+// A picker of one option among several: a button opening a menu of them,
+// segments side by side, or a wheel, rebuilt when its look changes.
+@interface VXUIPicker : UIControl <UIPickerViewDataSource, UIPickerViewDelegate>
+// Read by assistive technologies, not drawn.
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, copy) NSArray<NSString *> *options;
+// The index of the option shown selected, or -1 for none.
+@property(nonatomic) NSInteger chosen;
+// The look, as the pickerStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// The colour of the options' text, or nil for the look's own.
+@property(nonatomic, strong) UIColor *titleColor;
+@property(nonatomic, strong) UIFont *font;
+// Whether a menu picker draws its title on its leading edge and fills the
+// width offered, as a form's row label.
+@property(nonatomic) BOOL showsTitle;
+// Chooses the option [index] as the user does, sending the change.
+- (void)choose:(NSInteger)index;
+@end
+
+// A date picker with its title, drawn beside a compact picker.
+@interface VXUIDatePicker : UIControl
+@property(nonatomic, readonly) UILabel *label;
+@property(nonatomic, readonly) UIDatePicker *picker;
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, strong) UIColor *titleColor;
+@property(nonatomic, strong) UIFont *font;
+// The moments shown and allowed, in seconds since 1970; NaN for no bound.
+@property(nonatomic) double date;
+@property(nonatomic) double minDate;
+@property(nonatomic) double maxDate;
+// The parts shown, as the dateComponents property numbers them.
+@property(nonatomic) uint32_t components;
+// The look, as the datePickerStyle property numbers it.
+@property(nonatomic) uint32_t look;
+// Shows [date] as the user picks it, sending the change.
+- (void)pick:(double)date;
+@end
+
+// Sets the [len] bytes of the encoded menu at [p] as the menu of [v] of
+// [kind], or none for 0: a menu's button opens it when tapped, other views
+// when long-pressed.
+void vxui_ios_set_menu(UIView *v, uint16_t kind, const uint8_t *p, int64_t len);
+// Returns whether [v] has a menu.
+bool vxui_ios_has_menu(UIView *v);
+// Returns the menu of [v] in the headless backend's printed form.
+NSString *vxui_ios_menu_text(UIView *v);
+// Sends the choice of the menu entry [index] of [v], counted depth first.
+void vxui_ios_send_menu(UIView *v, int64_t index);
+// Chooses the menu entry [index] of [v] through the action its menu runs,
+// as a test does; returns false when it is no item that can be chosen.
+bool vxui_ios_choose_menu(UIView *v, NSInteger index);
+
 // A text input with the serial of the user's latest edit, the serial the
 // core last saw, and whether an input method holds uncommitted text.
 @protocol VXUITextInput <UITextInput>
@@ -238,8 +291,8 @@ const vxui_backend *vxui_ios_backend(UIView *root);
 UIView *vxui_ios_view(uint32_t id);
 // Returns the native kind of the live view [id], or 0 when there is none.
 uint16_t vxui_ios_kind(uint32_t id);
-// Returns the bits (1 << number) of the properties set on the live view [id].
-uint64_t vxui_ios_props_set(uint32_t id);
+// Returns whether the property [prop] was set on the live view [id].
+bool vxui_ios_prop_set(uint32_t id, uint16_t prop);
 // Returns the bits (1 << kind) of the events switched on for the live view [id].
 uint32_t vxui_ios_events_on(uint32_t id);
 // Returns the name interned as [number], or nil.
