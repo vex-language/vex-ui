@@ -365,6 +365,42 @@ static void test_vector(void) {
     vxui_buffer_free(b);
 }
 
+// Checks insets and a command with a vector and flags through the writer,
+// decoder and reader.
+static void test_insets_and_scroll_command(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_set_insets(b, 3, VXUI_PROP_contentInset, 47, 0, 336, 8);
+    vxui_command_vector(b, 3, VXUI_COMMAND_scrollTo, 0, 640.5, VXUI_SCROLL_ANIMATED);
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    vxui_decoded r;
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_set && r.value == VXUI_VALUE_insets && r.size == 48);
+    CHECK(r.as.insets.top == 47 && r.as.insets.leading == 0 && r.as.insets.bottom == 336 && r.as.insets.trailing == 8);
+    CHECK(vxui_prop_lookup(VXUI_PROP_contentInset)->value == VXUI_VALUE_insets);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_command && r.arg == VXUI_COMMAND_scrollTo && r.flags == 1);
+    CHECK(r.value == VXUI_VALUE_vector && r.as.vector.y == 640.5);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+    CHECK(strcmp(vxui_command_name(VXUI_COMMAND_scrollTo), "scrollTo") == 0);
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_keyboardDismiss, VXUI_CASE_keyboardDismiss_interactive), "interactive") == 0);
+    vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_insets(x).bottom == 336 && vxui_reader_vector(x).x == 0);
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_vector(x).y == 640.5 && vxui_reader_insets(x).top == 0);
+    vxui_reader_free(x);
+
+    // A truncated insets payload is malformed.
+    vxui_buffer_reset(b);
+    vxui_set_vector(b, 3, VXUI_PROP_contentSize, 1, 2);
+    uint8_t *raw = (uint8_t *)vxui_buffer_data(b);
+    raw[sizeof(vxui_buffer_header) + 2] = VXUI_VALUE_insets;
+    CHECK(vxui_decoder_init(&d, raw, (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_ERROR);
+    vxui_buffer_free(b);
+}
+
 // Checks that spans written are read back, and that malformed ones are found.
 static void test_spans(void) {
     vxui_spans *s = vxui_spans_new();
@@ -417,6 +453,7 @@ int main(void) {
     RUN(test_tables);
     RUN(test_dynamic_color_and_command);
     RUN(test_vector);
+    RUN(test_insets_and_scroll_command);
     RUN(test_spans);
     return finish();
 }

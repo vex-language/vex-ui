@@ -30,6 +30,9 @@ pub interface TestBackend {
     /// Shows the keyboard overlapping the window by [height], or hides it
     /// for 0, reporting it as the platform does.
     fn showKeyboard(height: float)
+    /// Scrolls the scroll view [id] to the offset [x], [y] from its content's
+    /// place at rest, through the event path a user's drag takes.
+    fn scroll(id: int, x: float, y: float)
     /// Taps the link span [index] of the label [id], through the event path
     /// a user's tap on it takes.
     fn tapLink(index: int, id: int)

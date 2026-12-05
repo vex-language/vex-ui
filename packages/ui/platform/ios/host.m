@@ -106,6 +106,7 @@ static void before_waiting(CFRunLoopObserverRef observer, CFRunLoopActivity acti
     (void)observer;
     (void)activity;
     (void)info;
+    vxui_ios_flush_scrolls();
     if (!vxui_ios_take_delivered() && !core->frame_requested()) return;
     pump();
     if (core->frame_requested()) {
@@ -350,7 +351,21 @@ static __weak VXUIViewController *controller;
     e.time = CACurrentMediaTime();
     keyboard = overlap;
     core->send_event(&e, NULL, 0);
-    [self report];
+    // The frame for the new overlap runs inside the keyboard's animation,
+    // so frames, insets and the scroll that keeps the focused field in view
+    // move with the keyboard, with no frame of Vex work while it moves.
+    double duration = e.dx;
+    UIViewAnimationOptions curve = (UIViewAnimationOptions)e.flags << 16;
+    [UIView animateWithDuration:duration
+                          delay:0
+                        options:curve | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+                         vxui_ios_set_animated_apply(true);
+                         [self report];
+                         if (core->frame_requested()) core->frame(CACurrentMediaTime());
+                         vxui_ios_set_animated_apply(false);
+                     }
+                     completion:nil];
 }
 
 - (void)viewWillTransitionToSize:(CGSize)size
@@ -643,6 +658,8 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     checked_backend.apply = checked_apply;
     // The keyboard a previous test brought up is no part of this one.
     keyboard = 0;
+    // Tests read the views back at once, so scrolls land at once.
+    vxui_ios_set_scroll_animations(false);
     reported = environment_of(root, root.bounds.size);
     reported_locale = locale();
     core->attach(&checked_backend, &reported, reported_locale.UTF8String);
@@ -672,6 +689,11 @@ static bool test_change_value(uint32_t id, double value, uint8_t phase) {
 static bool test_focus(uint32_t id) {
     UIView *v = vxui_ios_view(id);
     return v != nil && id != 0 && vxui_ios_focus(v);
+}
+
+static bool test_scroll(uint32_t id, double x, double y) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && vxui_ios_drag_scroll(v, CGPointMake(x, y));
 }
 
 static bool test_submit(uint32_t id) {
@@ -712,7 +734,7 @@ static const char *test_read_back(void) {
 
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
-    test_focus,  test_submit,        test_show_keyboard, test_read_back, test_opened_urls};
+    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_read_back, test_opened_urls};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

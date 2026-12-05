@@ -308,3 +308,24 @@ fn rowOffsets(answers: [Measured], alignment: VerticalAlignment, height: float?)
     for m in answers { offsets.push(verticalOffset(alignment, free: h - m.size.height)) }
     return RowOffsets(offsets: offsets, height: h)
 }
+
+/// The layout of a divider: a line [thickness] thick that fills the cross
+/// axis of the row or column around it, vertical in a row and horizontal
+/// anywhere else.
+internal struct DividerLayout: NodeLayout {
+    /// The line's thickness, one device pixel.
+    internal thickness: float
+    /// The main axis of the enclosing row or column, set by the engine.
+    axis: Axis? = nil
+
+    /// Returns [thickness] across the line and the length offered along it.
+    internal fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        if axis == .horizontal {
+            return Measured(size: Size(width: thickness, height: proposal.height ?? 0))
+        }
+        return Measured(size: Size(width: proposal.width ?? 0, height: thickness))
+    }
+
+    /// Places nothing.
+    internal fn place(size: Size, children: [LayoutChild]) {}
+}

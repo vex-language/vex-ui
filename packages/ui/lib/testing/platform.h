@@ -43,6 +43,10 @@ typedef struct {
     // bottom edge, or hidden for 0, as the platform does: the keyboard
     // event, then the environment.
     void (*show_keyboard)(double height);
+    // Scrolls the live scroll view [id] to the offset [x], [y] from its
+    // content's place at rest as a user's drag does, reporting the events a
+    // drag reports; returns false when it isn't a scroll view.
+    bool (*scroll)(uint32_t id, double x, double y);
     // Returns the native tree read back from the views, one line per view
     // in the headless printed form without view types, each after the
     // view's id and a tab. The text lasts until the next call.

@@ -188,6 +188,15 @@ void vxui_set_vector(vxui_buffer *b, uint32_t id, uint16_t prop, double x, doubl
     memcpy(p + 8, &y, 8);
 }
 
+void vxui_set_insets(vxui_buffer *b, uint32_t id, uint16_t prop, double top, double leading, double bottom,
+                     double trailing) {
+    uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_insets, 0, id, prop, 32);
+    memcpy(p, &top, 8);
+    memcpy(p + 8, &leading, 8);
+    memcpy(p + 16, &bottom, 8);
+    memcpy(p + 24, &trailing, 8);
+}
+
 void vxui_set_frame(vxui_buffer *b, uint32_t id, double x, double y, double width, double height) {
     uint8_t *p = append(b, VXUI_OP_frame, VXUI_VALUE_none, 0, id, 0, 32);
     memcpy(p, &x, 8);
@@ -210,4 +219,10 @@ void vxui_command_string(vxui_buffer *b, uint32_t id, uint32_t command, const ch
 
 void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command) {
     append(b, VXUI_OP_command, VXUI_VALUE_none, 0, id, command, 0);
+}
+
+void vxui_command_vector(vxui_buffer *b, uint32_t id, uint32_t command, double x, double y, uint8_t flags) {
+    uint8_t *p = append(b, VXUI_OP_command, VXUI_VALUE_vector, flags, id, command, 16);
+    memcpy(p, &x, 8);
+    memcpy(p + 8, &y, 8);
 }
