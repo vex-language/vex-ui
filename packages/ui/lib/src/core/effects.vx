@@ -190,7 +190,8 @@ internal fn runEffects() {
         }
     }
     for e in came {
-        if e.mounted {
+        // A row shown again may queue an element its mount queued too.
+        if e.mounted && !e.appeared {
             e.appeared = true
             (e.view as? Effect)?.appear(e)
         }

@@ -1,0 +1,52 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A scrolling list of rows in recycled native cells: rows from [ForEach]
+/// are built only when they are shown, and identified by their keys.
+///
+/// Other children are rows that are always there, such as a few fixed rows
+/// or a header. Each row is laid out at the list's width with no height
+/// limit, so rows size themselves.
+pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimitive, render.Styled, render.ListContent {
+    /// The rows, [ForEach]es and groups of them, filled by a builder block.
+    pub children: [core.View]
+    /// Where the list was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The columns of a grid, or nil for rows.
+    gridColumns: layout.GridColumns? = nil
+    /// How many rows that scrolled away keep their state.
+    keptRows = 1000
+
+    /// Returns this list laying its rows out in [columns], as a grid.
+    pub fn columns(columns: layout.GridColumns) -> List => self.copy(gridColumns: columns)
+
+    /// Returns this list keeping the state of the [count] rows shown most
+    /// recently after they scroll away; 0 keeps state only while on screen.
+    pub fn keepRowState(count: int) -> List => self.copy(keptRows: count)
+
+    // A primitive carries no state across rebuilds.
+    fn fields() -> [reactive.AnyState] => []
+
+    get rows -> [core.View] => children
+
+    get lookKey -> reactive.EnvironmentKey<int> => listLookKey
+
+    get nativeKind -> render.NativeKind => .list
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout => render.ListLayout()
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        let wasLook = leaf.sentStyle?.look ?? 0
+        let look = leaf.style.look
+        if wasLook != look {
+            render.vxui_set_enum(leaf.out, leaf.id, .listStyle, look)
+        }
+        render.patchList(leaf, self)
+        return false
+    }
+}
+
+/// The environment value holding the look of lists, a listStyle case.
+internal let listLookKey = reactive.EnvironmentKey(0)

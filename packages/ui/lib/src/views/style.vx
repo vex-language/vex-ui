@@ -71,7 +71,10 @@ pub extension core.View {
         tinted => look(self, buttonLookKey, render.ButtonStyleCase.tinted.rawValue)
         filled => look(self, buttonLookKey, render.ButtonStyleCase.filled.rawValue)
         outlined => look(self, buttonLookKey, render.ButtonStyleCase.outlined.rawValue)
-        plain => look(self, buttonLookKey, render.ButtonStyleCase.plain.rawValue)
+        // Buttons and lists alike.
+        plain => look(look(self, buttonLookKey, render.ButtonStyleCase.plain.rawValue), listLookKey, render.ListStyleCase.plain.rawValue)
+        inset => look(self, listLookKey, render.ListStyleCase.inset.rawValue)
+        grouped => look(self, listLookKey, render.ListStyleCase.grouped.rawValue)
         switch => look(self, toggleLookKey, render.ToggleStyleCase.switch.rawValue)
         checkbox => look(self, toggleLookKey, render.ToggleStyleCase.checkbox.rawValue)
         spinner => look(self, progressLookKey, render.ProgressStyleCase.spinner.rawValue)
@@ -88,8 +91,6 @@ pub extension core.View {
         )
         compact => look(self, datePickerLookKey, render.DatePickerStyleCase.compact.rawValue)
         inline => look(self, datePickerLookKey, render.DatePickerStyleCase.inline.rawValue)
-        // The families of the other looks come with their views.
-        _ => self
     }
 }
 

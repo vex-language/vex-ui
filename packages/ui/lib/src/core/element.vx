@@ -293,6 +293,9 @@ extension Reconciler {
             reactive.enterTransplant(element, parent?.children?.len ?? 0)
         }
         reactive.enterScope(element)
+        if rebinding && !(view is Primitive) {
+            rowStash?.adoptNext(element)
+        }
         ops.push(.create(element))
         queueAppear(element)
         reactive.tracking(element) {
@@ -318,10 +321,17 @@ extension Reconciler {
         element.view = view
         element.dirty = false
         queueUpdate(element, old)
-        if !(view is Primitive) {
-            element.carryState(old)
+        if rebinding {
+            // Another key's row: its states and changes aren't this one's.
+            if !(view is Primitive) {
+                rowStash?.adoptNext(element)
+            }
+        } else {
+            if !(view is Primitive) {
+                element.carryState(old)
+            }
+            queueChange(element, old)
         }
-        queueChange(element, old)
         if let s = view as? reactive.Setting, let scope = element.scope {
             s.refresh(scope)
         }
@@ -333,7 +343,7 @@ extension Reconciler {
             reconcileChild(element, runBody(element))
         } else if let p = view as? Parent, let only = p.soleChild() {
             reconcileChild(element, only)
-        } else {
+        } else if !(view is Recycler) {
             reconcileChildren(element, childViews(element))
         }
         reactive.endRun(previous)

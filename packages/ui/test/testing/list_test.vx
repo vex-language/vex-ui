@@ -1,0 +1,318 @@
+import "package:ui"
+import "../src/core"
+import "../src/render"
+import "vex:os"
+import "vex:runtime"
+import "vex:time"
+import "test/support"
+
+/// Returns 0 up to [n].
+fn upTo(n: int) -> [int] => [for i in 0..n i]
+
+/// The number of builds of [CountedRow].
+var rowBuilds = 0
+
+/// A row 50 points tall showing [n], counting its builds.
+struct CountedRow: View {
+    n: int
+
+    fn body() -> View {
+        rowBuilds += 1
+        return support.TestText("row {n}").frame(height: 50)
+    }
+}
+
+/// A list of [items], one [CountedRow] each.
+struct NumberList: View {
+    items: Binding<[int]>
+    keep = 1000
+
+    fn body() -> View => List {
+        ForEach(items.value, id: fn(i) => i) { i in CountedRow(n: i) }
+    }
+        .keepRowState(keep)
+}
+
+/// A row with a count of its own, which a tap on it raises.
+struct TallyRow: View {
+    n: int
+    count = State(0)
+
+    fn body() -> View => support.TestTap("tally {n}: {count.value}", action: async fn() { count.value += 1 }).frame(height: 50)
+}
+
+/// A list of [n] [TallyRow]s keeping the state of [keep] rows.
+struct TallyList: View {
+    n: int
+    keep = 1000
+
+    fn body() -> View => List {
+        ForEach(upTo(n), id: fn(i) => i) { i in TallyRow(n: i) }
+    }
+        .keepRowState(keep)
+}
+
+/// Mounts [root] on a headless backend.
+fn mounted(root: View, config: AppConfig = AppConfig(debugBanner: false)) -> HeadlessBackend {
+    app(root, config: config)
+    let h = HeadlessBackend()
+    h.attach()
+    return h
+}
+
+/// Returns the list of [h]'s window.
+fn listOf(h: HeadlessBackend) -> NativeNode {
+    for c in h.window.children {
+        if c.kind == "list" {
+            return c
+        }
+    }
+    panic("no list")
+}
+
+/// Returns the texts of [h]'s bound rows, in order.
+fn shownRows(h: HeadlessBackend) -> [string] {
+    var out: [string] = []
+    for cell in listOf(h).children {
+        for c in cell.children {
+            out.push(c.plainText)
+        }
+    }
+    return out
+}
+
+/// Scrolls [h]'s list to [y].
+fn scrollList(h: HeadlessBackend, y: float) {
+    h.scroll(listOf(h).id, x: 0, y: y)
+    h.pump()
+}
+
+test "a list binds the rows of its visible area and a margin" {
+    let items = State(upTo(10000))
+    let h = mounted(NumberList(items: items))
+    let l = h.printout().split("\n")
+    expect(l[1] == "  list (List) sections=[10000] 0,47 390x763", l[1])
+    expect(l[2] == "    listCell (CellView) item=0.0 0,0 390x50", l[2])
+    expect(l[3] == "      label (TestText) \"row 0\" 175,15 40x20", l[3])
+    // 763 points inside the safe area and a margin of 50 below: rows 0 to 16.
+    expect(shownRows(h).len == 17, "{shownRows(h).len}")
+    expect(shownRows(h)[16] == "row 16")
+    h.shutdown()
+}
+
+test "scrolling binds and unbinds cells, reusing them with only what differs" {
+    let items = State(upTo(10000))
+    let h = mounted(NumberList(items: items))
+    scrollList(h, y: 500)
+    expect(shownRows(h)[0] == "row 9", shownRows(h)[0])
+    // Rows scrolling in reuse the cells of rows that left: a reused cell
+    // gets the new text and frame, and no view is made.
+    let made = h.created
+    scrollList(h, y: 1000)
+    expect(shownRows(h)[0] == "row 19", shownRows(h)[0])
+    expect(h.created == made, "{h.created - made} views made")
+    expect(h.lastFrame[0].contains(" text \"row ") && !h.lastFrame.any { it.startsWith("create") }, h.lastFrame.join("\n"))
+    // Rows never bound are placed at the estimate, 44 points.
+    scrollList(h, y: 400000)
+    expect(shownRows(h)[0] == "row 9084", shownRows(h)[0])
+    h.shutdown()
+}
+
+test "scrolling through bound rows builds none of them" {
+    let items = State(upTo(1000))
+    let h = mounted(NumberList(items: items))
+    scrollList(h, y: 20)
+    let before = rowBuilds
+    scrollList(h, y: 30)
+    scrollList(h, y: 0)
+    expect(rowBuilds == before, "{rowBuilds - before}")
+    h.shutdown()
+}
+
+test "a row keeps its state when it scrolls away and back" {
+    let h = HeadlessBackend()
+    let t = ViewTester(TallyList(n: 1000), backend: h)
+    t.tap(t.find(text: "tally 1: 0"))
+    expect(t.find(text: "tally 1: 1").exists)
+    h.scroll(listOf(h).id, x: 0, y: 20000)
+    t.pump()
+    expect(!t.find(text: "tally 1: 1").exists)
+    h.scroll(listOf(h).id, x: 0, y: 0)
+    t.pump()
+    expect(t.find(text: "tally 1: 1").exists, t.printout())
+    expect(t.find(text: "tally 2: 0").exists)
+}
+
+test "keepRowState(0) drops a row's state when it scrolls away" {
+    let h = HeadlessBackend()
+    let t = ViewTester(TallyList(n: 1000, keep: 0), backend: h)
+    t.tap(t.find(text: "tally 1: 0"))
+    h.scroll(listOf(h).id, x: 0, y: 20000)
+    t.pump()
+    h.scroll(listOf(h).id, x: 0, y: 0)
+    t.pump()
+    expect(t.find(text: "tally 1: 0").exists, t.printout())
+}
+
+test "past the limit, the rows shown longest ago lose their state first" {
+    // The first screen parks 17 rows and the others 18, so a third screen
+    // pushes the first screen's rows past a limit of 36, and keeps the
+    // second's.
+    let h = HeadlessBackend()
+    let t = ViewTester(TallyList(n: 1000, keep: 36), backend: h)
+    t.tap(t.find(text: "tally 1: 0"))
+    h.scroll(listOf(h).id, x: 0, y: 2000)
+    t.pump()
+    let far = shownRows(h)[0]
+    t.tap(t.find(text: far))
+    h.scroll(listOf(h).id, x: 0, y: 20000)
+    t.pump()
+    h.scroll(listOf(h).id, x: 0, y: 2000)
+    t.pump()
+    expect(t.find(text: far.replace(": 0", ": 1")).exists, t.printout())
+    h.scroll(listOf(h).id, x: 0, y: 0)
+    t.pump()
+    expect(t.find(text: "tally 1: 0").exists, t.printout())
+}
+
+/// The appearances of [AppearingRow]s, by row.
+var appeared: [int] = []
+
+/// A row that logs its appearances.
+struct AppearingRow: View {
+    n: int
+
+    fn body() -> View => support.TestText("row {n}").frame(height: 50).onAppear { appeared.push(n) }
+}
+
+/// A list of 1,000 [AppearingRow]s.
+struct AppearingList: View {
+    fn body() -> View => List {
+        ForEach(upTo(1000), id: fn(i) => i) { i in AppearingRow(n: i) }
+    }
+}
+
+test "a row's onAppear runs after the commit each time it is shown" {
+    appeared = []
+    let h = mounted(AppearingList())
+    h.pump()
+    expect(appeared.contains(0) && appeared.len == 17, "{appeared}")
+    scrollList(h, y: 20000)
+    h.pump()
+    scrollList(h, y: 0)
+    h.pump()
+    expect(appeared.filter { it == 0 }.len == 2, "{appeared}")
+    h.shutdown()
+}
+
+test "a list sends inserts, removes and moves as one batch" {
+    let items = State(upTo(100))
+    let h = mounted(NumberList(items: items))
+    var next = [3, 0, 1, 2]
+    for i in 5..100 {
+        next.push(i)
+    }
+    next.push(500)
+    items.value = next
+    h.pump()
+    expect(shownRows(h).slice(0, 4) == ["row 3", "row 0", "row 1", "row 2"], "{shownRows(h)}")
+    expect(listOf(h).props["sections"] == "[100]")
+    h.shutdown()
+}
+
+test "the key diff settles ends inline and moves the fewest keys" {
+    let d = core.KeyDiff()
+    core.diffKeys([1, 2, 3, 4, 5], [1, 4, 2, 3, 6, 5], d)
+    expect(d.removed.isEmpty)
+    expect(d.inserted == [4])
+    expect(d.movedFrom == [3] && d.movedTo == [1], "{d.movedFrom} {d.movedTo}")
+    expect(d.newIndex(0) == 0 && d.newIndex(1) == 2 && d.newIndex(4) == 5)
+}
+
+/// Pumps [h] until its first row shows [text], for at most a second.
+async fn untilFirst(h: HeadlessBackend, text: string) {
+    for _ in 0..1000 {
+        if shownRows(h)[0] == text {
+            return
+        }
+        await time.sleep(1)
+        h.pump()
+    }
+}
+
+test "a big diff runs on a worker isolate and lands in a later frame" {
+    let saved = render.offThreadDiff
+    render.offThreadDiff = 10
+    let items = State(upTo(1000))
+    let h = mounted(NumberList(items: items))
+    items.value = upTo(1000).reversed()
+    h.pump()
+    // The old data shows until the diff comes back.
+    expect(shownRows(h)[0] == "row 0")
+    run(untilFirst(h, "row 999"))
+    expect(shownRows(h)[0] == "row 999", "{shownRows(h)}")
+    render.offThreadDiff = saved
+    h.shutdown()
+}
+
+test "an unbound row costs a key and a height" {
+    runtime.collect()
+    let before = runtime.stats().liveBytes
+    let items = State(upTo(100000))
+    let h = mounted(NumberList(items: items))
+    runtime.collect()
+    let per = (runtime.stats().liveBytes - before) / 100000
+    // The test's items, the core's keys and heights and the headless
+    // backend's heights: 8 bytes each.
+    expect(per <= 48, "{per} bytes per row")
+    h.shutdown()
+}
+
+test "binding a row that scrolls in allocates only its views" {
+    let items = State(upTo(10000))
+    let h = mounted(NumberList(items: items))
+    scrollList(h, y: 50)
+    render.countBindAllocations = true
+    render.bindAllocations = 0
+    scrollList(h, y: 100)
+    render.countBindAllocations = false
+    let made = render.bindAllocations
+    println("allocations binding one row: {made}")
+    expect(made <= 40, "{made}")
+    h.shutdown()
+}
+
+/// A backend that binds a list cell from inside apply, as a backend that
+/// applied listUpdate too early would.
+fn bindDuringApply(h: HeadlessBackend) {
+    let list = listOf(h)
+    let cell = list.children[0].id
+    h.onApply = fn() { let _ = h.bindCell(list.id, cell: cell, item: 5, width: 390.0) }
+}
+
+test "release builds put off a bind made during apply and report it" {
+    guard !os.isDebug else {
+        return
+    }
+    var log: [string] = []
+    let items = State(upTo(100))
+    let h = mounted(NumberList(items: items), config: AppConfig(debugBanner: false, onError: fn(e, source) { log.push(e.message) }))
+    bindDuringApply(h)
+    items.value = upTo(99)
+    h.pump()
+    h.onApply = nil
+    expect(log == ["vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard)"], "{log}")
+    h.pump()
+    expect(h.lastFrame.any { it.contains("rowHeight 50") }, h.lastFrame.join("\n"))
+    h.shutdown()
+}
+
+@debugOnly
+@expectFatal("vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard); list NumberList > List, item 5")
+test "debug builds stop at a bind made during apply" {
+    let items = State(upTo(100))
+    let h = mounted(NumberList(items: items))
+    bindDuringApply(h)
+    items.value = upTo(99)
+    h.pump()
+}
