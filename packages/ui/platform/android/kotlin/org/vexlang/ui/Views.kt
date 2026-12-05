@@ -120,11 +120,16 @@ internal open class VexContainer(context: Context) : ViewGroup(context), VexView
 
 // The view of id 0, which fills the window, system bars included, and
 // tells the host when its size changes. It takes the focus a text input
-// gives up, so the platform never hands it to another input.
+// gives up, so the platform never hands it to another input, unseen by
+// screen readers and with no focus highlight.
 internal class VexRootView(context: Context) : VexContainer(context) {
     init {
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+        // Holding the focus is all the root does: it is no stop for screen
+        // readers and draws no focus highlight.
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        defaultFocusHighlightEnabled = false
     }
 
     // Called with the new size in pixels before the children are measured.
