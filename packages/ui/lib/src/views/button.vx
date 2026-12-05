@@ -94,6 +94,10 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         let o = if let old { old as? Button } else { nil }
         let out = leaf.out
         let id = leaf.id
+        // The backend makes a button that holds views when it is created.
+        if old == nil && !label.isEmpty {
+            render.vxui_set_bool(out, id, .content, true)
+        }
         var resized = render.patchStyle(leaf)
         render.patchControl(leaf)
         let look = leaf.style.look

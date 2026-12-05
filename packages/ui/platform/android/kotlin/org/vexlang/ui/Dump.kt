@@ -174,6 +174,7 @@ internal object Dump {
             Prop.ICON -> quoted((v as VexButton).icon)
             Prop.ICON_ONLY -> bool((v as VexButton).iconOnly)
             Prop.FLUSH -> bool((v as VexButton).flush)
+            Prop.CONTENT -> bool(v is VexContentButton)
             Prop.SYMBOL -> quoted((v as VexImage).symbol)
             Prop.IS_ON -> bool((v as VexToggle).isOn)
             Prop.TOGGLE_STYLE -> case(prop, (v as VexToggle).look)

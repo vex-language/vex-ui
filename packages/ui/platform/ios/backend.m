@@ -461,7 +461,8 @@ static UIView *live(const vxui_decoded *r, uint32_t id) {
 
 static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
-    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_button;
+    if (kind == VXUI_KIND_button) return ((VXUIButton *)vxui_ios_view(id)).content;
+    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll;
 }
 
 bool vxui_ios_in_target(UIView *v, CGPoint p) {
@@ -1065,6 +1066,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         paint_of(v).clipOutline = r->as.e;
         clip(v);
         if ([v isKindOfClass:[VXUIButton class]]) [(VXUIButton *)v restyle];
+        break;
+    case VXUI_PROP_content:
+        ((VXUIButton *)v).content = r->as.b;
         break;
     case VXUI_PROP_flush:
         ((VXUIButton *)v).flush = r->as.b;

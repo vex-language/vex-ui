@@ -437,7 +437,7 @@ test "a button with content shows its views, is read as their texts in order and
     let t = ViewTester(Inbox(unread: unread, tapped: fn() { taps += 1 }))
     let l = lines(t)
     expect(l.len == 4, "{l}")
-    expect(props(l[0]) == "accessibilityLabel=\"Inbox, 3 new\" on=tap" && l[0].contains(" traits=button "), l[0])
+    expect(props(l[0]) == "accessibilityLabel=\"Inbox, 3 new\" content=true on=tap" && l[0].contains(" traits=button "), l[0])
     expect(l[1].startsWith("    image (Icon) "), l[1])
     expect(l[2].startsWith("    label (Text) \"Inbox\" "), l[2])
     expect(l[3].startsWith("    label (Text) \"3 new\" "), l[3])

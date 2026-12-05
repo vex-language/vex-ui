@@ -118,7 +118,7 @@ test "a button with content holds its views" {
     })
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          button (Button) accessibilityLabel="Go" traits=button on=tap 187,419 16x20
+          button (Button) accessibilityLabel="Go" content=true traits=button on=tap 187,419 16x20
             label (Text) "Go" 0,0 16x20
         """)
     h.tap(idOfKind("button", h))
