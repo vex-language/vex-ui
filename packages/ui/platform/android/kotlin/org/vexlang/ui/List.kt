@@ -817,7 +817,12 @@ internal class VexListView(context: Context) :
         // A touch on a moving list catches it.
         val moving = !scroller.isFinished
         stopScroll()
-        if (moving) beginDrag()
+        if (moving) {
+            beginDrag()
+            // Draws the caught place on the next vsync, keeping the frames'
+            // cadence while the finger takes over.
+            invalidate()
+        }
         startNestedScroll(SCROLL_AXIS_VERTICAL)
     }
 
