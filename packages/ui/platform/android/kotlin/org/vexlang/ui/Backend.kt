@@ -1,10 +1,12 @@
 package org.vexlang.ui
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.ColorSpace
+import android.net.Uri
 import android.os.Build
+import android.text.TextUtils
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
@@ -19,16 +21,19 @@ internal object Backend {
     private var views = arrayOfNulls<View>(64)
     private var ids = IntArray(64)
     private var kinds = IntArray(64)
-    // The semantic colour of each view's text, background and tint, or 0
-    // when it is fixed, applied again when light and dark switch.
-    private var textColors = IntArray(64)
-    private var backgroundColors = IntArray(64)
-    private var tintColors = IntArray(64)
     // The event kinds switched on for each view, one bit each.
     private var events = IntArray(64)
     private val interned = HashMap<Int, String>()
     private var framePosted = false
+    // Bytes of a string payload, reused while it fits.
+    private var bytes = ByteArray(256)
     var debug = false
+    // Whether the views show dark mode.
+    var night = false
+        private set
+    // Opens the URLs links and openUrl commands ask for; the test host
+    // records them instead.
+    var openUrl: ((String) -> Unit)? = null
 
     // Whether a patch buffer is being applied, when listeners send nothing.
     var applying = false
@@ -45,8 +50,10 @@ internal object Backend {
         root = r
     }
 
-    private fun themed(base: Context): Context =
-        android.view.ContextThemeWrapper(base, android.R.style.Theme_DeviceDefault_DayNight)
+    private fun themed(base: Context): Context {
+        night = base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return android.view.ContextThemeWrapper(base, android.R.style.Theme_DeviceDefault_DayNight)
+    }
 
     fun requestFrame() {
         if (framePosted || root == null) return
@@ -96,10 +103,17 @@ internal object Backend {
         return if (i < ids.size && ids[i] == id) views[i] else null
     }
 
-    private fun kindOf(id: Int): Int {
+    // Returns the native kind of the live view [id], or 0.
+    fun kindOf(id: Int): Int {
         if (id == 0) return if (root != null) Kind.CONTAINER else 0
         val i = index(id)
         return if (i < ids.size && ids[i] == id) kinds[i] else 0
+    }
+
+    // Returns the event kinds switched on for [id], one bit each.
+    fun eventsOf(id: Int): Int {
+        val i = index(id)
+        return if (i < ids.size && ids[i] == id) events[i] else 0
     }
 
     private fun live(b: ByteBuffer, at: Int, id: Int): View = view(id) ?: fail(b, at, "the view isn't live")
@@ -111,9 +125,6 @@ internal object Backend {
         views = views.copyOf(n)
         ids = ids.copyOf(n)
         kinds = kinds.copyOf(n)
-        textColors = textColors.copyOf(n)
-        backgroundColors = backgroundColors.copyOf(n)
-        tintColors = tintColors.copyOf(n)
         events = events.copyOf(n)
     }
 
@@ -125,9 +136,16 @@ internal object Backend {
 
     private fun string(b: ByteBuffer, at: Int): String {
         val n = b.getInt(at + 16)
-        val bytes = ByteArray(n)
+        if (n > bytes.size) bytes = ByteArray(maxOf(n, bytes.size * 2))
         for (k in 0 until n) bytes[k] = b.get(at + 20 + k)
-        return String(bytes, Charsets.UTF_8)
+        return String(bytes, 0, n, Charsets.UTF_8)
+    }
+
+    private fun byteArray(b: ByteBuffer, at: Int): ByteArray {
+        val n = b.getInt(at + 16)
+        val out = ByteArray(n)
+        for (k in 0 until n) out[k] = b.get(at + 20 + k)
+        return out
     }
 
     private fun applyRecord(b: ByteBuffer, at: Int) {
@@ -145,7 +163,30 @@ internal object Backend {
             Op.FRAME -> frame(live(b, at, id), b.getDouble(at + 16), b.getDouble(at + 24), b.getDouble(at + 32), b.getDouble(at + 40))
             Op.EVENT -> event(b, at, id)
             Op.INTERN -> interned[b.getInt(at + 12)] = string(b, at)
+            Op.COMMAND -> command(b, at, id, b.getInt(at + 12))
             else -> unknown(b, at, "unknown op")
+        }
+    }
+
+    private fun command(b: ByteBuffer, at: Int, id: Int, command: Int) {
+        if (command != Command.OPEN_URL) {
+            if (command == Command.FOCUS || command == Command.BLUR || command == Command.SCROLL_TO) {
+                live(b, at, id)
+                return
+            }
+            return unknown(b, at, "unknown command")
+        }
+        val value = b.get(at + 2).toInt() and 0xff
+        if (id != 0 || value != Value.STRING) fail(b, at, "openUrl needs the window and a string")
+        val url = string(b, at)
+        val open = openUrl
+        if (open != null) {
+            open(url)
+            return
+        }
+        try {
+            context?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
         }
     }
 
@@ -163,6 +204,7 @@ internal object Backend {
                 it.isClickable = false
             }
             Kind.DEBUG_BADGE -> VexBadge(c)
+            Kind.SHAPE -> VexShape(c).also { it.paint.fill = semantic(SemanticColor.LABEL) }
             else -> null
         }
     }
@@ -180,7 +222,7 @@ internal object Backend {
         if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
         var k = kind
         val v = make(kind) ?: run {
-            if (kind in 1..Kind.DEBUG_BADGE) fail(b, at, "native kind $kind isn't on Android yet")
+            if (kind in 1..Kind.TEXT_EDITOR) fail(b, at, "native kind $kind isn't on Android yet")
             unknown(b, at, "unknown native kind")
             k = Kind.CONTAINER
             VexContainer(context!!)
@@ -190,9 +232,6 @@ internal object Backend {
         views[i] = v
         ids[i] = id
         kinds[i] = k
-        textColors[i] = if (k == Kind.LABEL) SemanticColor.LABEL else 0
-        backgroundColors[i] = 0
-        tintColors[i] = 0
         events[i] = 0
     }
 
@@ -251,64 +290,172 @@ internal object Backend {
         val value = b.get(at + 2).toInt() and 0xff
         if (prop <= 0 || prop >= propKinds.size || propValues[prop] == 0) return unknown(b, at, "unknown property")
         if (propKinds[prop] and (1 shl kind) == 0) fail(b, at, "the view's kind doesn't take the property")
-        if (propValues[prop] != value) fail(b, at, "the value is of another kind than the property's")
-        val i = index(id)
-        when (prop) {
-            Prop.BACKGROUND -> backgroundColors[i] = b.getInt(at + 32)
-            Prop.COLOR -> textColors[i] = b.getInt(at + 32)
-            Prop.TINT -> tintColors[i] = b.getInt(at + 32)
-        }
+        if (!fits(prop, value)) fail(b, at, "the value is of another kind than the property's")
         if (!setProperty(v, prop, b, at) && debug) fail(b, at, "property $prop isn't on Android yet")
+        if (prop < 64) (v as VexView).state.props = v.state.props or (1L shl prop)
     }
+
+    // Returns whether a value of kind [value] fits the property [prop]; a
+    // dynamic colour is taken wherever a colour is.
+    fun fits(prop: Int, value: Int): Boolean =
+        propValues[prop] == value || (propValues[prop] == Value.COLOR && value == Value.DYNAMIC_COLOR)
 
     // Applies the set record at [at] of property [prop] to [v]; returns
     // false when this backend doesn't apply the property yet.
     fun setProperty(v: View, prop: Int, b: ByteBuffer, at: Int): Boolean {
+        val state = (v as VexView).state
+        val slot = ColorSlot.of(prop)
+        if (slot >= 0) {
+            state.color(slot).read(b, at + 16, b.get(at + 2).toInt() and 0xff)
+            return applyColor(v, slot)
+        }
         when (prop) {
-            Prop.TEXT -> if (v is TextView) {
-                v.text = string(b, at)
-                if (v is VexButton) buttonLabel(v)
+            Prop.TEXT -> when (v) {
+                is VexText -> {
+                    v.plain = string(b, at)
+                    v.refresh()
+                }
+                is VexButton -> {
+                    v.text = string(b, at)
+                    buttonLabel(v)
+                }
+                else -> return false
             }
-            Prop.BACKGROUND -> setBackground(v, color(b, at))
-            Prop.HIDDEN -> v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
-            Prop.COLOR -> setTextColor(v, color(b, at))
+            Prop.HIDDEN -> {
+                v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
+                if (state.shadow != null) (v.parent as? View)?.invalidate()
+            }
             Prop.ENABLED -> {
                 v.isEnabled = b.getLong(at + 16) != 0L
                 if (v is VexButton) buttonBackground(v)
             }
-            Prop.ACCESSIBILITY_LABEL -> if (v is VexButton) {
-                v.label = string(b, at).ifEmpty { null }
-                buttonLabel(v)
-            } else {
-                v.contentDescription = string(b, at).ifEmpty { null }
+            Prop.ACCESSIBILITY_LABEL -> {
+                val label = string(b, at).ifEmpty { null }
+                if (v is VexButton) {
+                    v.label = label
+                    buttonLabel(v)
+                } else {
+                    v.contentDescription = label
+                    // A container with a label is read as one element, its label.
+                    if (v is VexContainer) v.isScreenReaderFocusable = label != null
+                }
             }
             Prop.ASSET -> if (v is VexImage) {
-                val res = drawableId(v.context, string(b, at))
+                v.asset = string(b, at)
+                val res = drawableId(v.context, v.asset)
                 if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
-            }
-            Prop.URL -> if (v is VexImage) v.url = string(b, at)
+            } else return false
+            Prop.URL -> if (v is VexImage) v.url = string(b, at) else return false
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
-            Prop.ALPHA -> v.alpha = b.getDouble(at + 16).toFloat()
-            Prop.TINT, Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
+            Prop.ALPHA -> {
+                state.alpha = b.getDouble(at + 16)
+                v.alpha = state.alpha.toFloat()
+                if (state.shadow != null) (v.parent as? View)?.invalidate()
+            }
+            Prop.BORDER_WIDTH -> {
+                state.borderWidth = b.getDouble(at + 16)
+                setBorder(v, state.colorOrNull(ColorSlot.BORDER)?.resolve() ?: 0, state.borderWidth)
+            }
+            Prop.SHADOW_RADIUS -> {
+                state.shadowRadius = b.getDouble(at + 16)
+                updateShadow(v)
+            }
+            Prop.SHADOW_OFFSET -> {
+                state.shadowX = b.getDouble(at + 16)
+                state.shadowY = b.getDouble(at + 24)
+            }
+            Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
                 if (v !is VexButton) return false
                 when (prop) {
-                    Prop.TINT -> v.tint = color(b, at)
                     Prop.BUTTON_STYLE -> v.look = b.getInt(at + 16)
                     Prop.ROLE -> v.role = b.getInt(at + 16)
                     else -> v.radius = b.getDouble(at + 16)
                 }
                 buttonBackground(v)
             }
-            Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN -> if (v is VexFont && v is TextView) {
+            Prop.FONT_SIZE, Prop.FONT_WEIGHT, Prop.FONT_DESIGN, Prop.ITALIC, Prop.FONT_FAMILY -> {
+                if (v !is VexFont || v !is TextView) return false
                 when (prop) {
                     Prop.FONT_SIZE -> v.fontSize = b.getDouble(at + 16)
                     Prop.FONT_WEIGHT -> v.fontWeight = b.getLong(at + 16).toInt()
-                    else -> v.fontDesign = b.getLong(at + 16).toInt()
+                    Prop.FONT_DESIGN -> v.fontDesign = b.getLong(at + 16).toInt()
+                    Prop.ITALIC -> v.italic = b.getLong(at + 16) != 0L
+                    else -> v.family = string(b, at)
                 }
-                styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
+                if (v is VexText) v.refresh() else styleText(v)
+            }
+            Prop.LINE_LIMIT -> {
+                val n = b.getLong(at + 16)
+                (v as TextView).maxLines = if (n > 0) n.toInt() else Int.MAX_VALUE
+            }
+            Prop.TEXT_ALIGNMENT -> {
+                val t = v as VexText
+                t.alignment = b.getInt(at + 16)
+                t.textAlignment = when (t.alignment) {
+                    TextAlignmentCase.CENTER -> View.TEXT_ALIGNMENT_CENTER
+                    TextAlignmentCase.TRAILING -> View.TEXT_ALIGNMENT_VIEW_END
+                    else -> View.TEXT_ALIGNMENT_VIEW_START
+                }
+            }
+            Prop.TRUNCATION -> {
+                val t = v as VexText
+                t.truncation = b.getInt(at + 16)
+                t.ellipsize = when (t.truncation) {
+                    TruncationCase.HEAD -> TextUtils.TruncateAt.START
+                    TruncationCase.MIDDLE -> TextUtils.TruncateAt.MIDDLE
+                    else -> TextUtils.TruncateAt.END
+                }
+            }
+            Prop.SELECTABLE -> {
+                val t = v as VexText
+                val clickable = t.isClickable
+                t.setTextIsSelectable(b.getLong(at + 16) != 0L)
+                // Selection makes a label clickable; only a tap handler does here.
+                t.isClickable = clickable
+                t.isLongClickable = t.isTextSelectable
+            }
+            Prop.SPANS -> {
+                val t = v as VexText
+                t.spans = if (b.getInt(at + 16) > 0) byteArray(b, at) else null
+                t.refresh()
+            }
+            Prop.OUTLINE, Prop.OUTLINE_RADIUS, Prop.STROKE_WIDTH -> {
+                val s = v as? VexShape ?: return false
+                when (prop) {
+                    Prop.OUTLINE -> s.outline = b.getInt(at + 16)
+                    Prop.OUTLINE_RADIUS -> s.outlineRadius = b.getDouble(at + 16)
+                    else -> {
+                        state.borderWidth = b.getDouble(at + 16)
+                        s.paint.strokeWidth = (state.borderWidth * s.resources.displayMetrics.density).toFloat()
+                    }
+                }
+                s.redraw()
             }
             else -> return false
+        }
+        return true
+    }
+
+    // Applies the colour in [slot] of [v]'s state to the view; returns false
+    // when the view doesn't take it on this backend.
+    private fun applyColor(v: View, slot: Int): Boolean {
+        val state = (v as VexView).state
+        val c = state.color(slot).resolve()
+        when (slot) {
+            ColorSlot.BACKGROUND -> setBackground(v, c)
+            ColorSlot.COLOR -> {
+                if (v !is TextView) return v is VexImage
+                setTextColor(v, c)
+            }
+            ColorSlot.BORDER -> setBorder(v, c, state.borderWidth)
+            ColorSlot.SHADOW -> updateShadow(v)
+            ColorSlot.TINT -> {
+                setTint(v, c)
+                if (v is VexText && v.spans != null) v.refresh()
+            }
+            ColorSlot.FILL -> (v as VexShape).paint.fill = c
+            ColorSlot.STROKE -> (v as VexShape).paint.stroke = c
         }
         return true
     }
@@ -326,24 +473,12 @@ internal object Backend {
         Events.switch(v, viewKind, kind, on)
     }
 
-    // Returns the colour of the colour payload at [at].
-    private fun color(b: ByteBuffer, at: Int): Int {
-        val semantic = b.getInt(at + 32)
-        if (semantic != 0) return semantic(semantic)
-        val c = Color.valueOf(
-            b.getFloat(at + 16), b.getFloat(at + 20), b.getFloat(at + 24), b.getFloat(at + 28),
-            ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB),
-        )
-        return c.convert(ColorSpace.get(ColorSpace.Named.SRGB)).toArgb()
-    }
-
     // Returns the colour the semantic colour [s] stands for in the views'
     // theme. Surfaces and fills are the label colour laid over the
     // background at a low opacity, and the separator the label colour at a
     // fixed one, since the platform's themes have no such colours.
     fun semantic(s: Int): Int {
         val c = context!!
-        val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         return when (s) {
             SemanticColor.LABEL -> attr(c, android.R.attr.textColorPrimary)
             SemanticColor.SECONDARY_LABEL -> attr(c, android.R.attr.textColorSecondary)
@@ -370,12 +505,16 @@ internal object Backend {
         }
     }
 
+    // The colours of theme attributes, read once per appearance: a styled
+    // attribute lookup is costly and colours are resolved often.
+    private val attrs = HashMap<Int, Int>()
+
     // Returns the colour of the theme attribute [a] of [c], the default
     // colour of a state list, or magenta when the theme has none.
-    private fun attr(c: Context, a: Int): Int {
+    private fun attr(c: Context, a: Int): Int = attrs.getOrPut(a) {
         val t = c.obtainStyledAttributes(intArrayOf(a))
         try {
-            return t.getColor(0, Color.MAGENTA)
+            t.getColor(0, Color.MAGENTA)
         } finally {
             t.recycle()
         }
@@ -393,18 +532,23 @@ internal object Backend {
         return (0xff shl 24) or mix(16) or mix(8) or mix(0)
     }
 
-    // Applies the semantic colours again for the configuration of [base],
-    // after light and dark switched.
+    // Applies the colours that follow light and dark again for the
+    // configuration of [base], after the appearance switched.
     fun configurationChanged(base: Context) {
         context = themed(base)
+        attrs.clear()
+        Precomputed.clear()
         for (i in ids.indices) {
             val v = views[i] ?: continue
-            if (v is VexButton) {
-                if (tintColors[i] != 0) v.tint = semantic(tintColors[i])
-                buttonBackground(v)
+            val state = (v as VexView).state
+            if (v is VexButton) buttonBackground(v)
+            if (v is VexText) v.setLinkTextColor(state.tint ?: semantic(SemanticColor.ACCENT))
+            if (v is VexShape && state.colorOrNull(ColorSlot.FILL) == null) v.paint.fill = semantic(SemanticColor.LABEL)
+            if (v is VexText && state.colorOrNull(ColorSlot.COLOR) == null) v.setTextColor(semantic(SemanticColor.LABEL))
+            for (slot in 0 until ColorSlot.COUNT) {
+                if (state.colorOrNull(slot)?.varies == true) applyColor(v, slot)
             }
-            if (textColors[i] != 0) setTextColor(v, semantic(textColors[i]))
-            if (backgroundColors[i] != 0) setBackground(v, semantic(backgroundColors[i]))
+            if (v is VexText && v.spans != null) v.refresh()
         }
     }
 
@@ -419,9 +563,6 @@ internal object Backend {
         views = arrayOfNulls(64)
         ids = IntArray(64)
         kinds = IntArray(64)
-        textColors = IntArray(64)
-        backgroundColors = IntArray(64)
-        tintColors = IntArray(64)
         events = IntArray(64)
         interned.clear()
         root = null

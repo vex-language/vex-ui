@@ -3,6 +3,7 @@ package org.vexlang.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -23,9 +24,11 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 
-// A backend view, which holds its full native id.
+// A backend view, which holds its full native id and what the backend
+// keeps for it.
 internal interface VexView {
     var vexId: Int
+    val state: ViewState
 }
 
 // The frame of a backend view inside its native parent, in pixels.
@@ -35,6 +38,7 @@ internal class Frame(var x: Int, var y: Int, width: Int, height: Int) : ViewGrou
 // nothing about their layout.
 internal open class VexContainer(context: Context) : ViewGroup(context), VexView {
     override var vexId = 0
+    override val state = ViewState()
 
     init {
         clipChildren = false
@@ -68,6 +72,13 @@ internal open class VexContainer(context: Context) : ViewGroup(context), VexView
     override fun checkLayoutParams(p: LayoutParams?): Boolean = p is Frame
 
     override fun shouldDelayChildPressedState(): Boolean = false
+
+    // Draws a child's shadow just before the child, so it keeps its place
+    // among the siblings.
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        drawShadow(canvas, child)
+        return super.drawChild(canvas, child, drawingTime)
+    }
 
     // The button taking the current gesture through its grown touch area.
     private var target: View? = null
@@ -127,28 +138,115 @@ internal class VexRootView(context: Context) : VexContainer(context) {
     }
 }
 
-// A backend view that draws text in a font of its own.
-internal interface VexFont {
-    var fontSize: Double
-    var fontWeight: Int
-    var fontDesign: Int
-}
-
-// A label.
+// A label: its text in one style, or with spans laid over it, links
+// found under a touch.
 internal class VexText(context: Context) : TextView(context), VexView, VexFont {
     override var vexId = 0
+    override val state = ViewState()
     override var fontSize = 16.0
     override var fontWeight = 400
     override var fontDesign = 0
+    override var italic = false
+    override var family = ""
+    // The text without its spans, and the encoded spans, or null for one
+    // style.
+    var plain = ""
+    var spans: ByteArray? = null
+    // The textAlignment and truncation cases.
+    var alignment = TextAlignmentCase.LEADING
+    var truncation = TruncationCase.TAIL
+    // The link under the touch going down, which a lift over it taps.
+    private var pressed: VexLink? = null
+
+    // Shows [plain] in the label's font, with its spans when it has any.
+    fun refresh() {
+        styleText(this)
+        val s = spans
+        if (s == null || s.isEmpty()) {
+            Precomputed.set(this, plain)
+        } else {
+            text = spanned(plain, s, this, this, null)
+        }
+    }
+
+    // Takes a touch going down on a link, and taps the link when it lifts
+    // over it; any other touch goes on to the label's own handling.
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (spans != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> pressed = linkAt(this, event.x, event.y)
+                MotionEvent.ACTION_UP -> {
+                    val link = pressed
+                    pressed = null
+                    if (link != null) {
+                        if (linkAt(this, event.x, event.y) === link) link.onClick(this)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> pressed = null
+            }
+            if (pressed != null) return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    // Takes touches while it has links, so a link is tappable without a tap
+    // handler on the label.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (spans != null && event.actionMasked == MotionEvent.ACTION_DOWN && !isClickable && linkAt(this, event.x, event.y) != null) {
+            return onTouchEvent(event)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+}
+
+// A shape: an outline filled and stroked inside its edges, drawn by its
+// background, which is also the outline its shadow follows.
+internal class VexShape(context: Context) : View(context), VexView {
+    override var vexId = 0
+    override val state = ViewState()
+    val paint = VexPaint()
+    // The outline case and the rounded rectangle's radius in dp, as set.
+    var outline = OutlineCase.RECTANGLE
+    var outlineRadius = 0.0
+    // The background colour, filling the frame behind the outline.
+    var backColor = 0
+
+    override fun draw(canvas: Canvas) {
+        if (backColor ushr 24 != 0) canvas.drawColor(backColor)
+        super.draw(canvas)
+    }
+
+    init {
+        background = paint
+        isClickable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    // Draws the outline asked for.
+    fun redraw() {
+        paint.shape = when (outline) {
+            OutlineCase.ROUNDED_RECTANGLE -> ClipOutlineCase.ROUNDED_RECTANGLE
+            OutlineCase.CIRCLE -> ClipOutlineCase.CIRCLE
+            OutlineCase.CAPSULE -> ClipOutlineCase.CAPSULE
+            else -> ClipOutlineCase.RECTANGLE
+        }
+        paint.radius = (outlineRadius * resources.displayMetrics.density).toFloat()
+        invalidateOutline()
+    }
 }
 
 // A button, its look drawn by the backend from its style, tint and shape,
 // its title centred in its frame.
 internal class VexButton(context: Context) : Button(context, null, 0, 0), VexView, VexFont {
     override var vexId = 0
+    override val state = ViewState()
     override var fontSize = 16.0
     override var fontWeight = 400
     override var fontDesign = 0
+    override var italic = false
+    override var family = ""
     // The buttonStyle case.
     var look = ButtonStyleCase.AUTOMATIC
     // The role case.
@@ -188,12 +286,16 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
 // An image, scaled to fit its frame.
 internal class VexImage(context: Context) : ImageView(context), VexView {
     override var vexId = 0
+    override val state = ViewState()
+    var asset = ""
     var url = ""
 }
 
 // The outline a view is clipped to: a clipOutline case and the radius of
-// its rounded rectangle, in pixels.
+// its rounded rectangle, in pixels, and as set in dp.
 internal class VexOutline(var shape: Int, var radius: Float) : ViewOutlineProvider() {
+    var radiusDp = 0.0
+
     override fun getOutline(view: View, outline: Outline) {
         if (shape == ClipOutlineCase.NONE) return BACKGROUND.getOutline(view, outline)
         outlineOf(shape, radius, view.width, view.height, outline)
@@ -202,7 +304,7 @@ internal class VexOutline(var shape: Int, var radius: Float) : ViewOutlineProvid
 
 // Sets [outline] to the clipOutline case [shape] in a [w] by [h] frame, a
 // rounded rectangle's radius kept to half the shorter side.
-private fun outlineOf(shape: Int, radius: Float, w: Int, h: Int, outline: Outline) {
+internal fun outlineOf(shape: Int, radius: Float, w: Int, h: Int, outline: Outline) {
     val half = minOf(w, h) / 2f
     when (shape) {
         ClipOutlineCase.ROUNDED_RECTANGLE -> outline.setRoundRect(0, 0, w, h, minOf(radius, half))
@@ -230,14 +332,20 @@ internal fun setClipShape(v: View, shape: Int) {
     v.invalidateOutline()
     v.clipToOutline = shape != ClipOutlineCase.NONE
     if (v is VexButton) buttonBackground(v)
+    followClip(v)
+    (v.parent as? View)?.invalidate()
 }
 
 // Sets the radius of the rounded rectangle [v] is clipped to by
 // clipOutline to [radius] dp.
 internal fun setCornerRadius(v: View, radius: Double) {
-    clipOf(v).radius = (radius * v.resources.displayMetrics.density).toFloat()
+    val clip = clipOf(v)
+    clip.radiusDp = radius
+    clip.radius = (radius * v.resources.displayMetrics.density).toFloat()
     v.invalidateOutline()
     if (v is VexButton) buttonBackground(v)
+    followClip(v)
+    (v.parent as? View)?.invalidate()
 }
 
 // Sets the background of [v] to [color]; a button draws it under its look.
@@ -245,9 +353,21 @@ internal fun setBackground(v: View, color: Int) {
     if (v is VexButton) {
         v.fill = color
         buttonBackground(v)
+    } else if (v is VexShape) {
+        v.backColor = color
+        v.invalidate()
     } else {
-        v.setBackgroundColor(color)
+        paintOf(v).fill = color
     }
+}
+
+// Sets the border of [v], inside its edges along its clip outline, to
+// [color] and [width] dp.
+internal fun setBorder(v: View, color: Int, width: Double) {
+    if (v is VexShape) return
+    val p = paintOf(v)
+    p.stroke = color
+    p.strokeWidth = (width * v.resources.displayMetrics.density).toFloat()
 }
 
 // Sets the text colour of [v] to [color].
@@ -258,6 +378,18 @@ internal fun setTextColor(v: View, color: Int) {
         buttonBackground(v)
     } else {
         v.setTextColor(color)
+    }
+}
+
+// Sets the tint of [v] to [color], or the accent for null: a button's
+// look and a label's links.
+internal fun setTint(v: View, color: Int?) {
+    (v as VexView).state.tint = color
+    if (v is VexButton) {
+        v.tint = color
+        buttonBackground(v)
+    } else if (v is TextView) {
+        v.setLinkTextColor(color ?: Backend.semantic(SemanticColor.ACCENT))
     }
 }
 
@@ -350,7 +482,7 @@ internal fun buttonDefaults(v: VexButton) {
     v.includeFontPadding = false
     v.stateListAnimator = null
     buttonBackground(v)
-    styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
+    styleText(v)
 }
 
 // Reads [v] to assistive technologies as its label set, else its title.
@@ -382,6 +514,7 @@ internal fun drawableId(context: Context, name: String): Int {
 // clipped to them; it takes no touches, so they reach the views below.
 internal class VexBadge(context: Context) : ViewGroup(context), VexView {
     override var vexId = 0
+    override val state = ViewState()
     private val band = TextView(context)
 
     init {
@@ -430,35 +563,13 @@ internal class VexBadge(context: Context) : ViewGroup(context), VexView {
     }
 }
 
-private val typefaces = HashMap<Int, Typeface>()
-
-// Returns the system typeface of [design] (standard 0, serif 1, rounded 2,
-// monospaced 3) at [weight], 100 to 900.
-internal fun typeface(design: Int, weight: Int, italic: Boolean): Typeface {
-    val key = (design shl 16) or (weight shl 1) or (if (italic) 1 else 0)
-    return typefaces.getOrPut(key) {
-        val family = when (design) {
-            1 -> "serif"
-            3 -> "monospace"
-            else -> "sans-serif"
-        }
-        Typeface.create(Typeface.create(family, Typeface.NORMAL), weight.coerceIn(1, 1000), italic)
-    }
-}
-
-// Sets the font of [v] to [size] dp at [weight] in [design], in pixels so
-// the system's font scale isn't applied on top of the core's.
-internal fun styleText(v: TextView, size: Double, weight: Int, italic: Boolean, design: Int) {
-    val density = v.resources.displayMetrics.density
-    v.setTextSize(TypedValue.COMPLEX_UNIT_PX, (size * density).toFloat())
-    v.typeface = typeface(design, weight, italic)
-}
-
 // Gives a label its defaults, the same for drawn and sizing labels.
 internal fun labelDefaults(v: VexText) {
     v.includeFontPadding = false
     v.ellipsize = TextUtils.TruncateAt.END
     v.gravity = Gravity.START or Gravity.TOP
     v.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-    styleText(v, v.fontSize, v.fontWeight, false, v.fontDesign)
+    v.setLinkTextColor(Backend.semantic(SemanticColor.ACCENT))
+    v.highlightColor = Color.TRANSPARENT
+    styleText(v)
 }
