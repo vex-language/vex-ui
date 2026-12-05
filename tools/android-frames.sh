@@ -21,6 +21,9 @@
 # <package>/.MainActivity, as in the app template. Nothing on the phone
 # is changed but the app, which is uninstalled at the end, and with --hz
 # the refresh rate settings, which are restored and read back on any exit.
+# Input goes only to the app: before each fling, and every ten taps, the
+# focused window is checked, and the run stops with exit 3 when it isn't
+# the app's, as when the phone's owner has picked it up.
 #
 # A frame is over budget when it completed after its deadline. This is the
 # quick check of section 1 of performance.md; FrameTimeline in a Perfetto
@@ -110,6 +113,15 @@ aapt2=$(find "$sdk/build-tools" -name aapt2 2>/dev/null | sort -V | tail -1)
 pkg=$("$aapt2" dump packagename "$apk")
 [ -n "$out" ] && mkdir -p "$out"
 sh() { adb shell "$@"; }
+# Run on the phone before input; leaves the shell with 3 unless the app has
+# focus.
+guard="dumpsys window | grep mCurrentFocus | grep -q ' $pkg/' || exit 3"
+focused() {
+	sh "$guard" || {
+		echo "android-frames: $pkg lost focus; no input sent" >&2
+		exit 3
+	}
+}
 
 if [ -n "$hz" ]; then
 	# Saved before anything changes, so a failure part way restores all.
@@ -129,11 +141,11 @@ adb install -r "$apk" >/dev/null
 echo "device $(sh getprop ro.product.model | tr -d '\r') $(sh getprop ro.build.display.id | tr -d '\r'), $(sh dumpsys battery | tr -d '\r' | awk '/^  level:/ && !l { l = $2 } /^  status:/ && !s { s = $2 } END { print "battery " l "%, status " s }')"
 
 for i in $(seq "$runs"); do
-	sh input keyevent KEYCODE_WAKEUP
 	sh am force-stop "$pkg"
 	sleep 1
 	sh am start -W -n "$pkg/.MainActivity" >/dev/null
 	sleep 2
+	focused
 	if [ -z "${x:-}" ] && [ -z "$fling" ]; then
 		sh uiautomator dump /data/local/tmp/frames-ui.xml >/dev/null
 		sh cat /data/local/tmp/frames-ui.xml >"$work/ui.xml"
@@ -153,9 +165,11 @@ for i in $(seq "$runs"); do
 	sleep 0.5
 	if [ -n "$fling" ]; then
 		# A 50 ms swipe over 1,600 pixels is the fastest repeatable fling.
-		sh "for k in \$(seq $fling); do input swipe 540 1900 540 300 50; sleep 0.4; done; for k in \$(seq $fling); do input swipe 540 300 540 1900 50; sleep 0.4; done"
+		sh "for k in \$(seq $fling); do $guard; input swipe 540 1900 540 300 50; sleep 0.4; done; for k in \$(seq $fling); do $guard; input swipe 540 300 540 1900 50; sleep 0.4; done" ||
+			{ echo "android-frames: $pkg lost focus; input stopped" >&2; exit 3; }
 	else
-		sh "for k in \$(seq $taps); do input tap $x $y; done"
+		sh "for k in \$(seq $taps); do [ \$((k % 10)) -ne 1 ] || { $guard; }; input tap $x $y; done" ||
+			{ echo "android-frames: $pkg lost focus; input stopped" >&2; exit 3; }
 	fi
 	sleep 1
 	sh 'kill $(cat /data/local/tmp/frames.pid); rm -f /data/local/tmp/frames.pid'
