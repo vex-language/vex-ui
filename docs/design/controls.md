@@ -310,9 +310,9 @@ New native kind `progress`; the backend builds the indicator for the style:
 
 | | iOS | Android |
 |---|---|---|
-| spinner, no value | `UIActivityIndicatorView`, medium, animating, `color` the tint | `CircularProgressIndicator`, indeterminate |
-| spinner, with value | `VXUIProgressRing`, a `CAShapeLayer` track and arc, since UIKit has no determinate spinner | `CircularProgressIndicator`, determinate |
-| bar | `UIProgressView`, `progressTintColor` the tint; indeterminate bars animate a moving segment in the same view | `LinearProgressIndicator`, determinate or indeterminate |
+| spinner, no value | `UIActivityIndicatorView`, medium, animating, `color` the tint | `ProgressBar`, indeterminate |
+| spinner, with value | `VXUIProgressRing`, a `CAShapeLayer` track and arc, since UIKit has no determinate spinner | a ring the backend draws, since the platform has no determinate spinner |
+| bar | `UIProgressView`, `progressTintColor` the tint; indeterminate bars animate a moving segment in the same view | `ProgressBar` in `progressBarStyleHorizontal`, determinate or indeterminate |
 
 Properties: `progress` (float, no, NaN for none), `progressStyle` (enum, affects layout, `automatic`), `text` (the title, no), `tint`.
 

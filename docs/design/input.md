@@ -93,7 +93,7 @@ TextField("Code", text: code).keyboard(.number).contentType(.oneTimeCode).maxLen
 | `contentType` | textField, textEditor | string | no | `""` | `textContentType` | `setAutofillHints` |
 | `capitalization` | textField, textEditor | enum | no | sentences | `autocapitalizationType` | `TYPE_TEXT_FLAG_CAP_WORDS`, `CAP_SENTENCES`, `CAP_CHARACTERS` |
 | `autocorrection` | textField, textEditor | bool | no | true | `autocorrectionType`, `spellCheckingType` | `TYPE_TEXT_FLAG_AUTO_CORRECT`, or `NO_SUGGESTIONS` when off |
-| `fieldStyle` | textField | enum | yes | automatic | `borderStyle` `RoundedRect` for automatic and bordered, `None` for borderless | an `EditText` inside a `TextInputLayout`: filled box for automatic, outlined box for bordered; a bare `EditText` with no background for borderless |
+| `fieldStyle` | textField | enum | yes | automatic | `borderStyle` `RoundedRect` for automatic and bordered, `None` for borderless | an `EditText` whose look the backend draws: a filled rounded box for automatic, an outlined one for bordered, nothing for borderless ([Android layer](android.md), Text input) |
 
 The core sends `contentType` as the name for the platform it runs on, so the backend receives one string. `submit` (existing event) is switched on only when an `onSubmit` is above the field.
 
@@ -133,13 +133,13 @@ TextEditor("Notes", text: notes).frameLimits(minHeight: 120, maxHeight: 320)
 
 - **A secure field is a form of `TextField`**, so every field method and modifier applies; it starts with `contentType(.password)` unless a nearer one is set, and correction and capitalisation are off on both platforms whatever is set, as the platforms require.
 - **A text editor is its own view**, since its native widget differs and a return inserts a line instead of submitting. Its measured height is that of its text, at least one line; layout limits apply as usual, and once the frame is shorter than the text, the editor scrolls inside it.
-- Showing the password while typing is not in this task: Android's outlined field offers the eye toggle and iOS has none.
+- Showing the password while typing is not in this task: neither platform's plain field offers it.
 
 ### Platforms
 
 | | iOS | Android |
 |---|---|---|
-| secure field | `UITextField` with `secureTextEntry` | `EditText` with `TYPE_TEXT_VARIATION_PASSWORD` in its `TextInputLayout` |
+| secure field | `UITextField` with `secureTextEntry` | `EditText` with `TYPE_TEXT_VARIATION_PASSWORD` |
 | `textEditor` (new kind) | `UITextView` with no insets (`textContainerInset` zero, `lineFragmentPadding` 0), scrolling only when its content is taller than its frame, and a `UILabel` as its placeholder, since `UITextView` has none | `EditText` with `TYPE_TEXT_FLAG_MULTI_LINE`, `gravity` top and start |
 
 `secure` (bool, no layout, default false) is a new `textField` property. `textEditor` takes `text`, `placeholder`, `textSerial`, `selection`, the font, colour and tint properties, the input settings above, and the events `textChange`, `selectionChange`, `composition` and `focus`, with the text field's rules for each. It is measured as text with the editor's insets (zero on both), wrapped at the width offered.
