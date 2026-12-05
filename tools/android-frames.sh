@@ -22,10 +22,13 @@
 # is changed but the app, which is uninstalled at the end, and with --hz
 # the refresh rate settings, which are restored and read back on any exit.
 # Input goes only to the app: before each fling, and every ten taps, the
-# focused window is checked, and the run stops with exit 3 when it isn't
-# the app's, as when the phone's owner has picked it up.
+# focused window is checked. Before a batch the app is started again when
+# it lacks focus, as when the phone's owner has picked it up; a batch that
+# loses focus stops the run with exit 3.
 #
-# A frame is over budget when it completed after its deadline. This is the
+# A frame is over budget when it completed after its deadline. A frame
+# completes when the display has let go of the buffer it draws into, so
+# the time to hand the frame to the display is reported too. This is the
 # quick check of section 1 of performance.md; FrameTimeline in a Perfetto
 # trace is the gate.
 set -eu
@@ -116,11 +119,19 @@ sh() { adb shell "$@"; }
 # Run on the phone before input; leaves the shell with 3 unless the app has
 # focus.
 guard="dumpsys window | grep mCurrentFocus | grep -q ' $pkg/' || exit 3"
+# Waits for the app to have focus: launches it again, then once more after
+# ten minutes, and stops with 3 if it still hasn't.
 focused() {
-	sh "$guard" || {
-		echo "android-frames: $pkg lost focus; no input sent" >&2
-		exit 3
-	}
+	for wait in 0 600; do
+		sh "$guard" && return 0
+		echo "android-frames: $pkg lost focus; no input sent, starting it again" >&2
+		sleep "$wait"
+		sh am start -W -n "$pkg/.MainActivity" >/dev/null
+		sleep 2
+	done
+	sh "$guard" && return 0
+	echo "android-frames: $pkg still lacks focus; stopping" >&2
+	exit 3
 }
 
 if [ -n "$hz" ]; then
@@ -194,7 +205,8 @@ for i in $(seq "$runs"); do
 			key = $col["IntendedVsync"]
 			if (!(key in row)) order[++n] = key
 			row[key] = run " " $col["Flags"] " " key " " $col["HandleInputStart"] " " $col["SyncQueued"] " " \
-				$col["SyncStart"] " " $col["FrameCompleted"] " " $col["FrameDeadline"]
+				$col["SyncStart"] " " $col["FrameCompleted"] " " $col["FrameDeadline"] " " \
+				$col["SwapBuffersCompleted"] " " $col["FrameInterval"]
 		}
 		END {
 			for (k = 1; k <= n; k++) {
@@ -233,6 +245,8 @@ awk -v runs="$runs" -v taps="$taps" -v unit="$unit" '
 		if ($2 == 2) rt++
 		if ($7 > $8) over++
 		budget[n] = ($8 - $3) / 1e6
+		work[n] = ($9 - $3) / 1e6
+		if ($9 - $3 > $10) slow++
 	}
 	END {
 		sort(budget, n)
@@ -241,5 +255,7 @@ awk -v runs="$runs" -v taps="$taps" -v unit="$unit" '
 		line("frame (vsync to completed)", total, n)
 		line("UI thread (input to sync)", ui, n)
 		line("render thread (sync to done)", render, n)
+		printf "frames handed over after an interval: %d\n", slow
+		line("work (vsync to handed over)", work, n)
 		exit (over > 0)
 	}' "$work/frames"
