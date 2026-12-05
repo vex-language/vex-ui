@@ -30,11 +30,14 @@ device=${VEXUI_SIMULATOR:-$(xcrun simctl list devices available | sed -n 's/^ *v
 id=$(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' "$app/ios/Runner.xcodeproj/project.pbxproj" | head -n 1)
 out="$app/build/ios-measure"
 log=$(mktemp -d)
+. "$root/tools/simulator-lock.sh"
 cleanup() {
 	xcrun simctl uninstall "$device" "$id" 2>/dev/null || true
+	unlock_simulator
 	rm -rf "$out" "$log"
 }
 trap cleanup EXIT
+lock_simulator "$device"
 
 # Writes ios/Vex for this toolchain, so Xcode's phase finds it.
 export VEX_ROOT
