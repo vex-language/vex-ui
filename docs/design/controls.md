@@ -224,7 +224,7 @@ Properties: `text` (the title; drawn by no style but read by assistive technolog
 
 ### Headless
 
-`picker (Picker) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", in: finder)` sends the choice.
+`picker (Picker<Sort>) "Sort by" options=["Newest","Oldest","Title"] selectedIndex=0 traits=button on=valueChange 0,0 ...`. Sizes: menu, the widest label plus 40 by 36; segmented, the widest label plus 24 for each option by 32, or the width offered when wider; wheel, the width offered (320 with none) by 216. `tester.pick("Oldest", within: finder)` sends the choice (`in` is a keyword).
 
 ### Accessibility
 
@@ -273,7 +273,7 @@ New native kind `datePicker`:
 
 ### Headless
 
-`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 dateComponents=date on=valueChange 0,0 ...`, the date printed as local ISO text. Sizes: compact, the title's width plus 128 by 36; inline 320 by 330 (date), 320 by 216 (time); wheel 320 by 216. `tester.pickDate(..., in: finder)` sends the change.
+`datePicker (DatePicker) "Due" date=2026-12-04T00:00:00 on=valueChange 0,0 ...`, the dates printed as local ISO text, `dateComponents` only when not `date`. Sizes: compact, the width offered (the title's width plus 128 with none) by 36; inline, the width offered (320 with none) by 330 (date), 216 (time) or 376 (date and time); wheel, the width offered (320 with none) by 216. `tester.pickDate(..., within: finder)` sends the change.
 
 ### Accessibility
 
@@ -419,16 +419,16 @@ New native kind `menuButton`, and a `menu` property (bytes) that also goes on an
 | checked, destructive, disabled | `UIMenuElementStateOn`, `UIMenuElementAttributesDestructive`, `Disabled` | `setCheckable` and `setChecked`, the title in the error colour, `setEnabled(false)` |
 | context menu | `UIContextMenuInteraction` on the view | a `PopupMenu` anchored to the view on long press |
 
-The `menu` bytes encode the tree depth first: for each entry its kind, title, icon name and flags. Choosing an entry sends `menuSelect` (new event, for `menuButton` and for every kind with a `menu`) with the entry's index in that order in `serial`; the core runs its action.
+The `menu` bytes encode the tree depth first after a 32-bit count of entries: for each entry its kind and flags (a byte each), the number of entries directly inside it (16 bits), then its title and icon name, each ending in a NUL (`ops.def` has the layout). A `Link` sets the `role` property to the new case `link`, which gives it the link trait. On iOS a view with a `menu` but no `menuButton` kind gets a `UIContextMenuInteraction`; the menu is limited to the kinds that take `menuSelect`: container, label, button, image, shape and `menuButton`. Choosing an entry sends `menuSelect` (new event, for `menuButton` and for every kind with a `menu`) with the entry's index in that order in `serial`; the core runs its action.
 
 ### Headless
 
 ```
-menuButton (Menu) "More" icon=more iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later]] on=menuSelect 0,0 44x44
-button (Link) "Terms of service" buttonStyle=text on=tap 0,0 152x36
+menuButton (Menu) "More" icon="ellipsis" iconOnly=true menu=[Rename, Pin ✓, —, Delete !, Move to >[Inbox, Later ~]] traits=button on=menuSelect 0,0 44x44
+button (Link) "Terms of service" buttonStyle=text role=link traits=link on=tap 0,0 152x36
 ```
 
-Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled, `—` a section break, `>[...]` a submenu. `tester.chooseMenu("Delete", in: finder)` sends the selection; `tester.openedUrls` lists what the default test opener received.
+Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled, `—` a section break, `>[...]` a submenu. A titled section prints as `— title`. `tester.chooseMenu("Delete", within: finder)` sends the selection, and stops the test for a disabled item; `tester.openedUrls` lists what the default test opener received.
 
 ### Accessibility
 

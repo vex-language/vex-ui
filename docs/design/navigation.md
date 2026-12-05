@@ -370,7 +370,7 @@ The items cross as one `barItems` property of the screen (bytes): per item its p
 screen (TaskDetailScreen) bar=[trailing: Edit(edit), More(more)>[Pin, —, Delete !]; bottom: Previous, ~, Next] title="Buy milk" ...
 ```
 
-`~` is a spacer, `!` destructive, `*` filled, `(icon)` the icon, menus as in U-513. Bottom bars take 49 points (iOS look) and 80 dp (Android look) from the screen's bottom inset. `tester.tapBarItem("Edit")` and `tester.chooseMenu("Delete", in: tester.barItem("More"))` send `barSelect`.
+`~` is a spacer, `!` destructive, `*` filled, `(icon)` the icon, menus as in U-513. Bottom bars take 49 points (iOS look) and 80 dp (Android look) from the screen's bottom inset. `tester.tapBarItem("Edit")` and `tester.chooseMenu("Delete", within: tester.barItem("More"))` send `barSelect`.
 
 ### Tests
 
