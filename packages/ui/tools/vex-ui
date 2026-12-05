@@ -47,6 +47,7 @@ stop() {
 	case "${1:-}" in
 	sim) xcrun simctl terminate "$2" "$3" >/dev/null 2>&1 || true ;;
 	phone) xcrun devicectl device process terminate --device "$2" --pid "$3" >/dev/null 2>&1 || true ;;
+	adb) "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" -s "$2" shell am force-stop "$3" >/dev/null 2>&1 || true ;;
 	child) kill -TERM "$2" 2>/dev/null || true ;;
 	*)
 		quiet=1
@@ -59,7 +60,7 @@ trap 'stop SIGTERM' TERM
 
 # A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C
 # reaches only this script; stdin is passed on for the command channel.
-VEX="$vex" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
+VEX="$vex" VEX_UI_PACKAGE="$(dirname "$here")" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
 pid=$!
 # A trapped signal ends wait early, so wait until the program has ended.
 while :; do

@@ -191,7 +191,8 @@ pub struct Session {
     }
 
     /// Tells the entry script what to stop on a signal: [state] is
-    /// `child <pid>`, `sim <udid> <appId>` or `phone <udid> <pid>`.
+    /// `child <pid>`, `sim <udid> <appId>`, `phone <udid> <pid>` or
+    /// `adb <serial> <appId>`.
     pub fn setState(state: string) {
         lastState = state
         if let path = os.env("VEX_UI_STATE") {
@@ -247,7 +248,7 @@ pub struct Session {
         // A step run while the app runs, for a reload, leaves the app to be
         // the thing a signal or a `stop` command stops: stopping only the
         // step would leave the app, and the run, going.
-        let appRuns = lastState.startsWith("sim ") || lastState.startsWith("phone ")
+        let appRuns = lastState.startsWith("sim ") || lastState.startsWith("phone ") || lastState.startsWith("adb ")
         if !appRuns {
             setState("child {p.pid}")
         }

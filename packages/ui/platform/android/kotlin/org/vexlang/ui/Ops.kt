@@ -354,3 +354,16 @@ internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
 internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 64, 128, 16416, 0, 4, 105472, 64, 131614)
+
+// The name of each native kind, by number.
+internal val kindNames = arrayOf("", "container", "label", "button", "image", "textField", "scroll", "platform", "debugBadge", "shape", "toggle", "slider", "stepper", "progress", "textEditor", "picker", "datePicker", "menuButton")
+
+// The name of each property, by number.
+internal val propNames = arrayOf("", "text", "background", "hidden", "color", "enabled", "accessibilityLabel", "placeholder", "asset", "url", "textSerial", "selection", "fontSize", "cornerRadius", "fontWeight", "fontDesign", "italic", "fontFamily", "lineLimit", "textAlignment", "truncation", "selectable", "spans", "borderColor", "borderWidth", "shadowColor", "shadowRadius", "shadowOffset", "alpha", "clipOutline", "tint", "outline", "outlineRadius", "fill", "strokeColor", "strokeWidth", "buttonStyle", "role", "icon", "iconOnly", "symbol", "isOn", "toggleStyle", "value", "minValue", "maxValue", "step", "progress", "progressStyle", "buttonRadius", "keyboardType", "submitLabel", "contentType", "capitalization", "autocorrection", "fieldStyle", "secure", "contentSize", "contentInset", "scrollAxes", "showsIndicators", "keyboardDismiss", "options", "selectedIndex", "pickerStyle", "date", "minDate", "maxDate", "dateComponents", "datePickerStyle", "menu", "showsTitle", "flush")
+
+// The name of each event kind, by number.
+internal val eventNames = arrayOf("", "tap", "longPress", "textChange", "selectionChange", "submit", "focus", "scroll", "platform", "composition", "keyboard", "link", "valueChange", "scrollEnd", "menuSelect")
+
+// The names of the cases of each enum property, by property and case, or
+// null for a property of no enum.
+internal val caseNames = arrayOf(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, arrayOf("leading", "center", "trailing"), arrayOf("tail", "head", "middle"), null, null, null, null, null, null, null, null, arrayOf("none", "rectangle", "roundedRectangle", "circle", "capsule"), null, arrayOf("rectangle", "roundedRectangle", "circle", "capsule"), null, null, null, null, arrayOf("automatic", "text", "tinted", "filled", "outlined", "plain"), arrayOf("normal", "destructive", "cancel", "link"), null, null, null, null, arrayOf("automatic", "switch", "checkbox"), null, null, null, null, null, arrayOf("automatic", "spinner", "bar"), null, arrayOf("text", "number", "decimal", "phone", "email", "url"), arrayOf("automatic", "done", "go", "next", "search", "send"), null, arrayOf("sentences", "none", "words", "characters"), null, arrayOf("automatic", "bordered", "borderless"), null, null, null, arrayOf("vertical", "horizontal", "both"), null, arrayOf("never", "onDrag", "interactive"), null, null, arrayOf("automatic", "menu", "segmented", "wheel"), null, null, null, arrayOf("date", "time", "dateAndTime"), arrayOf("automatic", "compact", "inline", "wheel"), null, null, null)

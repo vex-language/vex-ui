@@ -34,10 +34,21 @@ internal object Events {
         v.isClickable = on || kind == Kind.BUTTON
     }
 
-    private fun send(v: View, kind: Int) {
+    // Sends a tap of the link span [index] of the label [v].
+    fun link(v: View, index: Int) = send(v, Event.LINK, index.toLong())
+
+    // Sets where the next tap without a touch, such as one from assistive
+    // technologies or a test, lands: the middle of [v].
+    fun aim(v: View, x: Float = v.width / 2f, y: Float = v.height / 2f) {
+        val d = v.resources.displayMetrics.density
+        downX = x / d.toDouble()
+        downY = y / d.toDouble()
+    }
+
+    private fun send(v: View, kind: Int, serial: Long = 0) {
         if (Backend.applying) return
         val id = (v as? VexView)?.vexId ?: return
         if (Backend.view(id) !== v || !Backend.wants(id, kind)) return
-        Backend.apply(Native.event(id, kind, 0, 0, downX, downY, 0.0, 0.0, 0.0, 0, 0, 0, System.nanoTime(), -1))
+        Backend.apply(Native.event(id, kind, 0, 0, downX, downY, 0.0, 0.0, 0.0, 0, 0, serial, System.nanoTime(), -1))
     }
 }

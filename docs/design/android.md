@@ -13,15 +13,20 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `jni/vxui_android.h` | | What the JNI files share; not seen by apps |
 | `jni/host.c` | U-401 | `JNI_OnLoad`, the native methods, `vex_start`, the pump `timerfd` and the wake descriptor on the main `ALooper` |
 | `jni/backend.c` | U-402, U-403 | The `vxui_backend`: `apply` checking each buffer and keeping it for Kotlin, `measure_text` and `measure_control` calling into Kotlin, `request_frame`, the shared buffers |
+| `jni/test.c` | U-408 | The test host: `vxui_test_host` over the Kotlin `TestHost`, and the thread the view tests run on |
 | `kotlin/org/vexlang/ui/VexActivity.kt` | U-401, U-405 | The host activity apps subclass: start-up, the root view, attach and detach, the `Choreographer` frame callback, the environment, back |
 | `kotlin/org/vexlang/ui/Attachment.kt` | U-401 | Which activity holds the core's one window; plain Kotlin, tested on the JVM by `tests/AttachmentTest.kt` in `tools/check.sh` |
 | `kotlin/org/vexlang/ui/Native.kt` | U-401 | The `external` functions `host.c` registers, the methods it calls back, and the shared buffers |
 | `kotlin/org/vexlang/ui/Backend.kt` | U-402 | The id table, reading the patch buffer, `create` to `intern`, properties, frames, frame requests |
 | `kotlin/org/vexlang/ui/Views.kt` | U-402 | The view classes of each native kind and their container |
 | `kotlin/org/vexlang/ui/Measure.kt` | U-403 | Sizing instances for text and controls |
+| `kotlin/org/vexlang/ui/Text.kt` | U-501, U-502 | Typefaces, spans as a `SpannableString`, links, the cache of laid-out text |
+| `kotlin/org/vexlang/ui/Colors.kt` | U-503 | Colour values, fixed, semantic and dynamic, resolved for the current night mode |
+| `kotlin/org/vexlang/ui/Paint.kt` | U-505, U-506 | Each view's paint state: fill, border, outline and shadow |
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
 | `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.def` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |
+| `kotlin/org/vexlang/ui/TestHost.kt` | U-408 | The Kotlin half of the test host: attach, taps, link taps and the read-back |
 | `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, which an app includes as a build from a copy under its `build/android` |
 | `wrapper/` | U-410 | The Gradle wrapper scripts and jar that creating an app copies into `android/` |
 | `proguard-rules.pro` | U-410 | The rules the code shrinker needs for the classes and methods JNI names |
@@ -31,7 +36,8 @@ The C half is compiled into the app's library by `vex build`, from the package's
 
 ```toml
 [c.android]
-sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c"]
+sources = ["platform/entry.c", "platform/android/jni/host.c", "platform/android/jni/backend.c",
+           "platform/android/jni/test.c"]
 libs = ["android", "log"]
 exports = ["JNI_OnLoad"]
 flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
@@ -205,6 +211,12 @@ Every view gets the defaults `ops.def` lists in `create`. Text sizes are set in 
 | `fontSize`, `fontWeight`, `fontDesign` | One `Typeface` from the three, kept on the view: `Typeface.create(family, weight, italic)` with `sans-serif` for standard and rounded, `serif` and `monospace`, as the [debug badge](debug-banner.md) design maps them |
 | `clipOutline`, `cornerRadius` | `VexOutline`, an outline provider giving the frame, a rounded rectangle of at most half the shorter side, the centred circle or a capsule, with `clipToOutline` while the case isn't `none`; Android rebuilds the outline when the size changes. A circle is always square, so the platform can clip to it from API 29 |
 | `alpha` | `alpha` |
+| `italic`, `fontFamily` | the same `Typeface`, from the family when one is installed |
+| `lineLimit`, `truncation`, `textAlignment`, `selectable` | `maxLines`, `ellipsize`, `gravity` and `textAlignment`, `setTextIsSelectable` |
+| `spans` | a `SpannableString`: `AbsoluteSizeSpan`, `TypefaceSpan`, `ForegroundColorSpan`, underline, strikethrough and a `ClickableSpan` per link, which sends `link` with the span's index |
+| `borderColor`, `borderWidth` | stroked by `VexPaint`, the view's background drawable, along the clip outline |
+| `shadowColor`, `shadowRadius`, `shadowOffset` | a `RenderNode` per view, the parent's to draw (Shadows below); offsets ignored, since Android places its light itself |
+| `outline`, `outlineRadius`, `fill`, `strokeColor`, `strokeWidth` | a shape view, `VexShape`, drawn by `VexPaint` |
 | `tint`, `buttonStyle`, `role`, `buttonRadius` | on a button, the drawn look (Buttons below) |
 
 **Colours.** A fixed colour is `Color.valueOf(r, g, b, a, ColorSpace.get(EXTENDED_SRGB)).toArgb()`, clamped to sRGB, since views take 8-bit colours. A semantic colour resolves through the views' themed context, so the platform theme decides it in light and dark:
@@ -245,7 +257,7 @@ A button is a `VexButton`, an `android.widget.Button` made with no default style
 - **Colours.** The tint is `tint` when set, else `error` for the destructive role, else `accent`. A colour set with `color` replaces the title's. The background colour, when set, is the bottom layer, so `plain` with a background and a clip shape, as the template's round buttons are, draws a filled circle.
 - **Press.** A press dims the whole button to 55% of its opacity at once, and its release fades it back over 150 ms with a `ViewPropertyAnimator` on its alpha, so the press stays within the button's own drawing and shape. The button reports no overlapping rendering, so the alpha applies to each thing it draws, with no offscreen layer. A press costs one frame and the fade one frame per interval for 150 ms, each changing only the view's alpha: no Vex call, no new display list. A `RippleDrawable` costed about 47 frames over 380 ms for a lone tap on a 120 Hz phone and drew its first frames late while the GPU prepared its shader; the platform has no public animator that runs on the render thread for a view's own properties (`ViewPropertyAnimator` lost its render thread path), so the fade is the cheapest feedback that still moves. The platform draws its own focus highlight. Disabled buttons draw their title, shape and background at 38%.
 - **Touch area.** A button smaller than 48 dp on a side takes touches in an area grown evenly to 48 dp, while its frame and drawing stay as laid out, as iOS does at 44 points ([controls](controls.md), Touch area): a `VexContainer` whose child frames don't hold a touch going down gives the gesture to the topmost enabled button whose grown area does, at the nearest point of its frame. The area reaches only as far as the container's bounds, and a later sibling's frame takes the touch first.
-- **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) doesn't exist yet; it prints `traits=button` like iOS when it lands.
+- **Accessibility.** `Button`'s class name gives the button role; `contentDescription` is set explicitly, to `accessibilityLabel` when set, else to the title. Disabled buttons are read as disabled through `isEnabled`. The Android tree printout (`Dump.kt`, U-408) prints `traits=button` for it, as iOS does.
 
 ### Controls to come
 
@@ -312,6 +324,12 @@ Malformed buffers, a record for an id that isn't live with its generation, a `cr
 **Controls** are measured on one sizing instance per kind, reset to the defaults and given the `set` records of the description: `measure` with `AT_MOST` of the proposal on each axis, or `UNSPECIFIED` where a length is negative. A field answers the width offered when there is one, and its fitting width otherwise; an image its drawable's size in dp, or for a `url` the proposal, as the other backends do.
 
 Both cross from C to Kotlin once per measurement the core hasn't cached, inside the frame's crossing: the C half writes the request into scratch, calls `Native.measureText` or `Native.measureControl`, and reads the doubles back.
+
+**Text layout is cached.** A label's `PrecomputedText` comes from a cache of 256 entries keyed by the text and checked against the view's `textMetricsParams`, so the sizing view and the label it sizes lay the text out once, and re-rendering an unchanged text lays out nothing.
+
+### Shadows
+
+A shadow is a `RenderNode` kept on the view, its outline the view's clip outline, its background's, or that of a single child filling it, with elevation equal to the radius and the shadow colours set on it. The parent draws it before the child, between `enableZ` and `disableZ`. Elevation on the view itself would also draw the shadow, but it reorders siblings by their Z, which the tree's order must decide. The outline comes from a provider, so no offscreen layer is drawn.
 
 ### Events and text fields (U-404)
 
@@ -405,7 +423,7 @@ The same project builds without `vex` once `vex.properties` exists: `./gradlew a
 
 **Signing and bundles** are U-407's: release builds sign with the upload key named by `signing.toml` or the `VEX_ANDROID_*` variables, which the plugin turns into a signing configuration, and `bundleRelease` gives the `.aab`.
 
-## Testing on the emulator
+## Testing
 
 ### The backend's tests
 
@@ -421,7 +439,11 @@ They stay out of `tools/check.sh`, which runs on any machine.
 
 ### The view tests (U-408)
 
-The same runner design as iOS: `vex test --device <emulator>` builds the project's tests as the app's library with the test entry (`vex_test_main`) and the host switched to the test runner activity, installs and starts it, and streams its output, `vex test`'s own format followed by an `exit <status>` line. `ViewTester` attaches the Android backend instead of the headless one, and `printout()` reads the tree back through `Dump.kt`, so a test comparing a printout passes or fails the same way on all three backends.
+View tests run on a phone, not an emulator. `vex-ui test --device <serial>` builds the project's tests with `vex test --archive` for the phone's ABI, links each into `libapp.so` with the NDK, and makes a host project from the app template in `build/android-test`, whose `vex.properties` names the prebuilt libraries in `vex.libs` so the plugin copies them instead of running `vex build`. It installs the debug APK with `adb -s`, starts it, streams the logcat tag the runtime writes standard output under, the package's name, which carries `vex test`'s own output, and uninstalls the app when the module ends.
+
+The host knows a test library by its missing `start` entry. It then runs `vex_test_main` on a thread of its own with a 16 MB stack, so the tests' tasks don't run on the main thread's stack, which ART checks. Every call into the views is sent to the main thread through a pipe on its `ALooper`, and the test thread waits for it; events the views send while a test runs are queued and delivered on the test thread. The exit status is printed as the same note iOS prints; the runner stops the app once it reads it.
+
+`ViewTester` attaches the Android backend instead of the headless one, and `printout()` reads the tree back through `Dump.kt`, after laying out what the frame ops asked for, so a test comparing a printout passes or fails the same way on all three backends.
 
 ## Alternatives
 

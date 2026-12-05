@@ -7,7 +7,10 @@ import kotlin.math.ceil
 // Measurements for layout, made on sizing views set up exactly as the
 // drawn ones, so a view given the answer draws what was measured.
 internal object Measure {
+    // Where a text request's text starts in the scratch buffer.
+    private const val TEXT_AT = 48
     private var label: VexText? = null
+    private var bytes = ByteArray(256)
 
     // Drops the sizing views, made in the context of the window the backend
     // was attached to.
@@ -16,8 +19,8 @@ internal object Measure {
     }
 
     // Measures the text request in the scratch buffer, followed by [length]
-    // bytes of UTF-8, and writes the width, height, both baselines and the
-    // line count back as doubles.
+    // bytes of UTF-8 and the request's encoded spans, and writes the width,
+    // height, both baselines and the line count back as doubles.
     fun text(length: Int) {
         val s = Native.scratch
         val size = s.getDouble(0)
@@ -27,8 +30,16 @@ internal object Measure {
         val wraps = s.getInt(28) != 0
         val lineLimit = s.getInt(32)
         val design = s.getInt(36)
-        val bytes = ByteArray(length)
-        for (k in 0 until length) bytes[k] = s.get(40 + k)
+        val spansLength = s.getInt(40)
+        if (length > bytes.size) bytes = ByteArray(maxOf(length, bytes.size * 2))
+        for (k in 0 until length) bytes[k] = s.get(TEXT_AT + k)
+        val text = String(bytes, 0, length, Charsets.UTF_8)
+        var spans: ByteArray? = null
+        if (spansLength > 0) {
+            val at = TEXT_AT + ((length + 7) and 7.inv())
+            spans = ByteArray(spansLength)
+            for (k in 0 until spansLength) spans[k] = s.get(at + k)
+        }
 
         val v = label ?: VexText(Backend.context()).also {
             // A text view reads its layout params when its text changes.
@@ -36,9 +47,15 @@ internal object Measure {
             labelDefaults(it)
             label = it
         }
-        styleText(v, size, weight, italic, design)
+        v.fontSize = size
+        v.fontWeight = weight
+        v.fontDesign = design
+        v.italic = italic
+        v.family = ""
         v.maxLines = if (lineLimit > 0) lineLimit else Int.MAX_VALUE
-        v.text = String(bytes, Charsets.UTF_8)
+        v.plain = text
+        v.spans = spans
+        v.refresh()
         val d = v.resources.displayMetrics.density
         val widthSpec = if (wraps) {
             MeasureSpec.makeMeasureSpec(ceil(width * d).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST)
@@ -77,7 +94,7 @@ internal object Measure {
                 val value = s.get(at + 2).toInt() and 0xff
                 val prop = s.getInt(at + 12)
                 if (op == Op.SET && prop > 0 && prop < propKinds.size && propKinds[prop] and (1 shl kind) != 0 &&
-                    propValues[prop] == value
+                    Backend.fits(prop, value)
                 ) {
                     Backend.setProperty(v, prop, s, at)
                 }

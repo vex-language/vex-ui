@@ -215,10 +215,10 @@ pub extension core.View {
     fn border(color: render.Color, width: float = 1) -> core.View => Border(content: self, color: color, width: width)
 
     /// Returns this view casting a shadow of [color], blurred by [radius]
-    /// points and moved by [x] and [y].
+    /// points and, on iOS only, moved by [x] and [y].
     ///
-    /// Android draws shadows from an elevation equal to [radius], with its
-    /// own light, so the offset is ignored there.
+    /// Android draws shadows from an elevation equal to [radius], placed by
+    /// its own light, so it ignores [x] and [y].
     fn shadow(radius: float = 8, x: float = 0, y: float = 2, color: render.Color = render.Color.black.opacity(0.2)) -> core.View =>
         Shadow(content: self, radius: radius, x: x, y: y, color: color)
 

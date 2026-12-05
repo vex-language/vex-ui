@@ -13,9 +13,17 @@ internal object Native {
     var scratch: ByteBuffer = ByteBuffer.allocate(0)
         private set
 
-    // Starts the program once per process; returns 1 when the library is a
-    // debug build.
+    // Starts the program once per process; returns its flags: [DEBUG] when
+    // the library is a debug build, [TESTS] when it is a test library, whose
+    // tests run in place of a program.
     @JvmStatic external fun start(abi: Int): Int
+
+    const val DEBUG = 1
+    const val TESTS = 2
+
+    // Runs the tests of a test library on a thread of their own, with [args]
+    // as their command line; the process ends when they finish.
+    @JvmStatic external fun runTests(args: Array<String>)
 
     // Attaches the backend with the environment in [scratch]; returns the
     // patch bytes to apply.
@@ -63,6 +71,24 @@ internal object Native {
 
     @JvmStatic
     fun release() = Backend.release()
+
+    @JvmStatic
+    fun testAttach() = TestHost.attach()
+
+    @JvmStatic
+    fun testEnvironment(keyboard: Double) = TestHost.environment(keyboard)
+
+    @JvmStatic
+    fun testTap(id: Int): Boolean = TestHost.tap(id)
+
+    @JvmStatic
+    fun testTapLink(id: Int, index: Int): Boolean = TestHost.tapLink(id, index)
+
+    @JvmStatic
+    fun testReadBack(): ByteArray = TestHost.readBack()
+
+    @JvmStatic
+    fun testOpenedUrls(): ByteArray = TestHost.openedUrls()
 
     // Writes [text] as UTF-8 at the start of [scratch]; returns its length.
     fun putText(text: CharSequence): Int {

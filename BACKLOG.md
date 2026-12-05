@@ -128,7 +128,9 @@ Needs from the language repo: V-400 (Android NDK cross-compilation).
 - [ ] **U-405** Insets, keyboard, dark mode, font scale, back button and app phases into `Environment` (M)
 - [ ] **U-406** APK build of the app's committed `android/` project: write `android/vex.properties`, run the pinned Gradle wrapper, outputs in `build/android` (was V-403) (L)
 - [ ] **U-407** App Bundle (`.aab`) builds and release signing (M)
-- [ ] **U-408** View tests on the emulator, the same suite as headless and iOS (M)
+- [ ] **U-408** View tests on a phone, not an emulator, the same suite as headless and iOS (M)
+  - [x] The test host, `vex-ui test --device` on Android and the tree printout; the counter and the text and styling tests pass
+  - [ ] The todo and the framework's suite, which wait on text fields (U-404) and controls
 - [ ] **U-409** Demo on both platforms; size, launch time and memory compared (was V-404) (M)
 - [x] **U-410** Android template: a runnable `android/` project, its Gradle wrapper, the Gradle plugin in `package:ui` (the Vex library per ABI; a `vex` extension with the versions and API levels from `vex.properties`, which `vex build --gradle` writes from `package.toml`) and `MainActivity` on the package's host activity (M)
 
@@ -143,23 +145,23 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 ### Text and styling
 - [ ] **U-501** Fonts: text styles sized by each platform, weights, italic, custom fonts bundled with the app, scaling with the user's text size ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS: text styles, weights, designs, italic, installed families, scaling with the user's text size
-  - [ ] Android (waits on U-402)
+  - [x] Android
   - [ ] Fonts bundled with the app
-- [ ] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (`Text.spans`) ([design](docs/design/text-and-styling.md)) (M)
+- [x] **U-502** Text options: line limit, alignment, truncation, selection; text with mixed styles and links (`Text.spans`) ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-503** Colours: semantic colours that follow light and dark, fixed and dynamic colours, opacity ([design](docs/design/text-and-styling.md)) (S)
+  - [x] Android
+- [x] **U-503** Colours: semantic colours that follow light and dark, fixed and dynamic colours, opacity ([design](docs/design/text-and-styling.md)) (S)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Android
+- [x] **U-504** Theme: app-wide colours, fonts, corner radii and spacing, read and overridden per subtree ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Android
+- [x] **U-505** Visual modifiers: background views and overlays, border, shadow, opacity, clipping to an outline (`clipShape`, replacing `cornerRadius`), hidden, disabled, tint ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
-- [ ] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
+  - [x] Android
+- [x] **U-506** Shapes: rectangle, rounded rectangle, circle, capsule; fill and stroke; clipping to a shape ([design](docs/design/text-and-styling.md)) (M)
   - [x] Headless and iOS
-  - [ ] Android (waits on U-402)
+  - [x] Android
 
 ### Controls
 - [ ] **U-507** Buttons: styles set with `.style(...)`, roles, icons, custom content, disabled state ([design](docs/design/controls.md)) (M)

@@ -1,0 +1,438 @@
+import "../devices"
+import "../protocol"
+import "vex:fs"
+import "vex:json"
+import "vex:os"
+import "vex:process"
+import "vex:time"
+
+/// The API level the test host is built for, package:ui's floor.
+const androidMinSdk = 29
+
+/// Returns the vex target that builds for the Android ABI [abi], or nil.
+pub fn vexTarget(abi: string) -> string? {
+    if abi == "arm64-v8a" {
+        return "android-arm64"
+    } else if abi == "armeabi-v7a" {
+        return "android-armv7"
+    } else if abi == "x86_64" {
+        return "android-x64"
+    }
+    return nil
+}
+
+/// Returns the NDK clang target of the Android ABI [abi] at API level
+/// [api], or nil.
+pub fn clangTarget(abi: string, api: int) -> string? {
+    if abi == "arm64-v8a" {
+        return "aarch64-linux-android{api}"
+    } else if abi == "armeabi-v7a" {
+        return "armv7a-linux-androideabi{api}"
+    } else if abi == "x86_64" {
+        return "x86_64-linux-android{api}"
+    }
+    return nil
+}
+
+/// Returns the exit status in a line of logcat holding the host's note,
+/// `{"testExit":1}` after `vxui `, or nil when it holds none.
+pub fn logcatExit(line: string) -> int? {
+    guard let at = line.indexOf("vxui \{\"testExit\"") else {
+        return nil
+    }
+    guard let note = try? json.parse(line.substring(at + 5, line.len)) else {
+        return nil
+    }
+    return note.get("testExit")?.asInt
+}
+
+/// Returns [s] quoted for the shell adb runs a command in on the device.
+pub fn deviceQuoted(s: string) -> string => "'{s.replace("'", "'\\''")}'"
+
+/// Returns the arguments of `am start` that start the host [id] with the
+/// tests' filter and timeout of [opts].
+pub fn amStart(id: string, opts: TestOptions) -> [string] {
+    var args = ["shell", "am", "start", "-W", "-n", "{id}/.MainActivity"]
+    if let f = opts.filter {
+        args.push("--es")
+        args.push("vex.filter")
+        args.push(deviceQuoted(f))
+    }
+    if let t = opts.timeout {
+        args.push("--ei")
+        args.push("vex.timeout")
+        args.push("{t}")
+    }
+    return args
+}
+
+/// Returns the Android SDK folder: `$ANDROID_HOME`, `$ANDROID_SDK_ROOT` or
+/// the default one, or nil when none exists.
+fn androidSdk() -> string? {
+    for name in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let dir = os.env(name), dir != "", fs.exists(dir) {
+            return dir
+        }
+    }
+    if let home = os.env("HOME") {
+        let dir = if os.target == .macos { "{home}/Library/Android/sdk" } else { "{home}/Android/Sdk" }
+        if fs.exists(dir) {
+            return dir
+        }
+    }
+    return nil
+}
+
+/// The NDK the test libraries are linked with.
+struct Ndk {
+    /// Its folder.
+    let dir: string
+    /// Its version, the folder's name under the SDK's `ndk`.
+    let version: string
+}
+
+/// Returns the NDK: `$ANDROID_NDK_HOME`, else the newest in the SDK.
+async fn findNdk(sdk: string) throws -> Ndk {
+    if let dir = os.env("ANDROID_NDK_HOME"), dir != "", fs.exists(dir) {
+        return Ndk(dir: dir, version: dir.substring((dir.lastIndexOf("/") ?? -1) + 1, dir.len))
+    }
+    let r = try await process.output(["sh", "-c", "ls -1 \"$0/ndk\" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1", sdk])
+    let version = r.stdout.trim()
+    if !r.success || version == "" {
+        throw Error("no NDK in {sdk}/ndk: install one with the SDK manager or set ANDROID_NDK_HOME")
+    }
+    return Ndk(dir: "{sdk}/ndk/{version}", version: version)
+}
+
+/// Returns a JDK 17 or later for Gradle: `$JAVA_HOME`, else the one macOS
+/// finds, else nil for the `java` on the PATH.
+async fn javaHome() -> string? {
+    if let home = os.env("JAVA_HOME"), home != "" {
+        return home
+    }
+    if os.target == .macos {
+        let r = try? await process.output(["/usr/libexec/java_home", "-v", "17+"])
+        if let r, r.success, r.stdout.trim() != "" {
+            return r.stdout.trim()
+        }
+    }
+    return nil
+}
+
+/// Runs the tests of [opts.program] on the Android device [d], as
+/// `vex test ./...` reports them, and returns the exit status.
+async fn testOnAndroid(s: Session, opts: TestOptions, d: devices.Device, project: string, program: string) throws -> int {
+    if d.state != "booted" && d.state != "connected" {
+        throw Error("{d.name} isn't running: {d.reason ?? d.state}")
+    }
+    guard let ui = os.env("VEX_UI_PACKAGE") else {
+        throw Error("VEX_UI_PACKAGE isn't set: run the tests through the vex-ui command")
+    }
+    guard let sdk = androidSdk() else {
+        throw Error("no Android SDK: set ANDROID_HOME")
+    }
+    let abi = (try await process.output([devices.adb(), "-s", d.id, "shell", "getprop", "ro.product.cpu.abi"])).stdout.trim()
+    guard let target = vexTarget(abi), let clang = clangTarget(abi, androidMinSdk) else {
+        throw Error("{d.name} runs {abi}, which Vex doesn't build for")
+    }
+    let run = AndroidTests(s: s, opts: opts, device: d, project: project, program: program, ui: ui, sdk: sdk,
+        ndk: try await findNdk(sdk), abi: abi, target: target, clang: clang)
+    return try await run.start()
+}
+
+/// A test run on one Android device.
+struct AndroidTests {
+    let s: Session
+    let opts: TestOptions
+    let device: devices.Device
+    /// The project folder.
+    let project: string
+    /// What `vex test` builds, relative to [project].
+    let program: string
+    /// package:ui's folder, holding the host and the Gradle plugin.
+    let ui: string
+    /// The Android SDK and NDK.
+    let sdk: string
+    let ndk: Ndk
+    /// The device's ABI, and the vex and clang targets that build for it.
+    let abi: string
+    let target: string
+    let clang: string
+    /// Whether the host is installed, to be uninstalled at the end.
+    installed = false
+
+    /// The folder the run builds into.
+    get dir -> string => "{project}/build/android-test"
+
+    /// The test host's application id.
+    get id -> string => "org.vexlang.{(packageName(project) ?? "vex").replace("_", "")}.tests"
+
+    /// Builds the test libraries and the host project, then runs each
+    /// module's tests in turn, and returns the exit status.
+    async fn start() throws -> int {
+        try fs.makeDir(dir) catch {}
+        let archives = try await buildLibraries()
+        if s.stopSignal() != nil {
+            return 1
+        }
+        try await makeHost()
+        var results: [ModuleResult] = []
+        var failure: Error? = nil
+        try await runAll(archives, results) catch e {
+            failure = e
+        }
+        if installed {
+            let _ = try? await process.output([devices.adb(), "-s", device.id, "uninstall", id])
+        }
+        if let e = failure {
+            throw e
+        }
+        return summarize(results)
+    }
+
+    /// Runs the module of each of [archives] and adds how it went to
+    /// [results].
+    async fn runAll(archives: [TestArchive], results: [ModuleResult]) throws {
+        let base = if program == "." { relative(project) } else { relative("{project}/{program}") }
+        for a in archives {
+            let name = if let m = a.module { "{relative(project)}/{m}" } else { base }
+            s.out.show("=== {name}")
+            let code = try await runModule(a, name)
+            results.push(ModuleResult(name: name, code: code))
+            s.out.emit(protocol.event("tested").text("module", a.module ?? program).number("code", code))
+            s.out.show("")
+            if s.stopSignal() != nil {
+                return
+            }
+        }
+    }
+
+    /// Prints a line per module and the count, as `vex test ./...` does,
+    /// and returns the exit status.
+    fn summarize(results: [ModuleResult]) -> int {
+        var passed = 0
+        for r in results {
+            let ok = r.code == 0
+            if ok {
+                passed += 1
+            }
+            s.out.show("{if ok { "ok  " } else { "FAIL" }}  {r.name}")
+        }
+        let n = results.len
+        s.out.show("\n{n} module{if n == 1 { "" } else { "s" }}: {passed} passed, {n - passed} failed")
+        return if passed == n && n > 0 { 0 } else { 1 }
+    }
+
+    /// Builds each test module of [program] into a library with
+    /// `vex_test_main` for the device's ABI.
+    async fn buildLibraries() throws -> [TestArchive] {
+        let lib = "{dir}/vex"
+        let _ = try? await process.output(["rm", "-rf", lib])
+        try fs.makeDir(lib) catch {}
+        s.out.emit(protocol.event("building").text("device", device.id).text("configuration", "Debug").text("project", program))
+        s.out.say("Building the tests of {program} for {device.name}...")
+        let reader = ErrorReader(dir: project)
+        var errors: [Diagnostic] = []
+        var output: [string] = []
+        let status = try await s.step([s.toolchain.vex, "test", "--target", target, "--archive", "--min-os", "{androidMinSdk}", "-o", lib, program],
+            dir: project) { stream, line in
+            s.remember(line)
+            output.push(line)
+            if let d = reader.feed(line) {
+                errors.push(d)
+            }
+        }
+        if s.stopSignal() != nil {
+            return []
+        }
+        if !status.success {
+            for d in errors {
+                s.compileError(d)
+            }
+            throw Error(if errors.len > 0 { "the tests have errors" } else { "vex test --archive failed: {s.tail.last ?? ""}" })
+        }
+        let archives = parseArchives(output.join("\n"))
+        if archives.isEmpty {
+            throw Error("{program} has no tests")
+        }
+        return archives
+    }
+
+    /// Writes the host's Gradle project from the app template's `android/`,
+    /// with the project's own resources when it has an `android/` of its
+    /// own, packaging the libraries in `libs/` in place of building the
+    /// app's.
+    async fn makeHost() throws {
+        let host = "{dir}/android"
+        let _ = try? await process.output(["rm", "-rf", host])
+        let copied = try await process.output(["cp", "-R", "{ui}/templates/app/android", host])
+        if !copied.success {
+            throw Error("copying the app template's android/ failed: {copied.stderr.trim()}")
+        }
+        let kotlin = "{host}/app/src/main/kotlin"
+        let pkg = id.replace(".", "/")
+        let moved = try await process.output(["sh", "-c", "mkdir -p \"$0/$1\" && mv \"$0/\{\{id\}\}/MainActivity.kt\" \"$0/$1/\" && rmdir \"$0/\{\{id\}\}\"", kotlin, pkg])
+        if !moved.success {
+            throw Error("writing the host's activity failed: {moved.stderr.trim()}")
+        }
+        let res = "{project}/android/app/src/main/res"
+        if fs.exists(res) {
+            let _ = try await process.output(["cp", "-R", "{res}/.", "{host}/app/src/main/res/"])
+        }
+        let names = "s/\\\{\\\{name\\\}\\\}/tests/g; s/\\\{\\\{Name\\\}\\\}/Tests/g; s/\\\{\\\{id\\\}\\\}/$ENV\{ID\}/g;"
+        let named = try await process.output(["find", host, "-type", "f", "!", "-name", "*.png", "-exec", "perl", "-pi", "-e", names, "\{\}", "+"],
+            env: ["ID": id])
+        if !named.success {
+            throw Error("naming the host failed: {named.stderr.trim()}")
+        }
+        var sdkRoot = s.toolchain.root ?? ""
+        // The framework's own tests name no `ui` dependency, so the toolchain
+        // came from `$VEX`; the framework's pinned one names the SDK.
+        if sdkRoot == "", let framework = frameworkOf(ui) {
+            sdkRoot = (try await process.output(["{framework}/tools/vex.sh", "--root"])).stdout.trim()
+        }
+        try fs.write("{host}/vex.properties", """
+            vex.sdk={sdkRoot}
+            vex.ui={ui}
+            vex.libs={dir}/libs
+            version.name=1.0.0
+            version.code=1
+            sdk.min={androidMinSdk}
+            sdk.target=36
+            sdk.compile=36
+            ndk.version={ndk.version}
+
+            """)
+        try fs.write("{host}/local.properties", "sdk.dir={sdk}\n")
+        let wrapper = try await process.output(["sh", "-c", "cp \"$0/platform/android/wrapper/gradlew\" \"$1/\" && cp \"$0/platform/android/wrapper/gradle/wrapper/gradle-wrapper.jar\" \"$1/gradle/wrapper/\"", ui, host])
+        if !wrapper.success {
+            throw Error("copying the Gradle wrapper failed: {wrapper.stderr.trim()}")
+        }
+    }
+
+    /// Links [a] into the host's library, builds and installs the host,
+    /// runs its tests and returns their exit status, or nil when it ended
+    /// without one.
+    async fn runModule(a: TestArchive, name: string) throws -> int? {
+        let libDir = "{dir}/libs/{abi}"
+        try fs.makeDir("{dir}/libs") catch {}
+        try fs.makeDir(libDir) catch {}
+        let hostOs = if os.target == .macos { "darwin-x86_64" } else { "linux-x86_64" }
+        var link = ["{ndk.dir}/toolchains/llvm/prebuilt/{hostOs}/bin/clang", "--target={clang}", "-shared", "-o", "{libDir}/libapp.so",
+            "-Wl,--whole-archive", a.library, "-Wl,--no-whole-archive"]
+        for f in a.flags {
+            link.push(f)
+        }
+        for w in ["-Wl,-soname,libapp.so", "-Wl,-z,max-page-size=16384"] {
+            link.push(w)
+        }
+        let linked = try await s.step(link) { stream, line in s.remember(line) }
+        if !linked.success {
+            throw Error("linking the test library failed: {s.tail.last ?? ""}")
+        }
+        var env: [string: string] = [:]
+        if let java = await javaHome() {
+            env["JAVA_HOME"] = java
+        }
+        s.out.say("Building the test host...")
+        let built = try await s.step(["./gradlew", "-q", "assembleDebug", "-Pandroid.injected.build.abi={abi}"], dir: "{dir}/android", env: env) { stream, line in
+            s.remember(line)
+        }
+        if !built.success {
+            throw Error("building the test host failed: {s.tail.last ?? ""}")
+        }
+        let apk = "{dir}/build/android/app/intermediates/apk/debug/app-debug.apk"
+        s.out.emit(protocol.event("installing").text("path", apk))
+        let install = try await s.step([devices.adb(), "-s", device.id, "install", "-r", "-t", apk]) { stream, line in s.remember(line) }
+        if !install.success {
+            throw Error("adb install failed: {s.tail.last ?? ""}")
+        }
+        installed = true
+        return try await launch(name)
+    }
+
+    /// Starts the installed host, shows the tests' output from logcat and
+    /// returns the exit status its note gives, or nil when it ended without
+    /// one or stopped printing for longer than a test may run.
+    async fn launch(name: string) throws -> int? {
+        let adb = devices.adb()
+        let _ = try? await process.output([adb, "-s", device.id, "logcat", "-c"])
+        // The runtime logs the tests' output under the package's name.
+        let tag = packageName(project) ?? "vex"
+        let p = try process.start([adb, "-s", device.id, "logcat", "-v", "raw", "-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"],
+            stdin: .discard, stdout: .pipe, stderr: .pipe)
+        s.out.emit(protocol.event("launching").text("appId", id))
+        var args = [adb, "-s", device.id]
+        for w in amStart(id, opts) {
+            args.push(w)
+        }
+        let started = try await process.output(args)
+        if !started.success {
+            p.kill()
+            throw Error("starting the test host failed: {started.stderr.trim()}")
+        }
+        s.setState("adb {device.id} {id}")
+        var code: int? = nil
+        var last = time.nanos()
+        let onLine = fn(stream: string, line: string) {
+            last = time.nanos()
+            if line.startsWith("--------- beginning of") {
+                return
+            }
+            if let c = logcatExit(line) {
+                code = c
+                return
+            }
+            s.out.emit(protocol.event("log").text("stream", stream).text("text", line))
+            if !s.out.isJson {
+                s.out.show(line)
+            }
+        }
+        let out = pump(p.stdout, "stdout", onLine)
+        let err = pump(p.stderr, "stderr", onLine)
+        let limit = ((opts.timeout ?? defaultTimeout) + 30) * 1_000_000_000
+        var silent = false
+        var checked = time.nanos()
+        var gone = 0
+        while code == nil && s.stopSignal() == nil {
+            await time.sleep(200)
+            if time.nanos() - last > limit {
+                silent = true
+                break
+            }
+            // A host that crashed prints no note; it is given a moment for
+            // its last lines after its process ends.
+            if time.nanos() - checked > 1_000_000_000 {
+                checked = time.nanos()
+                let alive = try? await process.output([adb, "-s", device.id, "shell", "pidof", id])
+                if let r = alive, r.stdout.trim() == "" {
+                    gone += 1
+                    if gone >= 2 {
+                        break
+                    }
+                }
+            }
+        }
+        let _stopped = try? await process.output([adb, "-s", device.id, "shell", "am", "force-stop", id])
+        p.kill()
+        await out
+        await err
+        s.setState("")
+        if silent {
+            let message = "the tests printed nothing for {limit / 1_000_000_000} s; stopped"
+            s.out.emit(protocol.event("log").text("stream", "stderr").text("text", message))
+            if !s.out.isJson {
+                os.stderr.writeln(message)
+            }
+            return nil
+        }
+        if code == nil && s.stopSignal() == nil {
+            let message = "the test host for {name} ended without an exit status"
+            s.out.emit(protocol.event("log").text("stream", "stderr").text("text", message))
+            if !s.out.isJson {
+                os.stderr.writeln(message)
+            }
+        }
+        return code
+    }
+}
