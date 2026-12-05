@@ -21,7 +21,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 pkg="$root/packages/ui"
 ios="$pkg/platform/ios"
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+. "$root/tools/simulator-lock.sh"
+trap 'unlock_simulator; rm -rf "$out"' EXIT
 
 arch=$(uname -m)
 min=18.0
@@ -99,12 +100,15 @@ if [ -z "$device" ]; then
 		device=$(xcrun simctl create vex-temp com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 	fi
 fi
+lock_simulator "$device"
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" >/dev/null
 
 failed=
 # Installs and runs the app <name> with the arguments that follow and checks
-# its summary line, since simctl doesn't return the app's exit status.
+# its summary line, since simctl doesn't return the app's exit status. A run
+# is stopped after 2 minutes: an app sent to the background by another one
+# opened on the simulator is suspended and would wait forever.
 run() {
 	name=$1
 	shift
@@ -112,13 +116,17 @@ run() {
 	id=org.vexlang.ui.$(echo "$name" | tr 'A-Z' 'a-z')
 	printf '\n== run %s on %s\n' "$name" "$device"
 	xcrun simctl install "$device" "$out/$name.app"
-	xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tr -d '\r' |
+	"$root/tools/watchdog.sh" 120 xcrun simctl launch --console-pty --terminate-running-process "$device" "$id" "$@" | tr -d '\r' |
 		tee "$out/$name.log" | grep -v "^$id: [0-9]*$" || true
 	xcrun simctl uninstall "$device" "$id" || true
 	summary=$(grep -E '^[0-9]+ checks, [0-9]+ failed$' "$out/$name.log" | tail -n 1)
 	case "$summary" in
 	*" 0 failed") ;;
-	"") echo "ios-check: $name didn't finish" >&2; failed="$failed $name" ;;
+	"")
+		others=$(other_apps "$device")
+		echo "ios-check: $name didn't finish. An app opened on $device by another run sends it to the background, where it is suspended${others:+; apps running there now: $others}" >&2
+		failed="$failed $name"
+		;;
 	*) failed="$failed $name" ;;
 	esac
 }
@@ -132,7 +140,7 @@ run EnvironmentTests -AppleLanguages '(fr)'
 if wanted ViewTests; then
 	for program in examples/counter examples/todo packages/ui/lib/testing; do
 		printf '\n== vex-ui test %s on %s\n' "$program" "$device"
-		(cd "$root" && VEX="$root/tools/vex.sh" "$pkg/tools/vex-ui" test --device "$device" "$program") ||
+		(cd "$root" && VEX="$root/tools/vex.sh" "$root/tools/watchdog.sh" 900 "$pkg/tools/vex-ui" test --device "$device" "$program") ||
 			failed="$failed ViewTests:$program"
 	done
 fi

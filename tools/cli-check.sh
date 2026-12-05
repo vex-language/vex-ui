@@ -25,11 +25,13 @@ appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 restartid="com.example.vexui.hotreload$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')"
 device=${VEXUI_SIMULATOR:-}
 
+. "$root/tools/simulator-lock.sh"
 cleanup() {
 	if [ -n "$device" ]; then
 		xcrun simctl uninstall "$device" "$appid" 2>/dev/null || true
 		xcrun simctl uninstall "$device" "$restartid" 2>/dev/null || true
 	fi
+	unlock_simulator
 	rm -rf "$out"
 }
 trap cleanup EXIT
@@ -87,6 +89,7 @@ if [ -z "$device" ]; then
 	device=$(xcrun simctl create vex-temp com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 	printf 'created vex-temp %s on %s\n' "$device" "$runtime"
 fi
+lock_simulator "$device"
 
 cp -R "$root/packages/ui/tools/cli/test/fixtures/app" "$app"
 sed -i '' "s/com\.example\.vexui\.cli\.fixture/$appid/g" "$app/ios/Runner.xcodeproj/project.pbxproj"
