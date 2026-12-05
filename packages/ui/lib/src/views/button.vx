@@ -83,6 +83,9 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         if leaf.style.look != 0 {
             props[.buttonStyle] = .intValue(leaf.style.look)
         }
+        if flushButton(leaf.element, look: leaf.style.look) {
+            props[.flush] = .boolValue(true)
+        }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .button, props: props, measurer: leaf.measurer)
     }
@@ -119,6 +122,9 @@ pub struct Button: core.Primitive, core.Parent, core.Located, render.NativePrimi
         let role = buttonRole.roleCase
         if (o?.buttonRole ?? ButtonRole.normal).roleCase != role {
             render.vxui_set_enum(out, id, .role, role.rawValue)
+        }
+        if o == nil && flushButton(leaf.element, look: look) {
+            render.vxui_set_bool(out, id, .flush, true)
         }
         return resized
     }

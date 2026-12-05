@@ -117,9 +117,51 @@ pub struct Section: core.View, core.Located {
     }
 }
 
-/// Whether a view is in a row of a form's section, where a menu picker
-/// draws its title as the row's label.
-internal let formRowKey = reactive.EnvironmentKey(false)
+/// What marks the views of a form's row.
+enum FormRowMark {
+    /// Outside any row.
+    none
+    /// In a row.
+    row
+}
+
+/// Marks the root of each row of a form's section.
+let formRowKey = reactive.EnvironmentKey(FormRowMark.none)
+
+/// Returns whether a button of [look] whose view is [element]'s lines its
+/// title up with the text of the rows around it: one drawn with no shape
+/// that is a form's row itself.
+internal fn flushButton(element: core.Element?, look: int) -> bool {
+    guard let e = element else {
+        return false
+    }
+    if look != render.ButtonStyleCase.text.rawValue && look != render.ButtonStyleCase.plain.rawValue {
+        // With no look set, a button has no shape only on iOS.
+        var ios = false
+        reactive.reading(e) { ios = reactive.Environment.current().platform == .ios }
+        if look != 0 || !ios {
+            return false
+        }
+    }
+    return isFormRow(e)
+}
+
+/// Returns whether the view of [element] is a row of a form's section
+/// itself, not one of several views laid out in the row: no view between
+/// them holds more than one child.
+internal fn isFormRow(element: core.Element) -> bool {
+    var p = element.parent
+    while let e = p {
+        if e.view is reactive.EnvironmentSetter<FormRowMark> {
+            return true
+        }
+        if e.children.len > 1 {
+            return false
+        }
+        p = e.parent
+    }
+    return false
+}
 
 /// The corner radius of grouped sections on iOS, when the theme sets none.
 let iosGroupRadius = 10.0
@@ -132,7 +174,7 @@ fn row(content: core.View, padding: float, minHeight: float) -> core.View =>
     .paddingAxes(horizontal: padding, vertical: 6)
     .frameLimits(minHeight: minHeight, alignment: .leading)
     .fill(axes: .horizontal, alignment: .leading)
-    .environment(formRowKey, value: true)
+    .environment(formRowKey, value: .row)
 
 /// Returns [text] as a section's title or footer: small secondary text.
 fn note(text: string) -> core.View => Text(text).font(.footnote).foregroundColor(render.Color.secondary)

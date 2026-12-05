@@ -401,7 +401,8 @@ internal struct FixedMetrics: Measurer {
                 }
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
                 let icon = if props[.icon] != nil { 24.0 } else { 0.0 }
-                return Measured(size: Size(width: line.width + 24 + icon, height: line.height + 16))
+                let insets = if boolOf(props[.flush]) { 0.0 } else { 24.0 }
+                return Measured(size: Size(width: line.width + insets + icon, height: line.height + 16))
             }
             toggle => {
                 let line = text(TextRequest(text: stringOf(props[.text]), font: font)).size
