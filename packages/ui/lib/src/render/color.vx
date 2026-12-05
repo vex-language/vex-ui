@@ -3,6 +3,7 @@
 ///
 /// Its fields are all `let` and fit in 64 bytes, so a colour is stored
 /// inline and copied by value.
+@valueStruct
 pub struct Color: Hashable {
     /// The red component, from 0 to 1.
     pub let red: float

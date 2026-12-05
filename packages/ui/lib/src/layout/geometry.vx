@@ -1,6 +1,7 @@
 import "vex:math"
 
 /// A width and a height, in points.
+@valueStruct
 pub struct Size: Equatable {
     /// The extent along the horizontal axis.
     pub let width: float
@@ -21,6 +22,7 @@ pub struct Size: Equatable {
 }
 
 /// A position, in points, with `x` growing towards the trailing edge in layout code and towards the right in physical frames.
+@valueStruct
 pub struct Point: Equatable {
     /// The horizontal position.
     pub let x: float
@@ -29,6 +31,7 @@ pub struct Point: Equatable {
 }
 
 /// A rectangle given by its top-leading corner and its size.
+@valueStruct
 pub struct Rect: Equatable {
     /// The top-leading corner.
     pub let origin: Point
@@ -41,6 +44,7 @@ pub struct Rect: Equatable {
 }
 
 /// Distances inset from each edge of a rectangle, leading and trailing rather than left and right.
+@valueStruct
 pub struct EdgeInsets: Equatable {
     /// The inset from the top edge.
     pub let top: float = 0

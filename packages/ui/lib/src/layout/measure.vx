@@ -7,6 +7,7 @@ import "vex:math"
 /// Its fields are all `let` and fit in 64 bytes, so a font is stored inline
 /// and copied by value; change one with `copy`, as in
 /// `font.copy(weight: .bold)`.
+@valueStruct
 pub struct Font: Hashable {
     /// The size in points, for a font with no [textStyle].
     pub let size: float = 16
@@ -229,6 +230,7 @@ pub struct TextRequest: Hashable {
 }
 
 /// The size and baselines of measured text.
+@valueStruct
 pub struct TextMetrics: Equatable {
     /// The width of the widest line and the height of all lines.
     pub let size: Size
