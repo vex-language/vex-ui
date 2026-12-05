@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's single-colour layer, tinted by the system for
+     themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="33.000" android:translateY="37.379" android:scaleX="0.07083" android:scaleY="0.07083">
+        <path android:fillColor="#FFFFFF" android:pathData="M0,0H176L296.83,332.44L417,0H593L361,509H233Z" />
+    </group>
+</vector>
