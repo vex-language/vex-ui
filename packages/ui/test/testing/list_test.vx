@@ -204,6 +204,66 @@ struct PositionedList: View {
     }
 }
 
+/// A [TallyRow] that always says it is unchanged.
+struct SteadyRow: core.Skippable {
+    n: int
+    count = State(0)
+
+    fn unchanged(old: View) -> bool => true
+
+    fn body() -> View => support.TestTap("tally {n}: {count.value}", action: async fn() { count.value += 1 }).frame(height: 50)
+}
+
+/// A list of 100 [SteadyRow]s.
+struct SteadyList: View {
+    fn body() -> View => List {
+        ForEach(upTo(100), id: fn(i) => i) { i in SteadyRow(n: i) }
+    }
+}
+
+test "a cell given another key's row updates though its view is unchanged" {
+    let h = HeadlessBackend()
+    let t = ViewTester(SteadyList(), backend: h)
+    t.tap(t.find(text: "tally 1: 0"))
+    expect(t.find(text: "tally 1: 1").exists)
+    let skipped = core.skippedViews
+    h.scroll(listOf(h).id, x: 0, y: 2000)
+    t.pump()
+    expect(!shownRows(h).any { it.endsWith(": 1") || it.startsWith("tally 1:") }, shownRows(h).join(", "))
+    h.scroll(listOf(h).id, x: 0, y: 0)
+    t.pump()
+    expect(t.find(text: "tally 1: 1").exists && t.find(text: "tally 2: 0").exists, t.printout())
+    expect(core.skippedViews == skipped)
+}
+
+/// A list of three [PlainRow]s below a font of [size].
+struct StyledRows: View {
+    size: Binding<float>
+
+    fn body() -> View => List {
+        ForEach(upTo(3), id: fn(i) => i) { i in PlainRow(n: i) }
+    }
+        .font(Font(size: size.value))
+}
+
+/// A row of text that is unchanged while its [n] is.
+struct PlainRow: core.Skippable {
+    n: int
+
+    fn unchanged(old: View) -> bool => (old as? PlainRow)?.n == n
+
+    fn body() -> View => Text("plain {n}")
+}
+
+test "a modifier changed above a list reaches rows that are unchanged" {
+    let size = State(17.0)
+    let h = mounted(StyledRows(size: size))
+    size.value = 30.0
+    h.pump()
+    expect(h.printout().split("fontSize=30").len == 4, h.printout())
+    h.shutdown()
+}
+
 /// Where a row is in its list's visible area.
 struct RowPlace {
     /// The space from the list's top to the row's.

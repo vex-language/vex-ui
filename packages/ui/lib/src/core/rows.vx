@@ -274,6 +274,8 @@ extension Reconciler {
         resetScratch()
         rowStash = stash
         rebinding = true
+        // The views before are another key's, so none stands for a new one.
+        updatingAll = true
         if !cell.children.isEmpty && cell.children[0].typeId != view.runtimeType {
             let old = cell.children[0]
             unmount(old)
@@ -287,19 +289,25 @@ extension Reconciler {
         } else {
             update(cell.children[0], view)
         }
+        updatingAll = false
         rebinding = false
         rowStash = nil
     }
 
     /// Updates the row in [cell] to [view], the same row's view built from
     /// newer data, carrying its states as any update does.
+    ///
+    /// No view is skipped as unchanged: rows are updated after the list, so
+    /// whether something they take from above it changed isn't known here.
     internal fn refreshRow(cell: Element, view: View) {
         if cell.children.isEmpty || cell.children[0].typeId != view.runtimeType {
             showRow(cell, view, stash: nil)
             return
         }
         resetScratch()
+        updatingAll = true
         update(cell.children[0], view)
+        updatingAll = false
     }
 }
 
