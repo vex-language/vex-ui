@@ -22,6 +22,11 @@ static const vxui_backend *backend = &noop;
 static bool requested;
 static bool in_frame;
 
+// One address in each thread, which names the thread.
+static _Thread_local char this_thread;
+// The thread the core registered its frame handler on, or NULL before.
+static char *_Atomic ui_thread;
+
 static void (*sink)(void *ctx, vxui_event e, const char *text);
 static void *sink_ctx;
 static void (*on_frame)(void *ctx, double time);
@@ -231,6 +236,7 @@ void vxui_set_event_sink(void (*f)(void *ctx, vxui_event e, const char *text), v
 }
 
 void vxui_set_frame_handler(void (*f)(void *ctx, double time), void *ctx) {
+    ui_thread = &this_thread;
     on_frame = f;
     keep(&frame_ctx, ctx);
 }
@@ -269,6 +275,11 @@ void vxui_request_frame(void) {
     if (requested) return;
     requested = true;
     if (backend->request_frame != NULL) backend->request_frame(backend->ctx);
+}
+
+bool vxui_off_ui_thread(void) {
+    char *ui = ui_thread;
+    return ui != NULL && ui != &this_thread;
 }
 
 bool vxui_frame_requested(void) {

@@ -38,8 +38,8 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
     }
 
     set value(v: T) {
-        if os.isDebug, let reader = reactive.currentScope() {
-            panic(reactive.writtenWhileReading("a {self.runtimeType.name} (created at {origin})", by: reader))
+        if os.isDebug, let problem = reactive.writeProblem() {
+            panic("a {self.runtimeType.name} (created at {origin}) {problem}")
         }
         if v == held.value {
             return

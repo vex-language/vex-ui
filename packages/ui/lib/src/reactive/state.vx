@@ -67,8 +67,8 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
 
     set value(v: T) {
         let b = box
-        if os.isDebug, let reader = currentScope() {
-            panic(writtenWhileReading(source(), by: reader))
+        if os.isDebug, let problem = writeProblem() {
+            panic("{source()} {problem}")
         }
         b.value = v
         b.changed()
@@ -78,8 +78,8 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
     /// [change] did.
     pub fn update(change: fn(T)) {
         let b = box
-        if os.isDebug, let reader = currentScope() {
-            panic(writtenWhileReading(source(), by: reader))
+        if os.isDebug, let problem = writeProblem() {
+            panic("{source()} {problem}")
         }
         change(b.value)
         b.changed()
@@ -357,6 +357,8 @@ extension core.Reconciler {
                 rebuildChildren(e)
             } else if e.view is core.Primitive {
                 reread(e)
+            } else if let l = e.view as? core.LeafScope {
+                tracking(e) { rebuildLeaf(e, l) }
             } else {
                 tracking(e) { reconcileChildren(e, core.childViews(e)) }
             }

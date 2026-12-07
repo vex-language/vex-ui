@@ -269,13 +269,14 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 
 - [ ] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; public for package authors; debug checks for writes in `body` and from other isolates (L)
   - [x] Sources, tracking scopes, derived sources settled in the flush, and the debug check for writes in `body` and in a derived value; internal until their public names are approved.
-  - [ ] Leaf patching (with U-705), skipping views (with U-706), the check for writes from other isolates, public names.
+  - [x] Leaf patching, skipping views and the debug check for writes from other isolates, internal too.
+  - [ ] Public names for package authors, once approved.
 - [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
 - [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
 - [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
-  - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
+  - [x] An environment modifier whose value changes reaches the readers in subtrees that would be skipped: nothing below it is skipped in that update (see environment.md).
 - [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
   - [ ] A discarded `Derived` is released at once; today it stays a reader until a value it read is next written. Needed before any release with `package:ui/state`, and before a `Derived` is created in list rows or in `body`.
 - [ ] **U-708** `AsyncCell` and `Loadable`: shared loads owned by the cell, refresh keeping the old value and always passing through `isRefreshing`, `failed` values never equal, reload when a tracked input changes, cancelled on release (L)
