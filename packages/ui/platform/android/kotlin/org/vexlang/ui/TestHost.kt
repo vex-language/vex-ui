@@ -15,11 +15,25 @@ internal object TestHost {
     // The keyboard's overlap a test reported, in dp.
     var keyboard = 0.0
 
+    // Whether tests run in place of the app.
+    var running = false
+        private set
+    // Whether lists must not bind now: the core runs on the tests' thread,
+    // which can take a list's calls only while it waits in [scroll] or
+    // [readBack].
+    var holdsLists = false
+        private set
+    // The lists whose layout waits for that, and those to report at rest.
+    val held = ArrayList<VexListView>()
+    val resting = ArrayList<VexListView>()
+
     // Runs the tests of the library in [activity], whose [root] is laid
     // out, with [args] as their command line.
     fun start(activity: VexActivity, root: VexRootView, args: Array<String>) {
         this.activity = activity
         this.root = root
+        running = true
+        holdsLists = true
         Native.runTests(args)
     }
 
@@ -33,6 +47,8 @@ internal object TestHost {
         (r.findFocus() as? VexView)?.vexId = 0
         r.requestFocus()
         r.removeAllViews()
+        held.clear()
+        resting.clear()
         Backend.attachRoot(a, r)
         // Tests read the views back at once, so scrolls land at once, and
         // no keyboard comes up over the window.
@@ -139,8 +155,12 @@ internal object TestHost {
     fun scroll(id: Int, x: Double, y: Double): Boolean {
         val s = Backend.view(id)
         if (s !is VexScroll && s !is VexListView) return false
-        layOut()
-        if (s is VexScroll) s.drag(x, y) else (s as VexListView).drag(y)
+        settle()
+        if (s is VexScroll) {
+            s.drag(x, y)
+        } else {
+            withLists { (s as VexListView).drag(y) }
+        }
         return true
     }
 
@@ -157,19 +177,38 @@ internal object TestHost {
 
     // Returns the views read back, as UTF-8.
     fun readBack(): ByteArray {
-        layOut()
+        settle()
         return Dump.tree(root!!, activity!!.safeArea()).toByteArray(Charsets.UTF_8)
     }
 
-    // Lays out now what the frame ops asked for, as the next frame would.
-    private fun layOut() {
+    // Lets lists bind while [block] runs.
+    private inline fun withLists(block: () -> Unit) {
+        holdsLists = false
+        try {
+            block()
+        } finally {
+            holdsLists = true
+        }
+    }
+
+    // Lays out now what the frame ops asked for and runs the lists' work, as
+    // the next frame would; a layout can make lists ask for another.
+    private fun settle() = withLists {
         val r = root!!
-        if (!r.isLayoutRequested) return
-        r.measure(
-            View.MeasureSpec.makeMeasureSpec(r.width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(r.height, View.MeasureSpec.EXACTLY),
-        )
-        r.layout(r.left, r.top, r.right, r.bottom)
+        for (l in held) l.requestLayout()
+        held.clear()
+        Backend.drainLists()
+        var turns = 0
+        while (r.isLayoutRequested && turns++ < 10) {
+            r.measure(
+                View.MeasureSpec.makeMeasureSpec(r.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(r.height, View.MeasureSpec.EXACTLY),
+            )
+            r.layout(r.left, r.top, r.right, r.bottom)
+            Backend.drainLists()
+        }
+        for (l in resting) l.reportRest()
+        resting.clear()
     }
 
     // Returns the URLs the app asked to open since the last attach, one per

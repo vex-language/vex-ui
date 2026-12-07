@@ -199,6 +199,7 @@ static bool test_choose_menu(uint32_t id, int64_t index) {
 static const char *test_read_back(void) {
     text_call c = {vxui_android_calls.test_read_back, "Native.testReadBack", &read_back};
     vxui_android_on_main(text_main, &c);
+    vxui_android_deliver_events();
     return read_back;
 }
 

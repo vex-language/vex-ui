@@ -70,11 +70,11 @@ internal object Backend {
     }
 
     // Whether lists must not bind now, as a buffer is being applied.
-    val listsBusy: Boolean get() = listQueue.busy
+    val listsBusy: Boolean get() = listQueue.busy || TestHost.holdsLists
 
     // Runs the queued list work, unless a buffer is being applied.
     fun drainLists() {
-        if (listQueue.pending) listQueue.drain(runList)
+        if (listQueue.pending && !TestHost.holdsLists) listQueue.drain(runList)
     }
 
     // The calls lists make into the core.

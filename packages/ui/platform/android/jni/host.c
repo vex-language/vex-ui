@@ -37,15 +37,49 @@ static bool testing;
 static int timer = -1;
 static pthread_t main_thread;
 
-// A call waiting for the main thread, and the pipe that wakes it for one.
+// A call one thread waits for another to run.
+typedef struct {
+    void (*fn)(void *);
+    void *arg;
+    bool done;
+} thread_call;
+
+// The call waiting for the main thread and the pipe that wakes it for one,
+// and the call the main thread, inside one of those, waits for the tests'
+// thread to run. Calls nest, as a list binds a cell that measures text.
 static int call_pipe[2] = {-1, -1};
 static pthread_mutex_t call_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t call_done = PTHREAD_COND_INITIALIZER;
-static void (*call_fn)(void *);
-static void *call_arg;
+static pthread_cond_t call_changed = PTHREAD_COND_INITIALIZER;
+static thread_call *to_main, *to_tests;
 
 bool vxui_android_testing(void) {
     return testing;
+}
+
+// Takes the call in [slot] and runs it, with [call_lock] held but not
+// during the run.
+static void run_call(thread_call **slot) {
+    thread_call *c = *slot;
+    *slot = NULL;
+    pthread_cond_broadcast(&call_changed);
+    pthread_mutex_unlock(&call_lock);
+    c->fn(c->arg);
+    pthread_mutex_lock(&call_lock);
+    c->done = true;
+    pthread_cond_broadcast(&call_changed);
+}
+
+// Waits, with [call_lock] held, until the other thread ran [c], running the
+// calls it leaves in [slot] meanwhile.
+static void wait_for(thread_call *c, thread_call **slot) {
+    pthread_cond_broadcast(&call_changed);
+    while (!c->done) {
+        if (*slot != NULL) {
+            run_call(slot);
+        } else {
+            pthread_cond_wait(&call_changed, &call_lock);
+        }
+    }
 }
 
 void vxui_android_on_main(void (*fn)(void *arg), void *arg) {
@@ -53,17 +87,28 @@ void vxui_android_on_main(void (*fn)(void *arg), void *arg) {
         fn(arg);
         return;
     }
+    thread_call c = {fn, arg, false};
     pthread_mutex_lock(&call_lock);
-    while (call_fn != NULL) pthread_cond_wait(&call_done, &call_lock);
-    call_fn = fn;
-    call_arg = arg;
+    while (to_main != NULL) pthread_cond_wait(&call_changed, &call_lock);
+    to_main = &c;
     char b = 0;
     if (write(call_pipe[1], &b, 1) != 1) vxui_android_stop("waking the main thread failed");
-    while (call_fn != NULL) pthread_cond_wait(&call_done, &call_lock);
+    wait_for(&c, &to_tests);
     pthread_mutex_unlock(&call_lock);
 }
 
-// Runs the call waiting for the main thread.
+// Runs [fn] with [arg] on the tests' thread, which waits for the main
+// thread to run one of its calls.
+static void on_tests(void (*fn)(void *arg), void *arg) {
+    thread_call c = {fn, arg, false};
+    pthread_mutex_lock(&call_lock);
+    to_tests = &c;
+    wait_for(&c, &to_main);
+    pthread_mutex_unlock(&call_lock);
+}
+
+// Runs the call waiting for the main thread, unless the main thread ran it
+// while it waited for the tests' thread.
 static int call_ready(int fd, int events, void *data) {
     (void)events;
     (void)data;
@@ -71,14 +116,7 @@ static int call_ready(int fd, int events, void *data) {
     while (read(fd, &b, 1) > 0) {
     }
     pthread_mutex_lock(&call_lock);
-    void (*fn)(void *) = call_fn;
-    void *arg = call_arg;
-    pthread_mutex_unlock(&call_lock);
-    if (fn == NULL) return 1;
-    fn(arg);
-    pthread_mutex_lock(&call_lock);
-    call_fn = NULL;
-    pthread_cond_broadcast(&call_done);
+    if (to_main != NULL) run_call(&to_main);
     pthread_mutex_unlock(&call_lock);
     return 1;
 }
@@ -349,56 +387,67 @@ static void native_detach(JNIEnv *env, jclass cls) {
     core->detach();
 }
 
-// The list cell callbacks, made by Kotlin outside any call of the core into
-// the backend. Each leaves the length of the patch bytes the core committed
-// meanwhile at the start of the scratch buffer, for Kotlin to apply once it
-// returns. A test library's core runs on the tests' thread, so its lists
-// bind nothing.
-static void list_done(int32_t len) {
+// A list cell callback and its answer.
+typedef struct {
+    uint32_t list, cell;
+    int32_t section, item;
+    double width;
+    uint32_t group;
+    double height;
+} list_call;
+
+static void cell_type_now(void *arg) {
+    list_call *c = arg;
+    c->group = vxui_list_cell_type(c->list, c->section, c->item);
+}
+
+static void bind_now(void *arg) {
+    list_call *c = arg;
+    c->height = vxui_list_bind(c->list, c->cell, c->section, c->item, c->width);
+}
+
+static void unbind_now(void *arg) {
+    list_call *c = arg;
+    vxui_list_unbind(c->list, c->cell);
+}
+
+// Makes the list cell callback [fn], which Kotlin calls outside any call of
+// the core into the backend, on the thread the core runs on. Leaves the
+// length of the patch bytes the core committed meanwhile at the start of
+// the scratch buffer, for Kotlin to apply once it returns.
+static void call_list(void (*fn)(void *arg), list_call *c) {
+    vxui_android_begin();
+    if (testing) {
+        on_tests(fn, c);
+    } else {
+        fn(c);
+    }
+    int32_t len = vxui_android_end();
+    if (!testing) vxui_android_flush();
     memcpy(vxui_android_scratch(sizeof len), &len, sizeof len);
 }
 
 static jint native_list_cell_type(JNIEnv *env, jclass cls, jint list, jint section, jint item) {
     (void)env;
     (void)cls;
-    jint group = 0;
-    int32_t len = 0;
-    if (!testing) {
-        vxui_android_begin();
-        group = (jint)vxui_list_cell_type((uint32_t)list, section, item);
-        len = vxui_android_end();
-        vxui_android_flush();
-    }
-    list_done(len);
-    return group;
+    list_call c = {.list = (uint32_t)list, .section = section, .item = item};
+    call_list(cell_type_now, &c);
+    return (jint)c.group;
 }
 
 static jdouble native_list_bind(JNIEnv *env, jclass cls, jint list, jint cell, jint section, jint item, jdouble width) {
     (void)env;
     (void)cls;
-    double height = 0;
-    int32_t len = 0;
-    if (!testing) {
-        vxui_android_begin();
-        height = vxui_list_bind((uint32_t)list, (uint32_t)cell, section, item, width);
-        len = vxui_android_end();
-        vxui_android_flush();
-    }
-    list_done(len);
-    return height;
+    list_call c = {.list = (uint32_t)list, .cell = (uint32_t)cell, .section = section, .item = item, .width = width};
+    call_list(bind_now, &c);
+    return c.height;
 }
 
 static void native_list_unbind(JNIEnv *env, jclass cls, jint list, jint cell) {
     (void)env;
     (void)cls;
-    int32_t len = 0;
-    if (!testing) {
-        vxui_android_begin();
-        vxui_list_unbind((uint32_t)list, (uint32_t)cell);
-        len = vxui_android_end();
-        vxui_android_flush();
-    }
-    list_done(len);
+    list_call c = {.list = (uint32_t)list, .cell = (uint32_t)cell};
+    call_list(unbind_now, &c);
 }
 
 static jmethodID method(JNIEnv *env, const char *name, const char *signature) {

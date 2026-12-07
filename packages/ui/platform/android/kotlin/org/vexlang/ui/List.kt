@@ -449,6 +449,10 @@ internal class VexListView(context: Context) :
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (TestHost.holdsLists) {
+            TestHost.held.add(this)
+            return
+        }
         Backend.drainLists()
         if (released) return
         working { layOut(r - l, b - t) }
@@ -711,8 +715,11 @@ internal class VexListView(context: Context) :
     private fun rested() {
         if (restPosted || released || !Backend.wants(vexId, Event.SCROLL_END)) return
         restPosted = true
-        post(rest)
+        if (TestHost.running) TestHost.resting.add(this) else post(rest)
     }
+
+    // Makes the report of [rested] now, for tests.
+    fun reportRest() = rest.run()
 
     // Reports an offset that changed with no scroll, as when rows went.
     private fun restIfMoved() {
