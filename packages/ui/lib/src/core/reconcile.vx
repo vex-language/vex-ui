@@ -64,6 +64,9 @@ internal struct Reconciler {
     indexLists: [[int]] = []
     /// The number of [reconcileChildren] calls in progress.
     nesting = 0
+    /// Whether the views being updated can't be skipped as unchanged, since
+    /// something they take from above changed.
+    updatingAll = false
 
     /// Drops the changes recorded without applying them.
     internal fn dropOps() {
@@ -90,6 +93,7 @@ internal struct Reconciler {
             list.clear()
         }
         nesting = 0
+        updatingAll = false
     }
 
     /// Matches [views] against the children of [parent], updating, mounting,

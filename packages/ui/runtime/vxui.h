@@ -603,6 +603,9 @@ void vxui_keep_state(const uint8_t *data, int64_t len);
 void vxui_keep_state_report(const char *json);
 // Asks the backend for one frame; repeated requests before the frame runs are dropped.
 void vxui_request_frame(void);
+// Returns whether an app runs and the calling thread isn't the one that
+// registered its frame handler. May be called on any thread.
+bool vxui_off_ui_thread(void);
 // Returns whether a frame was requested and hasn't run yet.
 bool vxui_frame_requested(void);
 // Hands the records of [b] to the backend in one call and resets [b].

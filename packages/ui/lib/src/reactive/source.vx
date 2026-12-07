@@ -1,4 +1,5 @@
 import "../core"
+import "../render"
 
 /// A run of code that reads sources and runs again when they change: an
 /// element, or a derived value.
@@ -215,7 +216,7 @@ internal var currentDerived: Scope? = nil
 
 /// Returns the scope that records the values being read, or nil in code that
 /// isn't tracked, such as an action.
-internal fn currentScope() -> Scope? {
+fn currentScope() -> Scope? {
     if let d = currentDerived {
         return d
     }
@@ -238,13 +239,27 @@ internal fn recordPulled(readers: Readers, source: Pulled) {
     }
 }
 
-/// Returns the message for a write to the value [source] describes while
-/// [by], a body or a derived value, is being worked out.
-internal fn writtenWhileReading(source: string, by: Scope) -> string {
-    if let e = by as? core.Element {
-        return "{source} was written during the body of {e.typeId.name} ({e.path()}); body must not change state, so write it in an action or an effect"
+/// Returns what is wrong with writing a tracked value now, to follow the
+/// value's description in a message, or nil when nothing is.
+///
+/// Debug builds only.
+internal fn writeProblem() -> string? {
+    if let reader = currentScope() {
+        return writtenBy(reader)
     }
-    return "{source} was written by {by}; a derived value must not change state, so write it in an action or an effect"
+    if render.vxui_off_ui_thread() {
+        return "was written on another isolate, which changes that isolate's own copy and no view; return the result to the main isolate and write it there"
+    }
+    return nil
+}
+
+/// Returns the end of the message for a write while [reader], a body or a
+/// derived value, is being worked out.
+fn writtenBy(reader: Scope) -> string {
+    if let e = reader as? core.Element {
+        return "was written during the body of {e.typeId.name} ({e.path()}); body must not change state, so write it in an action or an effect"
+    }
+    return "was written by {reader}; a derived value must not change state, so write it in an action or an effect"
 }
 
 /// Queues [element] to be rebuilt in the next frame if one of the derived

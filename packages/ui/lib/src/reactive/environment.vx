@@ -196,8 +196,8 @@ internal interface Setting {
     fn makeScope(above: EnvironmentScope) -> EnvironmentScope
 
     /// Sets this view's value in [scope], which an earlier view at the same
-    /// place made.
-    fn refresh(scope: EnvironmentScope)
+    /// place made; returns whether that changed what the views below read.
+    fn refresh(scope: EnvironmentScope) -> bool
 }
 
 /// A view whose subtree reads [value] for [key].
@@ -217,15 +217,19 @@ internal struct EnvironmentSetter<T: Equatable>: core.Primitive, core.Parent, Se
         return s
     }
 
-    // The subtree is updated with this view, every reader below included,
-    // so the readers aren't marked as well.
-    fn refresh(scope: EnvironmentScope) {
+    // After a change the whole subtree is updated with this view, every
+    // reader below included, so the readers aren't marked as well.
+    fn refresh(scope: EnvironmentScope) -> bool {
         if let e = scope.entries[key.id], let typed = e as? Entry<T> {
+            if typed.value == value {
+                return false
+            }
             typed.value = value
-            return
+            return true
         }
         scope.entries = [:]
         scope.entries[key.id] = Entry(value: value)
+        return true
     }
 }
 

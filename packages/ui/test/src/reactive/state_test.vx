@@ -580,8 +580,8 @@ test "a state written during body is reported with the writer's path" {
         expect(false, "root is a Holder")
         return
     }
-    expect(writtenWhileReading(h.title.source(), by: counter) == "state field 1 of Holder (created at test/src/reactive/state_test.vx:16:13) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
-    expect(writtenWhileReading(State(0).source(), by: counter) == "a State<int> (created at test/src/reactive/state_test.vx:584:32) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect("{h.title.source()} {writtenBy(counter)}" == "state field 1 of Holder (created at test/src/reactive/state_test.vx:16:13) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect("{State(0).source()} {writtenBy(counter)}" == "a State<int> (created at test/src/reactive/state_test.vx:584:14) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
 }
 
 test "a state written during body rebuilds its readers in the next frame" {

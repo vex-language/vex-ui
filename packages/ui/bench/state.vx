@@ -22,6 +22,36 @@ struct Show: View {
     fn body() -> View => support.TestLabel("{value.value}")
 }
 
+/// Shows [value] as a leaf patched alone.
+struct Leaf: core.LeafScope {
+    value: ReadCell<int>
+
+    fn leaf() -> View => support.TestLabel("{value.value}")
+}
+
+/// A row skipped while its id is the same.
+struct SkipRow: core.Skippable {
+    id: int
+
+    fn unchanged(old: View) -> bool => (old as? SkipRow)?.id == id
+
+    fn body() -> View => support.TestLabel("{id}")
+}
+
+/// 1,000 rows, rebuilt by [tick].
+struct SkipRows: View {
+    tick: ReadCell<int>
+
+    fn body() -> View {
+        let _ = tick.value
+        return support.TestBox {
+            for i in 0..1000 {
+                SkipRow(id: i)
+            }
+        }
+    }
+}
+
 /// Prints the median time of one of the [per] steps of [work], which runs
 /// [n] times in each of 9 runs, and the allocations of the last run per step.
 fn measure(name: string, n: int, per: int = 1, work: fn(int)) {
@@ -67,6 +97,26 @@ fn main() {
         r.rebuildDirty()
     }
     println("  recomputations by level {chain.map { it.runs }}, body runs {core.bodyRuns - bodies}")
+
+    let shown = Cell(0)
+    let leaves = core.Reconciler()
+    leaves.mountRoot(Leaf(value: shown))
+    leaves.dropOps()
+    measure("leaf patch, reconcile only", 100_000) { i in
+        shown.value = i
+        leaves.rebuildDirty()
+        leaves.dropOps()
+    }
+
+    let tick = Cell(0)
+    let rows = core.Reconciler()
+    rows.mountRoot(SkipRows(tick: tick))
+    rows.dropOps()
+    measure("parent of 1,000 unchanged rows, per row skipped", 200, per: 1000) { i in
+        tick.value = i
+        rows.rebuildDirty()
+        rows.dropOps()
+    }
 
     let root = Cell(0)
     let nodes = [for _ in 0..100 Derived { root.value }]

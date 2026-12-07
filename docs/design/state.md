@@ -31,7 +31,7 @@ The answers settled in review are listed under Approved decisions; every new pub
 | A package fetched with `vex get` | Rejected. Granular updates need hooks inside the renderer (scopes, leaf patches, skip checks), so it must be versioned with `package:ui`. A separate download also invites rival packages, each with its own idioms. |
 | **A folder in the SDK, `package:ui/state`** | **Chosen.** One answer, always present, versioned with the framework, compiled only when imported, first-class in DevTools and hot reload. |
 
-Other packages can still be built on the same public hooks (state core, Hooks for packages), but the docs, the template and the examples show only this one.
+The hooks it is built on (state core, Hooks for the state package) are internal to the framework for 1.0.
 
 ## Layers
 

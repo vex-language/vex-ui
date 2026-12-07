@@ -1,0 +1,93 @@
+import "../layout"
+
+/// A composed view that can tell that it would show the same as the view it
+/// replaces.
+///
+/// An element whose new view is unchanged keeps its old one: neither its body
+/// nor anything below it runs. Values read in the subtree still update their
+/// own readers.
+internal interface Skippable: View {
+    /// Returns whether this view shows the same as [old], a view of the same
+    /// type.
+    fn unchanged(old: View) -> bool
+}
+
+/// A composed view that shows one leaf, built by [leaf], which updates the
+/// leaf's native view alone when a value [leaf] read changes.
+///
+/// The leaf may carry modifiers without a layout of their own. When [leaf]
+/// returns anything else, or another type than before, the view is rebuilt
+/// as any other.
+internal interface LeafScope: View {
+    /// Returns the leaf, reading the values it shows.
+    fn leaf() -> View
+
+    fn body() -> View => leaf()
+}
+
+/// Whether an element's views are [Skippable], which their type decides, so
+/// the first update finds out for all of them.
+enum Skipping {
+    unknown
+    never
+}
+
+/// The number of views skipped as unchanged in this process.
+internal var skippedViews = 0
+
+/// The number of leaves updated without a body run in this process.
+internal var leafPatches = 0
+
+extension Reconciler {
+    /// Returns whether [view] leaves [element], which it would update, as it
+    /// is.
+    ///
+    /// Below a modifier whose value changed nothing is skipped, since native
+    /// views take their style from the environment as they are updated. An
+    /// element that waits to be rebuilt can be skipped: its own turn in the
+    /// queue comes after its ancestors'.
+    fn skips(element: Element, view: View) -> bool {
+        guard let s = view as? Skippable else {
+            element.skipping = .never
+            return false
+        }
+        if updatingAll || !s.unchanged(element.view) {
+            return false
+        }
+        skippedViews += 1
+        return true
+    }
+
+    /// Builds the leaf of [scope], the view of [element], again and updates
+    /// the native view it shows, or rebuilds [element] when that isn't a
+    /// leaf of the same shape.
+    internal fn rebuildLeaf(element: Element, scope: LeafScope) {
+        let view = scope.leaf()
+        if element.children.len == 1 && sameLeaf(element.children[0], view) {
+            leafPatches += 1
+            update(element.children[0], view)
+        } else {
+            element.rebuilds += 1
+            bodyRuns += 1
+            reconcileChildren(element, [view])
+        }
+    }
+}
+
+/// Returns whether [view] is a leaf in modifiers without a layout, of the
+/// same types as the views [element] and its subtree show.
+fn sameLeaf(element: Element, view: View) -> bool {
+    var e = element
+    var v = view
+    while e.key == nil && e.typeId == v.runtimeType && v is Primitive {
+        guard let p = v as? Parent else {
+            return e.children.isEmpty && !(v is layout.Layout) && !(v is ElementParent) && plainChild(v) != nil
+        }
+        guard let only = p.soleChild(), e.children.len == 1 else {
+            return false
+        }
+        e = e.children[0]
+        v = only
+    }
+    return false
+}
