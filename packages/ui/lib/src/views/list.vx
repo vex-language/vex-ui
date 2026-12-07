@@ -2,6 +2,7 @@ import "../core"
 import "../layout"
 import "../reactive"
 import "../render"
+import "vex:os"
 
 /// A scrolling list of rows in recycled native cells: rows from [ForEach]
 /// are built only when they are shown, and identified by their keys.
@@ -30,7 +31,14 @@ pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimi
 
     /// Returns this list keeping the state of the [count] rows shown most
     /// recently after they scroll away; 0 keeps state only while on screen.
-    pub fn keepRowState(count: int) -> List => self.copy(keptRows: count)
+    ///
+    /// Debug builds stop the program at a negative [count].
+    pub fn keepRowState(count: int) -> List {
+        if os.isDebug && count < 0 {
+            panic("keepRowState({count}): the count of rows can't be negative; 0 keeps state only while on screen")
+        }
+        return self.copy(keptRows: count)
+    }
 
     // A primitive carries no state across rebuilds.
     fn fields() -> [reactive.AnyState] => []

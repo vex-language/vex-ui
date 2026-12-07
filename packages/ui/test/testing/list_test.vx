@@ -482,6 +482,12 @@ test "a scroll to a row just added waits for its diff" {
     h.shutdown()
 }
 
+@debugOnly
+@expectFatal("keepRowState(-1)")
+test "debug builds stop at a negative count of rows kept" {
+    let _ = mounted(NumberList(items: State(upTo(10)), keep: -1))
+}
+
 test "an unbound row costs a key and a height" {
     runtime.collect()
     let before = runtime.stats().liveBytes
