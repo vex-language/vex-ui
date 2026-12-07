@@ -133,8 +133,14 @@ typedef struct {
 #define VXUI_GUARD_MEASURE_CONTROL 3
 #define VXUI_GUARD_REQUEST_FRAME 4
 
-// The flag bit of a scrollTo command that animates the scroll.
+// The flag bit of a scrollTo or scrollToItem command that animates the
+// scroll.
 #define VXUI_SCROLL_ANIMATED 1u
+// The flag bits of a scrollToItem command that place the item in the middle
+// of the list's visible area or at its bottom, at most one of them; its top
+// without.
+#define VXUI_SCROLL_CENTER 2u
+#define VXUI_SCROLL_BOTTOM 4u
 
 // The flag bit of a textChange event sent while a composition is open.
 #define VXUI_EVENT_COMPOSING 1u

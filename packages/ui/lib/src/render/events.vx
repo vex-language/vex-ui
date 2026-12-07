@@ -54,7 +54,7 @@ extension Renderer {
         // Scrolling runs no handler and builds nothing: the offset is stored
         // for the views that read it, which rebuild once in the next frame.
         if event.kind == EventKind.scroll.rawValue || event.kind == EventKind.scrollEnd.rawValue {
-            if let e = hosts[event.id], e.mounted, let s = e.native as? ScrollState {
+            if let e = hosts[event.id], e.mounted, let s = scrollerOf(e) {
                 scrolled(e, s, event: event)
                 return
             }
@@ -104,10 +104,11 @@ extension Renderer {
         if isTextInput(e) {
             wanted |= event(.focus)
         }
-        if let s = e.native as? ScrollState {
+        if let s = scrollerOf(e) {
             // A scroll view always reports where it comes to rest, which
-            // keyboard avoidance starts from, and each frame of scrolling
-            // only while its offset is read.
+            // keyboard avoidance starts from, a list when it has a position,
+            // and each only while its offset is read every frame of
+            // scrolling.
             wanted |= event(.scrollEnd)
             s.watching = false
             if let box = s.box {

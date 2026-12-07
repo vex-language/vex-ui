@@ -31,6 +31,15 @@ internal struct ScrollState: core.NativeState {
     invalidatedIn = -1
 }
 
+/// Returns what follows the offset of [e], a scroll view or a list with a
+/// position, or nil for any other view.
+internal fn scrollerOf(e: core.Element) -> ScrollState? {
+    if let l = e.native as? ListState {
+        return l.scroll
+    }
+    return e.native as? ScrollState
+}
+
 /// Returns what [element], a scroll view's, keeps.
 internal fn scrollState(element: core.Element) -> ScrollState {
     if let n = element.native, let s = n as? ScrollState {
@@ -57,20 +66,24 @@ internal fn bindScroll(leaf: Leaf, position: reactive.ScrollPosition?, axes: lay
     }
     s.axes = axes
     s.metrics.nativeId = leaf.id
-    let box = position?.box ?? s.own
+    bindBox(s, position?.box ?? s.own, host: leaf.id)
+    return s
+}
+
+/// Points [s], which the native view [host] scrolls for, at [box].
+fn bindBox(s: ScrollState, box: reactive.ScrollBox, host: int) {
     if let was = s.box, was !== box {
-        if was.host == leaf.id {
+        if was.host == host {
             was.host = 0
         }
         // The native view keeps its offset when the box changes.
         let _ = box.moved(was.offset)
     }
     s.box = box
-    box.host = leaf.id
+    box.host = host
     if !box.requests.isEmpty {
         queueScroll(box)
     }
-    return s
 }
 
 /// Stops the program when a scroll view above [e] scrolls along one of
@@ -126,8 +139,8 @@ internal fn keepFocusVisible(animated: bool) {
 }
 
 extension Renderer {
-    /// Takes the scroll or scrollEnd [event] of the scroll view [e], which
-    /// keeps [s]: the offset is stored, and its readers rebuilt in the next
+    /// Takes the scroll or scrollEnd [event] of the scroll view or list [e],
+    /// whose offset [s] follows: the offset is stored, and its readers rebuilt in the next
     /// frame; nothing else runs while it scrolls.
     fn scrolled(e: core.Element, s: ScrollState, event: NativeEvent) {
         guard let box = s.box else {
@@ -152,7 +165,7 @@ extension Renderer {
             return
         }
         for id in watchQueue {
-            if let e = hosts[id], let s = e.native as? ScrollState {
+            if let e = hosts[id], let s = scrollerOf(e) {
                 s.watchQueued = false
                 syncEvents(e)
             }

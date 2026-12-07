@@ -259,6 +259,8 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 @property(nonatomic, strong) UIColor *background;
 // The item count of each section.
 @property(nonatomic, readonly) NSArray<NSNumber *> *counts;
+// Reports that the list came to rest.
+- (void)rest;
 @end
 
 // A cell of a list, holding the native views of the row last bound to it in
@@ -277,8 +279,9 @@ void vxui_ios_resize_cell(UIView *cell, double height);
 // Queues the listUpdate payload of [len] bytes at [p] for the list [list];
 // returns false when the payload is malformed.
 bool vxui_ios_list_update(UIView *list, const uint8_t *p, size_t len);
-// Queues a scroll of the list [list] to the item [item] of [section].
-void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, bool animated);
+// Queues a scroll of the list [list] to the item [item] of [section],
+// placed and animated as [flags], a scrollToItem command's, say.
+void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, uint8_t flags);
 // Applies the list changes queued while buffers were applied: data
 // updates, scrolls and new widths, which make UIKit bind cells. The host
 // calls it once each call into the core that applies buffers has returned.
@@ -312,6 +315,12 @@ void vxui_ios_scroll_to(UIScrollView *s, CGPoint offset, bool animated);
 void vxui_ios_set_scroll_animations(bool on);
 // Makes the shared event target the delegate of the scroll view [s].
 void vxui_ios_watch_scroll(UIScrollView *s);
+// Notes that the scroll view or list [s] scrolled, for the next
+// [vxui_ios_flush_scrolls], when its scroll event is on.
+void vxui_ios_scrolled(UIScrollView *s);
+// Reports that the scroll view or list [s] came to rest: its last offset,
+// then where it rests.
+void vxui_ios_scroll_ended(UIScrollView *s);
 // Sends one scroll event for each scroll view that scrolled since the last
 // call, carrying its latest offset: at most one per frame.
 void vxui_ios_flush_scrolls(void);

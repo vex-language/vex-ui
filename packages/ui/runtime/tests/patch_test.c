@@ -373,6 +373,7 @@ static void test_insets_and_scroll_command(void) {
     vxui_buffer *b = vxui_buffer_new();
     vxui_set_insets(b, 3, VXUI_PROP_contentInset, 47, 0, 336, 8);
     vxui_command_vector(b, 3, VXUI_COMMAND_scrollTo, 0, 640.5, VXUI_SCROLL_ANIMATED);
+    vxui_command_vector(b, 3, VXUI_COMMAND_scrollToItem, 0, 12, VXUI_SCROLL_ANIMATED | VXUI_SCROLL_BOTTOM);
     vxui_decoder d;
     CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
     vxui_decoded r;
@@ -383,6 +384,8 @@ static void test_insets_and_scroll_command(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     CHECK(r.op == VXUI_OP_command && r.arg == VXUI_COMMAND_scrollTo && r.flags == 1);
     CHECK(r.value == VXUI_VALUE_vector && r.as.vector.y == 640.5);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.arg == VXUI_COMMAND_scrollToItem && r.flags == (VXUI_SCROLL_ANIMATED | VXUI_SCROLL_BOTTOM) && r.as.vector.y == 12);
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
     CHECK(strcmp(vxui_command_name(VXUI_COMMAND_scrollTo), "scrollTo") == 0);
     CHECK(strcmp(vxui_case_name(VXUI_PROP_keyboardDismiss, VXUI_CASE_keyboardDismiss_interactive), "interactive") == 0);

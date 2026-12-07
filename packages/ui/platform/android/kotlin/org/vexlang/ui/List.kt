@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -68,7 +69,7 @@ internal interface NativeList {
 
     // Scrolls the item [item] of [section] to the top; called only when no
     // buffer is being applied.
-    fun scrollToItem(section: Int, item: Int, animated: Boolean)
+    fun scrollToItem(section: Int, item: Int, flags: Int)
 
     // Takes the new [height] in dp of the row [cell] shows.
     fun rowHeight(cell: VexListCell, height: Double)
@@ -198,6 +199,22 @@ internal class VexListView(context: Context) :
     // goes to or -1, and when that scroll started and how long it takes.
     private var stepY = 0
     private var target = -1
+    // Where the target or the line a first layout goes to is placed, a
+    // [Place] value.
+    private var targetPlace = Place.TOP
+    // The offset last reported, and the reports posted.
+    private var reported = 0L
+    private var reportPosted = false
+    private val report = Choreographer.FrameCallback {
+        reportPosted = false
+        send(Event.SCROLL, Phase.CHANGED)
+    }
+    private var restPosted = false
+    private val rest = Runnable {
+        restPosted = false
+        // A scroll begun since reports its own end.
+        if (!dragging && scroller.isFinished) send(Event.SCROLL_END, 0)
+    }
     private var smoothStart = 0L
     private var smoothMillis = 0
     private var stepPosted = false
@@ -422,7 +439,7 @@ internal class VexListView(context: Context) :
         var i = 0
         while (i < w.size) {
             val n = w[i + 1]
-            if (w[i] == WAIT_UPDATE) update(w, i + 2, n / 4) else scrollToItem(w[i + 2], w[i + 3], w[i + 4] != 0)
+            if (w[i] == WAIT_UPDATE) update(w, i + 2, n / 4) else scrollToItem(w[i + 2], w[i + 3], w[i + 4])
             i += 2 + n
         }
     }
@@ -454,10 +471,11 @@ internal class VexListView(context: Context) :
         if (pendingLine >= 0) {
             val line = pendingLine
             pendingLine = -1
-            rows.anchorLine = line
-            rows.anchorTop = rows.padTop
+            rows.jumpTo(line, targetPlace, how)
+        } else {
+            rows.relayout(how)
         }
-        rows.relayout(how)
+        restIfMoved()
     }
 
     // Takes the size [w] by [h] in pixels with the insets, the style's
@@ -498,8 +516,15 @@ internal class VexListView(context: Context) :
             c.mark = batch
             c.oldTop = c.top
         }
+        val first = if (target >= 0) model.firstOfLine(target) else -1
         val map = model.apply(changes, at, count)
         rows.changed(map)
+        // An animated scroll follows its item, and stops when it went.
+        if (first >= 0) {
+            val p = map?.get(first) ?: -1
+            if (p >= 0) target = model.lineOf(p) else stopScroll()
+        }
+        restIfMoved()
         if (map == null || !animates()) return
         for (i in 0 until rows.shown) {
             val c = rows.cell(i)
@@ -516,46 +541,50 @@ internal class VexListView(context: Context) :
         }
     }
 
-    override fun scrollToItem(section: Int, item: Int, animated: Boolean) {
+    override fun scrollToItem(section: Int, item: Int, flags: Int) {
         if (released) return
         if (work > 0) {
             scrollArgs[0] = section
             scrollArgs[1] = item
-            scrollArgs[2] = if (animated) 1 else 0
+            scrollArgs[2] = flags
             wait(WAIT_SCROLL, scrollArgs, 0, 3)
             return
         }
-        working { goTo(section, item, animated) }
+        working { goTo(section, item, flags) }
     }
 
-    private fun goTo(section: Int, item: Int, animated: Boolean) {
+    private fun goTo(section: Int, item: Int, flags: Int) {
         val pos = model.position(section, item)
         if (pos < 0) return
         val line = model.lineOf(pos)
+        val place = flags and (Place.CENTER or Place.BOTTOM)
         stopScroll()
         if (!laidOut) {
             pendingLine = line
+            targetPlace = place
             return
         }
-        if (!animated || !Backend.scrollAnimations) {
-            jump(line)
+        if (flags and 1 == 0 || !Backend.scrollAnimations) {
+            jump(line, place)
+            rested()
             return
         }
-        var d = rows.distanceTo(line)
+        var d = rows.distanceTo(line, place)
         val most = SCROLL_SCREENS.toLong() * maxOf(1, height)
         if (abs(d) > most) {
             // Lands short of the item, then animates the last stretch.
-            jump(line)
+            jump(line, place)
             rows.scrollBy((if (d > 0) -most else most).toInt())
-            d = rows.distanceTo(line)
+            d = rows.distanceTo(line, place)
         }
         target = line
+        targetPlace = place
         smoothBy(d.toInt(), SCROLL_MILLIS)
     }
 
-    private fun jump(line: Int) {
+    private fun jump(line: Int, place: Int) {
         dropSpares()
-        working { rows.jumpTo(line) }
+        working { rows.jumpTo(line, place) }
         scrolled()
     }
 
@@ -641,6 +670,8 @@ internal class VexListView(context: Context) :
         stopScroll()
         removeCallbacks(prefetchTask)
         prefetchPosted = false
+        removeCallbacks(rest)
+        if (reportPosted) Choreographer.getInstance().removeFrameCallback(report)
         for (c in leaving) c.animate().cancel()
     }
 
@@ -670,6 +701,39 @@ internal class VexListView(context: Context) :
         awakenScrollBars(ViewConfiguration.getScrollDefaultDelay(), false)
         onScrollChanged(0, 0, 0, 0)
         invalidate()
+        if (!reportPosted && Events.live(this, Event.SCROLL)) {
+            reportPosted = true
+            Choreographer.getInstance().postFrameCallback(report)
+        }
+    }
+
+    // Reports, once the list's own work is done, that it came to rest.
+    private fun rested() {
+        if (restPosted || released || !Backend.wants(vexId, Event.SCROLL_END)) return
+        restPosted = true
+        post(rest)
+    }
+
+    // Reports an offset that changed with no scroll, as when rows went.
+    private fun restIfMoved() {
+        if (!dragging && scroller.isFinished && rows.offset() != reported) rested()
+    }
+
+    private fun send(kind: Int, phase: Int) {
+        if (released || !Events.live(this, kind)) return
+        reported = rows.offset()
+        Backend.apply(Native.event(vexId, kind, phase, 0, 0.0, 0.0, 0.0, offsetY, 0.0, 0, 0, 0, System.nanoTime(), -1))
+    }
+
+    // The offset from the content's place at rest, in dp.
+    val offsetY: Double get() = rows.offset() / density.toDouble()
+
+    // Scrolls to [y] as a user's drag does: the move, then the rest.
+    fun drag(y: Double) {
+        stopScroll()
+        val d = Math.round(y * density) - rows.offset()
+        if (scroll(d.toInt()) != 0) send(Event.SCROLL, Phase.CHANGED)
+        send(Event.SCROLL_END, 0)
     }
 
     private fun postStep() {
@@ -744,9 +808,8 @@ internal class VexListView(context: Context) :
 
     // Aims an animated scroll at its item's exact place once it is shown.
     private fun retarget() {
-        val i = firstOfLine(target)
-        if (i < 0) return
-        val exact = rows.topAt(i) - rows.padTop
+        if (firstOfLine(target) < 0) return
+        val exact = rows.distanceTo(target, targetPlace).toInt()
         val left = scroller.finalY - scroller.currY
         if (abs(exact - left) <= 1) return
         val passed = (AnimationUtils.currentAnimationTimeMillis() - smoothStart).toInt()
@@ -762,16 +825,15 @@ internal class VexListView(context: Context) :
         return -1
     }
 
-    // Brings an animated scroll's item exactly to the top when it ended
-    // short of it.
+    // Ends a scroll: brings an animated one's item exactly to its place when
+    // it ended short of it, and reports where the list rests.
     private fun finishTarget() {
         val line = target
         target = -1
-        if (line < 0) return
-        val i = firstOfLine(line)
-        val d = if (i >= 0) rows.topAt(i) - rows.padTop else Int.MAX_VALUE
-        if (d == 0) return
-        if (i >= 0 && abs(d) < height) scroll(d) else jump(line)
+        if (line >= 0) {
+            if (firstOfLine(line) >= 0) scroll(rows.distanceTo(line, targetPlace).toInt()) else jump(line, targetPlace)
+        }
+        rested()
     }
 
     private fun smoothScrollPage(direction: Int): Boolean {
@@ -827,12 +889,15 @@ internal class VexListView(context: Context) :
     }
 
     private fun endDrag() {
+        val wasDragging = dragging
         dragging = false
         pointer = -1
         stopNestedScroll()
         topEdge.onRelease()
         bottomEdge.onRelease()
         if (!topEdge.isFinished || !bottomEdge.isFinished) postInvalidateOnAnimation()
+        // A fling reports its own end.
+        if (wasDragging && scroller.isFinished) rested()
     }
 
     private fun secondaryUp(e: MotionEvent) {
@@ -1137,7 +1202,8 @@ internal class VexListView(context: Context) :
                 val row = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_ROW_INT, -1) ?: -1
                 if (row < 0 || row >= model.lines) return false
                 stopScroll()
-                jump(row)
+                jump(row, Place.TOP)
+                rested()
                 return true
             }
         }

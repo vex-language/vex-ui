@@ -165,6 +165,25 @@ fun main() {
     check(h.lastBottom == 500 && h.lastLine == 99, "a jump past the range rests at the end")
     check(h.distanceTo(95) == (h.topAt(h.indexOf(95)) - h.padTop).toLong(), "the distance to a shown line is exact")
 
+    // A jump places a line at the top, in the middle or at the bottom.
+    val p = list(100)
+    p.jumpTo(50, Place.BOTTOM)
+    check(p.distanceTo(50, Place.BOTTOM) == 0L && p.lastLine == 50, "a line jumps to the bottom")
+    p.jumpTo(50, Place.CENTER)
+    check(p.distanceTo(50, Place.CENTER) == 0L && p.indexOf(50) > 0, "a line jumps to the middle")
+    p.jumpTo(0, Place.BOTTOM)
+    check(p.offset() == 0L, "a jump before the range rests at the start")
+
+    // The last line at the bottom is the end, though it is taller than the
+    // view.
+    val tm = ListModel(44)
+    tm.reset(intArrayOf(30))
+    val tall = Fake(tm) { if (it == 29) 1500 else 50 }
+    tall.viewport = 500
+    tall.relayout(Relayout.KEEP)
+    tall.jumpTo(29, Place.BOTTOM)
+    check(tall.lastBottom == 500 && !tall.canScroll(1), "the end of a tall last line is reached: ${tall.lastBottom}")
+
     // Grids lay lines of cells side by side.
     val m = ListModel(44)
     m.reset(intArrayOf(10))

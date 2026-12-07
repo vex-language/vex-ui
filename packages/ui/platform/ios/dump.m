@@ -470,7 +470,7 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
         NSIndexPath *ip = [(UICollectionView *)v.superview indexPathForCell:(UICollectionViewCell *)v];
         if (ip != nil) [rest addObject:[NSString stringWithFormat:@"item=%ld.%ld", (long)ip.section, (long)ip.item]];
     }
-    if (kind == VXUI_KIND_scroll) {
+    if (kind == VXUI_KIND_scroll || kind == VXUI_KIND_list) {
         CGPoint at = vxui_ios_rest_offset((UIScrollView *)v);
         if (at.x != 0 || at.y != 0) [rest addObject:[NSString stringWithFormat:@"offset=%@,%@", number(at.x), number(at.y)]];
     }

@@ -279,7 +279,7 @@ internal extern enum EventKind: uint16 {
     link = 11
     /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
     valueChange = 12
-    /// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
+    /// A scroll view came to rest after a drag, a deceleration or an animated scroll, or a list also after any scrollToItem or a change of its rows that moved its offset; dx and dy carry the offset from the content's place at rest.
     scrollEnd = 13
     /// An entry of the view's menu was chosen; serial is its index among the encoded entries.
     menuSelect = 14
@@ -341,7 +341,7 @@ internal extern enum Command: uint32 {
     scrollTo = 4
     /// Changes the sections and items of the list [id], applied as one batch after the call into the core that sent it returns; the bytes payload is described by vxui_list_change.
     listUpdate = 5
-    /// Scrolls the list [id] so the item in the vector payload, section then item, is in view at its top, animated when bit 0 of the flags is set.
+    /// Scrolls the list [id] so the item in the vector payload, section then item, is at the top of its visible area, in the middle when bit 1 of the flags is set or at the bottom when bit 2 is, as far as the content allows, animated when bit 0 is set; the first item at the top and the last at the bottom are the content's ends.
     scrollToItem = 6
 }
 

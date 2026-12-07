@@ -856,7 +856,7 @@ internal struct Renderer {
             if e.host == focusedInput {
                 focusedInput = 0
             }
-            if let s = e.native as? ScrollState, let box = s.box, box.host == e.host {
+            if let s = scrollerOf(e), let box = s.box, box.host == e.host {
                 box.host = 0
             }
             if e.native is ListState {

@@ -157,6 +157,16 @@ static UICollectionViewLayout *list_layout(uint32_t look, NSInteger columns, UIC
     NSMutableDictionary<NSNumber *, NSString *> *_identifiers;
     BOOL _needsLayout;
     BOOL _needsReload;
+    // The item an animated scroll goes to, or nil, how the scroll's flags
+    // place it, and how often it may still aim again.
+    NSIndexPath *_target;
+    uint8_t _place;
+    int _aims;
+    // The offset last reported at rest, and whether a report waits.
+    CGFloat _rested;
+    BOOL _restQueued;
+    // Whether a tap on the status bar scrolls it to the top.
+    BOOL _toTop;
 }
 
 - (instancetype)init {
@@ -243,6 +253,132 @@ static UICollectionViewLayout *list_layout(uint32_t look, NSInteger columns, UIC
     [self enqueue];
 }
 
+// Returns the content offset that places the item [ip] as [place], the
+// flags of a scrollToItem command, says, kept within the content.
+- (CGFloat)offsetOf:(NSIndexPath *)ip place:(uint8_t)place {
+    UIEdgeInsets i = self.adjustedContentInset;
+    CGFloat visible = self.bounds.size.height - i.top - i.bottom;
+    CGFloat most = fmax(0, self.contentSize.height - visible);
+    CGRect f = [self layoutAttributesForItemAtIndexPath:ip].frame;
+    CGFloat y = f.origin.y;
+    if (place & VXUI_SCROLL_CENTER) {
+        y = CGRectGetMidY(f) - visible / 2;
+    } else if (place & VXUI_SCROLL_BOTTOM) {
+        NSUInteger s = (NSUInteger)ip.section;
+        bool last = s + 1 == _counts.count && ip.item + 1 == _counts[s].integerValue;
+        y = last ? most : CGRectGetMaxY(f) - visible;
+    } else if (ip.section == 0 && ip.item == 0) {
+        y = 0;
+    }
+    return fmin(fmax(y, 0), most) - i.top;
+}
+
+// Moves to the item [ip] at once. Rows bound on the way take their own
+// heights in place of the estimate, which moves the item, so it aims again
+// until the item stays.
+- (void)jumpTo:(NSIndexPath *)ip place:(uint8_t)place {
+    [self layoutIfNeeded];
+    for (int turn = 0; turn < 10; turn++) {
+        CGFloat y = [self offsetOf:ip place:place];
+        if (fabs(y - self.contentOffset.y) < 0.5) break;
+        [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:NO];
+        [self layoutIfNeeded];
+    }
+}
+
+- (void)scrollTo:(NSIndexPath *)ip flags:(uint8_t)flags {
+    _target = nil;
+    bool animated = (flags & VXUI_SCROLL_ANIMATED) != 0 && vxui_ios_scroll_animations();
+    if (animated) [self layoutIfNeeded];
+    CGFloat y = animated ? [self offsetOf:ip place:flags] : 0;
+    if (!animated || fabs(y - self.contentOffset.y) < 0.5) {
+        [self jumpTo:ip place:flags];
+        [self rest];
+        return;
+    }
+    _target = ip;
+    _place = flags;
+    _aims = 4;
+    [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:YES];
+}
+
+- (void)rest {
+    _rested = self.contentOffset.y;
+    vxui_ios_scroll_ended(self);
+}
+
+// Returns whether a scroll is under way, whose end reports the offset.
+- (bool)moving {
+    return _target != nil || _toTop || self.isTracking || self.isDragging || self.isDecelerating;
+}
+
+// Reports an offset that changed with no scroll, as when rows went.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (_restQueued || self.dead || [self moving] ||
+        fabs(self.contentOffset.y - _rested) < 0.5 || !(vxui_ios_events_on((uint32_t)self.tag) & (1u << VXUI_EVENT_scrollEnd))) {
+        return;
+    }
+    _restQueued = YES;
+    __weak VXUIListView *weak = self;
+    [self queueOp:^{
+        [weak restIfMoved];
+    }];
+}
+
+- (void)restIfMoved {
+    _restQueued = NO;
+    if (![self moving] && fabs(self.contentOffset.y - _rested) >= 0.5) [self rest];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+    vxui_ios_scrolled(s);
+}
+
+- (void)scrollViewWillBeginDragging:(UIScrollView *)s {
+    (void)s;
+    _target = nil;
+    _toTop = NO;
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)decelerate {
+    (void)s;
+    if (!decelerate) [self rest];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
+    (void)s;
+    [self rest];
+}
+
+- (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)s {
+    (void)s;
+    _target = nil;
+    _toTop = YES;
+    return YES;
+}
+
+- (void)scrollViewDidScrollToTop:(UIScrollView *)s {
+    (void)s;
+    _toTop = NO;
+    [self rest];
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s {
+    (void)s;
+    NSIndexPath *ip = _target;
+    if (ip != nil) {
+        CGFloat y = [self offsetOf:ip place:_place];
+        if (_aims-- > 0 && fabs(y - self.contentOffset.y) >= 1) {
+            [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:YES];
+            return;
+        }
+        _target = nil;
+        [self jumpTo:ip place:_place];
+    }
+    [self rest];
+}
+
 - (void)queueResize:(VXUIListCell *)cell {
     [_resized addObject:cell];
     [self enqueue];
@@ -265,6 +401,9 @@ static UICollectionViewLayout *list_layout(uint32_t look, NSInteger columns, UIC
 
 // Applies the changes of the listUpdate payload [d].
 - (void)applyChanges:(NSData *)d {
+    // The numbers of items change, so a scroll under way ends where UIKit
+    // takes it.
+    _target = nil;
     const uint8_t *p = d.bytes;
     uint32_t n;
     memcpy(&n, p, 4);
@@ -444,7 +583,7 @@ bool vxui_ios_list_update(UIView *list, const uint8_t *p, size_t len) {
     return true;
 }
 
-void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, bool animated) {
+void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, uint8_t flags) {
     VXUIListView *l = (VXUIListView *)list;
     __weak VXUIListView *weak = l;
     [l queueOp:^{
@@ -453,9 +592,7 @@ void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, bool 
             item >= s.counts[(NSUInteger)section].integerValue) {
             return;
         }
-        [s scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:item inSection:section]
-                  atScrollPosition:UICollectionViewScrollPositionTop
-                          animated:animated && vxui_ios_scroll_animations()];
+        [s scrollTo:[NSIndexPath indexPathForItem:item inSection:section] flags:flags];
     }];
 }
 

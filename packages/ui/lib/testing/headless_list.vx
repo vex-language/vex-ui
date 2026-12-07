@@ -1,4 +1,6 @@
 import ".." as ui
+import "../src/render"
+import "vex:math"
 
 /// Binds the cell [cell] of the list [list], 0 for a new one, to a row,
 /// as a platform's cell callback does.
@@ -31,6 +33,15 @@ internal struct HeadlessList {
 
     /// Returns the height of item [i], or the estimate.
     fn height(i: int) -> float => if heights[i] >= 0.0 { heights[i] } else { 44.0 }
+
+    /// Returns the height of the items before [i].
+    fn heightBefore(i: int) -> float {
+        var y = 0.0
+        for k in 0..i {
+            y += height(k)
+        }
+        return y
+    }
 
     /// Applies the listUpdate payload [data].
     fn change(data: Bytes) {
@@ -243,6 +254,36 @@ extension HeadlessBackend {
         }
     }
 
+    /// Scrolls [l] so [item] is where [flags] place it, as far as the
+    /// content allows, and reports where it rests.
+    fn scrollToItem(l: HeadlessList, item: int, flags: int) {
+        guard item < l.count, let f = l.node.frame else {
+            return
+        }
+        // Rows bound on the way replace their estimates, which moves the
+        // item; each turn binds some, so this settles.
+        while true {
+            let visible = f.size.height
+            let top = l.heightBefore(item)
+            var y = top
+            if (flags & 2) != 0 {
+                y = top + (l.height(item) - visible) / 2.0
+            } else if (flags & 4) != 0 {
+                y = top + l.height(item) - visible
+            }
+            y = math.max(math.min(y, l.heightBefore(l.count) - visible), 0.0)
+            let moved = y != l.node.offset.y
+            l.node.showOffset(0, y: y)
+            layOutList(l)
+            if !moved && l.heightBefore(item) == top {
+                break
+            }
+        }
+        if l.node.events.contains("scrollEnd") {
+            send(NativeEvent(id: l.node.id, kind: render.EventKind.scrollEnd.rawValue, dy: l.node.offset.y), text: nil)
+        }
+    }
+
     /// Notes a record that changes the list [n] or its cell [n], for the
     /// next layout of lists.
     fn listRecord(n: NativeNode, name: string, r: PatchReader) {
@@ -275,7 +316,11 @@ extension HeadlessBackend {
         let changes = pendingChanges
         pendingChanges = []
         for c in changes {
-            c.list.change(c.data)
+            if let data = c.data {
+                c.list.change(data)
+            } else {
+                scrollToItem(c.list, c.item, flags: c.flags)
+            }
         }
         layOutLists()
         if !pendingChanges.isEmpty {
@@ -284,8 +329,11 @@ extension HeadlessBackend {
     }
 }
 
-/// A listUpdate waiting for its buffer's apply to return.
+/// A listUpdate with [data], or else a scroll to [item] with [flags],
+/// waiting for its buffer's apply to return.
 internal struct PendingChange {
     list: HeadlessList
-    data: Bytes
+    data: Bytes? = nil
+    item = 0
+    flags = 0
 }

@@ -134,11 +134,13 @@ internal object TestHost {
         return true
     }
 
-    // Scrolls the live scroll view [id] to [x], [y] as a user's drag does.
+    // Scrolls the live scroll view or list [id] to [x], [y] as a user's drag
+    // does.
     fun scroll(id: Int, x: Double, y: Double): Boolean {
-        val s = Backend.view(id) as? VexScroll ?: return false
+        val s = Backend.view(id)
+        if (s !is VexScroll && s !is VexListView) return false
         layOut()
-        s.drag(x, y)
+        if (s is VexScroll) s.drag(x, y) else (s as VexListView).drag(y)
         return true
     }
 

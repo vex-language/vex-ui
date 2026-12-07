@@ -96,9 +96,22 @@ void vxui_ios_flush_scrolls(void) {
     [scrolled removeAllObjects];
 }
 
-// Reports that [s] came to rest: its last offset, then where it rests.
-static void scroll_ended(UIScrollView *s) {
-    if (vxui_ios_kind((uint32_t)s.tag) != VXUI_KIND_scroll) return;
+// Returns whether [s] is a scroll view or a list, not a text view.
+static bool reports_scrolls(UIScrollView *s) {
+    uint16_t kind = (uint16_t)vxui_ios_kind((uint32_t)s.tag);
+    return kind == VXUI_KIND_scroll || kind == VXUI_KIND_list;
+}
+
+void vxui_ios_scrolled(UIScrollView *s) {
+    if (!wanted(s, VXUI_EVENT_scroll) || !reports_scrolls(s)) return;
+    // Sent once per frame, with the latest offset, by the host's frame.
+    if (scrolled == nil) scrolled = [NSHashTable weakObjectsHashTable];
+    [scrolled addObject:s];
+    delivered = true;
+}
+
+void vxui_ios_scroll_ended(UIScrollView *s) {
+    if (!reports_scrolls(s)) return;
     vxui_ios_flush_scrolls();
     if (wanted(s, VXUI_EVENT_scrollEnd)) send_scroll(s, VXUI_EVENT_scrollEnd, 0);
 }
@@ -209,23 +222,19 @@ static void scroll_ended(UIScrollView *s) {
 // A text view is a scroll view whose delegate this is too, so each callback
 // checks the view is one of the scroll kind.
 - (void)scrollViewDidScroll:(UIScrollView *)s {
-    if (!wanted(s, VXUI_EVENT_scroll) || vxui_ios_kind((uint32_t)s.tag) != VXUI_KIND_scroll) return;
-    // Sent once per frame, with the latest offset, by the host's frame.
-    if (scrolled == nil) scrolled = [NSHashTable weakObjectsHashTable];
-    [scrolled addObject:s];
-    delivered = true;
+    vxui_ios_scrolled(s);
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)decelerate {
-    if (!decelerate) scroll_ended(s);
+    if (!decelerate) vxui_ios_scroll_ended(s);
 }
 
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
-    scroll_ended(s);
+    vxui_ios_scroll_ended(s);
 }
 
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s {
-    scroll_ended(s);
+    vxui_ios_scroll_ended(s);
 }
 
 - (void)textViewDidChange:(UITextView *)t {
@@ -397,13 +406,14 @@ bool vxui_ios_drag_scroll(UIView *v, CGPoint offset) {
         UIEdgeInsets i = s.adjustedContentInset;
         double maxY = fmax(0, s.contentSize.height - (s.bounds.size.height - i.top - i.bottom));
         s.contentOffset = CGPointMake(-i.left, fmin(fmax(offset.y, 0), maxY) - i.top);
+        // Before the layout, which would report the change by itself.
+        [(VXUIListView *)v rest];
         vxui_ios_settle_lists();
         return true;
     }
     if (id == 0 || vxui_ios_kind(id) != VXUI_KIND_scroll) return false;
     UIScrollView *s = (UIScrollView *)v;
     vxui_ios_scroll_to(s, offset, false);
-    vxui_ios_flush_scrolls();
-    scroll_ended(s);
+    vxui_ios_scroll_ended(s);
     return true;
 }

@@ -60,14 +60,25 @@ fn mounted(root: View, config: AppConfig = AppConfig(debugBanner: false)) -> Hea
     return h
 }
 
-/// Returns the list of [h]'s window.
-fn listOf(h: HeadlessBackend) -> NativeNode {
-    for c in h.window.children {
+/// Returns the first list under [n], or nil.
+fn listUnder(n: NativeNode) -> NativeNode? {
+    for c in n.children {
         if c.kind == "list" {
             return c
         }
+        if let l = listUnder(c) {
+            return l
+        }
     }
-    panic("no list")
+    return nil
+}
+
+/// Returns the list of [h]'s window.
+fn listOf(h: HeadlessBackend) -> NativeNode {
+    guard let l = listUnder(h.window) else {
+        panic("no list")
+    }
+    return l
 }
 
 /// Returns the texts of [h]'s bound rows, in order.
@@ -175,22 +186,172 @@ test "past the limit, the rows shown longest ago lose their state first" {
     expect(t.find(text: "tally 1: 0").exists, t.printout())
 }
 
-/// A list of 1,000 [CountedRow]s scrolled by [position].
+/// A list of [items], each a [CountedRow] but the last, which is [last]
+/// points tall, scrolled by [position].
 struct PositionedList: View {
+    items: Binding<[int]>
     position: ScrollPosition
+    last = 50.0
 
-    fn body() -> View => List {
-        ForEach(upTo(1000), id: fn(i) => i) { i in CountedRow(n: i) }
+    fn body() -> View => List(position: position) {
+        ForEach(items.value, id: fn(i) => i) { i in
+            if i == items.value.len - 1 {
+                support.TestText("row {i}").frame(height: last)
+            } else {
+                CountedRow(n: i)
+            }
+        }
     }
-        .position(position)
 }
 
-test "a list scrolls to a row by its key" {
+/// Where a row is in its list's visible area.
+struct RowPlace {
+    /// The space from the list's top to the row's.
+    above: float
+    /// The space from the row's bottom to the list's.
+    below: float
+
+    fn toString() -> string => "{above} above, {below} below"
+}
+
+/// Returns where the row [text] is in [h]'s list.
+fn rowPlace(h: HeadlessBackend, text: string) -> RowPlace {
+    let l = listOf(h)
+    for cell in l.children {
+        if !cell.children.isEmpty && cell.children[0].plainText == text, let f = cell.frame, let of = l.frame {
+            let top = f.origin.y - l.offset.y
+            return RowPlace(above: top, below: of.size.height - top - f.size.height)
+        }
+    }
+    panic("no {text} in {shownRows(h)}")
+}
+
+test "a list scrolls to a row by its key, placed by its anchor" {
     let position = ScrollPosition()
-    let h = mounted(PositionedList(position: position))
+    let h = mounted(PositionedList(items: State(upTo(1000)), position: position))
     position.scrollTo(id: 500, animated: false)
     h.pump()
-    expect(shownRows(h).contains("row 500"), "{shownRows(h)}")
+    expect(rowPlace(h, "row 500").above == 0.0, "{rowPlace(h, "row 500")}")
+    position.scrollTo(id: 300, anchor: .bottom, animated: false)
+    h.pump()
+    expect(rowPlace(h, "row 300").below == 0.0, "{rowPlace(h, "row 300")}")
+    position.scrollTo(id: 700, anchor: .center, animated: false)
+    h.pump()
+    let middle = rowPlace(h, "row 700")
+    expect(middle.above == middle.below, "{middle}")
+    h.shutdown()
+}
+
+test "a list scrolls to its true ends past a row taller than it" {
+    let position = ScrollPosition()
+    let h = mounted(PositionedList(items: State(upTo(100)), position: position, last: 2000.0))
+    position.scrollToEdge(.bottom, animated: false)
+    h.pump()
+    expect(rowPlace(h, "row 99").below == 0.0, "{rowPlace(h, "row 99")}")
+    // A list scrolls only vertically.
+    position.scrollToEdge(.leading, animated: false)
+    h.pump()
+    expect(rowPlace(h, "row 99").below == 0.0, "{rowPlace(h, "row 99")}")
+    position.scrollToEdge(.top, animated: false)
+    h.pump()
+    expect(rowPlace(h, "row 0").above == 0.0 && listOf(h).offset.y == 0.0, "{listOf(h).offset}")
+    h.shutdown()
+}
+
+test "a list's scrolls animate and carry their anchors unless asked not to" {
+    let position = ScrollPosition()
+    let h = mounted(PositionedList(items: State(upTo(100)), position: position))
+    var scrolls: [string] = []
+    h.onApply = fn() {
+        for r in h.lastFrame {
+            if r.contains("scrollToItem") {
+                scrolls.push(r)
+            }
+        }
+    }
+    position.scrollTo(id: 50, anchor: .center)
+    position.scrollToEdge(.bottom)
+    h.pump()
+    h.onApply = nil
+    let sent = scrolls.join("; ")
+    expect(sent.contains(" center animated; ") && sent.endsWith(" bottom animated"), sent)
+    h.shutdown()
+}
+
+test "a list that can't reach an anchor stops at its end" {
+    let position = ScrollPosition()
+    let h = mounted(PositionedList(items: State(upTo(100)), position: position))
+    position.scrollTo(id: 98, animated: false)
+    h.pump()
+    expect(rowPlace(h, "row 99").below == 0.0, "{rowPlace(h, "row 99")}")
+    position.scrollTo(id: 1, anchor: .bottom, animated: false)
+    h.pump()
+    expect(listOf(h).offset.y == 0.0, "{listOf(h).offset}")
+    h.shutdown()
+}
+
+/// A list of 1,000 [CountedRow]s under the offset of its position, read
+/// while [reads].
+struct OffsetList: View {
+    reads: Binding<bool>
+    position: ScrollPosition
+
+    fn body() -> View => Column {
+        support.TestText(if reads.value { "at {int(position.offset.y)}" } else { "unread" }).frame(height: 20)
+        NumberRows(position: position).flex()
+    }
+}
+
+/// The list of an [OffsetList].
+struct NumberRows: View {
+    position: ScrollPosition
+
+    fn body() -> View => List(position: position) {
+        ForEach(upTo(1000), id: fn(i) => i) { i in CountedRow(n: i) }
+    }
+}
+
+test "a list's offset follows its scrolling" {
+    let position = ScrollPosition()
+    let t = ViewTester(OffsetList(reads: State(true), position: position))
+    expect(t.find(text: "at 0").exists, t.printout())
+    t.scroll(t.find(type: "List"), to: Point(x: 0, y: 120))
+    t.pump()
+    expect(t.find(text: "at 120").exists, t.printout())
+    position.scrollTo(id: 10, animated: false)
+    t.pump()
+    t.pump()
+    expect(position.offset.y > 120.0 && !t.find(text: "at 120").exists, t.printout())
+    position.scrollToEdge(.top, animated: false)
+    t.pump()
+    t.pump()
+    expect(t.find(text: "at 0").exists, t.printout())
+}
+
+test "a list sends scroll events only while its offset is read" {
+    let reads = State(false)
+    let position = ScrollPosition()
+    let h = HeadlessBackend()
+    let t = ViewTester(OffsetList(reads: reads, position: position), backend: h)
+    let id = listOf(h).id
+    expect(listOf(h).events == ["scrollEnd"], "{listOf(h).events}")
+    reads.value = true
+    t.pump()
+    expect(listOf(h).events.contains("scroll"), "{listOf(h).events}")
+    reads.value = false
+    t.pump()
+    h.scroll(id, x: 0, y: 300)
+    t.pump()
+    expect(listOf(h).events == ["scrollEnd"], "{listOf(h).events}")
+    // Where it rests is known once read again.
+    reads.value = true
+    t.pump()
+    expect(t.find(text: "at 300").exists, t.printout())
+}
+
+test "a list without a position sends no scroll events" {
+    let h = mounted(NumberList(items: State(upTo(1000))))
+    expect(listOf(h).events.isEmpty, "{listOf(h).events}")
     h.shutdown()
 }
 
@@ -290,6 +451,33 @@ test "a big diff runs on a worker isolate and lands in a later frame" {
     expect(shownRows(h)[0] == "row 0")
     run(untilFirst(h, "row 999"))
     expect(shownRows(h)[0] == "row 999", "{shownRows(h)}")
+    render.offThreadDiff = saved
+    h.shutdown()
+}
+
+/// Pumps [h] until it shows the row [text], for at most a second.
+async fn untilShown(h: HeadlessBackend, text: string) {
+    for _ in 0..1000 {
+        if shownRows(h).contains(text) {
+            return
+        }
+        await time.sleep(1)
+        h.pump()
+    }
+}
+
+test "a scroll to a row just added waits for its diff" {
+    let saved = render.offThreadDiff
+    render.offThreadDiff = 10
+    let items = State(upTo(1000))
+    let position = ScrollPosition()
+    let h = mounted(PositionedList(items: items, position: position))
+    items.value = upTo(3000)
+    position.scrollTo(id: 2500, animated: false)
+    h.pump()
+    expect(shownRows(h)[0] == "row 0", "{shownRows(h)}")
+    run(untilShown(h, "row 2500"))
+    expect(rowPlace(h, "row 2500").above == 0.0, "{rowPlace(h, "row 2500")}")
     render.offThreadDiff = saved
     h.shutdown()
 }

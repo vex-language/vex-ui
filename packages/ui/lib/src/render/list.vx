@@ -13,7 +13,7 @@ internal interface ListContent {
     get keptRows -> int
     /// The columns, or nil for one row per line.
     get gridColumns -> layout.GridColumns?
-    /// Where the list scrolls to, by key, if anywhere.
+    /// The position to keep the list's offset in and scroll it by, if any.
     get scrollPosition -> reactive.ScrollPosition?
 }
 
@@ -206,6 +206,8 @@ internal struct ListState: core.NativeState {
     columns: layout.GridColumns? = nil
     sentColumns = 1
     width = -1.0
+    /// What follows the list's offset, while it has a position.
+    internal scroll: ScrollState? = nil
 
     /// The height to give an item not bound yet.
     internal get estimate -> float => if heightCount == 0 { 44.0 } else { heightSum / float(heightCount) }
@@ -309,6 +311,11 @@ const changeRemove = 3
 const changeInsert = 4
 const changeMove = 5
 
+/// The flags of a scrollToItem command that place the item in the middle
+/// and at the bottom, as vxui.h numbers them.
+const scrollCenter = 2
+const scrollBottom = 4
+
 /// Returns the name of the call a re-entry guard value names.
 fn guardName(g: int) -> string => match g {
     1 => "apply"
@@ -355,12 +362,7 @@ extension Renderer {
             st.columns = content.gridColumns
             sendColumns(st)
         }
-        if let box = content.scrollPosition?.box {
-            box.host = e.host
-            if !box.requests.isEmpty {
-                queueScroll(box)
-            }
-        }
+        bindPosition(st, content.scrollPosition)
         let previous = st.waiting ?? st.data
         let generation = (previous?.generation ?? 0) + 1
         let data = listData(content.rows, generation: generation)
@@ -390,6 +392,21 @@ extension Renderer {
             return
         }
         applyDiff(st, data, d)
+    }
+
+    /// Keeps the offset of [st]'s list in [position], or in none.
+    fn bindPosition(st: ListState, position: reactive.ScrollPosition?) {
+        let host = st.element.host
+        guard let box = position?.box else {
+            if let was = st.scroll?.box, was.host == host {
+                was.host = 0
+            }
+            st.scroll = nil
+            return
+        }
+        let s = st.scroll ?? ScrollState()
+        st.scroll = s
+        bindBox(s, box, host: host)
     }
 
     /// Waits for [future], the diff of [st]'s waiting data, and applies it
@@ -427,6 +444,10 @@ extension Renderer {
                     } else {
                         reload(st, n)
                     }
+                }
+                // The scrolls that waited for these rows.
+                if !st.diffing, let box = st.scroll?.box, !box.requests.isEmpty {
+                    queueScroll(box)
                 }
             }
         }
@@ -751,37 +772,55 @@ extension Renderer {
         if let data = st.data {
             reload(st, data)
         }
+        // The new native list starts at the top.
+        if let box = st.scroll?.box {
+            let _ = box.moved(layout.Point(x: 0, y: 0))
+        }
     }
 
     /// Makes the scrolls [box] asks of [st]'s list: to the item of a key,
-    /// or to its first or last item.
+    /// placed by its anchor, or to the top or bottom of the content.
+    ///
+    /// While a diff runs on a worker isolate they wait for its rows, which
+    /// a scroll may be to.
     fn scrollList(st: ListState, box: reactive.ScrollBox) {
-        guard let data = st.data else {
+        guard let data = st.data, !st.diffing else {
             return
         }
         for r in box.requests {
-            var item = -1
-            var animated = true
             match r {
-                item(id, _, a) => {
-                    animated = a
+                item(id, anchor, animated) => {
                     for i in 0..data.count {
                         if data.keys.key(i) == id {
-                            item = i
+                            scrollToItem(st, i, anchor: anchor.vertical, animated: animated)
                             break
                         }
                     }
                 }
-                edge(edge, a) => {
-                    animated = a
-                    item = if edge == .bottom { data.count - 1 } else { 0 }
+                edge(edge, animated) => {
+                    if edge == .top {
+                        scrollToItem(st, 0, anchor: .top, animated: animated)
+                    } else if edge == .bottom {
+                        scrollToItem(st, data.count - 1, anchor: .bottom, animated: animated)
+                    }
                 }
-            }
-            if item >= 0 {
-                vxui_command_vector(buffer, st.element.host, .scrollToItem, 0.0, float(item), if animated { 1 } else { 0 })
             }
         }
         box.requests.clear()
+    }
+
+    /// Appends a scrollToItem command placing [item] of [st]'s list by
+    /// [anchor].
+    fn scrollToItem(st: ListState, item: int, anchor: layout.VerticalAlignment, animated: bool) {
+        if item < 0 || item >= (st.data?.count ?? 0) {
+            return
+        }
+        let place = match anchor {
+            top || firstBaseline || lastBaseline => 0
+            center => scrollCenter
+            bottom => scrollBottom
+        }
+        vxui_command_vector(buffer, st.element.host, .scrollToItem, 0.0, float(item), place | (if animated { 1 } else { 0 }))
     }
 
     /// Forgets the list [e] showed, when its element goes.

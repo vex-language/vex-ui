@@ -10,6 +10,14 @@ internal object Relayout {
     const val RELOAD = 2
 }
 
+// Where a scroll to an item places it in the visible area, as the flags of
+// a scrollToItem command number it.
+internal object Place {
+    const val TOP = 0
+    const val CENTER = 2
+    const val BOTTOM = 4
+}
+
 // The cells a list shows, laid out by anchor: the first line on screen and
 // its top. Scrolling moves the cells it shows and binds lines entering at
 // an edge; a full layout from the anchor happens only for new data, a new
@@ -439,18 +447,36 @@ internal abstract class ListLayout<C : Any>(val model: ListModel) {
         heights[b] = h
     }
 
-    // Shows the line [line] at the top inset, or as near as the range allows.
-    fun jumpTo(line: Int) {
+    // Shows the line [line] where [place], a [Place] value, says, or as near
+    // as the range allows, laying out as [how] says.
+    fun jumpTo(line: Int, place: Int = Place.TOP, how: Int = Relayout.KEEP) {
         anchorLine = line
         anchorTop = padTop
-        relayout(Relayout.KEEP)
+        relayout(how)
+        // Bound now, the line has its own height.
+        if (place != Place.TOP) scrollBy(distanceTo(line, place).toInt())
     }
 
-    // Returns the distance to scroll to bring [line] to the top inset: exact
-    // when it is shown, else from the estimates.
-    fun distanceTo(line: Int): Long {
-        for (i in 0 until shown) if (lineOfCell[i] == line) return (tops[i] - padTop).toLong()
-        return model.offsetOfLine(line) - offset()
+    // Returns the distance to scroll to bring [line] where [place] says
+    // between the insets: exact when it is shown, else from the estimates.
+    fun distanceTo(line: Int, place: Int = Place.TOP): Long {
+        var top = Long.MIN_VALUE
+        var height = 0
+        for (i in 0 until shown) {
+            if (lineOfCell[i] != line) continue
+            top = tops[i].toLong()
+            height = maxOf(height, heights[i])
+        }
+        if (top == Long.MIN_VALUE) {
+            top = model.offsetOfLine(line) - offset() + padTop
+            height = model.lineHeight(line)
+        }
+        val free = viewport - padTop - padBottom - height
+        return top - padTop - when (place) {
+            Place.CENTER -> free / 2
+            Place.BOTTOM -> free
+            else -> 0
+        }
     }
 
     // Returns how far the content is scrolled from its place at rest, from

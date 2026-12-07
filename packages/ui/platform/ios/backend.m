@@ -1385,8 +1385,7 @@ static void command(const vxui_decoded *r) {
         if (vxui_ios_kind(r->id) != VXUI_KIND_list) fail(r, "the command needs a list");
         if (r->arg == VXUI_COMMAND_scrollToItem) {
             if (r->value != VXUI_VALUE_vector) fail(r, "scrollToItem needs a vector");
-            vxui_ios_list_scroll(v, (NSInteger)r->as.vector.x, (NSInteger)r->as.vector.y,
-                                 (r->flags & VXUI_SCROLL_ANIMATED) != 0);
+            vxui_ios_list_scroll(v, (NSInteger)r->as.vector.x, (NSInteger)r->as.vector.y, r->flags);
         } else if (r->value != VXUI_VALUE_bytes || !vxui_ios_list_update(v, r->as.bytes.data, r->as.bytes.len)) {
             fail(r, "listUpdate needs its changes as bytes");
         }

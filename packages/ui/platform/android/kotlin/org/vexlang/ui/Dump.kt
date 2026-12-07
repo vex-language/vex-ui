@@ -40,6 +40,7 @@ internal object Dump {
         traits(v, kind)?.let { rest.add("traits=$it") }
         if (v is VexField && v.isFocused) rest.add("focused=true")
         if (v is VexScroll && (v.offsetX != 0.0 || v.offsetY != 0.0)) rest.add("offset=${number(v.offsetX)},${number(v.offsetY)}")
+        if (v is VexListView && v.offsetY != 0.0) rest.add("offset=0,${number(v.offsetY)}")
         rest.sort()
         for (r in rest) out.append(' ').append(r)
         val on = Backend.eventsOf(id)

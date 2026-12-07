@@ -317,7 +317,7 @@ VXUI_EVENT(submit, 5, TEXT_FIELD, 0x10000)
 // The view gained focus (began) or lost it (ended).
 VXUI_EVENT(focus, 6, TEXT_FIELD | TEXT_EDITOR, 0x10000)
 // The scroll offset changed, with phases, once per frame at most; dx and dy carry the offset from the content's place at rest.
-VXUI_EVENT(scroll, 7, SCROLL, 0x10000)
+VXUI_EVENT(scroll, 7, SCROLL | LIST, 0x10000)
 // An event of a platform view, named by an interned number.
 VXUI_EVENT(platform, 8, PLATFORM, 0x10000)
 // A field's input method began, changed or ended uncommitted text; carries its range.
@@ -328,8 +328,8 @@ VXUI_EVENT(keyboard, 10, 0, 0x10002)
 VXUI_EVENT(link, 11, LABEL, 0x20000)
 // The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
 VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER, 0x20000)
-// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
-VXUI_EVENT(scrollEnd, 13, SCROLL, 0x20000)
+// A scroll view came to rest after a drag, a deceleration or an animated scroll, or a list also after any scrollToItem or a change of its rows that moved its offset; dx and dy carry the offset from the content's place at rest.
+VXUI_EVENT(scrollEnd, 13, SCROLL | LIST, 0x20000)
 // An entry of the view's menu was chosen; serial is its index among the encoded entries.
 VXUI_EVENT(menuSelect, 14, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0x20000)
 
@@ -381,7 +381,7 @@ VXUI_COMMAND(blur, 3, 0x20000)
 VXUI_COMMAND(scrollTo, 4, 0x20000)
 // Changes the sections and items of the list [id], applied as one batch after the call into the core that sent it returns; the bytes payload is described by vxui_list_change.
 VXUI_COMMAND(listUpdate, 5, 0x20000)
-// Scrolls the list [id] so the item in the vector payload, section then item, is in view at its top, animated when bit 0 of the flags is set.
+// Scrolls the list [id] so the item in the vector payload, section then item, is at the top of its visible area, in the middle when bit 1 of the flags is set or at the bottom when bit 2 is, as far as the content allows, animated when bit 0 is set; the first item at the top and the last at the bottom are the content's ends.
 VXUI_COMMAND(scrollToItem, 6, 0x20000)
 
 // The lines line up on the leading edge.

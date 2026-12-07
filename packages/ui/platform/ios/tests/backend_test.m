@@ -16,6 +16,9 @@ static uint32_t fake_next;
 static NSMutableDictionary<NSNumber *, NSNumber *> *fake_labels;
 static int fake_binds, fake_creates, fake_unbinds, fake_reentries;
 static vxui_buffer *bind_buf;
+// The item given a height of its own, or -1, and that height.
+static int fake_tall = -1;
+static double fake_tall_height;
 
 static uint32_t fake_cell_type(uint32_t list, int32_t section, int32_t item) {
     (void)list;
@@ -42,7 +45,7 @@ static double fake_bind(uint32_t list, uint32_t cell, int32_t section, int32_t i
     uint32_t label = fake_labels[@(cell)].unsignedIntValue;
     char text[32];
     snprintf(text, sizeof text, "Row %d", item);
-    double h = item % 3 == 2 ? 60 : 40;
+    double h = item == fake_tall ? fake_tall_height : item % 3 == 2 ? 60 : 40;
     vxui_set_string(bind_buf, label, VXUI_PROP_text, text);
     vxui_set_frame(bind_buf, cell, 0, 0, width, h);
     vxui_set_frame(bind_buf, label, 16, 10, width - 32, 20);
@@ -1835,6 +1838,82 @@ static void test_list(void) {
     detach();
 }
 
+// Scrolls the list [l] to [item] with [flags].
+static void scroll_to(VXUIListView *l, int item, uint8_t flags) {
+    vxui_command_vector(buf, (uint32_t)l.tag, VXUI_COMMAND_scrollToItem, 0, item, flags);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+}
+
+static void test_list_scroll(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    vxui_ios_set_scroll_animations(false);
+    fake_next = 100;
+    fake_labels = [NSMutableDictionary dictionary];
+    fake_reentries = 0;
+    fake_tall = 99;
+    fake_tall_height = 1500;
+    bind_buf = vxui_buffer_new();
+    vxui_create(buf, 1, VXUI_KIND_list);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 400);
+    vxui_list_change load[] = {{VXUI_LIST_SECTIONS, 0, 1, 0}, {VXUI_LIST_COUNT, 0, 100, 0}};
+    list_update(1, load, 2);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    VXUIListView *l = (VXUIListView *)vxui_ios_view(1);
+
+    // An item goes to the top, the middle or the bottom.
+    received_count = 0;
+    scroll_to(l, 50, 0);
+    CHECK(cell_at(l, 50) != nil && same(cell_at(l, 50).frame.origin.y, l.contentOffset.y));
+    scroll_to(l, 20, VXUI_SCROLL_BOTTOM);
+    CHECK(cell_at(l, 20) != nil && same(CGRectGetMaxY(cell_at(l, 20).frame), l.contentOffset.y + 400));
+    scroll_to(l, 70, VXUI_SCROLL_CENTER);
+    CHECK(cell_at(l, 70) != nil && same(CGRectGetMidY(cell_at(l, 70).frame), l.contentOffset.y + 200));
+    CHECK(received_count == 0);
+
+    // The last item at the bottom is the content's end, though the item is
+    // taller than the list, and the first at the top its start.
+    vxui_set_event(buf, 1, VXUI_EVENT_scrollEnd, true);
+    scroll_to(l, 99, VXUI_SCROLL_BOTTOM);
+    CHECK(cell_at(l, 99) != nil && same(cell_at(l, 99).frame.size.height, 1500));
+    CHECK(same(l.contentOffset.y, l.contentSize.height - 400) && same(CGRectGetMaxY(cell_at(l, 99).frame), l.contentSize.height));
+    CHECK(received_count > 0 && received[received_count - 1].kind == VXUI_EVENT_scrollEnd &&
+          same(received[received_count - 1].dy, l.contentOffset.y));
+    scroll_to(l, 0, 0);
+    CHECK(l.contentOffset.y == 0 && same(received[received_count - 1].dy, 0));
+
+    // With its scroll event off, a drag reports only where it rests; with
+    // it on, the offsets of a frame go as one event.
+    received_count = 0;
+    CHECK(vxui_ios_drag_scroll(l, CGPointMake(0, 120)));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_scrollEnd && same(received[0].dy, 120));
+    vxui_set_event(buf, 1, VXUI_EVENT_scroll, true);
+    vxui_commit(buf);
+    received_count = 0;
+    l.contentOffset = CGPointMake(0, 130);
+    l.contentOffset = CGPointMake(0, 140);
+    CHECK(received_count == 0);
+    vxui_ios_flush_scrolls();
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_scroll && same(received[0].dy, 140));
+
+    // Rows that go take the offset with them, which is reported.
+    received_count = 0;
+    vxui_list_change few[] = {{VXUI_LIST_SECTIONS, 0, 1, 0}, {VXUI_LIST_COUNT, 0, 3, 0}};
+    list_update(1, few, 2);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    CHECK(l.contentOffset.y == 0 && received_count > 0 && received[received_count - 1].kind == VXUI_EVENT_scrollEnd &&
+          same(received[received_count - 1].dy, 0));
+    CHECK(fake_reentries == 0);
+    fake_tall = -1;
+    vxui_buffer_free(bind_buf);
+    bind_buf = NULL;
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -1871,6 +1950,7 @@ static void run(void) {
     RUN(test_return_key);
     RUN(test_scroll_view);
     RUN(test_list);
+    RUN(test_list_scroll);
     exit(finish());
 }
 

@@ -65,7 +65,7 @@ internal object Backend {
         if (op == LIST_UPDATE) {
             list.update(data, at, n / 4)
         } else {
-            list.scrollToItem(data[at], data[at + 1], data[at + 2] != 0)
+            list.scrollToItem(data[at], data[at + 1], data[at + 2])
         }
     }
 
@@ -337,7 +337,7 @@ internal object Backend {
                 val start = listQueue.add(list, LIST_SCROLL, 3)
                 listQueue.put(start, b.getDouble(at + 16).toInt())
                 listQueue.put(start + 1, b.getDouble(at + 24).toInt())
-                listQueue.put(start + 2, b.get(at + 3).toInt() and 1)
+                listQueue.put(start + 2, b.get(at + 3).toInt())
             }
             return
         }

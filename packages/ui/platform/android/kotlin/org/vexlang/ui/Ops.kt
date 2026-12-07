@@ -369,7 +369,7 @@ internal val propKinds = intArrayOf(0, 259116, 524030, 524030, 250940, 252968, 5
 internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2, 7, 7, 4, 7, 3, 7, 3, 10, 11, 7, 3, 7, 12, 1, 7, 2, 2, 2, 7, 7, 6, 3, 3, 3, 7, 1, 2)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
-internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 64, 128, 16416, 0, 4, 105472, 64, 131614)
+internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 262208, 128, 16416, 0, 4, 105472, 262208, 131614)
 
 // The name of each native kind, by number.
 internal val kindNames = arrayOf("", "container", "label", "button", "image", "textField", "scroll", "platform", "debugBadge", "shape", "toggle", "slider", "stepper", "progress", "textEditor", "picker", "datePicker", "menuButton", "list", "listCell")
