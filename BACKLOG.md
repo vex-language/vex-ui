@@ -220,6 +220,7 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
 - [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)
 - [ ] **U-525** Selection and edit mode ([design](docs/design/scrolling-and-lists.md)) (M)
+- [ ] **U-535** Spacing between the columns and lines of a list's `.columns`, after U-521; new public API, needs approval ([design](docs/design/scrolling-and-lists.md)) (S)
 
 ### Images and icons
 - [ ] **U-526** Images from assets and bytes, with scales per screen density, content modes and template rendering ([design](docs/design/images.md)) (M)

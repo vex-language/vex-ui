@@ -137,15 +137,16 @@ A divider is hidden from assistive technologies.
 /// A scrolling list of rows in recycled native cells: rows from [ForEach]
 /// are built only when they are shown, and identified by their keys.
 pub struct List: Primitive {
+    /// The position of this list, for reading its offset and scrolling it
+    /// from actions; nil when nothing needs either.
+    pub position: ScrollPosition? = nil
     pub children: [View]
 
     /// Returns this list laying its rows out in [columns], as a grid.
     pub fn columns(columns: GridColumns) -> List
-    /// Returns this list with its position kept in [position], for
-    /// scrolling to a row by its key.
-    pub fn position(position: ScrollPosition) -> List
     /// Returns this list keeping the state of the [count] rows shown most
     /// recently after they scroll away; 0 keeps state only while on screen.
+    /// Debug builds stop the program at a negative [count].
     pub fn keepRowState(count: int) -> List
 }
 ```
@@ -179,6 +180,8 @@ List {
 - **Identity by key.** Each row's identity is its `ForEach` key, never its index; a fixed row's is its position among the fixed rows of its section. Keys are unique within a list, checked in debug builds as for siblings (U-219).
 - **Rows** are any views. Each is laid out by the core at the list's content width (less the style's insets) with no height limit, so rows size themselves; a row's tap target is the whole cell when its root has `onTap` (the platform's highlight shows), and controls inside a row keep their own taps.
 - **Looks** are the `Style` cases `plain` (rows from edge to edge with separators, headers pinned while their section scrolls; the default on both platforms), `inset` (each section's rows on a rounded card inset from the edges) and `grouped` (sections on cards from edge to edge, on the grouped background), set with `.style(...)` ([views and styling](views.md), Styles). `columns` uses the grid's column rules with the list's width; rows then fill their cell.
+- **Position.** `List(position: scroll) { ... }` takes the same `ScrollPosition` as a scroll view. `scrollTo(id:, anchor:)` goes to the row of a key, shown yet or not, and places it by the vertical part of `anchor`, as far as the content allows. `scrollToEdge(.top)` and `.bottom` reach the true ends, whatever the height of the first and last rows; `.leading` and `.trailing` do nothing. A scroll asked for while the new rows are still being compared on a worker isolate waits for them, so a row just added can be scrolled to at once.
+- **Offset.** `offset` is opt-in as for a scroll view: each frame of scrolling is reported only while something reads it, a list with a position otherwise reports only where it comes to rest, and one without sends nothing. It is the distance from the content's place at rest: exactly 0 at the top, and approximate further down, since rows above that were never shown count at an estimated height. It can change as rows are measured, without the content moving.
 
 ### Recycling
 
@@ -225,9 +228,9 @@ New native kinds `list` (holding `listCell`s, which the platform creates) and `l
 | list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `VexListView`, the host's own recycling `ViewGroup` on platform classes ([performance](performance.md), The Android recycler): a linear or, with columns, grid layout by anchor over the counts the core sent, cells tracked by key, applying `listUpdate` as one batch |
 | cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `VexListCell` that measures to the height the core gave and places children at their frames |
 | separators, insets, card corners | the list configuration's, inset to the row's leading text | `VexListView` drawing `separator` lines for `plain`, and the rounded card behind each section for `inset` and `grouped` |
-| scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `VexListView` scrolling to the index with its `OverScroller` |
+| scrolling to a key | `setContentOffset:animated:` to the item's place in the layout, aimed again as rows on the way take their own heights | `VexListView` scrolling to the index with its `OverScroller`, aimed again once the item is shown |
 
-Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
+Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item, and in the record's flags whether it is animated (1) and whether the item goes to the middle (2) or the bottom (4) instead of the top; it waits its turn among the `listUpdate`s. The first item at the top and the last at the bottom are the content's ends. The `scroll` and `scrollEnd` events are those of a scroll view; `scrollEnd` also follows every `scrollToItem` and a change of the rows that moved the offset. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
 
 ### Headless
 
@@ -249,6 +252,7 @@ On the headless backend, beside the view tests above:
 - rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
 - a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
 - `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
+- `scrollTo` places a row by its anchor, `scrollToEdge(.bottom)` reaches the end of a last row taller than the list, a scroll to a row just added waits for its diff, and `scroll` events are on only while the offset is read;
 - **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@debugOnly @expectFatal("...")` (merged at vex-lang 408f16f), so the release pass skips it;
 - binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
 
