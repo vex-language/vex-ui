@@ -1,0 +1,22 @@
+import "../src/core"
+
+/// A view that may be skipped when its parent runs again and every field
+/// `==` the one before.
+///
+/// What its body reads is still tracked, so a skipped view updates when a
+/// value it read changes. Its fields must be [Equatable]: values, cells, and
+/// stores that compare by identity. A closure made in the parent's body is
+/// new on each run, so a view that holds one is never skipped. A list
+/// changed in place is `==` to itself, so pass a new one.
+///
+/// A view with a [State] or a [Binding] field, which have no `==`, writes its
+/// own `pub operator ==` over the fields it is given. A skipped view keeps
+/// its state.
+pub interface Pure: core.Skippable, Equatable {
+    fn unchanged(old: core.View) -> bool => sameFieldsAs(old)
+}
+
+extension Pure {
+    /// Returns whether [old] is of this view's type and `==` this view.
+    fn sameFieldsAs(old: core.View) -> bool => if let o = old as? Self { o == self } else { false }
+}
