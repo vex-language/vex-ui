@@ -130,7 +130,7 @@ App code imports these modules and uses their names without a prefix: `import "p
 ## Visibility
 
 - Everything an app uses is `pub`. Everything else is not, including fields of public structs that only the framework reads.
-- Hooks meant for package authors, such as the tracking scopes of the state model, are `pub` and documented as being for packages; apps never need them.
+- The hooks `package:ui/state` is built on, such as the tracking scopes of the state model, are internal for 1.0.
 
 ## Documentation
 

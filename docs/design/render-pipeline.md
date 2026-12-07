@@ -271,7 +271,7 @@ A scratch spike for this design encoded and decoded this format through `extern 
 
 ## Hooks for the state package
 
-Built in U-701, and internal to the framework until their public names are approved; `package:ui/state` is in the same package and uses them as they are.
+Built in U-701, and internal to the framework for 1.0; `package:ui/state` is in the same package and uses them as they are.
 
 ```swift
 /// A run of code that reads sources and runs again when they change.

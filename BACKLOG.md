@@ -267,10 +267,9 @@ Goal: multi-screen apps that behave natively on each platform. (was V-600) The d
 
 Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework ([design](docs/design/state.md)).
 
-- [ ] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; public for package authors; debug checks for writes in `body` and from other isolates (L)
-  - [x] Sources, tracking scopes, derived sources settled in the flush, and the debug check for writes in `body` and in a derived value; internal until their public names are approved.
-  - [x] Leaf patching, skipping views and the debug check for writes from other isolates, internal too.
-  - [ ] Public names for package authors, once approved.
+- [x] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; internal for 1.0; debug checks for writes in `body` and from other isolates (L)
+  - [x] Sources, tracking scopes, derived sources settled in the flush, and the debug check for writes in `body` and in a derived value.
+  - [x] Leaf patching, skipping views and the debug check for writes from other isolates.
 - [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
