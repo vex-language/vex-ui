@@ -1,0 +1,3 @@
+/// Stores: state shared by several views, with updates that reach only the
+/// views that read what changed.
+export "../src/sources"

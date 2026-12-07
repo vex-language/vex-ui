@@ -1,3 +1,4 @@
+import "../sources"
 import "vex:os"
 
 /// How the app runs: settings given once to [app] at start-up.
@@ -15,6 +16,10 @@ pub struct AppConfig {
     /// trailing corner of the window. Release builds never show it, whatever
     /// this says.
     pub let debugBanner: bool = true
+    /// The app's stores, as a struct with a field for each, for the tools
+    /// that list them and carry them across a hot reload. Only debug builds
+    /// use it; views still get their stores as fields.
+    pub let stores: Fields<sources.Store>? = nil
 }
 
 /// Where an uncaught error came from: what raised it and the view it belongs

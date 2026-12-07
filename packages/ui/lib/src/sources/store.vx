@@ -1,0 +1,15 @@
+/// A tracked value of a [Store], such as a cell or a derived value.
+pub interface AnySource {
+    /// The number of times the value has changed.
+    get version -> int
+}
+
+/// State shared by several views, or that outlives one: a struct whose
+/// fields are tracked values and whose methods are the only code that
+/// changes them.
+///
+/// Every store lists its tracked values in declaration order with `fields()`
+/// and their names with `fieldNames()`; fields of other types, such as the
+/// services it calls, are left out. A store reaches a view as a field, given
+/// by the code that made it.
+pub interface Store: Fields<AnySource> {}

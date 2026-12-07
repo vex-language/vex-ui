@@ -1,0 +1,63 @@
+import "../src/reactive"
+import "../src/sources"
+import "vex:os"
+
+/// A tracked value that can be read and not written, such as a store's cell
+/// as other modules see it.
+pub interface ReadCell<T> {
+    /// The current value; reading it in a view's body makes the view a
+    /// reader.
+    get value -> T
+}
+
+/// A value of a [Store] that changes over time: assigning [Cell.value]
+/// updates the views that read it in the next frame, unless the new value
+/// `==` the old.
+///
+/// The value is replaced, never changed in place: pushing to a list in a cell
+/// updates nothing, so assign a new list.
+///
+/// A cell is a [Binding], so it drives a control directly. Two cells are `==`
+/// only when they are the same cell.
+pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource {
+    /// The value the cell starts with.
+    pub let initial: T
+    let held: Held<T>
+    pub private(set) version: int = 0
+    readers: reactive.Readers = reactive.Readers()
+    /// Where the cell was created, which messages about it name.
+    internal origin: SourceLocation = #callerLocation
+
+    init {
+        held = Held(value: initial)
+    }
+
+    get value -> T {
+        readers.record()
+        return held.value
+    }
+
+    set value(v: T) {
+        if os.isDebug, let reader = reactive.currentScope() {
+            panic(reactive.writtenWhileReading("a {self.runtimeType.name} (created at {origin})", by: reader))
+        }
+        if v == held.value {
+            return
+        }
+        held.value = v
+        version += 1
+        readers.invalidate()
+    }
+
+    /// This cell without its setter, for a store that keeps the cell private.
+    pub get reader -> ReadCell<T> => self
+
+    pub operator ==(other: Cell<T>) -> bool => self === other
+
+    fn toString() -> string => "Cell({held.value})"
+}
+
+/// The current value of a tracked value.
+struct Held<T> {
+    value: T
+}
