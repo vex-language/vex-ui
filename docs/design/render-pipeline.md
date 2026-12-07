@@ -271,40 +271,29 @@ A scratch spike for this design encoded and decoded this format through `extern 
 
 ## Hooks for the state package
 
-U-701 builds on three hooks, public and documented for package authors.
+Built in U-701, and internal to the framework for 1.0; `package:ui/state` is in the same package and uses them as they are.
 
 ```swift
-/// Records the reactive sources read while it is current, and calls
-/// [onChange] once when any of them changes.
-pub struct Scope {
-    pub let onChange: fn()
-    stale = false
+/// A run of code that reads sources and runs again when they change.
+interface Scope { ... }                        // an element, or a `Derived`
 
-    pub fn invalidate() {
-        if !stale {
-            stale = true
-            onChange()
-        }
-    }
+/// A composed view that can tell that it would show the same as [old].
+interface Skippable: View {
+    fn unchanged(old: View) -> bool
 }
 
-/// Runs [build] with [scope] as the current tracking scope.
-pub fn tracking<T>(scope: Scope, build: fn() -> T) -> T
-
-/// Queues [view] to replace the leaf [element] shows; at the next flush only
-/// its changed properties are patched. False when the element is not a leaf
-/// of the same type, so the caller rebuilds instead.
-pub fn patchLeaf(element: Element, view: Primitive) -> bool
-
-/// A view that can tell the renderer its body would be unchanged.
-pub interface Skippable: View {
-    fn unchanged(from: View) -> bool
+/// A composed view that shows one leaf, patched alone when what [leaf] read
+/// changes.
+interface LeafScope: View {
+    fn leaf() -> View
 }
 ```
 
-- **Tracking scopes.** Every composed element owns a `Scope` whose `onChange` marks it dirty, and its `body()` runs inside `tracking`. `Watch { }` needs nothing more: it is a composed view, so its block is an element with its own scope.
-- **Leaf patch.** `Live { }` is a composed view whose scope's `onChange` runs its block under `tracking` and calls `patchLeaf` with the result, instead of marking itself dirty. Leaf patches are queued and applied at step 3 of the flush, so several writes still give one patch: `diffLeaf` against the element's current view, then layout-dirty only if a layout property changed. No `body`, no child matching. If the block returns a different type or a container, `patchLeaf` returns false and `Live` falls back to a rebuild.
-- **Skip check.** Before updating a composed element, the renderer asks `(view as? Skippable)?.unchanged(from: old)`. Core never implements it. `Pure` in `package:ui/state` should implement it for every view by comparing fields, which needs the two new gaps below.
+- **Tracking scopes.** Every element is a `Scope`, and its `body()` runs as the current one. `Watch { }` needs nothing more: it is a composed view, so its block is an element with its own scope.
+- **Leaf patch.** When a value read by `leaf()` changes, the flush runs `leaf()` again. If the result has the types the element already shows, a leaf in modifiers without a layout of their own (paint, environment, effects), its native view is compared with the new leaf and only the changed properties are set: no `body`, no child matching, and layout only if a measured property changed. Anything else is rebuilt as a `body` is.
+- **Skip check.** Before updating a composed element, the reconciler asks its new view whether it is `unchanged`. If so, the element keeps its old view and nothing below it runs; elements below that wait in the dirty queue still get their turn. Core's own views never implement it.
+- **Skipping and the environment.** Below a modifier whose value changed, nothing is skipped in that update, since native views take their style from the environment as they are updated.
+- **Writes from another isolate.** Each isolate has its own copy of a top-level state, so a write there reaches no view. Debug builds stop at one while an app runs.
 
 ## Memory
 

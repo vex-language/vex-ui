@@ -412,7 +412,7 @@ test "a state read by 1,000 views records each once per frame" {
     for i in 1..11 {
         rows.shared.value = i
         r.rebuildDirty()
-        expect(rows.shared.box.readers.list.len == 1000)
+        expect(rows.shared.box.readers.len == 1000)
     }
     expect(labels(root)[999] == "999: 10")
     expect(find(root, "SharedRow").all { it.rebuilds == 11 })
@@ -427,11 +427,11 @@ test "repeated reads in one body record one reader" {
         return
     }
     expect(labels(root) == ["1000"])
-    expect(view.value.box.readers.list.len == 1)
+    expect(view.value.box.readers.len == 1)
     view.value.value = 2
     r.rebuildDirty()
     expect(labels(root) == ["2000"])
-    expect(view.value.box.readers.list.len == 1)
+    expect(view.value.box.readers.len == 1)
 }
 
 /// A composed view that shows a [SharedRow] of its shared state while
@@ -461,9 +461,9 @@ test "removed readers are dropped as new readers are recorded" {
         view.shown.value = true
         r.rebuildDirty()
     }
-    let readers = view.shared.box.readers.list
+    let readers = view.shared.box.readers
     expect(!first.mounted)
-    expect(!readers.any { it.element === first })
+    expect(!readers.holds(first))
     expect(readers.len <= 8)
     let current = find(root, "SharedRow")[0]
     view.shared.value = 5
@@ -580,8 +580,8 @@ test "a state written during body is reported with the writer's path" {
         expect(false, "root is a Holder")
         return
     }
-    expect(h.title.writtenInBody(counter) == "state field 1 of Holder (created at test/src/reactive/state_test.vx:16:13) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
-    expect(State(0).writtenInBody(counter) == "a State<int> (created at test/src/reactive/state_test.vx:584:12) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect("{h.title.source()} {writtenBy(counter)}" == "state field 1 of Holder (created at test/src/reactive/state_test.vx:16:13) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
+    expect("{State(0).source()} {writtenBy(counter)}" == "a State<int> (created at test/src/reactive/state_test.vx:584:14) was written during the body of Counter (Holder > TestBox > Counter); body must not change state, so write it in an action or an effect")
 }
 
 test "a state written during body rebuilds its readers in the next frame" {

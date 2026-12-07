@@ -287,6 +287,9 @@ extern fn vxui_ids_live_count(t: IdTable) -> int
 internal extern fn vxui_set_frame_handler(handler: fn(float))
 /// Asks the backend for one frame; repeated requests before it runs are dropped.
 internal extern fn vxui_request_frame()
+/// Returns whether an app runs and the calling isolate isn't the one it was
+/// started on.
+internal extern fn vxui_off_ui_thread() -> bool
 /// Returns whether a frame was requested and hasn't run yet.
 extern fn vxui_frame_requested() -> bool
 /// Runs the requested frame; called by hosts, and by tests in place of one.

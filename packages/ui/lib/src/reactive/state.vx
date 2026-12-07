@@ -67,8 +67,8 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
 
     set value(v: T) {
         let b = box
-        if os.isDebug, let writer = currentReader {
-            panic(writtenInBody(writer))
+        if os.isDebug, let problem = writeProblem() {
+            panic("{source()} {problem}")
         }
         b.value = v
         b.changed()
@@ -78,8 +78,8 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
     /// [change] did.
     pub fn update(change: fn(T)) {
         let b = box
-        if os.isDebug, let writer = currentReader {
-            panic(writtenInBody(writer))
+        if os.isDebug, let problem = writeProblem() {
+            panic("{source()} {problem}")
         }
         change(b.value)
         b.changed()
@@ -146,12 +146,6 @@ pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
         return "{user.typeId.name} holds {source()} in a {name} field{field}; pass it to {user.typeId.name} as a {binding}, not a {name}"
     }
 
-    /// Returns the message for a write to this state while the body of
-    /// [writer]'s view runs.
-    fn writtenInBody(writer: core.Element) -> string {
-        return "{source()} was written during the body of {writer.typeId.name} ({writer.path()}); body must not change state, so write it in an action or an effect"
-    }
-
     /// Returns how messages name this state: by its position among the
     /// state fields of the view that owns it, when that is known, and where
     /// it was created.
@@ -215,53 +209,6 @@ struct StateBox<T> {
     }
 }
 
-/// An element that read a value, with the run it read it in.
-struct Reader {
-    element: core.Element
-    run: int
-}
-
-/// The elements that read a value during their latest runs.
-///
-/// Entries from older runs and from unmounted elements are ignored, and
-/// dropped once the list has grown to twice the entries kept by the last
-/// drop, plus eight, so recording a reader costs amortized constant time and
-/// a value that is read but rarely written keeps only a few removed elements
-/// alive.
-struct Readers {
-    list: [Reader] = []
-    /// The length at which [record] next drops the stale entries.
-    pruneAt = 8
-
-    /// Records the element whose body is running, if any, as a reader.
-    fn record() {
-        guard let e = currentReader else {
-            return
-        }
-        // A body's reads of one value come together, so a repeat is last;
-        // one that isn't only leaves a harmless duplicate.
-        if let last = list.last, last.element === e && last.run == e.runs {
-            return
-        }
-        if list.len >= pruneAt {
-            list.removeWhere { it.run != it.element.runs || !it.element.mounted }
-            pruneAt = list.len * 2 + 8
-        }
-        list.push(Reader(element: e, run: e.runs))
-    }
-
-    /// Marks dirty each reader that read the value in its latest run and is
-    /// still mounted, and forgets them all until they read it again.
-    fn invalidate() {
-        for r in list {
-            if r.run == r.element.runs {
-                markDirty(r.element)
-            }
-        }
-        list = []
-    }
-}
-
 /// The element whose body or primitive is reading, which records the values
 /// read as its dependencies.
 var currentReader: core.Element? = nil
@@ -289,6 +236,7 @@ internal fn tracking(element: core.Element, build: fn()) {
 internal fn startRun(element: core.Element) -> core.Element? {
     let previous = currentReader
     element.runs += 1
+    element.pulled?.clear()
     if !(element.view is core.Primitive) {
         if os.isDebug && element.rebuilds == 0 {
             claimStates(element)
@@ -335,6 +283,10 @@ internal fn readingViews(element: core.Element, build: fn() -> [core.View]) -> [
 /// were marked.
 internal var dirtyElements: [core.Element] = []
 
+/// The list [dirtyElements] becomes while the elements in it are rebuilt, so
+/// a frame makes no new one.
+var spareQueue: [core.Element] = []
+
 /// Whether a frame has been requested since the last flush.
 internal var frameRequested = false
 
@@ -347,6 +299,7 @@ internal fn invalidate(element: core.Element) {
 /// Queues [element] to be rebuilt in the next frame, unless it is already
 /// queued or has left the tree.
 fn markDirty(element: core.Element) {
+    element.unsure = false
     if element.dirty || !element.mounted {
         return
     }
@@ -365,31 +318,52 @@ internal fn requestFrame() {
     render.vxui_request_frame()
 }
 
+/// Returns whether no element of [queue] comes after a deeper one.
+fn byDepth(queue: [core.Element]) -> bool {
+    for i in 1..queue.len {
+        if queue[i].depth < queue[i - 1].depth {
+            return false
+        }
+    }
+    return true
+}
+
 extension core.Reconciler {
     /// Rebuilds the elements marked dirty, parents before children, and
     /// records the changes; a primitive reads its values again without
     /// updating its children.
     ///
     /// An element rebuilt by an ancestor first, or unmounted by one, is
-    /// skipped. Elements marked while this runs wait for the next call.
+    /// skipped, and so is one whose derived values all kept theirs. Elements marked while this runs wait for the next call.
     internal fn rebuildDirty() {
         resetScratch()
         let queue = dirtyElements
-        dirtyElements = []
+        dirtyElements = spareQueue
         frameRequested = false
-        queue.sort(by: fn(a, b) => a.depth < b.depth)
+        // Most frames mark elements in order already, and a sort allocates.
+        if !byDepth(queue) {
+            queue.sort(by: fn(a, b) => a.depth < b.depth)
+        }
         for e in queue {
             if !e.dirty || !e.mounted {
                 continue
             }
+            let needed = needsRebuild(e)
             e.dirty = false
+            if !needed {
+                continue
+            }
             if e.view is core.ElementParent {
                 rebuildChildren(e)
             } else if e.view is core.Primitive {
                 reread(e)
+            } else if let l = e.view as? core.LeafScope {
+                tracking(e) { rebuildLeaf(e, l) }
             } else {
                 tracking(e) { reconcileChildren(e, core.childViews(e)) }
             }
         }
+        queue.clear()
+        spareQueue = queue
     }
 }

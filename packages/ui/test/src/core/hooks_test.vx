@@ -1,0 +1,244 @@
+import "package:ui" as ui
+import "package:ui/testing"
+import "../reactive"
+import "vex:isolate"
+import "vex:runtime"
+
+/// The bodies run, by name.
+var ran: [string] = []
+
+fn takeRan() -> [string] {
+    let out = ran
+    ran = []
+    return out
+}
+
+/// A row skipped while its id is the same.
+struct SkipRow: Skippable {
+    id: int
+    count: reactive.Binding<int>
+
+    fn unchanged(old: View) -> bool => (old as? SkipRow)?.id == id
+
+    fn body() -> View {
+        ran.push("row {id}")
+        return Inner(id: id, count: count)
+    }
+}
+
+/// A composed view below a [SkipRow].
+struct Inner: View {
+    id: int
+    count: reactive.Binding<int>
+    own = reactive.State(0)
+
+    fn body() -> View {
+        ran.push("inner {id}")
+        return ui.Text("{id}: {count.value} {own.value} {reactive.Environment.current().isEnabled}")
+    }
+}
+
+/// Three rows, whose ids start at [first], below two modifiers.
+struct SkipList: View {
+    first: reactive.Binding<int>
+    size: reactive.Binding<float>
+    off: reactive.Binding<bool>
+    counts: [reactive.Binding<int>]
+
+    fn body() -> View {
+        ran.push("list")
+        let from = first.value
+        return ui.Column {
+            for i in 0..3 {
+                SkipRow(id: from + i, count: counts[i])
+            }
+        }
+            .font(ui.Font(size: size.value))
+            .disabled(off.value)
+    }
+}
+
+/// A mounted [SkipList] and what it reads.
+struct Skips {
+    first: reactive.State<int> = reactive.State(0)
+    size: reactive.State<float> = reactive.State(17.0)
+    off: reactive.State<bool> = reactive.State(false)
+    counts: [reactive.State<int>] = [for _ in 0..3 reactive.State(0)]
+
+    fn mount() -> ViewTester {
+        let t = ViewTester(SkipList(first: first, size: size, off: off, counts: counts))
+        ran = []
+        return t
+    }
+}
+
+test "an unchanged view is skipped with everything below it" {
+    let s = Skips()
+    let t = s.mount()
+    let before = skippedViews
+    s.first.value = 0
+    t.pump()
+    expect(takeRan() == ["list"])
+    expect(skippedViews - before == 3)
+    s.first.value = 1
+    t.pump()
+    expect(takeRan() == ["list", "row 1", "inner 1", "row 2", "inner 2", "row 3", "inner 3"])
+    expect(t.text(of: t.find(text: "3: 0 0 true")) == "3: 0 0 true")
+}
+
+test "a value read below a skipped view still updates its reader" {
+    let s = Skips()
+    let t = s.mount()
+    s.counts[1].value = 5
+    t.pump()
+    expect(takeRan() == ["inner 1"])
+    // In one frame with the update that skips the row.
+    s.counts[1].value = 6
+    s.first.value = 0
+    t.pump()
+    expect(takeRan() == ["list", "inner 1"])
+    expect(t.text(of: t.find(text: "1: 6 0 true")) == "1: 6 0 true")
+}
+
+test "a changed modifier above reaches the views that would be skipped" {
+    let s = Skips()
+    let t = s.mount()
+    s.size.value = 30.0
+    t.pump()
+    expect(takeRan().len == 7)
+    let restyled = t.printout()
+    s.off.value = true
+    t.pump()
+    expect(takeRan().len == 7)
+    expect(t.text(of: t.find(text: "0: 0 0 false")) == "0: 0 0 false")
+    // The printout matches a tree mounted with the new values.
+    expect(restyled == Skips(size: reactive.State(30.0)).mount().printout())
+}
+
+test "views beside a changed modifier are still skipped" {
+    let size = reactive.State(17.0)
+    let count = reactive.State(0)
+    let t = ViewTester(Beside(size: size, count: count))
+    ran = []
+    size.value = 20.0
+    t.pump()
+    expect(takeRan() == ["row 1", "inner 1"])
+}
+
+/// A row below a modifier between two that aren't.
+struct Beside: View {
+    size: reactive.Binding<float>
+    count: reactive.Binding<int>
+
+    fn body() -> View => ui.Column {
+        SkipRow(id: 0, count: count)
+        SkipRow(id: 1, count: count).font(ui.Font(size: size.value))
+        SkipRow(id: 2, count: count)
+    }
+}
+
+/// Shows what [build] returns as a leaf.
+struct LeafView: LeafScope {
+    build: fn() -> View
+
+    fn leaf() -> View => build()
+}
+
+test "a leaf is patched without running a body" {
+    let n = reactive.State(1)
+    let t = ViewTester(ui.Column {
+        LeafView { ui.Text("n {n.value}").foregroundColor(if n.value > 2 { .accent } else { .primary }).background(.surface) }
+        ui.Text("still")
+    })
+    let bodies = bodyRuns
+    let patches = leafPatches
+    n.value = 2
+    t.pump()
+    expect(t.backend.lastFrame.len == 1)
+    expect(t.backend.lastFrame[0].contains("text \"n 2\""))
+    n.value = 3
+    n.value = 4
+    t.pump()
+    expect(t.backend.lastFrame.len == 2, "{t.backend.lastFrame}")
+    expect(bodyRuns == bodies)
+    expect(leafPatches - patches == 2)
+}
+
+test "a control in a leaf follows its binding and its new view" {
+    let on = reactive.State(false)
+    let title = reactive.State("a")
+    let t = ViewTester(LeafView { ui.Toggle(title.value, isOn: on) })
+    title.value = "b"
+    t.pump()
+    t.toggle(t.find(type: "Toggle"))
+    t.pump()
+    expect(on.value)
+    expect(t.printout().contains("\"b\""))
+}
+
+test "a leaf that becomes something else is rebuilt" {
+    let n = reactive.State(0)
+    let t = ViewTester(LeafView {
+        if n.value == 0 {
+            return ui.Text("one")
+        }
+        if n.value == 1 {
+            return ui.Text("padded").padding(4)
+        }
+        if n.value == 2 {
+            return ui.Column {
+                ui.Text("x")
+                ui.Text("y")
+            }
+        }
+        return ui.EmptyView()
+    })
+    let patches = leafPatches
+    for i in 1..4 {
+        n.value = i
+        t.pump()
+    }
+    expect(leafPatches == patches)
+    expect(!t.printout().contains("label"))
+    n.value = 2
+    t.pump()
+    expect(t.text(of: t.find(text: "y")) == "y")
+    n.value = 0
+    t.pump()
+    expect(t.text(of: t.find(text: "one")) == "one")
+}
+
+test "patching a leaf allocates the leaf, its string and its change" {
+    let n = reactive.State(0)
+    let r = Reconciler()
+    r.mountRoot(LeafView { ui.Text("{n.value}") })
+    var counts: [int] = []
+    for _ in 0..4 {
+        r.dropOps()
+        runtime.collect()
+        let before = runtime.stats()
+        n.value += 1
+        r.rebuildDirty()
+        counts.push(runtime.stats().since(before).allocations)
+    }
+    expect(counts[3] <= 5, "{counts}")
+}
+
+/// A state each isolate has its own copy of.
+let perIsolate = reactive.State(0)
+
+@debugOnly
+@expectFatal("was written on another isolate")
+test "debug builds stop at a state written on another isolate" {
+    ViewTester(ui.Text("a"))
+    run(isolate.run(fn() { perIsolate.value = 1 }))
+}
+
+test "another isolate can use its own states when no app runs" {
+    let got = run(isolate.run(fn() -> int {
+        perIsolate.value = 4
+        return perIsolate.value
+    }))
+    expect(got == 4)
+    expect(perIsolate.value == 0)
+}

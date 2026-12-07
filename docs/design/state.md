@@ -31,7 +31,7 @@ The answers settled in review are listed under Approved decisions; every new pub
 | A package fetched with `vex get` | Rejected. Granular updates need hooks inside the renderer (scopes, leaf patches, skip checks), so it must be versioned with `package:ui`. A separate download also invites rival packages, each with its own idioms. |
 | **A folder in the SDK, `package:ui/state`** | **Chosen.** One answer, always present, versioned with the framework, compiled only when imported, first-class in DevTools and hot reload. |
 
-Other packages can still be built on the same public hooks (state core, Hooks for packages), but the docs, the template and the examples show only this one.
+The hooks it is built on (state core, Hooks for the state package) are internal to the framework for 1.0.
 
 ## Layers
 
@@ -195,6 +195,8 @@ let openCount = Derived { items.all.filter { !it.done }.len }
 - **Consistent.** Every source is versioned and recomputation is pulled in dependency order within one flush, so a reader never sees a mix of old and new inputs.
 - **Dependencies are what it read last time,** re-tracked on each run, so a branch not taken costs nothing.
 - `Derived` doesn't write. A write inside one is a debug-build error.
+- **Settled in tree order.** A view that read a stale `Derived` waits in the flush's queue; at its turn its `Derived` values are settled in the order it read them, up to the first that changed. One read only by a view that an ancestor removes in the same flush isn't recomputed.
+- `Derived` is a `ReadCell`, so a view can take either. `Environment.current()` inside one gives the window's values, since views in different places share the result.
 
 ### AsyncCell and Loadable
 

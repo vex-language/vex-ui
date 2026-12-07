@@ -147,14 +147,14 @@ This is the same machinery the state package uses for its finer scopes; core use
 - Work on another isolate sends its result back over a channel, and the main isolate writes it to state.
 - Effects that start, cancel and restart work when a view appears, disappears or a value changes are U-207; they write to state like any other code.
 
-## Hooks for packages
+## Hooks for the state package
 
-These are public for package authors and documented as such; apps never use them. Their names and exact signatures are set in U-701, built on this model:
+These are internal to the framework for 1.0, and apps never use them. Their names and signatures are in the [render pipeline](render-pipeline.md), built on this model:
 
 | Hook | What it does |
 |---|---|
 | Source | Anything with a version and a list of readers. `StateBox` is one; the state package's stores and derived values are others. |
-| Tracking scope | Records the sources read while it is current. Each element's `body` is one; packages create smaller ones. |
+| Tracking scope | Records the sources read while it is current. Each element's `body` is one; the state package creates smaller ones. |
 | Mark dirty | A source's write marks its readers; the scheduler queues their elements or scopes for the next flush. |
 | Leaf patch | A scope that produces one primitive view hands the new view to the renderer, which updates that native view's changed properties without a diff. |
 | Skip check | Before running a child's `body`, the renderer asks whether it may be skipped. Core always answers no. |

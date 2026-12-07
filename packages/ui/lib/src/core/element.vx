@@ -6,7 +6,7 @@ import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
-internal struct Element {
+internal struct Element: reactive.Scope {
     /// The latest view at this place.
     internal view: View
     /// The dynamic type of [view], which every later view here must share.
@@ -26,6 +26,14 @@ internal struct Element {
     /// Whether the element waits to be rebuilt because a state it read
     /// changed.
     internal dirty = false
+    /// Whether the element is [dirty] only because derived values it read
+    /// may have changed.
+    internal unsure = false
+    /// Whether views here are asked if they are unchanged.
+    skipping: Skipping = .unknown
+    /// The derived values read in the latest run, in order; nil until the
+    /// first.
+    internal pulled: [reactive.Pulled]? = nil
     /// The number of times [view]'s body has run.
     internal rebuilds = 0
     /// The element's number in this process, unique for its lifetime; given
@@ -79,6 +87,14 @@ internal struct Element {
         for i in 0..news.len {
             news[i].adopt(olds[i])
         }
+    }
+
+    fn sourceChanged() {
+        reactive.invalidate(self)
+    }
+
+    fn sourceUnsure() {
+        reactive.markUnsure(self)
     }
 
     /// Runs [action] at once and, when it waits, keeps its task until it
@@ -315,38 +331,46 @@ extension Reconciler {
     }
 
     /// Replaces [element]'s view with [view], which has the same type and key,
-    /// and updates its subtree.
+    /// and updates its subtree, unless [view] is unchanged.
     fn update(element: Element, view: View) {
+        let composed = !(view is Primitive)
+        if composed && element.skipping != .never && skips(element, view) {
+            return
+        }
         let old = element.view
         element.view = view
         element.dirty = false
         queueUpdate(element, old)
         if rebinding {
             // Another key's row: its states and changes aren't this one's.
-            if !(view is Primitive) {
+            if composed {
                 rowStash?.adoptNext(element)
             }
         } else {
-            if !(view is Primitive) {
+            if composed {
                 element.carryState(old)
             }
             queueChange(element, old)
         }
-        if let s = view as? reactive.Setting, let scope = element.scope {
-            s.refresh(scope)
+        let all = updatingAll
+        if let s = view as? reactive.Setting, let scope = element.scope, s.refresh(scope) {
+            updatingAll = true
         }
         // Not a closure for [reactive.tracking], which would be made on
         // every update.
         let previous = reactive.startRun(element)
-        readOwn(element)
-        if !(view is Primitive) {
+        if composed {
             reconcileChild(element, runBody(element))
-        } else if let p = view as? Parent, let only = p.soleChild() {
-            reconcileChild(element, only)
-        } else if !(view is Recycler) {
-            reconcileChildren(element, childViews(element))
+        } else {
+            readOwn(element)
+            if let p = view as? Parent, let only = p.soleChild() {
+                reconcileChild(element, only)
+            } else if !(view is Recycler) {
+                reconcileChildren(element, childViews(element))
+            }
         }
         reactive.endRun(previous)
+        updatingAll = all
     }
 
     /// Matches [view], the one child view of [parent], against its children

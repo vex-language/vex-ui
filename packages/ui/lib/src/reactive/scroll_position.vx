@@ -113,14 +113,7 @@ internal struct ScrollBox {
     readers: Readers = Readers()
 
     /// Whether a view read [offset] in its latest run and is still mounted.
-    internal get hasReaders -> bool {
-        for r in readers.list {
-            if r.run == r.element.runs && r.element.mounted {
-                return true
-            }
-        }
-        return false
-    }
+    internal get hasReaders -> bool => readers.hasCurrent
 
     /// Takes [next] as the offset, rebuilding the views that read it when it
     /// changed; returns whether it marked any.
@@ -129,7 +122,7 @@ internal struct ScrollBox {
             return false
         }
         offset = next
-        if readers.list.isEmpty {
+        if readers.len == 0 {
             return false
         }
         readers.invalidate()

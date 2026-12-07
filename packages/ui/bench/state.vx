@@ -1,0 +1,167 @@
+// Benchmarks of package:ui/state: the cases of the state design's targets
+// that cells and derived values cover, as the median of 9 runs. Run it with
+// `tools/vex.sh run bench/state.vx` in packages/ui.
+import "../lib/src/core"
+import "package:ui"
+import "package:ui/state"
+import "test/support"
+import "vex:runtime"
+import "vex:time"
+
+struct Filter: Equatable {
+    let text: string
+    let done: bool
+    let page: int
+    let size: int
+}
+
+/// Shows [value] in a leaf.
+struct Show: View {
+    value: ReadCell<int>
+
+    fn body() -> View => support.TestLabel("{value.value}")
+}
+
+/// Shows [value] as a leaf patched alone.
+struct Leaf: core.LeafScope {
+    value: ReadCell<int>
+
+    fn leaf() -> View => support.TestLabel("{value.value}")
+}
+
+/// A row skipped while its id is the same.
+struct SkipRow: core.Skippable {
+    id: int
+
+    fn unchanged(old: View) -> bool => (old as? SkipRow)?.id == id
+
+    fn body() -> View => support.TestLabel("{id}")
+}
+
+/// 1,000 rows, rebuilt by [tick].
+struct SkipRows: View {
+    tick: ReadCell<int>
+
+    fn body() -> View {
+        let _ = tick.value
+        return support.TestBox {
+            for i in 0..1000 {
+                SkipRow(id: i)
+            }
+        }
+    }
+}
+
+/// Prints the median time of one of the [per] steps of [work], which runs
+/// [n] times in each of 9 runs, and the allocations of the last run per step.
+fn measure(name: string, n: int, per: int = 1, work: fn(int)) {
+    var times: [float] = []
+    var allocations = 0
+    for r in 0..10 {
+        runtime.collect()
+        let before = runtime.stats()
+        let start = time.nanos()
+        for i in 0..n {
+            work(r * n + i + 1)
+        }
+        let spent = time.nanos() - start
+        allocations = runtime.stats().since(before).allocations
+        // The first run grows what the sources keep.
+        if r > 0 {
+            times.push(float(spent) / float(n * per))
+        }
+    }
+    times.sort()
+    println("{name}: {times[times.len / 2].toFixed(1)} ns, {(float(allocations) / float(n * per)).toFixed(2)} allocations")
+}
+
+fn main() {
+    let free = Cell(0)
+    measure("B1 write nobody reads", 1_000_000) { i in free.value = i }
+
+    let filter = Cell(Filter(text: "open", done: false, page: 1, size: 20))
+    let same = Filter(text: "open", done: false, page: 1, size: 20)
+    measure("B2 equal write", 1_000_000) { _ in filter.value = same }
+
+    let source = Cell(0)
+    var chain = [Derived { source.value }]
+    for i in 1..10 {
+        let from = chain[i - 1]
+        chain.push(Derived { if i == 2 { from.value * 0 } else { from.value } })
+    }
+    let r = core.Reconciler()
+    r.mountRoot(Show(value: chain[9]))
+    let bodies = core.bodyRuns
+    measure("B5 chain of 10 cut off at level 3, per flush", 100_000) { i in
+        source.value = i
+        r.rebuildDirty()
+    }
+    println("  recomputations by level {chain.map { it.runs }}, body runs {core.bodyRuns - bodies}")
+
+    let shown = Cell(0)
+    let leaves = core.Reconciler()
+    leaves.mountRoot(Leaf(value: shown))
+    leaves.dropOps()
+    measure("leaf patch, reconcile only", 100_000) { i in
+        shown.value = i
+        leaves.rebuildDirty()
+        leaves.dropOps()
+    }
+
+    let tick = Cell(0)
+    let rows = core.Reconciler()
+    rows.mountRoot(SkipRows(tick: tick))
+    rows.dropOps()
+    measure("parent of 1,000 unchanged rows, per row skipped", 200, per: 1000) { i in
+        tick.value = i
+        rows.rebuildDirty()
+        rows.dropOps()
+    }
+
+    let root = Cell(0)
+    let nodes = [for _ in 0..100 Derived { root.value }]
+    var marking = 0
+    for i in 0..1001 {
+        for d in nodes {
+            let _ = d.value
+        }
+        let start = time.nanos()
+        root.value = i + 1
+        if i > 0 {
+            marking += time.nanos() - start
+        }
+    }
+    println("B6 write under 100 derived values: {(float(marking) / 100_000.0).toFixed(1)} ns per value marked")
+
+    let inputs = [for i in 0..10 Cell(i)]
+    let sum = Derived {
+        var t = 0
+        for c in inputs {
+            t += c.value
+        }
+        return t
+    }
+    measure("B13 rerun with 10 dependencies", 100_000) { i in
+        inputs[0].value = i
+        let _ = sum.value
+    }
+
+    var cells: [Cell<int>] = []
+    let before = runtime.stats()
+    for i in 0..1000 {
+        cells.push(Cell(i))
+    }
+    println("M1 bytes per cell: {runtime.stats().since(before).allocatedBytes / 1000}, with the list that holds them")
+    let readers = [for k in 0..2 Derived {
+        var t = k
+        for c in cells {
+            t += c.value
+        }
+        return t
+    }]
+    let unread = runtime.stats()
+    for d in readers {
+        let _ = d.value
+    }
+    println("M1 bytes added by two readers: {runtime.stats().since(unread).allocatedBytes / 1000}")
+}
