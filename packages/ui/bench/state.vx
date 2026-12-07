@@ -22,18 +22,9 @@ struct Show: View {
     fn body() -> View => support.TestLabel("{value.value}")
 }
 
-/// Shows [value] as a leaf patched alone.
-struct Leaf: core.LeafScope {
-    value: ReadCell<int>
-
-    fn leaf() -> View => support.TestLabel("{value.value}")
-}
-
 /// A row skipped while its id is the same.
-struct SkipRow: core.Skippable {
+struct SkipRow: View, Pure {
     id: int
-
-    fn unchanged(old: View) -> bool => (old as? SkipRow)?.id == id
 
     fn body() -> View => support.TestLabel("{id}")
 }
@@ -100,9 +91,9 @@ fn main() {
 
     let shown = Cell(0)
     let leaves = core.Reconciler()
-    leaves.mountRoot(Leaf(value: shown))
+    leaves.mountRoot(Live { support.TestLabel("{shown.value}") })
     leaves.dropOps()
-    measure("leaf patch, reconcile only", 100_000) { i in
+    measure("Live, reconcile only", 100_000) { i in
         shown.value = i
         leaves.rebuildDirty()
         leaves.dropOps()
@@ -112,7 +103,7 @@ fn main() {
     let rows = core.Reconciler()
     rows.mountRoot(SkipRows(tick: tick))
     rows.dropOps()
-    measure("parent of 1,000 unchanged rows, per row skipped", 200, per: 1000) { i in
+    measure("parent of 1,000 unchanged Pure rows, per row skipped", 200, per: 1000) { i in
         tick.value = i
         rows.rebuildDirty()
         rows.dropOps()

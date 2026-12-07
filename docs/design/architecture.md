@@ -246,7 +246,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-617 | `vex_wake_fd`, waking the host's run loop | Sleeping until work arrives instead of a 10 ms timer | Filed |
 | V-618 | `vex_poll` inside a task as a runtime error; `Future.isDone` | Clear failure for `app()` in `async fn main()`; the event router | Filed |
 | V-300, V-400 | iOS and Android targets, `[c.ios]`, `os.target == .ios` | Phases 3 and 4 | Filed |
-| V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Filed, joined to V-196's follow-up |
+| V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Merged |
 
 Reported by the Phase 1 docs and filed in vex-lang #187:
 

@@ -1,0 +1,55 @@
+import "../src/core"
+import "vex:os"
+
+/// A view that may be skipped when its parent runs again and every field
+/// `==` the one before.
+///
+/// What its body reads is still tracked, so a skipped view updates when a
+/// value it read changes. Its fields must be [Equatable]: values, cells, and
+/// stores that compare by identity. A closure made in the parent's body is
+/// new on each run, so a view that holds one is never skipped. A list
+/// changed in place is `==` to itself, so pass a new one.
+///
+/// A view with a [State] or a [Binding] field, which have no `==`, writes its
+/// own `pub operator ==` over the fields it is given. A skipped view keeps
+/// its state.
+pub interface Pure: core.Skippable, Equatable {
+    fn unchanged(old: core.View) -> bool => sameFieldsAs(old)
+}
+
+extension Pure {
+    /// Returns whether [old] is of this view's type and `==` this view.
+    fn sameFieldsAs(old: core.View) -> bool => if let o = old as? Self { o == self } else { false }
+}
+
+/// A part of a view's body that updates alone: when a value [content] read
+/// changes, [content] runs again and the view around it doesn't.
+pub struct Watch: core.View {
+    /// Returns the view shown, reading the values it follows.
+    pub content: fn() -> core.View
+
+    pub fn body() -> core.View => content()
+}
+
+/// One native view that updates alone: when a value [content] read changes,
+/// only the properties that differ are set, and layout runs only if its size
+/// may have changed.
+///
+/// [content] returns a view without children, such as a [Text] or a
+/// [Toggle], with any modifiers, or an [EmptyView]. Use [Watch] for a
+/// container: debug builds stop at anything else, and release builds update
+/// it as [Watch] does.
+pub struct Live: core.LeafScope {
+    /// Returns the view shown, reading the values it follows.
+    pub content: fn() -> core.View
+    /// Where the view was created, which messages about it name.
+    internal origin: SourceLocation = #callerLocation
+
+    fn leaf() -> core.View {
+        let view = content()
+        if os.isDebug && !core.isLeaf(view) {
+            panic("a Live (created at {origin}) returned a {view.runtimeType.name}, which isn't a single leaf view; use Watch for it")
+        }
+        return view
+    }
+}

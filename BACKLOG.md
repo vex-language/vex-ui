@@ -273,8 +273,8 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
-- [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
-- [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
+- [x] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
+- [x] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [x] An environment modifier whose value changes reaches the readers in subtrees that would be skipped: nothing below it is skipped in that update (see environment.md).
 - [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
   - [ ] A discarded `Derived` is released at once; today it stays a reader until a value it read is next written. Needed before any release with `package:ui/state`, and before a `Derived` is created in list rows or in `body`.
@@ -285,6 +285,7 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines, judged by the median of several runs (M)
   - [x] B1, B2, B5, B6 and B13 in `bench/state.vx`, all within their targets.
   - [ ] M1: a cell takes about 140 bytes against a target of 64, as three objects (the cell, its value, its readers). `Cell.initial` also keeps the starting value alive for the cell's whole life, so a cell that starts with a large list holds it after it's replaced; V-924 (a private mutable field set from a constructor parameter) should let the field go.
+  - [ ] B3: a `Live` label in at most 1 µs and 2 allocations per frame. The reconcile step alone is 0.21 µs and 4 allocations; the rest is text measurement, layout and the patch, which the next attempt targets.
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
 
