@@ -2,6 +2,9 @@
 // org.vexlang.ui.Native when the app's library loads, starts the Vex
 // program, and drives its loop from the main thread's ALooper, with a
 // timerfd for its timers and its wake descriptor for work from other threads.
+
+// For pipe2.
+#define _GNU_SOURCE
 #include "vxui_android.h"
 
 #include <android/log.h>
