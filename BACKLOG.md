@@ -273,8 +273,8 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
-- [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
-- [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
+- [x] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
+- [x] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [x] An environment modifier whose value changes reaches the readers in subtrees that would be skipped: nothing below it is skipped in that update (see environment.md).
 - [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
   - [ ] A discarded `Derived` is released at once; today it stays a reader until a value it read is next written. Needed before any release with `package:ui/state`, and before a `Derived` is created in list rows or in `body`.
