@@ -263,7 +263,7 @@ Until shared values land, the off-thread path copies keys and is used only when 
 
 ### Main-thread rules for framework code
 
-- Hot paths (diff, layout, encode, bind) use concrete `for` loops over lists and ranges, not generic iterator chains (`map`, `filter`, `zip`, `enumerated`), until the language's iterator specialisation lands (plan 2); allocation tests guard them.
+- Hot paths (diff, layout, encode, bind) use `for` loops over lists, ranges, strings and the built-in `indices`, `enumerated()` and `zip(a, b)`, which allocate nothing; not chains that build lists (`map`, `filter`). Allocation tests guard them.
 - No framework code blocks the main thread: file reads, decodes and hashing of large inputs go to an isolate or the platform's background threads.
 - The host's pump runs ready task continuations between frames; the hosts pump with `vex_poll_until` and the next frame's deadline once it lands, so a burst of continuations waits for the next pump instead of delaying the frame (Language features missing).
 
@@ -414,7 +414,7 @@ The language owner's plans (2026-12-04), with their status:
 | 1a | A benchmark of `isolate.run` on a 10,000-item diff and a 1 MB JSON decode | The off-thread diff threshold (U-1082) | Planned, design doc first |
 | 1b | `share(x)`: deep-freezes a value into a reference-counted shared region readable from any isolate with no copy. A list diff sends the old and new snapshots shared and gets back only the edit script; JSON decodes in the worker straight into a shared value | The list diff path of section 8; JSON results with no copy back | Planned, design doc first |
 | 1c | Large strings and `Bytes` cross isolates in O(1) | Image bytes and payloads handed between isolates | Planned, design doc first |
-| 2. Zero-allocation iteration | `for`-in over lists, ranges and maps allocates nothing; generic `Iterable` through an interface may not. An audit with allocation tests is under way (`map`, `filter`, `zip`, `enumerated`); the fix specialises iterators where the type is known | 0 pipeline allocations with idiomatic loops; until it lands, framework hot paths use concrete `for`-in | In progress (audit) |
+| 2. Zero-allocation iteration | `for`-in over lists, ranges, maps and strings, and the built-in `indices`, `enumerated()` and `zip(a, b)`, allocate nothing in loops; generic `Iterable` through an interface may still allocate | 0 pipeline allocations with idiomatic loops | Landed (vex 61dd3b0) |
 | 3. Profiling | Frame pointers in profile builds, `--profile` mode and `os.isProfile`, a PC-to-`.vx`-line map (V-518), current-stack capture | The DevTools CPU profiler (U-1041, U-1042) and attributing frames over budget to `.vx` lines | Planned, after 1 and 2 |
 
 Gaps this doc added, with the language owner's answers:
