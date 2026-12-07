@@ -68,8 +68,12 @@ pub struct Environment {
     scope: EnvironmentScope
 
     /// Returns the environment of the view whose body is running, or the
-    /// window's, with no values set by modifiers, outside a body.
-    pub static fn current() -> Environment => Environment(scope: currentReader?.scope ?? platformValues.scope)
+    /// window's, with no values set by modifiers, outside a body and in a
+    /// derived value, which views in different places share.
+    pub static fn current() -> Environment {
+        let reader = if currentDerived == nil { currentReader } else { nil }
+        return Environment(scope: reader?.scope ?? platformValues.scope)
+    }
 
     /// Returns the value of [key] set by the nearest view above, or its
     /// default.

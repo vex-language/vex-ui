@@ -1,0 +1,118 @@
+import "../src/reactive"
+import "../src/sources"
+
+/// A value worked out from other tracked values and kept until one of them
+/// changes.
+///
+/// [compute] runs when [value] is read, the first time and after something
+/// it read last time changed. When its result `==` the one before, what read
+/// this value is left alone. It must not change state.
+pub struct Derived<T: Equatable>: ReadCell<T>, sources.AnySource, reactive.Scope, reactive.Pulled {
+    /// Works out the value.
+    pub let compute: fn() -> T
+    /// The latest result, or nil before the first.
+    held: Held<T>? = nil
+    pub private(set) version: int = 0
+    freshness: Freshness = .stale
+    computing: bool = false
+    readers: reactive.Readers = reactive.Readers()
+    /// The number of times [compute] has run.
+    internal private(set) runs: int = 0
+    internal pulled: [reactive.Pulled]? = nil
+    /// Where the value was created, which messages about it name.
+    internal origin: SourceLocation = #callerLocation
+
+    internal get mounted -> bool => true
+
+    get value -> T {
+        let current = settled()
+        reactive.recordPulled(readers, self)
+        return current
+    }
+
+    fn settle() {
+        settled()
+    }
+
+    /// Returns the value, worked out again if something it read changed.
+    fn settled() -> T {
+        if computing {
+            panic("{self} reads its own value")
+        }
+        if freshness == .unsure {
+            checkPulled()
+        }
+        if freshness == .fresh, let h = held {
+            return h.value
+        }
+        return recompute()
+    }
+
+    /// Settles the derived values read last time, in that order, up to the
+    /// first that changed, which makes this one stale; with none changed,
+    /// this one is fresh.
+    fn checkPulled() {
+        if let inputs = pulled {
+            for s in inputs {
+                s.settle()
+                if freshness == .stale {
+                    return
+                }
+            }
+        }
+        freshness = .fresh
+    }
+
+    fn recompute() -> T {
+        runs += 1
+        pulled?.clear()
+        // Set first, so a write made by compute in a release build leaves
+        // the value stale.
+        freshness = .fresh
+        computing = true
+        let previous = reactive.currentDerived
+        reactive.currentDerived = self
+        let next = compute()
+        reactive.currentDerived = previous
+        computing = false
+        guard let h = held else {
+            held = Held(value: next)
+            return next
+        }
+        if next != h.value {
+            h.value = next
+            version += 1
+            readers.invalidate()
+        }
+        return h.value
+    }
+
+    fn sourceChanged() {
+        let before = freshness
+        freshness = .stale
+        if before == .fresh {
+            readers.unsettle()
+        }
+    }
+
+    fn sourceUnsure() {
+        if freshness == .fresh {
+            freshness = .unsure
+            readers.unsettle()
+        }
+    }
+
+    pub operator ==(other: Derived<T>) -> bool => self === other
+
+    fn toString() -> string => "a {self.runtimeType.name} (created at {origin})"
+}
+
+/// Whether a derived value still follows from what it read.
+enum Freshness {
+    /// Nothing it read has changed.
+    fresh
+    /// A derived value it read may have changed.
+    unsure
+    /// Something it read changed, or it was never worked out.
+    stale
+}

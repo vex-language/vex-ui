@@ -6,7 +6,7 @@ import "vex:os"
 
 /// The framework's record of one place in the view tree, kept from the moment
 /// a view first appears there until the place goes away.
-internal struct Element {
+internal struct Element: reactive.Scope {
     /// The latest view at this place.
     internal view: View
     /// The dynamic type of [view], which every later view here must share.
@@ -26,6 +26,12 @@ internal struct Element {
     /// Whether the element waits to be rebuilt because a state it read
     /// changed.
     internal dirty = false
+    /// Whether the element is [dirty] only because derived values it read
+    /// may have changed.
+    internal unsure = false
+    /// The derived values read in the latest run, in order; nil until the
+    /// first.
+    internal pulled: [reactive.Pulled]? = nil
     /// The number of times [view]'s body has run.
     internal rebuilds = 0
     /// The element's number in this process, unique for its lifetime; given
@@ -79,6 +85,14 @@ internal struct Element {
         for i in 0..news.len {
             news[i].adopt(olds[i])
         }
+    }
+
+    fn sourceChanged() {
+        reactive.invalidate(self)
+    }
+
+    fn sourceUnsure() {
+        reactive.markUnsure(self)
     }
 
     /// Runs [action] at once and, when it waits, keeps its task until it

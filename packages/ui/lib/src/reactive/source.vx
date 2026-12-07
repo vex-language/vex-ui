@@ -1,0 +1,278 @@
+import "../core"
+
+/// A run of code that reads sources and runs again when they change: an
+/// element, or a derived value.
+internal interface Scope {
+    /// The number of runs so far, which tells the latest run's reads from
+    /// older ones.
+    get runs -> int
+    /// Whether the scope can still run.
+    get mounted -> bool
+    /// The derived sources read in the latest run, in the order they were
+    /// read; nil until the first.
+    get pulled -> [Pulled]?
+    set pulled(sources: [Pulled]?)
+
+    /// Called when a source read in the latest run changed.
+    fn sourceChanged()
+
+    /// Called when one of [pulled] may have changed, which settling it tells.
+    fn sourceUnsure()
+}
+
+/// A source whose value is worked out from other sources, and only when
+/// asked for.
+internal interface Pulled {
+    /// Brings the value up to date; when it changed, the scopes that read it
+    /// get [Scope.sourceChanged] before this returns.
+    fn settle()
+}
+
+/// The scopes that read a value during their latest runs.
+///
+/// The first two are held in fields and the rest in lists kept between
+/// writes, so recording the same readers again allocates nothing. Entries
+/// from older runs and from unmounted scopes are ignored; they are replaced
+/// or dropped as new readers are recorded.
+internal struct Readers {
+    first: Scope? = nil
+    firstRun = 0
+    second: Scope? = nil
+    secondRun = 0
+    more: MoreReaders? = nil
+
+    /// Records the scope that is running, if any, as a reader; returns it
+    /// when this is its first read of the value in this run.
+    internal fn record() -> Scope? {
+        guard let s = currentScope() else {
+            return nil
+        }
+        let run = s.runs
+        if first === s {
+            if firstRun == run {
+                return nil
+            }
+            firstRun = run
+            return s
+        }
+        if second === s {
+            if secondRun == run {
+                return nil
+            }
+            secondRun = run
+            return s
+        }
+        if isFree(first, firstRun) {
+            first = s
+            firstRun = run
+            return s
+        }
+        if isFree(second, secondRun) {
+            second = s
+            secondRun = run
+            return s
+        }
+        let m = more ?? MoreReaders()
+        more = m
+        return if m.record(s, run) { s } else { nil }
+    }
+
+    /// Tells each reader that the value changed, and forgets them all until
+    /// they read it again.
+    internal fn invalidate() {
+        if let f = first {
+            first = nil
+            if firstRun == f.runs {
+                f.sourceChanged()
+            }
+        }
+        if let s = second {
+            second = nil
+            if secondRun == s.runs {
+                s.sourceChanged()
+            }
+        }
+        if let m = more {
+            for i in 0..m.scopes.len {
+                let s = m.scopes[i]
+                if m.runs[i] == s.runs {
+                    s.sourceChanged()
+                }
+            }
+            m.clear()
+        }
+    }
+
+    /// Tells each reader that the value may have changed, and keeps them.
+    internal fn unsettle() {
+        if let f = first, firstRun == f.runs {
+            f.sourceUnsure()
+        }
+        if let s = second, secondRun == s.runs {
+            s.sourceUnsure()
+        }
+        if let m = more {
+            for i in 0..m.scopes.len {
+                if m.runs[i] == m.scopes[i].runs {
+                    m.scopes[i].sourceUnsure()
+                }
+            }
+        }
+    }
+
+    /// The number of entries, stale ones included.
+    internal get len -> int => (if first != nil { 1 } else { 0 }) + (if second != nil { 1 } else { 0 }) + (more?.scopes?.len ?? 0)
+
+    /// Whether a scope read the value in its latest run and is still mounted.
+    internal get hasCurrent -> bool {
+        if !isFree(first, firstRun) || !isFree(second, secondRun) {
+            return true
+        }
+        return more?.hasCurrent ?? false
+    }
+
+    /// Whether [scope] has an entry, stale or not.
+    internal fn holds(scope: Scope) -> bool => first === scope || second === scope || (more?.scopes?.any { it === scope } ?? false)
+}
+
+/// Returns whether an entry holds no scope, or one that has run again since
+/// [run] or is gone.
+fn isFree(scope: Scope?, run: int) -> bool {
+    guard let s = scope else {
+        return true
+    }
+    return run != s.runs || !s.mounted
+}
+
+/// The readers of a value after its first two.
+///
+/// Stale entries are dropped once the lists have grown to twice the entries
+/// kept by the last drop, plus eight, so recording a reader costs amortized
+/// constant time.
+struct MoreReaders {
+    scopes: [Scope] = []
+    /// The run each of [scopes] read the value in.
+    runs: [int] = []
+    /// The length at which [record] next drops the stale entries.
+    pruneAt = 8
+
+    /// Adds [scope] in its run [run]; returns false for a repeat.
+    fn record(scope: Scope, run: int) -> bool {
+        // A run's reads of one value come together, so a repeat is last;
+        // one that isn't only leaves a harmless duplicate.
+        let n = scopes.len
+        if n > 0 && scopes[n - 1] === scope {
+            if runs[n - 1] == run {
+                return false
+            }
+            runs[n - 1] = run
+            return true
+        }
+        if n >= pruneAt {
+            prune()
+        }
+        scopes.push(scope)
+        runs.push(run)
+        return true
+    }
+
+    /// Drops the stale entries, keeping the order of the others.
+    fn prune() {
+        var kept = 0
+        for i in 0..scopes.len {
+            let s = scopes[i]
+            if runs[i] == s.runs && s.mounted {
+                scopes[kept] = s
+                runs[kept] = runs[i]
+                kept += 1
+            }
+        }
+        while scopes.len > kept {
+            scopes.pop()
+            runs.pop()
+        }
+        pruneAt = kept * 2 + 8
+    }
+
+    get hasCurrent -> bool {
+        for i in 0..scopes.len {
+            if runs[i] == scopes[i].runs && scopes[i].mounted {
+                return true
+            }
+        }
+        return false
+    }
+
+    fn clear() {
+        scopes.clear()
+        runs.clear()
+    }
+}
+
+/// The derived value being worked out, which takes the reads made meanwhile
+/// in place of [currentReader]; nil otherwise.
+internal var currentDerived: Scope? = nil
+
+/// Returns the scope that records the values being read, or nil in code that
+/// isn't tracked, such as an action.
+internal fn currentScope() -> Scope? {
+    if let d = currentDerived {
+        return d
+    }
+    if let e = currentReader {
+        return e
+    }
+    return nil
+}
+
+/// Records the running scope as a reader in [readers], those of [source],
+/// and [source] among what the scope settles before it runs again.
+internal fn recordPulled(readers: Readers, source: Pulled) {
+    guard let s = readers.record() else {
+        return
+    }
+    if let p = s.pulled {
+        p.push(source)
+    } else {
+        s.pulled = [source]
+    }
+}
+
+/// Returns the message for a write to the value [source] describes while
+/// [by], a body or a derived value, is being worked out.
+internal fn writtenWhileReading(source: string, by: Scope) -> string {
+    if let e = by as? core.Element {
+        return "{source} was written during the body of {e.typeId.name} ({e.path()}); body must not change state, so write it in an action or an effect"
+    }
+    return "{source} was written by {by}; a derived value must not change state, so write it in an action or an effect"
+}
+
+/// Queues [element] to be rebuilt in the next frame if one of the derived
+/// values it read turns out to have changed.
+internal fn markUnsure(element: core.Element) {
+    if element.dirty || !element.mounted {
+        return
+    }
+    markDirty(element)
+    element.unsure = true
+}
+
+/// Returns whether [element], which waits in the queue of dirty elements,
+/// has to be rebuilt, settling the derived values it read when that is all
+/// it waits for.
+///
+/// They are settled in the order they were read, up to the first that
+/// changed, so one that the next run wouldn't read isn't worked out.
+fn needsRebuild(element: core.Element) -> bool {
+    if element.unsure, let sources = element.pulled {
+        for s in sources {
+            s.settle()
+            if !element.unsure {
+                return true
+            }
+        }
+        element.unsure = false
+        return false
+    }
+    return true
+}

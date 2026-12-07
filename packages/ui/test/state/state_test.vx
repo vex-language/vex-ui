@@ -1,0 +1,439 @@
+import "package:ui"
+import "package:ui/testing"
+import "../src/core"
+import "test/support"
+import "vex:os"
+import "vex:runtime"
+
+struct Filter: Equatable {
+    let text: string
+    let done: bool
+    let page: int
+    let size: int
+}
+
+/// A service, which a store's listing leaves out.
+struct Clock {
+    now: int = 0
+}
+
+struct CounterStore: Store {
+    clock: Clock = Clock()
+    _count: Cell<int> = Cell(0)
+    pub let step: Cell<int> = Cell(1)
+    pub lazy let doubled: Derived<int> = Derived { _count.value * 2 }
+    pub get count -> ReadCell<int> => _count.reader
+    pub fn add() {
+        _count.value += step.value
+    }
+}
+
+struct Stores: Fields<Store> {
+    pub let counter: CounterStore
+}
+
+/// The bodies run, by label.
+struct Log {
+    runs: [string: int] = [:]
+
+    fn add(name: string) {
+        runs[name] = (runs[name] ?? 0) + 1
+    }
+
+    fn take() -> [string: int] {
+        let out = runs
+        runs = [:]
+        return out
+    }
+}
+
+/// Shows what [read] returns and logs each run of its body.
+struct Show: View {
+    name: string
+    log: Log
+    read: fn() -> string
+
+    fn body() -> View {
+        log.add(name)
+        return Text(read())
+    }
+}
+
+/// Shows [child] while [shown] holds.
+struct Gate: View {
+    shown: ReadCell<bool>
+    child: View
+
+    fn body() -> View => Column {
+        if shown.value {
+            child
+        }
+    }
+}
+
+fn mount(view: View) -> HeadlessBackend {
+    app(view, config: AppConfig(debugBanner: false))
+    let h = HeadlessBackend()
+    h.attach()
+    return h
+}
+
+/// Returns the objects allocated by the second run of [work], after the
+/// first has grown what it keeps.
+fn allocations(work: fn()) -> int {
+    work()
+    work()
+    runtime.collect()
+    let before = runtime.stats()
+    work()
+    return runtime.stats().since(before).allocations
+}
+
+test "a store lists its tracked values and their names" {
+    let s = CounterStore()
+    expect(s.fieldNames() == ["_count", "step"])
+    s.add()
+    expect(s.fields().map { it.version } == [1, 0])
+    let config = AppConfig(stores: Stores(counter: s))
+    expect(config.stores?.fieldNames() == ["counter"])
+}
+
+test "a store works without views" {
+    let s = CounterStore()
+    s.step.value = 3
+    s.add()
+    expect(s.count.value == 3)
+    expect(s.doubled.value == 6)
+}
+
+test "an equal write changes nothing" {
+    let c = Cell(Filter(text: "a", done: false, page: 1, size: 20))
+    let log = Log()
+    let h = mount(Show("f", log) { c.value.text })
+    log.take()
+    c.value = Filter(text: "a", done: false, page: 1, size: 20)
+    expect(c.version == 0)
+    expect(!h.pump())
+    c.value = c.value.copy(text: "b")
+    expect(c.version == 1)
+    expect(h.pump())
+    expect(log.take() == ["f": 1])
+}
+
+test "a cell holds nil apart from its starting value" {
+    let c = Cell<int?>(5)
+    c.value = nil
+    expect(c.value == nil)
+    let d = Derived { c.value }
+    expect(d.value == nil)
+    c.value = 2
+    expect(d.value == 2)
+}
+
+test "cells compare by identity" {
+    let a = Cell(1)
+    let b = a
+    expect(a == b)
+    expect(a != Cell(1))
+}
+
+test "a cell drives a control and a field binding" {
+    let on = Cell(false)
+    let t = ViewTester(Toggle("Wi-Fi", isOn: on))
+    t.toggle(t.find(type: "Toggle"))
+    expect(on.value)
+    let f = Cell(Filter(text: "a", done: false, page: 1, size: 20))
+    let text = f.field(get: fn(v) => v.text, set: fn(v, s) => v.copy(text: s))
+    text.value = "b"
+    expect(f.value.text == "b" && f.value.page == 1)
+}
+
+test "a write updates only the views that read the cell, once a frame" {
+    let a = Cell(0)
+    let b = Cell(0)
+    let log = Log()
+    let h = mount(Column {
+        Show("a", log) { "{a.value}" }
+        Show("b", log) { "{b.value}" }
+        Show("both", log) { "{a.value + b.value}" }
+    })
+    log.take()
+    for _ in 0..100 {
+        a.value += 1
+    }
+    expect(log.take() == [:])
+    h.pump()
+    expect(log.take() == ["a": 1, "both": 1])
+    a.value += 1
+    b.value += 1
+    h.pump()
+    expect(log.take() == ["a": 1, "b": 1, "both": 1])
+    expect(!h.pump())
+}
+
+test "every one of many readers is updated by every write" {
+    let c = Cell(0)
+    let log = Log()
+    let h = mount(Column {
+        for i in 0..50 {
+            Show("{i}", log) { "{c.value}" }
+        }
+    })
+    log.take()
+    for _ in 0..5 {
+        c.value += 1
+        h.pump()
+        let runs = log.take()
+        expect(runs.len == 50)
+        expect(runs.values.all { it == 1 })
+    }
+}
+
+test "a derived value is worked out when read and kept" {
+    let c = Cell(1)
+    let d = Derived { c.value * 10 }
+    expect(d.runs == 0)
+    expect(d.value == 10 && d.value == 10)
+    expect(d.runs == 1)
+    c.value = 2
+    c.value = 3
+    expect(d.runs == 1)
+    expect(d.value == 30)
+    expect(d.runs == 2)
+}
+
+test "an unchanged result stops the chain" {
+    let c = Cell(0)
+    var chain = [Derived { c.value }]
+    for i in 1..10 {
+        let from = chain[i - 1]
+        chain.push(Derived { if i == 2 { from.value / 100 } else { from.value } })
+    }
+    let end = chain[9]
+    let log = Log()
+    let h = mount(Show("end", log) { "{end.value}" })
+    log.take()
+    c.value = 1
+    h.pump()
+    expect(chain.map { it.runs } == [2, 2, 2, 1, 1, 1, 1, 1, 1, 1])
+    expect(log.take() == [:])
+    c.value = 100
+    h.pump()
+    expect(chain.all { it.value == (if it === chain[0] || it === chain[1] { 100 } else { 1 }) })
+    expect(log.take() == ["end": 1])
+}
+
+test "a view whose derived value kept its result still follows it" {
+    let c = Cell(1)
+    let big = Derived { c.value > 10 }
+    let log = Log()
+    let h = mount(Show("big", log) { "{big.value}" })
+    log.take()
+    for i in 2..6 {
+        c.value = i
+        h.pump()
+    }
+    expect(log.take() == [:])
+    c.value = 11
+    h.pump()
+    expect(log.take() == ["big": 1])
+}
+
+test "a reader never sees old and new inputs together" {
+    let c = Cell(1)
+    let twice = Derived { c.value * 2 }
+    let thrice = Derived { c.value * 3 }
+    let seen: [int] = []
+    let sum = Derived {
+        seen.push(thrice.value - twice.value - c.value)
+        return twice.value + thrice.value
+    }
+    let log = Log()
+    let h = mount(Column {
+        Show("sum", log) { "{sum.value}" }
+        Show("all", log) { "{sum.value} {twice.value} {c.value}" }
+    })
+    log.take()
+    c.value = 2
+    expect(twice.value == 4)
+    c.value = 3
+    h.pump()
+    expect(sum.value == 15)
+    expect(seen.all { it == 0 })
+    expect(sum.runs == 2)
+    expect(log.take() == ["sum": 1, "all": 1])
+}
+
+test "a branch not taken is no dependency" {
+    let useA = Cell(true)
+    let a = Cell(1)
+    let b = Cell(2)
+    let d = Derived { if useA.value { a.value } else { b.value } }
+    expect(d.value == 1)
+    b.value = 3
+    expect(d.value == 1 && d.runs == 1)
+    useA.value = false
+    expect(d.value == 3 && d.runs == 2)
+    a.value = 9
+    expect(d.value == 3 && d.runs == 2)
+}
+
+test "a derived value nobody reads any more isn't worked out" {
+    let shown = Cell(true)
+    let items = Cell([1, 2, 3])
+    // Stops the program if it is worked out once the list is empty.
+    let last = Derived { items.value[items.value.len - 1] }
+    let log = Log()
+    let h = mount(Gate(shown: shown, child: Show("last", log) { "{last.value}" }))
+    log.take()
+    items.value = []
+    shown.value = false
+    h.pump()
+    expect(last.runs == 1)
+    expect(log.take() == [:])
+    items.value = [4]
+    expect(!h.pump())
+}
+
+test "derived values are checked in the order they were read" {
+    let items = Cell([1])
+    let any = Derived { !items.value.isEmpty }
+    let head = Derived { items.value[0] }
+    let shown = Derived { if any.value { head.value } else { 0 } }
+    let log = Log()
+    let h = mount(Column {
+        Show("view", log) { if any.value { "{head.value}" } else { "none" } }
+        Show("derived", log) { "{shown.value}" }
+    })
+    log.take()
+    items.value = []
+    h.pump()
+    expect(log.take() == ["view": 1, "derived": 1])
+    expect(head.runs == 1)
+}
+
+test "a derived value follows a view's own state" {
+    let s = State(1)
+    let d = Derived { s.value + 1 }
+    expect(d.value == 2)
+    s.value = 5
+    expect(d.value == 6)
+}
+
+test "a derived value reads the window's environment wherever it is read" {
+    let seen = Derived { Environment.current().isEnabled }
+    let log = Log()
+    mount(Show("e", log) { "{seen.value}" }.disabled())
+    expect(seen.value)
+}
+
+test "writes allocate nothing" {
+    let free = Cell(0)
+    expect(allocations { free.value += 1 } == 0)
+    let filter = Cell(Filter(text: "a", done: false, page: 1, size: 20))
+    expect(allocations { filter.value = filter.value.copy(page: filter.value.page + 1) } == 0)
+    expect(allocations { filter.value = filter.value.copy() } == 0)
+    let list = Cell([for i in 0..1000 i])
+    expect(allocations { list.value = list.value } == 0)
+}
+
+test "derived values are worked out again without allocating" {
+    let c = Cell(0)
+    let parts = [for i in 0..5 Derived { c.value + i }]
+    // Five readers of one cell, and one reader of five values.
+    let total = Derived {
+        var t = 0
+        for p in parts {
+            t += p.value
+        }
+        return t
+    }
+    expect(allocations {
+        c.value += 1
+        let _ = total.value
+    } == 0)
+    expect(total.value == 25)
+}
+
+/// Shows [value] in a leaf without layout.
+struct Flag: View {
+    value: ReadCell<bool>
+
+    fn body() -> View => support.TestLabel("{value.value}")
+}
+
+test "a flush that only settles derived values allocates nothing" {
+    let c = Cell(1)
+    let positive = Derived { c.value > 0 }
+    let r = core.Reconciler()
+    r.mountRoot(support.TestBox {
+        for _ in 0..5 {
+            Flag(value: positive)
+        }
+    })
+    r.dropOps()
+    expect(allocations {
+        c.value += 1
+        r.rebuildDirty()
+    } == 0)
+    expect(positive.runs == 4)
+    expect(r.ops.isEmpty)
+}
+
+@debugOnly
+@expectFatal("a Cell<int> (created at test/state/state_test.vx:")
+test "debug builds stop at a cell written during body" {
+    let c = Cell(0)
+    mount(Show("w", Log()) {
+        c.value = 1
+        return ""
+    })
+}
+
+@debugOnly
+@expectFatal("was written by a Derived<int> (created at test/state/state_test.vx:")
+test "debug builds stop at a cell written by a derived value" {
+    let c = Cell(0)
+    let d = Derived {
+        c.value = 1
+        return 1
+    }
+    let _ = d.value
+}
+
+@debugOnly
+@expectFatal("was written by a Derived<int>")
+test "debug builds stop at a state written by a derived value" {
+    let s = State(0)
+    let d = Derived {
+        s.value = 1
+        return 1
+    }
+    let _ = d.value
+}
+
+test "a cell written by a derived value it feeds leaves it stale" {
+    // Debug builds stop at the write.
+    guard !os.isDebug else {
+        return
+    }
+    let c = Cell(0)
+    let d = Derived {
+        let v = c.value
+        if v < 2 {
+            c.value = v + 1
+        }
+        return v
+    }
+    expect(d.value == 0 && d.value == 1 && d.value == 2 && d.value == 2)
+}
+
+/// A derived value that reads itself.
+struct Loop {
+    lazy let d: Derived<int> = Derived { self.d.value + 1 }
+}
+
+@expectFatal("reads its own value")
+test "a derived value that reads itself stops the program" {
+    let _ = Loop().d.value
+}

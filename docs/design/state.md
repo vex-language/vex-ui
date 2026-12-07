@@ -195,6 +195,8 @@ let openCount = Derived { items.all.filter { !it.done }.len }
 - **Consistent.** Every source is versioned and recomputation is pulled in dependency order within one flush, so a reader never sees a mix of old and new inputs.
 - **Dependencies are what it read last time,** re-tracked on each run, so a branch not taken costs nothing.
 - `Derived` doesn't write. A write inside one is a debug-build error.
+- **Settled in tree order.** A view that read a stale `Derived` waits in the flush's queue; at its turn its `Derived` values are settled in the order it read them, up to the first that changed. One read only by a view that an ancestor removes in the same flush isn't recomputed.
+- `Derived` is a `ReadCell`, so a view can take either. `Environment.current()` inside one gives the window's values, since views in different places share the result.
 
 ### AsyncCell and Loadable
 

@@ -268,18 +268,23 @@ Goal: multi-screen apps that behave natively on each platform. (was V-600) The d
 Goal: state shared across the app, and updates finer than a whole view, in `package:ui/state`, shipped with the framework ([design](docs/design/state.md)).
 
 - [ ] **U-701** Core hooks: sources, tracking scopes, leaf patching, skipping views; public for package authors; debug checks for writes in `body` and from other isolates (L)
-- [ ] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
-- [ ] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
+  - [x] Sources, tracking scopes, derived sources settled in the flush, and the debug check for writes in `body` and in a derived value; internal until their public names are approved.
+  - [ ] Leaf patching (with U-705), skipping views (with U-706), the check for writes from other isolates, public names.
+- [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
+- [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
 - [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
 - [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [ ] When a skipped subtree can hold readers, an environment modifier whose value changes marks the readers of that value (see environment.md), and the restyle test for a stateless child in modifiers_test.vx still passes.
 - [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
+  - [ ] A discarded `Derived` is released at once; today it stays a reader until a value it read is next written. Needed before any release with `package:ui/state`, and before a `Derived` is created in list rows or in `body`.
 - [ ] **U-708** `AsyncCell` and `Loadable`: shared loads owned by the cell, refresh keeping the old value and always passing through `isRefreshing`, `failed` values never equal, reload when a tracked input changes, cancelled on release (L)
 - [ ] **U-709** `EventCell`: changes only through events and a pure reducer, `on` handlers, a debug history of 100 events that DevTools steps back through (L)
 - [ ] **U-710** Stores in tests and on hot reload: `settle()` awaits store tasks; counts of `body` runs, skips and recomputations per frame; app-wide stores saved one by one under their graph names, `Owned` by element path, `Keyed` by key (M)
 - [ ] **U-711** Persisted cells in `package:ui/persist`, on `vex:storage`, saved from a storage isolate once per frame (M)
 - [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines, judged by the median of several runs (M)
+  - [x] B1, B2, B5, B6 and B13 in `bench/state.vx`, all within their targets.
+  - [ ] M1: a cell takes about 140 bytes against a target of 64, as three objects (the cell, its value, its readers). `Cell.initial` also keeps the starting value alive for the cell's whole life, so a cell that starts with a large list holds it after it's replaced; V-924 (a private mutable field set from a constructor parameter) should let the field go.
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
 
