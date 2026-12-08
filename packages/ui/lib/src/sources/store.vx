@@ -1,6 +1,10 @@
 /// A tracked value of a [Store], such as a cell or a derived value.
 pub interface AnySource {
-    /// The number of times the value has changed.
+    /// A counter that changes each time the value does.
+    ///
+    /// Compare two readings for equality to see whether the value changed
+    /// between them; it isn't a total, and it may wrap after about 2^31
+    /// changes.
     ///
     /// Reading it isn't tracked. A derived value counts the changes up to the
     /// last time it was worked out, and reading this doesn't bring it up to
