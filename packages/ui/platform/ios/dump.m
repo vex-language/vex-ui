@@ -227,6 +227,9 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         if (vxui_ios_paint(v).background != nil) return gradient(vxui_ios_paint(v).background);
         return color(v.backgroundColor ?: [UIColor clearColor]);
     case VXUI_PROP_hidden:
+        if (kind == VXUI_KIND_button && ((VXUIButton *)v).look == VXUI_CASE_buttonStyle_floating) {
+            return ((VXUIButton *)v).floatingHidden ? @"true" : @"false";
+        }
         return v.hidden ? @"true" : @"false";
     case VXUI_PROP_color:
         if (kind == VXUI_KIND_label && ((VXUILabel *)v).gradient != nil) return gradient(((VXUILabel *)v).gradient);
@@ -469,6 +472,10 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return case_name(prop, vxui_ios_screen_display(v));
     case VXUI_PROP_barHidden:
         return vxui_ios_screen_bar_hidden(v) ? @"true" : @"false";
+    case VXUI_PROP_presented:
+        return ((VXUIDrawerView *)v).presented ? @"true" : @"false";
+    case VXUI_PROP_drawerEdge:
+        return case_name(prop, ((VXUIDrawerView *)v).edgeRight ? VXUI_CASE_drawerEdge_right : VXUI_CASE_drawerEdge_left);
     case VXUI_PROP_showsIndicators:
         return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
     case VXUI_PROP_scrollEnabled:

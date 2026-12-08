@@ -13,6 +13,18 @@
 @interface VXUIContainerView : UIView
 @end
 
+// A drawer: its content, then its panel, which it slides in from its edge
+// over a dimmed scrim.
+@interface VXUIDrawerView : UIView
+// Whether the panel is open; setting it slides the panel.
+@property(nonatomic) BOOL presented;
+// Whether the panel slides in from the right edge rather than the left.
+@property(nonatomic) BOOL edgeRight;
+// The first and second views the core inserted, or nil.
+- (UIView *)content;
+- (UIView *)panel;
+@end
+
 // A scroll view, with where it comes to rest when a drag ends.
 @interface VXUIScrollView : UIScrollView
 // The scrollSnap case.
@@ -134,6 +146,8 @@
 @property(nonatomic) BOOL flush;
 // Whether the button shows views placed in it rather than a title and icon.
 @property(nonatomic) BOOL content;
+// Whether a floating button is hidden, or is being scaled and faded out.
+@property(nonatomic) BOOL floatingHidden;
 // Builds the configuration again from the properties above.
 - (void)restyle;
 @end
@@ -622,6 +636,19 @@ bool vxui_ios_back(void);
 // swipe does, completing it when [completes] and abandoning it otherwise,
 // as a test does; returns false when no stack can go back.
 bool vxui_ios_swipe_back(bool completes);
+// Hides or shows the floating button [v], scaling and fading it.
+void vxui_ios_hide_floating(UIView *v, bool hidden);
+// Returns whether views animate their own changes, which tests turn off.
+bool vxui_ios_animates(void);
+// Turns the slides of drawers on or off, off for tests that read the views
+// back at once.
+void vxui_ios_set_drawer_animations(bool on);
+// Closes the drawer in front when it is open, as the escape gesture does,
+// telling the core; returns false when there is none open.
+bool vxui_ios_close_drawer(void);
+// Swipes the drawer in front open or closed, as the user does, telling the
+// core; returns false when there is none or it already is.
+bool vxui_ios_swipe_drawer(bool open);
 // Sends the event [e] to the core and notes it was delivered.
 void vxui_ios_send(const vxui_event *e);
 
