@@ -1,6 +1,5 @@
 import "package:ui"
 import "vex:fs"
-import "vex:testing"
 
 /// A 4 by 2 PNG of red pixels.
 let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802000000f0caea34000000104944415478da63f8cfc000470cc81c006faa07f968ddafa70000000049454e44ae426082") ?? Bytes()
@@ -8,15 +7,20 @@ let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802
 /// A 4 by 2 GIF of two frames, red then blue, a tenth of a second each.
 let blinkGif = Bytes.fromHex("47494638396104000200810000ff000000000000000000000021ff0b4e45545343415045322e30030100000021f904000a0000002c00000000040002000008070001081c2830200021f904010a0001002c0000000004000200810000ff00000000000000000008070001081c283020003b") ?? Bytes()
 
-/// The folder of the test assets, beside this file's folder.
-let testAssets = folderOf(testing.testFile) + "/../assets"
+/// The folder of the test assets, beside this file's folder, found from
+/// where this file was compiled or from where the tests run.
+let testAssets = assetsFolder()
 
-/// Returns the folder that holds the file at [path].
-fn folderOf(path: string) -> string {
-    if let i = path.lastIndexOf("/") {
-        return path.substring(0, i)
+/// Returns the first of the places the test assets may be that holds them.
+fn assetsFolder(at: SourceLocation = #callerLocation) -> string {
+    let file = at.file
+    let folder = if let i = file.lastIndexOf("/") { file.substring(0, i) } else { "." }
+    for candidate in ["{folder}/../assets", "test/assets", "packages/ui/test/assets"] {
+        if fs.exists("{candidate}/images/logo.png") {
+            return candidate
+        }
     }
-    return "."
+    return "test/assets"
 }
 
 /// Returns a headless backend reading the image assets in [testAssets].
