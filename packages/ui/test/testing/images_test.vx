@@ -3,6 +3,9 @@ import "package:ui"
 /// A 4 by 2 PNG of red pixels.
 let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802000000f0caea34000000104944415478da63f8cfc000470cc81c006faa07f968ddafa70000000049454e44ae426082") ?? Bytes()
 
+/// A 4 by 2 GIF of two frames, red then blue, a tenth of a second each.
+let blinkGif = Bytes.fromHex("47494638396104000200810000ff000000000000000000000021ff0b4e45545343415045322e30030100000021f904000a0000002c00000000040002000008070001081c2830200021f904010a0001002c0000000004000200810000ff00000000000000000008070001081c283020003b") ?? Bytes()
+
 /// Returns a headless backend reading the image assets in test/assets.
 fn assetBackend() -> HeadlessBackend => HeadlessBackend(assetsFolder: "test/assets")
 
@@ -99,4 +102,65 @@ test "a template image is drawn in the foreground colour" {
     let l = imageLines(t)
     expect(l[0].contains(" color=semantic(8) ") && l[0].contains(" template=true "), l[0])
     expect(l[1].contains(" template=true ") && !l[1].contains(" color="), l[1])
+}
+
+test "every mode prints and sizes as it draws" {
+    let t = ViewTester(Column(spacing: 0) {
+        Image.bytes(redPng).resizable(mode: .stretch).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .fitWidth, alignment: .top).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .fitHeight, alignment: .leading).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .original, alignment: .bottomTrailing).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .scaleDown).frame(width: 40, height: 10)
+    })
+    let l = imageLines(t)
+    expect(l[0].contains(" contentMode=stretch ") && l[0].endsWith(" 40x10"), l[0])
+    expect(l[1].contains(" contentMode=fitWidth imageAlignment=top ") && l[1].endsWith(" 40x10"), l[1])
+    expect(l[2].contains(" contentMode=fitHeight imageAlignment=leading ") && l[2].endsWith(" 40x10"), l[2])
+    expect(l[3].contains(" contentMode=original imageAlignment=bottomTrailing ") && l[3].endsWith(" 40x10"), l[3])
+    expect(l[4].contains(" contentMode=scaleDown ") && l[4].endsWith(" 4x2"), l[4])
+}
+
+test "tiles, cap insets, blends, sampling, mirroring and animation print" {
+    let t = ViewTester(Column(spacing: 0) {
+        Image.bytes(redPng).tiled(axes: .horizontal).frame(width: 40, height: 10)
+        Image.bytes(redPng).capInsets(EdgeInsets(top: 0.5, leading: 1, bottom: 0.5, trailing: 1)).frame(width: 40, height: 10)
+        Image.bytes(redPng).colorBlend(.error, mode: .screen)
+        Image.bytes(redPng).interpolation(.none)
+        Image.bytes(redPng).flipsForRightToLeft()
+        Image.bytes(redPng).animated(false)
+        Image.bytes(redPng, scale: 2)
+    })
+    let l = imageLines(t)
+    expect(l[0].contains(" tile=horizontal ") && l[0].endsWith(" 40x10"), l[0])
+    expect(l[1].contains(" capInsets=0.5,1,0.5,1 ") && l[1].endsWith(" 40x10"), l[1])
+    expect(l[2].contains(" blendColor=semantic(8) blendMode=screen "), l[2])
+    expect(l[3].contains(" interpolation=none "), l[3])
+    expect(l[4].contains(" flipsForRightToLeft=true "), l[4])
+    expect(l[5].contains(" animation=off "), l[5])
+    expect(l[6].contains(" imageScale=2 ") && l[6].endsWith(" 2x1"), l[6])
+}
+
+test "an animated image plays by default and when asked" {
+    let t = ViewTester(Column {
+        Image.bytes(redPng)
+        Image.bytes(redPng).animated(true)
+    })
+    let l = imageLines(t)
+    expect(!l[0].contains("animation="), l[0])
+    expect(l[1].contains(" animation=on "), l[1])
+}
+
+test "an animated GIF takes its size and prints how it plays" {
+    let t = ViewTester(Column {
+        Image.bytes(blinkGif)
+        Image.bytes(blinkGif).animated(false)
+    })
+    let l = imageLines(t)
+    expect(l[0].endsWith(" 4x2") && !l[0].contains("animation="), l[0])
+    expect(l[1].contains(" animation=off "), l[1])
+}
+
+test "bytes that aren't an image take no size and stop nothing" {
+    let t = ViewTester(Image.bytes("not an image".toBytes()).resizable())
+    expect(imageLines(t)[0].endsWith(" 0x0"), imageLines(t)[0])
 }

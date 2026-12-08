@@ -1,9 +1,10 @@
 import "../layout"
+import "../render"
 
 /// Returns the size an image of 200 by 100 points takes when offered
 /// [width] by [height], resizable by [mode], or not with nil.
-fn measured(mode: layout.ContentMode?, width: float?, height: float?) -> layout.Size =>
-    ImageLayout(own: layout.Size(width: 200, height: 100), mode: mode).measure(layout.Proposal(width: width, height: height), []).size
+fn measured(mode: ImageMode?, width: float?, height: float?) -> layout.Size =>
+    ImageLayout(own: layout.Size(width: 200, height: 100), mode: mode, takesOffer: mode != nil).measure(layout.Proposal(width: width, height: height), []).size
 
 fn size(width: float, height: float) -> layout.Size => layout.Size(width: width, height: height)
 
@@ -36,8 +37,39 @@ test "a resizable image offered nothing takes its own size" {
 }
 
 test "an image with no size fits to nothing and fills the offer" {
-    let empty = ImageLayout(own: size(0, 0), mode: .fit)
+    let empty = ImageLayout(own: size(0, 0), mode: .fit, takesOffer: true)
     expect(empty.measure(layout.Proposal(width: 50, height: 50), []).size == size(0, 0))
-    let filled = ImageLayout(own: size(0, 0), mode: .fill)
+    let filled = ImageLayout(own: size(0, 0), mode: .fill, takesOffer: true)
     expect(filled.measure(layout.Proposal(width: 50, height: 50), []).size == size(50, 50))
+}
+
+test "a scaled-down image fits but never grows past its own size" {
+    expect(measured(.scaleDown, 100, 100) == size(100, 50))
+    expect(measured(.scaleDown, 600, 400) == size(200, 100))
+}
+
+test "stretched, fitted to one side and original images take the whole offer" {
+    for mode in [ImageMode.stretch, .fitWidth, .fitHeight, .original] {
+        expect(measured(mode, 300, 40) == size(300, 40), "{mode}")
+        expect(measured(mode, nil, 40) == size(200, 40), "{mode}")
+    }
+}
+
+test "a tiled or sliced image takes the offer with no mode" {
+    let tiles = ImageLayout(own: size(20, 10), mode: nil, takesOffer: true)
+    expect(tiles.measure(layout.Proposal(width: 300, height: 40), []).size == size(300, 40))
+    expect(tiles.measure(layout.Proposal(width: 300), []).size == size(300, 10))
+}
+
+test "options that can't work together are named" {
+    let own = size(20, 10)
+    expect(Image("a").tiled().resizable().misuse(own)?.contains("both tiled and resizable") == true)
+    expect(Image("a").tiled().capInsets(layout.EdgeInsets(top: 2)).misuse(own)?.contains("both tiled and given cap insets") == true)
+    expect(Image("a").capInsets(layout.EdgeInsets(top: 2)).resizable(mode: .fill).misuse(own)?.contains("use .stretch or no mode") == true)
+    expect(Image("a").capInsets(layout.EdgeInsets(top: 2)).resizable(mode: .stretch).misuse(own) == nil)
+    expect(Image("a").resizable(mode: .stretch, alignment: .top).misuse(own)?.contains("alignment it can't use") == true)
+    expect(Image("a").resizable(mode: .fill, alignment: .top).misuse(own) == nil)
+    expect(Image("a").template().colorBlend(render.Color.primary).misuse(own)?.contains("both a template and colour-blended") == true)
+    expect(Image("a").capInsets(layout.EdgeInsets(leading: 10, trailing: 10)).misuse(own)?.contains("leave no middle") == true)
+    expect(Image.bytes(Bytes(), scale: 0).misuse(own)?.contains("scale of 0") == true)
 }
