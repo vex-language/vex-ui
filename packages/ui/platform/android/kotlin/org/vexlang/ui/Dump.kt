@@ -50,8 +50,9 @@ internal object Dump {
         if (events.isNotEmpty()) out.append(" on=").append(events.joinToString(","))
         out.append(' ').append(number(v.left / d)).append(',').append(number(v.top / d))
             .append(' ').append(number(v.width / d)).append('x').append(number(v.height / d))
-        // A list's cells on screen, in the order it added them.
-        val host = Backend.hostOf(v) ?: (v as? VexListView)
+        // A list's cells on screen, in the order it added them, and a
+        // stack's screens, bottom first, covered ones included.
+        val host = Backend.hostOf(v) ?: (v as? VexListView) ?: (v as? VexStack)
         if (host != null) {
             for (i in 0 until host.childCount) describe(host.getChildAt(i), depth + 1, d, out)
         }
@@ -248,6 +249,9 @@ internal object Dump {
             Prop.DATE_COMPONENTS -> case(prop, (v as VexDatePicker).components)
             Prop.DATE_PICKER_STYLE -> case(prop, (v as VexDatePicker).look)
             Prop.MENU -> s.menu?.let { menuText(it) } ?: "[]"
+            Prop.TITLE -> quoted((v as VexScreen).title)
+            Prop.TITLE_DISPLAY -> case(prop, (v as VexScreen).titleDisplay)
+            Prop.BAR_HIDDEN -> bool((v as VexScreen).barHidden)
             else -> "?"
         }
     }

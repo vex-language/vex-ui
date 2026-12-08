@@ -36,6 +36,8 @@ typedef struct {
     jmethodID test_opened_urls; // ()[B
     jmethodID test_images_pending; // ()I
     jmethodID test_pixel;          // (DD)I
+    jmethodID test_back;           // ()Z
+    jmethodID test_swipe_back;     // (Z)Z
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;
@@ -81,6 +83,9 @@ void vxui_android_deliver_events(void);
 // Runs the tests of the test library with the [argc] arguments [argv] on a
 // thread of their own; the process ends with their status.
 void vxui_android_run_tests(int argc, char **argv);
+// Returns whether [g] is the geometry measure_screen last answered for a
+// screen whose bar is [hidden].
+bool vxui_android_measured(bool hidden, const vxui_screen_geometry *g);
 // Returns the Android backend.
 const vxui_backend *vxui_android_backend(void);
 

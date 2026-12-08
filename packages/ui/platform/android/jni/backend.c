@@ -3,6 +3,7 @@
 // to Kotlin.
 #include "vxui_android.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,6 +14,9 @@
 #else
 #define STOP_ON_UNKNOWN 0
 #endif
+
+// The height of a screen's top app bar, in dp.
+#define BAR_HEIGHT 64.0
 
 // The bytes a text request takes at the start of the scratch buffer before
 // its text, which its spans follow at the next multiple of 8.
@@ -253,8 +257,49 @@ static void release(void *ctx) {
     vxui_android_on_main(release_now, NULL);
 }
 
+// The last geometry measure_screen answered for a screen with its bar and
+// for one without, which the screen's first report needn't repeat. The
+// tests measure on their own thread while the views lay out on the main one.
+static vxui_screen_geometry measured[2];
+static bool measured_set[2];
+static pthread_mutex_t measured_lock = PTHREAD_MUTEX_INITIALIZER;
+
+bool vxui_android_measured(bool hidden, const vxui_screen_geometry *g) {
+    pthread_mutex_lock(&measured_lock);
+    const vxui_screen_geometry *m = &measured[hidden];
+    bool same = measured_set[hidden] && m->width == g->width && m->height == g->height && m->safe_top == g->safe_top &&
+                m->safe_left == g->safe_left && m->safe_bottom == g->safe_bottom && m->safe_right == g->safe_right;
+    pthread_mutex_unlock(&measured_lock);
+    return same;
+}
+
+// Returns the geometry a VexScreen gives itself inside [container]: its
+// top app bar, unless hidden, below the container's top inset. Computed
+// here with no call into Kotlin; VexScreen reports the same from its layout.
+static vxui_screen_geometry measure_screen(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                           const vxui_screen_geometry *container) {
+    (void)ctx;
+    vxui_screen_geometry g = *container;
+    if (kind != VXUI_KIND_screen) return g;
+    bool hidden = false;
+    vxui_decoder d;
+    if (len > 0 && vxui_decoder_init(&d, props, len)) {
+        vxui_decoded r;
+        vxui_decode_status s;
+        while ((s = vxui_decode_next(&d, &r)) != VXUI_DECODE_END && s != VXUI_DECODE_ERROR) {
+            if (s == VXUI_DECODE_RECORD && r.op == VXUI_OP_set && r.arg == VXUI_PROP_barHidden) hidden = r.as.b;
+        }
+    }
+    if (!hidden) g.safe_top += BAR_HEIGHT;
+    pthread_mutex_lock(&measured_lock);
+    measured[hidden] = g;
+    measured_set[hidden] = true;
+    pthread_mutex_unlock(&measured_lock);
+    return g;
+}
+
 static const vxui_backend backend = {VXUI_ABI,        "android",     NULL, apply, measure_text, measure_control,
-                                     request_frame, release};
+                                     request_frame, release, measure_screen};
 
 const vxui_backend *vxui_android_backend(void) {
     return &backend;

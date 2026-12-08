@@ -54,6 +54,7 @@ internal object TestHost {
         // no keyboard comes up over the window.
         Backend.keyboards = false
         Backend.scrollAnimations = false
+        Navigation.transitions = false
         opened.clear()
         Backend.openUrl = { opened.add(it) }
         keyboard = 0.0

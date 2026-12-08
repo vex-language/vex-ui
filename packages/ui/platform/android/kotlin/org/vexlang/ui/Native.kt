@@ -69,6 +69,15 @@ internal object Native {
     // Tells the core the cell [cell] of the list [list] left the screen.
     @JvmStatic external fun listUnbind(list: Int, cell: Int)
 
+    // Reports the geometry, in dp, that the screen [id] gave itself in its
+    // layout, with its bar [hidden]; [fresh] when it is the screen's first
+    // report or its size or bar changed since the last. Returns whether it
+    // reported, after which a frame lays the screen out again.
+    @JvmStatic external fun screenChanged(
+        id: Int, fresh: Boolean, hidden: Boolean,
+        width: Double, height: Double, top: Double, left: Double, bottom: Double, right: Double,
+    ): Boolean
+
     @JvmStatic
     fun setBuffers(patch: ByteBuffer, scratch: ByteBuffer) {
         this.patch = patch.order(ByteOrder.LITTLE_ENDIAN)
@@ -132,6 +141,12 @@ internal object Native {
 
     @JvmStatic
     fun testImagesPending(): Int = imagesPending
+
+    @JvmStatic
+    fun testBack(): Boolean = Navigation.back()
+
+    @JvmStatic
+    fun testSwipeBack(completes: Boolean): Boolean = Navigation.swipeBack(completes)
 
     // Writes [text] as UTF-8 at the start of [scratch]; returns its length.
     fun putText(text: CharSequence): Int {
