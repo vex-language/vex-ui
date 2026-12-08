@@ -456,6 +456,12 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
                                : !s.alwaysBounceVertical ? VXUI_CASE_scrollAxes_horizontal
                                                          : VXUI_CASE_scrollAxes_both);
     }
+    case VXUI_PROP_title:
+        return quoted(vxui_ios_screen_title(v));
+    case VXUI_PROP_titleDisplay:
+        return case_name(prop, vxui_ios_screen_display(v));
+    case VXUI_PROP_barHidden:
+        return vxui_ios_screen_bar_hidden(v) ? @"true" : @"false";
     case VXUI_PROP_showsIndicators:
         return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
     case VXUI_PROP_keyboardDismiss: {

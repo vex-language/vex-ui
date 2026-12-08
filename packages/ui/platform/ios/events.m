@@ -49,6 +49,10 @@ static void send(const vxui_event *e, NSString *text) {
     delivered = true;
 }
 
+void vxui_ios_send(const vxui_event *e) {
+    send(e, nil);
+}
+
 bool vxui_ios_take_delivered(void) {
     bool d = delivered;
     delivered = false;
