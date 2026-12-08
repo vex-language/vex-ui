@@ -4,7 +4,7 @@ import "vex:os"
 
 /// A tracked value that can be read and not written, such as a store's cell
 /// as other modules see it.
-pub interface ReadCell<T> {
+pub interface ReadCell<T>: Identity {
     /// The current value; reading it in a view's body makes the view a
     /// reader.
     get value -> T
@@ -19,7 +19,7 @@ pub interface ReadCell<T> {
 ///
 /// A cell is a [Binding], so it drives a control directly. Two cells are `==`
 /// only when they are the same cell.
-pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource {
+pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource, Identity {
     pub(init) held: T
     // The first reader is kept here and the rest in [more], which most cells
     // never need.
@@ -79,8 +79,6 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
 
     /// This cell without its setter, for a store that keeps the cell private.
     pub get reader -> ReadCell<T> => self
-
-    pub operator ==(other: Cell<T>) -> bool => self === other
 
     fn toString() -> string => "Cell({held})"
 }

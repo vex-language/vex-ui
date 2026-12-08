@@ -7,7 +7,7 @@ import "../src/sources"
 /// [compute] runs when [value] is read, the first time and after something
 /// it read last time changed. When its result `==` the one before, what read
 /// this value is left alone. It must not change state.
-pub struct Derived<T: Equatable>: ReadCell<T>, sources.AnySource, reactive.Scope, reactive.Pulled {
+pub struct Derived<T: Equatable>: ReadCell<T>, sources.AnySource, reactive.Scope, reactive.Pulled, Identity {
     /// Works out the value.
     pub let compute: fn() -> T
     /// The latest result, or nil before the first.
@@ -101,8 +101,6 @@ pub struct Derived<T: Equatable>: ReadCell<T>, sources.AnySource, reactive.Scope
             readers.unsettle()
         }
     }
-
-    pub operator ==(other: Derived<T>) -> bool => self === other
 
     fn toString() -> string => "a {self.runtimeType.name} (created at {origin})"
 }
