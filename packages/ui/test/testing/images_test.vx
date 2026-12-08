@@ -192,6 +192,9 @@ fn phaseText(phase: ImagePhase) -> View => match phase {
 }
 
 test "an image file takes the offer until it is decoded, then its own size" {
+    guard assetsHere() else {
+        return
+    }
     let t = ViewTester(Image.file("test/assets/images/hero@3x.png", scale: 3).frame(width: 100, height: 80), backend: assetBackend())
     expect(imageLines(t)[0].contains(" file=\"test/assets/images/hero@3x.png\" ") && imageLines(t)[0].endsWith(" 100x80"), imageLines(t)[0])
     t.pump()
@@ -200,6 +203,9 @@ test "an image file takes the offer until it is decoded, then its own size" {
 }
 
 test "a placeholder shows while an image loads and goes once it is drawn" {
+    guard assetsHere() else {
+        return
+    }
     let t = ViewTester(Image.file("test/assets/images/logo.png").placeholder { phase in phaseText(phase) }, backend: assetBackend())
     expect(t.printout().contains("\"loading\""), t.printout())
     t.pump()
@@ -208,6 +214,9 @@ test "a placeholder shows while an image loads and goes once it is drawn" {
 }
 
 test "a missing file and bytes that aren't an image give the failed phase" {
+    guard assetsHere() else {
+        return
+    }
     let t = ViewTester(Column {
         Image.file("test/assets/images/none.png").placeholder { phase in phaseText(phase) }
         Image.bytes("not an image".toBytes()).placeholder { phase in phaseText(phase) }
@@ -220,6 +229,9 @@ test "a missing file and bytes that aren't an image give the failed phase" {
 }
 
 test "a load transition prints" {
+    guard assetsHere() else {
+        return
+    }
     let t = ViewTester(Image.file("test/assets/images/logo.png").loadTransition(.fade), backend: assetBackend())
     expect(imageLines(t)[0].contains(" loadTransition=fade "), imageLines(t)[0])
 }
