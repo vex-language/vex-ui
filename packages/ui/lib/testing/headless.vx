@@ -459,6 +459,13 @@ pub struct HeadlessBackend: TestBackend {
     /// first, through the same event path a platform backend uses.
     ///
     /// Stops the program, naming the view, when it has no menu.
+    /// Reports the images from files and bytes set so far as decoded or
+    /// failed, as [pump] does; always finishes.
+    pub fn waitForImages(seconds: float) -> bool {
+        decodeImages()
+        return true
+    }
+
     pub fn chooseMenu(index: int, id: int) {
         let n = existing(id, op: "chooseMenu")
         if !n.events.contains("menuSelect") {

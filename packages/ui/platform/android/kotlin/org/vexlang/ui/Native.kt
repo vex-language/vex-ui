@@ -112,6 +112,9 @@ internal object Native {
     @JvmStatic
     fun testOpenedUrls(): ByteArray = TestHost.openedUrls()
 
+    @JvmStatic
+    fun testImagesPending(): Int = imagesPending
+
     // Writes [text] as UTF-8 at the start of [scratch]; returns its length.
     fun putText(text: CharSequence): Int {
         val bytes = text.toString().toByteArray(Charsets.UTF_8)

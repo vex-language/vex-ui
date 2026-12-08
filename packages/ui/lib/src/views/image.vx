@@ -117,20 +117,29 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
     /// Returns an image decoded from [data], such as a photo the app holds:
     /// PNG, JPEG, WebP, HEIC or GIF, at [scale] pixels per point.
     ///
-    /// Data that can't be decoded shows nothing and takes no size.
+    /// Data that can't be decoded shows nothing and takes no size; in a
+    /// [placeholder] it gives the failed phase, [ImageError.decode].
     pub static fn bytes(data: Bytes, scale: float = 1, label: string? = nil) -> Image =>
         Image(name: "", label: label, data: data, scale: scale, origin: nil)
 
     /// Returns an image decoded from the file at [path] off the main thread,
     /// at [scale] pixels per point.
     ///
-    /// It takes the size it is offered until the file is decoded, then its
-    /// own size; a missing file or one that isn't an image shows nothing.
+    /// [path] is absolute, such as a path under the app's documents or
+    /// caches folder; a relative path is taken from the process's working
+    /// directory, which apps don't control, so don't use one. The image
+    /// takes the size it is offered until the file is decoded, then its own
+    /// size. A missing file or one that isn't an image shows nothing, or the
+    /// failed phase in a [placeholder].
     pub static fn file(path: string, scale: float = 1, label: string? = nil) -> Image =>
         Image(name: "", label: label, path: path, scale: scale, origin: nil)
 
     /// Returns this image showing the view [content] gives in its place
     /// while it loads and if it fails, for each [ImagePhase].
+    ///
+    /// It returns a view, not an image, so the image's own modifiers, such
+    /// as [resizable] and [loadTransition], go before it:
+    /// `Image.file(path).resizable().placeholder { phase in ... }`.
     pub fn placeholder(content: fn(ImagePhase) -> core.View) -> core.View => ImagePlaceholder(image: self, content: content)
 
     /// Returns this image appearing by [transition] once it is decoded.

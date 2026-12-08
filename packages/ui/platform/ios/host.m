@@ -794,9 +794,23 @@ static const char *test_read_back(void) {
     return read_back;
 }
 
+// Runs the main run loop until the image reads and decodes started have
+// landed, layout starting the decodes of views that need one, for at most
+// [seconds].
+static bool test_wait_images(double seconds) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    for (;;) {
+        [controller.view layoutIfNeeded];
+        if (vxui_ios_images_pending() == 0) return true;
+        if ([deadline timeIntervalSinceNow] <= 0) return false;
+        [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
-    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls};
+    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
+    test_wait_images};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

@@ -4,6 +4,7 @@ import "../reactive"
 import "../render"
 
 /// Why an image couldn't be shown.
+@nonExhaustive
 pub enum ImageError {
     /// Loading it over the network failed, for [reason].
     network(reason: string)
@@ -33,6 +34,7 @@ pub enum ImagePhase {
 }
 
 /// How an image from a file or the network appears once it is decoded.
+@nonExhaustive
 pub enum ImageTransition {
     /// At once.
     none

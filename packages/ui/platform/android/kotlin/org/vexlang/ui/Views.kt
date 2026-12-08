@@ -413,6 +413,8 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var flips = false
     var animation = AnimationCase.AUTOMATIC
     var imageScale = 1.0
+    // Whether the first decode of the image shown waits for layout.
+    private var awaiting = false
     var data: ByteArray? = null
     var file = ""
     var loadTransition = LoadTransitionCase.NONE
@@ -473,23 +475,41 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
 
     // Shows the image file at [path], read and decoded off the main thread.
     fun takeFile(path: String) {
-        file = path
         takeData(null)
-        if (path.isNotEmpty()) decode()
+        file = path
+        if (path.isNotEmpty()) await()
     }
 
     // Takes new bytes to show, dropping any decode still running.
     fun takeData(bytes: ByteArray?) {
         data = bytes
+        file = ""
         generation++
         decodedSide = 0
+        if (awaiting) {
+            awaiting = false
+            imagesPending--
+        }
         if (bytes == null) {
             naturalW = 0.0
             naturalH = 0.0
             setImageDrawable(null)
         } else {
-            decode()
+            await()
         }
+    }
+
+    // Counts this image's first decode as pending from now, though it
+    // starts only once layout gives the view its size.
+    private fun await() {
+        awaiting = true
+        imagesPending++
+        decode()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (awaiting) decode(inLayout = true)
     }
 
     // Decodes the bytes again for options that change the size they are
@@ -502,7 +522,7 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        decode()
+        decode(inLayout = true)
         relayout()
     }
 
@@ -512,6 +532,10 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     }
 
     override fun onDetachedFromWindow() {
+        if (awaiting) {
+            awaiting = false
+            imagesPending--
+        }
         (drawable as? AnimatedImageDrawable)?.stop()
         super.onDetachedFromWindow()
     }
@@ -531,20 +555,26 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     // Decodes the bytes on a background thread at the pixel size they are
     // drawn at, once per data unless the frame grows past that size; tiles
     // and cap insets draw at the image's own size.
-    private fun decode() {
+    private fun decode(inLayout: Boolean = false) {
         val bytes = data
         val path = file
         if (bytes == null && path.isEmpty()) return
-        val w = width
-        val h = height
+        // Sizes are known only once layout has run; a view laid out with no
+        // size decodes one pixel's worth, so its image still reports its
+        // size or its failure.
+        if (!inLayout && !isLaidOut) return
+        if (width <= 0 && !awaiting) return
+        val w = if (width > 0) width else 1
+        val h = if (height > 0) height else 1
         val full = tile != TileCase.NONE || hasCaps
         val side = if (full) Int.MAX_VALUE else maxOf(w, h)
-        if (side <= 0 || side <= decodedSide) return
+        if (side <= decodedSide) return
         decodedSide = side
         val gen = generation
         val m = if (resizable) mode else ContentModeCase.STRETCH
         val scale = if (imageScale > 0) imageScale else 1.0
         val density = resources.displayMetrics.density.toDouble()
+        if (awaiting) awaiting = false else imagesPending++
         imageDecoder.execute {
             var nw = 0.0
             var nh = 0.0
@@ -571,7 +601,8 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
             } catch (e: java.io.IOException) {
                 null
             }
-            post {
+            mainHandler.post {
+                imagesPending--
                 if (gen == generation) {
                     val first = naturalW == 0.0
                     naturalW = if (drawable != null) nw else 0.0
@@ -707,6 +738,14 @@ internal fun blendOf(m: Int): BlendMode = when (m) {
     BlendModeCase.SOURCE_ATOP -> BlendMode.SRC_ATOP
     else -> BlendMode.MULTIPLY
 }
+
+// The image decodes started or waiting for layout on the main thread and
+// not landed there yet.
+internal var imagesPending = 0
+
+// Runs the landing of decodes on the main thread, whether or not their view
+// is attached.
+internal val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
 // The threads that decode images from bytes.
 internal val imageDecoder: java.util.concurrent.ExecutorService by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) }

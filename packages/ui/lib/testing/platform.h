@@ -59,6 +59,10 @@ typedef struct {
     // attach, one per line, in place of opening them. The text lasts until
     // the next call.
     const char *(*opened_urls)(void);
+    // Lets the platform finish the image reads and decodes it has started,
+    // delivering their imageLoad events, for at most [seconds]; returns
+    // false when some are still running then.
+    bool (*wait_images)(double seconds);
 } vxui_test_host;
 
 // Makes [host] the one package:ui/testing drives.

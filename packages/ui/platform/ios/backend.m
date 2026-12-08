@@ -292,6 +292,14 @@ static CGBlendMode vxui_blend_mode(uint32_t m) {
     }
 }
 
+// The image reads and decodes started and not yet landed on the main
+// thread.
+static int images_pending;
+
+int vxui_ios_images_pending(void) {
+    return images_pending;
+}
+
 // The frames of an image decoded from bytes: one for a still image, all of
 // an animation's when they fit in [vxui_frames_cap], else the source to
 // decode each from as it plays.
@@ -513,9 +521,11 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     if (path.length == 0) return;
     NSUInteger generation = _generation;
     __weak VXUIImageView *weak = self;
+    images_pending++;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
       dispatch_async(dispatch_get_main_queue(), ^{
+        images_pending--;
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
         if (data == nil) {
@@ -626,6 +636,12 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 1;
     bool full = self.tile != VXUI_CASE_tile_none || !UIEdgeInsetsEqualToEdgeInsets(self.capInsets, UIEdgeInsetsZero);
     CGFloat side = full ? CGFLOAT_MAX : MAX(bounds.width, bounds.height) * scale;
+    // A view with no size decodes one pixel's worth, once, so its image
+    // still reports its size or its failure.
+    if (side <= 0 && _decodedSide == 0) {
+        bounds = CGSizeMake(1 / scale, 1 / scale);
+        side = 0.5;
+    }
     if (side <= 0 || side <= _decodedSide) return;
     _decodedSide = side;
     NSData *data = self.data;
@@ -633,9 +649,11 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     uint32_t mode = self.resizable ? self.mode : VXUI_CASE_contentMode_stretch;
     CGFloat dataScale = self.imageScale > 0 ? self.imageScale : 1;
     __weak VXUIImageView *weak = self;
+    images_pending++;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       VXUIImageFrames *frames = vxui_ios_decode(data, bounds, scale, dataScale, mode, full);
       dispatch_async(dispatch_get_main_queue(), ^{
+        images_pending--;
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
         [v stopFrames];

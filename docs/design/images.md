@@ -165,10 +165,12 @@ pub enum ImagePhase {
 }
 
 /// Why an image couldn't be shown.
+@nonExhaustive
 pub enum ImageError { network(reason: string), decode, notFound(path: string), cancelled }
 
 /// How an image appears once decoded: at once, or faded in (at once under
 /// reduced motion).
+@nonExhaustive
 pub enum ImageTransition { none, fade }
 
 /// Loads the bytes of images from URLs: the framework's cached loader unless
@@ -194,7 +196,7 @@ Image.url(user.avatarUrl, label: user.name)
 - **Sizing.** An image from a URL doesn't know its size before it loads, so it takes the size offered, as today; give it a frame, an aspect ratio or `resizable`. Once loaded, a non-resizable image takes its own size, which moves the layout; that is why a frame is the usual choice.
 - **Placeholder** views are shown over the image, in a stack with it, until the image is drawn, and again if loading fails; the builder gets the phase, so a view can show progress or say why it failed. `placeholder` returns a view, not an image, so the image's own options come before it. Without one, the frame is empty.
 - **Phases.** The backend sends `imageLoad` once an image from a file, bytes or the network is decoded (phase `ended`, its pixel size in `dx`, `dy`) or can't be (`cancelled`, the error in `serial`: 1 network, 2 decode, 3 notFound, 4 cancelled). Bytes with no image header fail at once in the core. A missing file or bad data is a failed phase, never a crash.
-- **Files** (`Image.file`) are read off the main thread (mapped on iOS, `ImageDecoder.createSource(File)` on Android) and decoded at the drawn size like bytes. Like a URL, a file image takes the size offered until it is decoded, then its own size. Headless reads the file's header at the next pump.
+- **Files** (`Image.file`) take an absolute path (a relative one is taken from the process's working directory, which apps don't control) and are read off the main thread (mapped on iOS, `ImageDecoder.createSource(File)` on Android) and decoded at the drawn size like bytes. Like a URL, a file image takes the size offered until it is decoded, then its own size. Headless reads the file's header at the next pump.
 - **Load transition.** `.fade` fades the image in over 0.25 s when it first appears (`CATransition` on iOS, an alpha animation on Android), and shows it at once under Reduce Motion or with animations off.
 - **Loading in Vex.** The default loader is written in Vex on `vex:http`, with two bounded caches of encoded bytes: in memory (32 MB, least recently used out first) and on disk in the platform's caches folder (200 MB, oldest read first out), keyed by the SHA-256 of the URL, honouring `Cache-Control: max-age` and `no-store`. Requests for the same URL share one download.
 - **Downloads belong to the loader, waits to the image.** Each download runs in a task scope owned by the image loader (a language feature on its way; see Language features missing), not in the task of the image that asked first. An image's element only waits for the result, and that wait is cancelled when the image leaves the screen or its list row is parked. A download is cancelled when no image waits for it any more, so a shared download isn't cancelled when one of its views goes away.

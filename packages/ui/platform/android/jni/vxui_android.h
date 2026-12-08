@@ -34,6 +34,7 @@ typedef struct {
     jmethodID test_choose_menu; // (II)Z
     jmethodID test_read_back;  // ()[B
     jmethodID test_opened_urls; // ()[B
+    jmethodID test_images_pending; // ()I
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;

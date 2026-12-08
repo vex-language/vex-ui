@@ -247,6 +247,8 @@ void vxui_ios_send_menu(UIView *v, int64_t index);
 // Sends the imageLoad event of the image view [v]: decoded at [width] by
 // [height] pixels, or failed for [why], as the event's serial numbers it.
 void vxui_ios_send_image_load(UIView *v, bool decoded, double width, double height, int64_t why);
+// Returns the number of image reads and decodes started and not landed yet.
+int vxui_ios_images_pending(void);
 // Chooses the menu entry [index] of [v] through the action its menu runs,
 // as a test does; returns false when it is no item that can be chosen.
 bool vxui_ios_choose_menu(UIView *v, NSInteger index);

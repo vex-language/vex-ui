@@ -99,6 +99,10 @@ const char *vxui_test_host_read_back(void) {
 }
 
 // Returns the URLs the platform was asked to open, one per line.
+bool vxui_test_host_wait_images(double seconds) {
+    return host->wait_images(seconds);
+}
+
 const char *vxui_test_host_opened_urls(void) {
     return host->opened_urls();
 }
