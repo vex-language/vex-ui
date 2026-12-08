@@ -1,8 +1,9 @@
 #!/bin/sh
-# Checks the vex-ui command line end to end on an iOS simulator: lists the
-# devices, runs a small app with --json, stops it with SIGINT, and checks
-# the events, a compile error and a headless run; then runs the app
-# template, pinned to an older toolchain, and restarts and reloads it
+# Checks the app commands end to end on an iOS simulator, through vex with
+# this checkout installed as its ui extension: lists the devices, runs a
+# small app with --json, stops it with SIGINT, and checks the events, a
+# compile error and a headless run; then creates an app with vex new --app,
+# points it at an older toolchain, and restarts and reloads it
 # from the command channel after edits, checking the process stays the
 # same, and checks that shutting the simulator down ends a run. Needs a
 # Mac with Xcode and an iOS simulator runtime.
@@ -17,8 +18,9 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cli="$root/packages/ui/tools/vex-ui"
-export VEX="$root/tools/vex.sh"
+sdk=$("$root/tools/vex.sh" --root)
+"$root/tools/install-extension.sh" "$sdk" >/dev/null
+cli="$sdk/bin/vex"
 out=$(mktemp -d)
 app="$out/app"
 appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
@@ -68,7 +70,7 @@ finish() {
 	wait "$1" || status=$?
 }
 
-# Runs vex-ui with job control on, so each background job is a process
+# Runs vex with job control on, so each background job is a process
 # group of its own that keeps SIGINT and the script can stop it as a
 # terminal or an editor would.
 set -m
@@ -133,18 +135,21 @@ check "a compile error names its file, line and column" "\"event\":\"error\",\"m
   error status"; }
 
 printf '\n== headless\n'
-printf 'fn main() {\n    println("headless hello")\n}\n' >"$out/hello.vx"
-"$cli" run --device headless --json "$out/hello.vx" >"$out/headless.jsonl" &
+mkdir "$out/hello"
+printf '[package]\nname = "hello"\nversion = "0.1.0"\n\n[app]\n' >"$out/hello/package.toml"
+printf 'fn main() {\n    println("headless hello")\n}\n' >"$out/hello/hello.vx"
+"$cli" run --device headless --json "$out/hello/hello.vx" >"$out/headless.jsonl" &
 finish $! 120 "headless run"
 cat "$out/headless.jsonl"
 check "a headless run streams the program's output" '"stream":"stdout","text":"headless hello"' "$out/headless.jsonl"
 check "a headless run ends with its exit code" '"event":"exited","code":0,"stopped":false' "$out/headless.jsonl"
 
 printf '\n== restart on %s\n' "$device"
-"$root/tools/create-app.sh" "$out/restart" --name restart_check --id "$restartid" >/dev/null
+(cd "$out" && "$cli" new --app restart_check --id "$restartid" >/dev/null && mv restart_check restart)
+(cd "$out/restart" && "$cli" build --config-only >/dev/null)
 home="$out/restart/lib/screens/home.vx"
-# The app starts out pinned to an older toolchain, and $VEX names it too:
-# the run must build, restart and reload with the toolchain VEX_COMMIT names.
+# The app starts out pointing at an older toolchain, and $VEX names it too:
+# the run must build, restart and reload with the vex that runs it.
 old="$out/old-toolchain"
 mkdir -p "$old/bin"
 printf '#!/bin/sh\necho "error: the old toolchain ran" >&2\nexit 1\n' >"$old/bin/vex"
@@ -185,7 +190,7 @@ await '"event":"exited"' 30
 exec 3>&-
 finish "$pid" 60 "restart run stopped with stop"
 grep -v '"event":"log"' "$out/restart.jsonl"
-check "the build moves VEX_ROOT to the VEX_COMMIT toolchain" "^VEX_ROOT = $("$VEX" --root)\$" "$xcconfig"
+check "the build moves VEX_ROOT to the running toolchain" "^VEX_ROOT = $sdk\$" "$xcconfig"
 check "launched says reload keeps state" '"event":"launched",.*"reload":"state"' "$out/restart.jsonl"
 launched=$(sed -n 's/.*"event":"launched",.*"pid":\([0-9]*\).*/\1/p' "$out/restart.jsonl")
 check "restart reports reloading" '"event":"reloading","id":1,"kind":"restart"' "$out/restart.jsonl"

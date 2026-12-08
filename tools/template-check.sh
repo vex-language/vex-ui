@@ -1,6 +1,8 @@
 #!/bin/sh
-# Checks the app template: creates an app from it with tools/create-app.sh,
-# checks the app's formatting, runs its tests and integration tests, builds
+# Checks the app template: installs this checkout as the ui extension of
+# the toolchain VEX_COMMIT names, creates an app with vex new --app, writes
+# its generated files with vex build --config-only, checks the app's
+# formatting, runs its tests and integration tests, builds
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
 # .vx edit reaches the app in both, builds its Gradle project's debug APK
 # when the Android SDK, an NDK and a vex that builds for Android are there
@@ -16,15 +18,16 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 vex="$root/tools/vex.sh"
+sdk=$("$vex" --root)
 out=$(mktemp -d)
 trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
 app="$out/template_check"
 failed=
 step() { printf '\n== %s\n' "$*"; }
 
-sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+asdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 android=
-if "$vex" help build 2>&1 | grep -q android-arm64 && [ -n "$(ls "$sdk/ndk" 2>/dev/null)" ]; then
+if "$vex" help build 2>&1 | grep -q android-arm64 && [ -n "$(ls "$asdk/ndk" 2>/dev/null)" ]; then
 	android=1
 fi
 
@@ -47,8 +50,21 @@ if [ -n "$android" ]; then
 	fi
 fi
 
+step "extension manifest"
+release=$(sed 's/+.*//' "$sdk/RELEASE")
+if grep -q "^vex = \"$release\"$" "$root/packages/ui/extension/extension.toml"; then
+	echo "extension.toml names vex $release"
+else
+	echo "template-check: packages/ui/extension/extension.toml must say vex = \"$release\", the toolchain VEX_COMMIT names" >&2
+	failed="$failed manifest"
+fi
+
 step create
-"$root/tools/create-app.sh" "$app" --id com.example.templatecheck >/dev/null
+"$root/tools/install-extension.sh" "$sdk" >/dev/null
+(cd "$out" && "$vex" new --app template_check --id com.example.templatecheck >/dev/null)
+(cd "$app" && "$vex" build --config-only >/dev/null) || failed="$failed config-only"
+# vex new leaves git init to the user, as the app's README says.
+git -C "$app" init -q
 
 cd "$app"
 step format
@@ -155,8 +171,8 @@ step "gradle (Android debug APK)"
 readonly_ui="$out/ui"
 if ! "$vex" help build 2>&1 | grep -q android-arm64; then
 	echo "skipped: this vex doesn't build for Android yet (V-400)"
-elif [ -z "$(ls "$sdk/ndk" 2>/dev/null)" ]; then
-	echo "skipped: no NDK in $sdk"
+elif [ -z "$(ls "$asdk/ndk" 2>/dev/null)" ]; then
+	echo "skipped: no NDK in $asdk"
 elif cp -R "$root/packages/ui" "$readonly_ui" && chmod -R a-w "$readonly_ui" &&
 	perl -pi -e "s|^vex\.ui=.*|vex.ui=$readonly_ui|" android/vex.properties &&
 	(cd android && ./gradlew -q assembleDebug) >"$out/gradle.log" 2>&1; then
@@ -204,11 +220,11 @@ fi
 # The release build shrinks code and resources. The backend finds images'
 # drawables by name, so the shrunk APK must still hold the template's.
 step "release APK keeps drawables found by name"
-aapt2=$(ls -d "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)
+aapt2=$(ls -d "$asdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)
 if [ ! -f "$out/gradle.log" ] || grep -q 'What went wrong' "$out/gradle.log"; then
 	echo "skipped: no Gradle build"
 elif [ -z "$aapt2" ]; then
-	echo "skipped: no aapt2 in $sdk/build-tools"
+	echo "skipped: no aapt2 in $asdk/build-tools"
 elif (cd android && ./gradlew -q assembleRelease -Pandroid.injected.build.abi=arm64-v8a) >"$out/release.log" 2>&1; then
 	apk=$(find build/android/app -name 'app-release*.apk' | head -n 1)
 	if "$aapt2" dump resources "$apk" | grep -q 'drawable/vexmark$'; then
@@ -241,7 +257,8 @@ for example in "$root"/examples/*/ios; do
 	dir=$(dirname "$example")
 	name=$(basename "$dir")
 	id=$(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' "$example/Runner.xcodeproj/project.pbxproj" | head -n 1)
-	"$root/tools/create-app.sh" "$out/examples/$name" --name "$name" --id "$id" >/dev/null
+	mkdir -p "$out/examples"
+	(cd "$out/examples" && "$vex" new --app "$name" --id "$id" >/dev/null)
 	if diff -r -x Generated.xcconfig -x 'lib*.a' -x '*.h' -x App.framework -x Stubs -x '.vex-*' -x xcuserdata -x swiftpm \
 		"$out/examples/$name/ios" "$example" >"$out/examples-$name.diff"; then
 		echo "examples/$name/ios matches the template"
