@@ -5,7 +5,7 @@
 [extension]
 name = "ui"
 version = "0.1.0"
-vex = "0.1.0-dev.1737"
+vex = "0.1.0-dev.1771"
 description = "Native iOS and Android apps"
 exec = "bin/vex-ui"
 
@@ -18,7 +18,7 @@ name = "logs"
 summary = "Stream an app's logs from a device"
 
 [project]
-table = "app"
+tables = ["app"]
 commands = ["run", "build", "test", "clean"]
 
 [[template]]
