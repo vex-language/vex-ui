@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Choreographer
 import android.view.MotionEvent
+import android.view.SurfaceControl
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
@@ -219,6 +220,22 @@ internal class VexListView(context: Context) :
     private var smoothMillis = 0
     private var stepPosted = false
     private val step = Runnable { stepFrame() }
+    // The frame time, in ms, of the last frame that moved the content, and
+    // a move held back from a vsync tick too close to it.
+    private var movedAt = -1L
+    private var held = false
+    private var heldY = 0
+    private var heldX = 0f
+    private val catchUp: Runnable = Runnable {
+        if (!held) return@Runnable
+        // Posted from input, it runs later in the same frame.
+        if (sameRefresh()) {
+            postOnAnimation(catchUp)
+            return@Runnable
+        }
+        held = false
+        moveTo(heldY, heldX)
+    }
 
     // The direction of the last scroll, 1 up or -1 down, which the prefetch
     // binds ahead of, the average bind time per reuse group and in all, and
@@ -704,6 +721,8 @@ internal class VexListView(context: Context) :
         // the next vsync tick, putting every later frame a buffer behind.
         awakenScrollBars(ViewConfiguration.getScrollDefaultDelay(), false)
         onScrollChanged(0, 0, 0, 0)
+        movedAt = AnimationUtils.currentAnimationTimeMillis()
+        watchLatch()
         invalidate()
         if (!reportPosted && Events.live(this, Event.SCROLL)) {
             reportPosted = true
@@ -741,6 +760,93 @@ internal class VexListView(context: Context) :
         val d = Math.round(y * density) - rows.offset()
         if (scroll(d.toInt()) != 0) send(Event.SCROLL, Phase.CHANGED)
         send(Event.SCROLL_END, 0)
+    }
+
+    // Whether this frame should draw nothing: it shares a refresh with the
+    // last moved frame, or a buffer waits in the queue to be drained.
+    private fun holdFrame(): Boolean {
+        if (sameRefresh()) return true
+        if (!drain) return false
+        drain = false
+        drainedAt = movedAt
+        // Counts as a moved frame for [sameRefresh], so the whole refresh
+        // goes without a frame.
+        movedAt = AnimationUtils.currentAnimationTimeMillis()
+        return true
+    }
+
+    // Whether this frame shares its display refresh with the last frame
+    // that moved the content. Some displays send an extra vsync tick 1-4
+    // ms after another when they change rate; drawing on both queues a
+    // second buffer for one refresh, and every later frame of the scroll
+    // then shows a refresh late.
+    private fun sameRefresh(): Boolean {
+        if (movedAt < 0) return false
+        val gap = AnimationUtils.currentAnimationTimeMillis() - movedAt
+        return gap in 0 until nearRefresh
+    }
+
+    // A frame shown a refresh late leaves a buffer queued behind it, and
+    // drawing every vsync keeps it there, so every later frame shows a
+    // refresh late too. Each moved frame asks when the compositor took
+    // its buffer; one taken over half a refresh past its deadline makes
+    // the next vsync draw nothing, which empties the queue.
+    private fun watchLatch() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val root = rootSurfaceControl ?: return
+        postVsync()
+        val at = movedAt
+        val t = SurfaceControl.Transaction()
+        t.addTransactionCompletedListener(context.mainExecutor) { stats ->
+            val deadline = deadlineOf(at)
+            if (deadline != 0L && at > drainedAt) {
+                val late = stats.latchTimeNanos - deadline
+                if (late > interval / 2) drain = true
+            }
+        }
+        if (!root.applyTransactionOnDraw(t)) t.close()
+    }
+
+    // A buffer waits in the queue, and the move that saw it.
+    private var drain = false
+    private var drainedAt = -1L
+    // The deadlines of the last frames, in ns, by frame time in ms.
+    private val deadlineAt = LongArray(8)
+    private val deadlines = LongArray(8)
+    private var deadlineNext = 0
+    // The time between refreshes, in ns.
+    private var interval = Long.MAX_VALUE
+    private var vsyncPosted = false
+    private val vsync by lazy {
+        Choreographer.VsyncCallback { data ->
+            vsyncPosted = false
+            val ms = data.frameTimeNanos / 1_000_000
+            deadlineAt[deadlineNext] = ms
+            deadlines[deadlineNext] = data.preferredFrameTimeline.deadlineNanos
+            deadlineNext = (deadlineNext + 1) % deadlines.size
+            val lines = data.frameTimelines
+            if (lines.size > 1) {
+                interval = lines[1].expectedPresentationTimeNanos - lines[0].expectedPresentationTimeNanos
+            }
+            if (ms - movedAt < 100) postVsync()
+        }
+    }
+
+    private fun postVsync() {
+        if (vsyncPosted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        vsyncPosted = true
+        Choreographer.getInstance().postVsyncCallback(vsync)
+    }
+
+    private fun deadlineOf(ms: Long): Long {
+        for (k in deadlines.indices) if (deadlineAt[k] == ms) return deadlines[k]
+        return 0
+    }
+
+    // Three quarters of the shortest refresh interval of the display, in ms.
+    private val nearRefresh: Long by lazy {
+        val hz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+        maxOf(1L, (750f / hz).toLong())
     }
 
     private fun postStep() {
@@ -786,7 +892,7 @@ internal class VexListView(context: Context) :
             return
         }
         // The distance carries to the frame after the pending layout.
-        if (stale) {
+        if (stale || holdFrame()) {
             postStep()
             return
         }
@@ -898,6 +1004,7 @@ internal class VexListView(context: Context) :
     private fun endDrag() {
         val wasDragging = dragging
         dragging = false
+        held = false
         pointer = -1
         stopNestedScroll()
         topEdge.onRelease()
@@ -949,29 +1056,21 @@ internal class VexListView(context: Context) :
                 val i = e.findPointerIndex(pointer)
                 if (i < 0 || stale) return true
                 val y = e.getY(i).toInt()
-                var dy = lastY - y
-                if (!dragging && abs(dy) > slop) {
-                    beginDrag()
-                    dy += if (dy > 0) -slop else slop
+                if (dragging && holdFrame()) {
+                    if (!held) postOnAnimation(catchUp)
+                    held = true
+                    heldY = y
+                    heldX = e.getX(i)
+                    return true
                 }
-                if (!dragging) return true
-                nestedConsumed[1] = 0
-                nestedWindow[1] = 0
-                if (dispatchNestedPreScroll(0, dy, nestedConsumed, nestedWindow)) {
-                    dy -= nestedConsumed[1]
-                    nestedOffset += nestedWindow[1]
-                }
-                lastY = y - nestedWindow[1]
-                dy -= releaseEdges(dy, e.getX(i))
-                val done = scroll(dy)
-                nestedWindow[1] = 0
-                dispatchNestedScroll(0, done, 0, dy - done, nestedWindow)
-                lastY -= nestedWindow[1]
-                nestedOffset += nestedWindow[1]
-                val left = dy - done
-                if (left != 0 && overScrollMode != OVER_SCROLL_NEVER) pull(left, e.getX(i))
+                held = false
+                moveTo(y, e.getX(i))
             }
             MotionEvent.ACTION_UP -> {
+                if (held) {
+                    held = false
+                    moveTo(heldY, heldX)
+                }
                 if (dragging) {
                     val t = tracker()
                     t.computeCurrentVelocity(1000, maxFling.toFloat())
@@ -993,6 +1092,31 @@ internal class VexListView(context: Context) :
             MotionEvent.ACTION_POINTER_UP -> secondaryUp(e)
         }
         return true
+    }
+
+    // Moves the content with a pointer now at [y], [x].
+    private fun moveTo(y: Int, x: Float) {
+        var dy = lastY - y
+        if (!dragging && abs(dy) > slop) {
+            beginDrag()
+            dy += if (dy > 0) -slop else slop
+        }
+        if (!dragging) return
+        nestedConsumed[1] = 0
+        nestedWindow[1] = 0
+        if (dispatchNestedPreScroll(0, dy, nestedConsumed, nestedWindow)) {
+            dy -= nestedConsumed[1]
+            nestedOffset += nestedWindow[1]
+        }
+        lastY = y - nestedWindow[1]
+        dy -= releaseEdges(dy, x)
+        val done = scroll(dy)
+        nestedWindow[1] = 0
+        dispatchNestedScroll(0, done, 0, dy - done, nestedWindow)
+        lastY -= nestedWindow[1]
+        nestedOffset += nestedWindow[1]
+        val left = dy - done
+        if (left != 0 && overScrollMode != OVER_SCROLL_NEVER) pull(left, x)
     }
 
     // Stretches or glows the edge a drag pulls past by [dy] pixels at [x].
