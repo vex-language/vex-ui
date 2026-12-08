@@ -104,6 +104,7 @@ static vxui_size measure_editor(const uint8_t *props, size_t len, vxui_size prop
     int64_t weight = 400, design = 0;
     bool italic = false;
     NSString *family = nil, *text = @"", *placeholder = @"";
+    int icons = 0;
     vxui_decoder d;
     if (vxui_decoder_init(&d, props, len)) {
         vxui_decoded r;
@@ -115,6 +116,8 @@ static vxui_size measure_editor(const uint8_t *props, size_t len, vxui_size prop
             switch (r.arg) {
             case VXUI_PROP_text: text = s ?: @""; break;
             case VXUI_PROP_placeholder: placeholder = s ?: @""; break;
+            case VXUI_PROP_leadingIcon:
+            case VXUI_PROP_trailingIcon: icons += s.length > 0; break;
             case VXUI_PROP_fontSize: size = r.as.f; break;
             case VXUI_PROP_fontWeight: weight = r.as.i; break;
             case VXUI_PROP_fontDesign: design = r.as.i; break;
@@ -128,14 +131,16 @@ static vxui_size measure_editor(const uint8_t *props, size_t len, vxui_size prop
     sizer.font = font;
     sizer.text = text;
     bool hasWidth = proposal.width >= 0;
-    CGSize fit = [sizer sizeThatFits:CGSizeMake(hasWidth ? proposal.width : CGFLOAT_MAX, CGFLOAT_MAX)];
-    double width = fit.width;
+    // Icons beside the first line keep every line clear of them.
+    double clear = icons * (ceil(font.lineHeight) + 6);
+    CGSize fit = [sizer sizeThatFits:CGSizeMake(hasWidth ? fmax(proposal.width - clear, 0) : CGFLOAT_MAX, CGFLOAT_MAX)];
+    double width = fit.width + clear;
     if (hasWidth) {
         width = proposal.width;
     } else if (placeholder.length > 0) {
         hint.font = font;
         hint.text = placeholder;
-        width = fmax(width, [hint sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width);
+        width = fmax(width, [hint sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width + clear);
     }
     vxui_size out = {length_of(width), fmax(length_of(fit.height), ceil(font.lineHeight))};
     return out;

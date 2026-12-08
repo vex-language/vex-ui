@@ -801,7 +801,58 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
 }
 @end
 
+static char errorKey;
+
+// The layer drawing the error border of a text input, or nil.
+static CALayer *error_layer(UIView *v) {
+    for (CALayer *l in v.layer.sublayers) {
+        if ([l.name isEqualToString:@"vxui.error"]) return l;
+    }
+    return nil;
+}
+
+NSString *vxui_ios_error_of(UIView *v) {
+    return objc_getAssociatedObject(v, &errorKey) ?: @"";
+}
+
+// Fits the error border of [v] to its visible bounds.
+void vxui_ios_layout_error(UIView *v) {
+    CALayer *l = error_layer(v);
+    if (l == nil) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    l.frame = v.bounds;
+    l.borderColor = [[UIColor systemRedColor] resolvedColorWithTraitCollection:v.traitCollection].CGColor;
+    [CATransaction commit];
+}
+
+void vxui_ios_show_error(UIView *v, NSString *error) {
+    if ([vxui_ios_error_of(v) isEqualToString:error]) return;
+    objc_setAssociatedObject(v, &errorKey, error, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    CALayer *l = error_layer(v);
+    if (error.length == 0) {
+        [l removeFromSuperlayer];
+        v.accessibilityHint = nil;
+        return;
+    }
+    if (l == nil) {
+        l = [CALayer layer];
+        l.name = @"vxui.error";
+        l.borderWidth = 1;
+        l.cornerRadius = 5;
+        [v.layer addSublayer:l];
+    }
+    vxui_ios_layout_error(v);
+    v.accessibilityHint = error;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, error);
+}
+
 @implementation VXUITextField
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    vxui_ios_layout_error(self);
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
@@ -955,13 +1006,44 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w = self.bounds.size.width;
-    _placeholderLabel.frame = CGRectMake(0, 0, w, [_placeholderLabel sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
+    UIEdgeInsets inset = self.textContainerInset;
+    CGFloat w = self.bounds.size.width - inset.left - inset.right;
+    _placeholderLabel.frame =
+        CGRectMake(inset.left, 0, w, [_placeholderLabel sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
+    CGFloat side = ceil(self.font.lineHeight);
+    for (UIView *icon in self.subviews) {
+        if (icon.tag == 1) icon.frame = CGRectMake(0, 0, side, side);
+        if (icon.tag == 2) icon.frame = CGRectMake(self.bounds.size.width - side, 0, side, side);
+    }
+    vxui_ios_layout_error(self);
+}
+
+- (void)decorate {
+    for (UIView *icon in [self.subviews copy]) {
+        if (icon.tag == 1 || icon.tag == 2) [icon removeFromSuperview];
+    }
+    CGFloat side = ceil(self.font.lineHeight), gap = 6;
+    UIImageSymbolConfiguration *c = [UIImageSymbolConfiguration configurationWithFont:self.font];
+    NSArray<NSString *> *names = @[ self.leadingIcon ?: @"", self.trailingIcon ?: @"" ];
+    for (NSInteger i = 0; i < 2; i++) {
+        if (names[i].length == 0) continue;
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:names[i] withConfiguration:c]];
+        icon.tintColor = [UIColor secondaryLabelColor];
+        icon.contentMode = UIViewContentModeCenter;
+        icon.userInteractionEnabled = NO;
+        icon.tag = i + 1;
+        [self addSubview:icon];
+    }
+    bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat lead = self.leadingIcon.length > 0 ? side + gap : 0, trail = self.trailingIcon.length > 0 ? side + gap : 0;
+    self.textContainerInset = UIEdgeInsetsMake(0, rtl ? trail : lead, 0, rtl ? lead : trail);
+    [self setNeedsLayout];
 }
 
 - (void)setFont:(UIFont *)font {
     [super setFont:font];
     _placeholderLabel.font = font;
+    if (self.leadingIcon.length > 0 || self.trailingIcon.length > 0) [self decorate];
     [self setNeedsLayout];
 }
 
@@ -1795,10 +1877,20 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_secure:
         [(VXUITextField *)v setSecure:r->as.b];
         break;
+    case VXUI_PROP_errorText:
+        vxui_ios_show_error(v, string_of(r));
+        break;
     case VXUI_PROP_leadingIcon:
     case VXUI_PROP_leadingText:
     case VXUI_PROP_trailingText:
     case VXUI_PROP_trailingIcon: {
+        if (kind == VXUI_KIND_textEditor) {
+            VXUITextView *e = (VXUITextView *)v;
+            if (r->arg == VXUI_PROP_leadingIcon) e.leadingIcon = string_of(r);
+            else e.trailingIcon = string_of(r);
+            [e decorate];
+            break;
+        }
         VXUITextField *f = (VXUITextField *)v;
         NSString *value = string_of(r);
         if (r->arg == VXUI_PROP_leadingIcon) f.leadingIcon = value;

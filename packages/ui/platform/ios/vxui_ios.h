@@ -350,9 +350,23 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 @property(nonatomic, copy) NSString *placeholder;
 // Whether the user can edit it, as the enabled property sets it.
 @property(nonatomic) BOOL enabled;
+// The icons beside the first line, by the platform's names; empty for none.
+@property(nonatomic, copy) NSString *leadingIcon;
+@property(nonatomic, copy) NSString *trailingIcon;
 // Shows the placeholder only while the text is empty.
 - (void)refreshPlaceholder;
+// Shows the icons set, keeping the lines clear of them.
+- (void)decorate;
 @end
+
+// Returns the error the text input [v] shows, or "" for none.
+NSString *vxui_ios_error_of(UIView *v);
+// Shows the text input [v] in its error state while [error] isn't empty: a
+// border in the error colour, the error as its accessibility hint, and an
+// announcement when the error appears or changes.
+void vxui_ios_show_error(UIView *v, NSString *error);
+// Fits the error border of the text input [v] to its bounds.
+void vxui_ios_layout_error(UIView *v);
 
 // A list: a collection view whose cells show the rows the core binds, with
 // the item counts the core sent and the changes waiting to be applied.

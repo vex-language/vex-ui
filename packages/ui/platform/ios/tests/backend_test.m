@@ -1700,6 +1700,50 @@ static void test_field_decorations(void) {
     detach();
 }
 
+static void test_field_errors(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_errorText, "Choose a name");
+    vxui_create(buf, 2, VXUI_KIND_textEditor);
+    vxui_set_string(buf, 2, VXUI_PROP_leadingIcon, "pencil");
+    vxui_set_string(buf, 2, VXUI_PROP_trailingIcon, "xmark");
+    for (uint32_t i = 1; i <= 2; i++) {
+        vxui_insert(buf, i, 0, 0);
+        vxui_set_frame(buf, i, 0, 50 * i, 300, 40);
+    }
+    vxui_commit(buf);
+    UITextField *f = (UITextField *)vxui_ios_view(1);
+    [f layoutIfNeeded];
+    // The error state: a border in the error colour and the error as the hint.
+    CALayer *border = nil;
+    for (CALayer *l in f.layer.sublayers) {
+        if ([l.name isEqualToString:@"vxui.error"]) border = l;
+    }
+    CHECK(border != nil && border.borderWidth == 1 && CGRectEqualToRect(border.frame, f.bounds));
+    CHECK([f.accessibilityHint isEqualToString:@"Choose a name"]);
+    vxui_set_string(buf, 1, VXUI_PROP_errorText, "");
+    vxui_commit(buf);
+    CHECK(border.superlayer == nil && f.accessibilityHint == nil);
+
+    // Icons beside an editor's first line keep its lines clear of them.
+    VXUITextView *e = (VXUITextView *)vxui_ios_view(2);
+    [e layoutIfNeeded];
+    CGFloat side = ceil(e.font.lineHeight);
+    CHECK(e.textContainerInset.left == side + 6 && e.textContainerInset.right == side + 6);
+    UIView *lead = [e viewWithTag:1], *trail = [e viewWithTag:2];
+    CHECK(lead != nil && trail != nil && lead.frame.origin.x == 0 && CGRectGetMaxX(trail.frame) == 300);
+    NSString *want = @"  textField errorText=\"\" 0,50 300x40\n"
+                     @"  textEditor leadingIcon=\"pencil\" trailingIcon=\"xmark\" 0,100 300x40";
+    NSString *t = tree();
+    CHECK([t isEqualToString:want]);
+    if (![t isEqualToString:want]) fprintf(stderr, "%s\n", t.UTF8String);
+    vxui_set_string(buf, 2, VXUI_PROP_leadingIcon, "");
+    vxui_set_string(buf, 2, VXUI_PROP_trailingIcon, "");
+    vxui_commit(buf);
+    CHECK([e viewWithTag:1] == nil && UIEdgeInsetsEqualToEdgeInsets(e.textContainerInset, UIEdgeInsetsZero));
+    detach();
+}
+
 static void test_marked_text_events(void) {
     attach();
     vxui_set_event_sink(sink, NULL);
@@ -2643,6 +2687,7 @@ static void run(void) {
     RUN(test_input_settings);
     RUN(test_field_decorations);
     RUN(test_marked_text_events);
+    RUN(test_field_errors);
     RUN(test_text_editor);
     RUN(test_focus_commands);
     RUN(test_input_targets);
