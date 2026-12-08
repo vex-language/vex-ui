@@ -271,7 +271,7 @@ Input ([parity](docs/design/input.md#parity)):
 
 Scrolling and layout ([scrolling](docs/design/scrolling-and-lists.md#parity), [layout](docs/design/layout.md#parity)):
 - [x] **U-561** Paging and snapping to children in scroll views (L)
-- [ ] **U-562** Scroll view options: scrolling to an offset, turning scrolling off, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
+- [ ] **U-562** Scroll view options: scrolling to an offset, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
 - [ ] **U-563** Pinch zoom and pan of a scroll view's content (L)
 - [ ] **U-564** Headers pinned while a scroll view scrolls (M)
 - [ ] **U-565** Pull to refresh on scroll views, sharing U-524's refresh view (S)

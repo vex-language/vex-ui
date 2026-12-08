@@ -297,6 +297,8 @@ internal extern enum Prop: uint16 {
     scrollSnap = 97
     /// The offsets along its main axis a scroll view that snaps to children comes to rest at, from the content's place at rest, ascending, each a little-endian signed 32-bit count of 1/256 points; empty for none.
     snapOffsets = 98
+    /// Whether a scroll view or a list scrolls when dragged; the app can still scroll it.
+    scrollEnabled = 99
 }
 
 /// A kind of event a backend sends.

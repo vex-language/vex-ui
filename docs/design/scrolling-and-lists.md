@@ -74,6 +74,7 @@ The `scroll` kind exists. New properties and commands:
 | `scrollAxes` | enum: vertical, horizontal, both | no | vertical | bounce and indicators per axis | a platform `ScrollView` (nested scrolling is built into `View`), a `HorizontalScrollView`, or one inside the other for both |
 | `showsIndicators` | bool | no | true | `showsVerticalScrollIndicator`, `showsHorizontalScrollIndicator` | `setVerticalScrollBarEnabled`, `setHorizontalScrollBarEnabled` |
 | `keyboardDismiss` | enum | no | never | `keyboardDismissMode` | `onDrag` and `interactive` both hide the keyboard when a drag starts, since Android has no interactive dismissal |
+| `scrollEnabled` | bool | no | true | `scrollEnabled` | the host stops taking touches, so a drag reaches the views around it |
 
 `command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases, at most once per frame. The `scrollEnd` event (new, always on for scroll views) reports the offset where a drag, a fling or an animated scroll comes to rest, which keyboard avoidance and `scrollToEdge` start from; it builds nothing unless the offset is read.
 
@@ -101,8 +102,14 @@ pub enum ScrollSnap: Equatable {
 /// Which part of a child a snapping scroll view lines up with the same part of its visible area.
 pub enum SnapAlignment { start, center, end }
 
-extension ScrollView { pub fn snap(snap: ScrollSnap) -> ScrollView }
-extension List { pub fn snap(snap: ScrollSnap) -> List }
+extension ScrollView {
+    pub fn snap(snap: ScrollSnap) -> ScrollView
+    pub fn scrollDisabled(disabled: bool = true) -> ScrollView
+}
+extension List {
+    pub fn snap(snap: ScrollSnap) -> List
+    pub fn scrollDisabled(disabled: bool = true) -> List
+}
 ```
 
 `ScrollSnap` is `@nonExhaustive`, so more ways to come to rest can be added later; `SnapAlignment` has every alignment a child has and is exhaustive.
@@ -119,6 +126,7 @@ ScrollView(axes: .horizontal) {
 - **No Vex work while scrolling.** Both decisions happen in the host when the finger lifts. iOS sets `targetContentOffset` in `scrollViewWillEndDragging` to the offset nearest the natural end, or the next one on for a fling that would otherwise go back. Android picks the same way, then flings with the velocity that the platform's own fling physics (`OverScroller`) carry exactly to that point, found by a short search, so the content decelerates as a free fling does; a release with no fling flings to the nearest point. A list whose target row's height differed from its estimate aims again once the row is bound.
 - **Lists snap from estimates.** A list knows the heights of the rows it has laid out and estimates the rest, so the row edges it snaps to past the bound rows are estimates; a target can shift slightly as rows are bound and their estimates corrected.
 - **Right to left.** `start` and `end` are leading and trailing, so on a horizontal axis they flip in right-to-left layouts.
+- **Turning dragging off.** `.scrollDisabled()` sends `scrollEnabled=false`: a drag no longer scrolls the view, and on Android reaches the views around it, while `ScrollPosition` still scrolls it. The test backends' `scroll`, a user's drag, leaves it where it is.
 - **Headless.** The scroll view's line shows `scrollSnap=` and `snapOffsets=` (points, ascending); a list's line shows `scrollSnap=`.
 
 ## U-519 Grids
@@ -510,7 +518,7 @@ Every capability the leading cross-platform framework offers for scroll views, g
 | The platform's bounce, fling and edge effects | have | |
 | Scrolling to an item or an edge; reading the offset | have | `ScrollPosition` |
 | Scrolling to an offset | missing U-562 | `setContentOffset`, `smoothScrollTo` |
-| Turning scrolling off | missing U-562 | `isScrollEnabled`; the host stops intercepting touches |
+| Turning scrolling off | have | `.scrollDisabled()`; `isScrollEnabled` on iOS; on Android the host stops taking touches |
 | Content kept at the end as it grows (chat) | missing U-562 | the offset from the end kept on content size changes, on both |
 | Scroll phases: dragging, decelerating, idle | missing U-562 | the `scroll` event's phases already exist |
 | Keeping the offset across rebuilds and tab switches | missing U-562 | stored by element path, as state transplant does |

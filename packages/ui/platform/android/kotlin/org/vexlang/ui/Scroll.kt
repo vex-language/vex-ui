@@ -31,6 +31,11 @@ internal class VexVScroll(context: Context, val owner: VexScroll) : ScrollView(c
     }
 
     // A fling aimed at where the owner snaps.
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onInterceptTouchEvent(e)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onTouchEvent(e)
+
     override fun fling(velocityY: Int) {
         owner.flung = true
         super.fling(owner.aim(true, velocityY))
@@ -55,6 +60,11 @@ internal class VexHScroll(context: Context, val owner: VexScroll) : HorizontalSc
     }
 
     // A fling aimed at where the owner snaps.
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onInterceptTouchEvent(e)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onTouchEvent(e)
+
     override fun fling(velocityX: Int) {
         owner.flung = true
         super.fling(owner.aim(false, velocityX))
@@ -81,6 +91,8 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
     var axes = -1
     var dismiss = KeyboardDismissCase.NEVER
     var indicators = true
+    // Whether a drag scrolls it; scroll commands still do.
+    var scrolls = true
     // The scrollSnap case, and the snapOffsets in dp and their count.
     var snap = ScrollSnapCase.NONE
     var snapOffsets = DoubleArray(0)

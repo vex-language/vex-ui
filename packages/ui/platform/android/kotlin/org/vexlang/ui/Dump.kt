@@ -238,6 +238,7 @@ internal object Dump {
             Prop.SCROLL_AXES -> case(prop, (v as VexScroll).axes)
             Prop.SHOWS_INDICATORS -> bool((v as VexScroll).indicators)
             Prop.KEYBOARD_DISMISS -> case(prop, (v as VexScroll).dismiss)
+            Prop.SCROLL_ENABLED -> bool(if (v is VexListView) v.scrolls else (v as VexScroll).scrolls)
             Prop.SCROLL_SNAP -> case(prop, if (v is VexListView) v.snap else (v as VexScroll).snap)
             Prop.SNAP_OFFSETS -> (v as VexScroll).snapOffsets.joinToString(",") { number(it) }
             Prop.OPTIONS -> (v as VexPicker).options.joinToString(",", "[", "]") { quoted(it) }

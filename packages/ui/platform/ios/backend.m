@@ -1513,6 +1513,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         s.directionalLockEnabled = r->as.e == VXUI_CASE_scrollAxes_both;
         break;
     }
+    case VXUI_PROP_scrollEnabled:
+        ((UIScrollView *)v).scrollEnabled = r->as.b;
+        break;
     case VXUI_PROP_showsIndicators:
         ((UIScrollView *)v).showsVerticalScrollIndicator = r->as.b;
         ((UIScrollView *)v).showsHorizontalScrollIndicator = r->as.b;

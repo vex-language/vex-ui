@@ -370,11 +370,14 @@ pub struct HeadlessBackend: TestBackend {
     /// offset is read, and where it comes to rest.
     ///
     /// Stops the program, naming the view, when it isn't a scroll view or
-    /// list.
+    /// list. One whose dragging is turned off stays where it is.
     pub fn scroll(id: int, x: float, y: float) {
         let n = existing(id, op: "scroll")
         if n.kind != "scroll" && n.kind != "list" {
             panic("{title(n)} doesn't scroll")
+        }
+        if n.props["scrollEnabled"] == "false" {
+            return
         }
         let from = n.offset
         n.showOffset(x, y: y)

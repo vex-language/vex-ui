@@ -349,6 +349,8 @@ VXUI_PROP(rowHeight, 96, float, LIST_CELL, 0, "0", 0x20000)
 VXUI_PROP(scrollSnap, 97, enum, SCROLL | LIST, 0, "none", 0x20000)
 // The offsets along its main axis a scroll view that snaps to children comes to rest at, from the content's place at rest, ascending, each a little-endian signed 32-bit count of 1/256 points; empty for none.
 VXUI_PROP(snapOffsets, 98, bytes, SCROLL, 0, "", 0x20000)
+// Whether a scroll view or a list scrolls when dragged; the app can still scroll it.
+VXUI_PROP(scrollEnabled, 99, bool, SCROLL | LIST, 0, "true", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)

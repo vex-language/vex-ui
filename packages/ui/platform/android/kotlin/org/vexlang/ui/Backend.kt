@@ -597,6 +597,7 @@ internal object Backend {
             } else {
                 (v as VexScroll).showIndicators(b.getLong(at + 16) != 0L)
             }
+            Prop.SCROLL_ENABLED -> if (v is NativeList) v.setScrollEnabled(b.getLong(at + 16) != 0L) else (v as VexScroll).scrolls = b.getLong(at + 16) != 0L
             Prop.KEYBOARD_DISMISS -> if (v is NativeList) v.setKeyboardDismiss(b.getInt(at + 16)) else (v as VexScroll).dismiss = b.getInt(at + 16)
             Prop.LIST_STYLE -> (v as NativeList).setListStyle(b.getInt(at + 16))
             Prop.COLUMNS -> (v as NativeList).setColumns(b.getLong(at + 16).toInt())

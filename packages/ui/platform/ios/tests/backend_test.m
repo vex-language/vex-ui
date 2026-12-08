@@ -1846,6 +1846,15 @@ static void test_scroll_view(void) {
     vxui_commit(buf);
     CHECK(same(vxui_ios_rest_offset(s).y, 680) && received_count == 0);
     CHECK([tree() containsString:@" offset=0,680 "]);
+    // With dragging off, the app can still scroll it.
+    vxui_set_bool(buf, 1, VXUI_PROP_scrollEnabled, false);
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 100, 0);
+    vxui_commit(buf);
+    CHECK(!s.scrollEnabled && same(vxui_ios_rest_offset(s).y, 100) && [tree() containsString:@" scrollEnabled=false "]);
+    vxui_set_bool(buf, 1, VXUI_PROP_scrollEnabled, true);
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 680, 0);
+    vxui_commit(buf);
+    CHECK(s.scrollEnabled && same(vxui_ios_rest_offset(s).y, 680));
 
     // With its scroll event off, scrolling reports only where it rests.
     received_count = 0;

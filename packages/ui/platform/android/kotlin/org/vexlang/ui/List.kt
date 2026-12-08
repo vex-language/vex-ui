@@ -82,6 +82,8 @@ internal interface NativeList {
     fun setInsets(top: Double, leading: Double, bottom: Double, trailing: Double)
     fun showIndicators(on: Boolean)
     fun setKeyboardDismiss(mode: Int)
+    // Sets whether a drag scrolls the list; scroll commands still do.
+    fun setScrollEnabled(on: Boolean)
     // Sets where the list comes to rest when a drag ends, a scrollSnap case.
     fun setSnap(mode: Int)
 
@@ -207,6 +209,9 @@ internal class VexListView(context: Context) :
     // The scrollSnap case, and whether the scroll under way is a fling aimed
     // at its snap point.
     var snap = ScrollSnapCase.NONE
+        private set
+    // Whether a drag scrolls the list.
+    var scrolls = true
         private set
     private var aimed = false
     private val aimer = FlingAim(context)
@@ -649,6 +654,11 @@ internal class VexListView(context: Context) :
         snap = mode
     }
 
+    override fun setScrollEnabled(on: Boolean) {
+        scrolls = on
+        if (!on) endDrag()
+    }
+
     override fun restyle() {
         cardPaint.color = Backend.semantic(SemanticColor.GROUPED_SURFACE)
         separatorPaint.color = Backend.semantic(SemanticColor.SEPARATOR)
@@ -980,6 +990,7 @@ internal class VexListView(context: Context) :
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (!scrolls) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down(e)
@@ -1004,6 +1015,7 @@ internal class VexListView(context: Context) :
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!scrolls) return false
         val action = e.actionMasked
         if (action == MotionEvent.ACTION_DOWN) down(e)
         track(e)

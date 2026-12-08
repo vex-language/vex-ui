@@ -72,6 +72,8 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
     dismissMode: KeyboardDismissMode = .never
     /// Where it comes to rest, set by [snap].
     snapMode: ScrollSnap = .none
+    /// Whether dragging leaves it still, set by [scrollDisabled].
+    dragLocked = false
 
     /// Returns this scroll view hiding the keyboard as [mode] says.
     pub fn dismissesKeyboard(mode: KeyboardDismissMode) -> ScrollView => self.copy(dismissMode: mode)
@@ -82,6 +84,10 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
     /// The platform pages and snaps as the drag ends, with no Vex work
     /// while it scrolls.
     pub fn snap(snap: ScrollSnap) -> ScrollView => self.copy(snapMode: snap)
+
+    /// Returns this scroll view not scrolling when dragged while [disabled]
+    /// holds; its [position] can still scroll it.
+    pub fn scrollDisabled(disabled: bool = true) -> ScrollView => self.copy(dragLocked: disabled)
 
     fn childViews() -> [core.View] => children
 
@@ -120,6 +126,9 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
         let snap = snapCase(snapMode)
         if wasSnap != snap {
             render.vxui_set_enum(out, id, .scrollSnap, snap)
+        }
+        if (o?.dragLocked ?? false) != dragLocked {
+            render.vxui_set_bool(out, id, .scrollEnabled, !dragLocked)
         }
         return wasAxes != axes
     }

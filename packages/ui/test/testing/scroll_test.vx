@@ -524,3 +524,40 @@ test "paging and snapping reach the platform on every backend" {
     t.pump()
     expect(!scrollLine(t).contains(" scrollSnap=paging "), scrollLine(t))
 }
+
+/// A scroll view and a list of rows, both dragged only while [locked]
+/// doesn't hold.
+struct LockedScrolls: View {
+    locked: State<bool>
+    position: ScrollPosition
+
+    fn body() -> View => Column {
+        ScrollView(position: position) {
+            ForEach(rowNumbers(40), id: fn(i) => i) { i in support.TestText("{i}").frame(height: 50) }
+        }
+            .scrollDisabled(locked.value)
+        List {
+            ForEach(rowNumbers(40), id: fn(i) => i) { i in support.TestText("row {i}").frame(height: 50) }
+        }
+            .scrollDisabled(locked.value)
+    }
+}
+
+test "a scroll view and a list with dragging off stay put on every backend" {
+    let locked = State(true)
+    let position = ScrollPosition()
+    let t = ViewTester(LockedScrolls(locked: locked, position: position))
+    let list = t.printout().split("\n").filter { it.trim().startsWith("list ") }[0]
+    expect(scrollLine(t).contains(" scrollEnabled=false ") && list.contains(" scrollEnabled=false "), t.printout())
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 120))
+    expect(position.offset.y == 0, "{position.offset}")
+    // The app can still scroll it.
+    position.scrollToEdge(.bottom, animated: false)
+    t.pump()
+    expect(position.offset.y > 0, "{position.offset}")
+    locked.value = false
+    t.pump()
+    expect(!scrollLine(t).contains(" scrollEnabled=false "), scrollLine(t))
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 120))
+    expect(position.offset.y == 120, "{position.offset}")
+}

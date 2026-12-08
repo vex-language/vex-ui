@@ -465,6 +465,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     }
     case VXUI_PROP_showsIndicators:
         return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
+    case VXUI_PROP_scrollEnabled:
+        return ((UIScrollView *)v).scrollEnabled ? @"true" : @"false";
     case VXUI_PROP_keyboardDismiss: {
         UIScrollViewKeyboardDismissMode m = ((UIScrollView *)v).keyboardDismissMode;
         return case_name(prop, m == UIScrollViewKeyboardDismissModeOnDrag        ? VXUI_CASE_keyboardDismiss_onDrag
