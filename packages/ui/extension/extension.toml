@@ -1,0 +1,61 @@
+# The manifest of the ui extension, which adds the app commands to vex. It
+# is installed as <vex-sdk>/extensions/ui/ with bin/, package/ (package:ui),
+# templates/app/ and cli/ beside it; tools/install-extension.sh installs it
+# for development.
+[extension]
+name = "ui"
+version = "0.1.0"
+vex = "0.1.0-dev.1737"
+description = "Native iOS and Android apps"
+exec = "bin/vex-ui"
+
+[[command]]
+name = "devices"
+summary = "List and boot simulators, emulators and connected phones"
+
+[[command]]
+name = "logs"
+summary = "Stream an app's logs from a device"
+
+[project]
+table = "app"
+commands = ["run", "build", "test", "clean"]
+
+[[template]]
+name = "app"
+summary = "An app for iOS and Android"
+path = "templates/app"
+flag = "app"
+
+[[template.param]]
+name = "id"
+default = "com.example.{{name}}"
+pattern = "^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$"
+help = "the app id, reversed domain style, such as com.example.notes"
+
+[[doctor]]
+id = "xcode"
+title = "Xcode, for iOS apps"
+
+[[doctor]]
+id = "ios-simulators"
+title = "iOS simulators"
+
+[[doctor]]
+id = "android-sdk"
+title = "Android SDK, for Android apps"
+
+[[doctor]]
+id = "android-emulators"
+title = "Android emulators"
+
+[[doctor]]
+id = "devices"
+title = "Connected phones"
+
+[[doctor]]
+id = "project"
+title = "This app"
+
+[packages]
+ui = "package"
