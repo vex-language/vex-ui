@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Vex UI: New App…** leaves `git init` to `vex new`, which runs it itself.
+
 ## 0.3.0
 
 ### Changed
