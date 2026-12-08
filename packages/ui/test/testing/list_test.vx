@@ -635,3 +635,23 @@ test "debug builds stop at a bind made during apply" {
     items.value = upTo(99)
     h.pump()
 }
+
+test "a list pages and snaps to its rows as asked" {
+    let snap = State(ScrollSnap.paging)
+    let h = mounted(SnappedList(snap: snap))
+    expect(h.printout().split("\n")[1].contains(" scrollSnap=paging "), h.printout().split("\n")[1])
+    snap.value = .children(alignment: .center)
+    h.pump()
+    expect(h.printout().split("\n")[1].contains(" scrollSnap=center "), h.printout().split("\n")[1])
+    h.shutdown()
+}
+
+/// A list of a hundred rows snapping as [snap] holds.
+struct SnappedList: View {
+    snap: State<ScrollSnap>
+
+    fn body() -> View => List {
+        ForEach(upTo(100), id: fn(i) => i) { i in CountedRow(n: i) }
+    }
+        .snap(snap.value)
+}

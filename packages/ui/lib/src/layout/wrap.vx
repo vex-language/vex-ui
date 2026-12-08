@@ -1,0 +1,187 @@
+import "../core"
+import "vex:math"
+
+/// How a [Wrap] spreads free space along a run, or across its runs.
+///
+/// Start and end are leading and trailing along a horizontal axis, so they
+/// flip in right-to-left layouts.
+pub enum WrapAlignment {
+    /// Packed at the start.
+    start
+    /// Packed in the middle.
+    center
+    /// Packed at the end.
+    end
+    /// Spread with the free space between the items, none at the ends.
+    spaceBetween
+    /// Spread with equal space around each item, half of it at the ends.
+    spaceAround
+    /// Spread with equal space between the items and at the ends.
+    spaceEvenly
+}
+
+/// Where a child shorter than its run sits across it.
+@nonExhaustive
+pub enum WrapCrossAlignment {
+    /// At the run's start: its top, or its leading edge for a vertical wrap.
+    start
+    /// In the middle of the run.
+    center
+    /// At the run's end.
+    end
+}
+
+/// A layout that places its children one after the other along [axis],
+/// starting a new run when the next child doesn't fit, such as tags and
+/// chips.
+///
+/// A child longer than a run is offered the run's whole length and placed
+/// alone on its run. The wrap is as long as its longest run; give it more
+/// length, such as with `fill`, for [alignment] to spread every run. With
+/// no limit along [axis], such as in a horizontal scroll view, every child
+/// goes on one run.
+///
+/// A horizontal wrap fills its rows from the leading edge, and a vertical
+/// one adds its columns from the leading edge, so both flip in
+/// right-to-left layouts.
+pub struct Wrap: core.Primitive, core.Located, Layout, NodeLayout {
+    /// The axis the children run along: horizontal fills rows, vertical
+    /// fills columns.
+    pub axis: Axis = .horizontal
+    /// The space between children in a run.
+    pub spacing: float = 0
+    /// The space between runs.
+    pub runSpacing: float = 0
+    /// How each run spreads the free space along it.
+    pub alignment: WrapAlignment = .start
+    /// How the runs spread the free space across the wrap.
+    pub runAlignment: WrapAlignment = .start
+    /// Where children shorter than their run sit across it.
+    pub crossAlignment: WrapCrossAlignment = .start
+    /// The child views, in reading order, filled by a builder block.
+    pub children: [core.View]
+    /// Where the wrap was created.
+    internal origin: SourceLocation? = #callerLocation
+
+    /// Returns the length of the longest run, and the runs' cross lengths
+    /// and spacing.
+    pub fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured {
+        let runs = arrangeRuns(proposal.length(axis), children: children)
+        return Measured(size: Size.make(axis, main: runs.main, cross: runs.cross))
+    }
+
+    /// Places each run's children by [alignment], the runs by
+    /// [runAlignment] and each child in its run by [crossAlignment].
+    pub fn place(size: Size, children: [LayoutChild]) {
+        let mainLength = size.length(axis)
+        let runs = arrangeRuns(mainLength, children: children)
+        let lines = runs.lines
+        let across = spread(runAlignment, free: size.length(axis.cross) - runs.cross, count: lines.len)
+        var at = across.lead
+        for r, line in lines {
+            if r > 0 {
+                at += runSpacing + across.between
+            }
+            let along = spread(alignment, free: mainLength - line.main, count: line.end - line.start)
+            var x = along.lead
+            for i in line.start..line.end {
+                if i > line.start {
+                    x += spacing + along.between
+                }
+                let s = runs.sizes[i]
+                let free = line.cross - s.length(axis.cross)
+                let dy = match crossAlignment {
+                    start => 0.0
+                    center => free / 2.0
+                    end => free
+                }
+                let origin = if axis == .horizontal { Point(x: x, y: at + dy) } else { Point(x: at + dy, y: x) }
+                children[i].place(Rect(origin: origin, size: s))
+                x += s.length(axis)
+            }
+            at += line.cross
+        }
+    }
+
+    /// Returns whether [other] is a Wrap with the same settings, whatever
+    /// its children.
+    fn sameAs(other: NodeLayout) -> bool {
+        guard let o = other as? Wrap else {
+            return false
+        }
+        return axis == o.axis && spacing == o.spacing && runSpacing == o.runSpacing && alignment == o.alignment &&
+            runAlignment == o.runAlignment && crossAlignment == o.crossAlignment
+    }
+
+    /// Returns [children] broken into runs at most [limit] long, or one run
+    /// for nil.
+    fn arrangeRuns(limit: float?, children: [LayoutChild]) -> WrapRuns {
+        var sizes: [Size] = []
+        var lines: [WrapLine] = []
+        var start = 0
+        var main = 0.0
+        var cross = 0.0
+        var longest = 0.0
+        var total = 0.0
+        for i, c in children {
+            let s = c.measure(Proposal.make(axis, main: limit, cross: nil)).size
+            sizes.push(s)
+            let length = s.length(axis)
+            if i > start, let l = limit, main + spacing + length > l {
+                lines.push(WrapLine(start: start, end: i, main: main, cross: cross))
+                start = i
+                main = 0.0
+                cross = 0.0
+            }
+            main += if i > start { spacing + length } else { length }
+            cross = math.max(cross, s.length(axis.cross))
+        }
+        if start < children.len {
+            lines.push(WrapLine(start: start, end: children.len, main: main, cross: cross))
+        }
+        for line in lines {
+            longest = math.max(longest, line.main)
+            total += line.cross
+        }
+        total += runSpacing * float(math.max(lines.len - 1, 0))
+        return WrapRuns(sizes: sizes, lines: lines, main: longest, cross: total)
+    }
+}
+
+/// One run of a wrap: its children's range, its length and its cross
+/// length.
+struct WrapLine {
+    start: int
+    end: int
+    main: float
+    cross: float
+}
+
+/// The runs and child sizes of a wrap, and the length of its longest run
+/// and of its runs together.
+struct WrapRuns {
+    sizes: [Size]
+    lines: [WrapLine]
+    main: float
+    cross: float
+}
+
+/// The space before the first of some items and added between each pair.
+struct WrapSpread {
+    lead: float
+    between: float
+}
+
+/// Returns how [alignment] spreads [free] space around [count] items.
+fn spread(alignment: WrapAlignment, free: float, count: int) -> WrapSpread {
+    let f = math.max(free, 0.0)
+    let n = float(math.max(count, 1))
+    return match alignment {
+        start => WrapSpread(lead: 0, between: 0)
+        center => WrapSpread(lead: f / 2.0, between: 0)
+        end => WrapSpread(lead: f, between: 0)
+        spaceBetween => if count > 1 { WrapSpread(lead: 0, between: f / (n - 1.0)) } else { WrapSpread(lead: 0, between: 0) }
+        spaceAround => WrapSpread(lead: f / n / 2.0, between: f / n)
+        spaceEvenly => WrapSpread(lead: f / (n + 1.0), between: f / (n + 1.0))
+    }
+}
