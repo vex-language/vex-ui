@@ -578,6 +578,28 @@ internal object Backend {
                 f.look = b.getInt(at + 16)
                 f.refresh()
             }
+            Prop.LEADING_ICON, Prop.LEADING_TEXT, Prop.TRAILING_TEXT, Prop.TRAILING_ICON -> {
+                val f = v as VexField
+                val s = string(b, at)
+                when (prop) {
+                    Prop.LEADING_ICON -> f.leadingIcon = s
+                    Prop.LEADING_TEXT -> f.leadingText = s
+                    Prop.TRAILING_TEXT -> f.trailingText = s
+                    else -> f.trailingIcon = s
+                }
+                f.refresh()
+            }
+            Prop.CLEAR_BUTTON -> {
+                val f = v as VexField
+                f.clearButton = b.getLong(at + 16) != 0L
+                f.refresh()
+            }
+            Prop.REVEAL_BUTTON -> {
+                val f = v as VexField
+                f.revealButton = b.getLong(at + 16) != 0L
+                f.inputs()
+                f.refresh()
+            }
             Prop.CONTENT_SIZE -> {
                 val s = v as VexScroll
                 s.contentWidth = b.getDouble(at + 16)

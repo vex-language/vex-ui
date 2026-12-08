@@ -116,6 +116,12 @@ internal object Native {
     fun testSubmit(id: Int): Boolean = TestHost.submit(id)
 
     @JvmStatic
+    fun testFieldButton(id: Int, button: Int): Boolean = TestHost.fieldButton(id, button)
+
+    @JvmStatic
+    fun testCompose(id: Int, text: ByteArray, commit: Boolean): Boolean = TestHost.compose(id, String(text, Charsets.UTF_8), commit)
+
+    @JvmStatic
     fun testScroll(id: Int, x: Double, y: Double): Boolean = TestHost.scroll(id, x, y)
 
     @JvmStatic

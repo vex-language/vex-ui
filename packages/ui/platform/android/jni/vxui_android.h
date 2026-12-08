@@ -36,6 +36,8 @@ typedef struct {
     jmethodID test_opened_urls; // ()[B
     jmethodID test_images_pending; // ()I
     jmethodID test_pixel;          // (DD)I
+    jmethodID test_field_button;   // (II)Z
+    jmethodID test_compose;        // (I[BZ)Z
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;

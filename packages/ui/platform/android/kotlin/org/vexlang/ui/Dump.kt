@@ -233,6 +233,12 @@ internal object Dump {
             Prop.AUTOCORRECTION -> bool((v as VexField).correction)
             Prop.FIELD_STYLE -> case(prop, (v as VexField).look)
             Prop.SECURE -> bool((v as VexField).secure)
+            Prop.LEADING_ICON -> quoted((v as VexField).leadingIcon)
+            Prop.LEADING_TEXT -> quoted((v as VexField).leadingText)
+            Prop.TRAILING_TEXT -> quoted((v as VexField).trailingText)
+            Prop.TRAILING_ICON -> quoted((v as VexField).trailingIcon)
+            Prop.CLEAR_BUTTON -> bool((v as VexField).clearButton)
+            Prop.REVEAL_BUTTON -> bool((v as VexField).revealButton)
             Prop.CONTENT_SIZE -> "${number((v as VexScroll).contentWidth)}x${number(v.contentHeight)}"
             Prop.CONTENT_INSET -> (v as VexScroll).insets.joinToString(",") { number(it) }
             Prop.SCROLL_AXES -> case(prop, (v as VexScroll).axes)

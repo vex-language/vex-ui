@@ -4,14 +4,21 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
+import android.text.TextPaint
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 
@@ -40,6 +47,21 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     var correction = true
     var secure = false
     var contentType = ""
+    // The decorations around the text: icons by drawable name, texts, and
+    // whether the clear and reveal buttons show.
+    var leadingIcon = ""
+    var leadingText = ""
+    var trailingText = ""
+    var trailingIcon = ""
+    var clearButton = false
+    var revealButton = false
+    // Where the clear and reveal buttons are drawn, in view coordinates;
+    // empty when not drawn.
+    private val clearBox = RectF()
+    private val revealBox = RectF()
+    // The button a touch went down on: 1 clear, 2 reveal, 0 none.
+    private var pressed = 0
+    private val decoPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     // Set between the start and end of a text change, when the selection
     // moves with the text and is reported with it.
     private var changing = false
@@ -125,6 +147,7 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
         if (vexId == 0) return
         invalidate()
+        if (!focused) compositionFinished()
         if (Backend.applying || !Events.live(this, Event.FOCUS)) return
         Backend.apply(
             Native.event(vexId, Event.FOCUS, if (focused) Phase.BEGAN else Phase.ENDED, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, System.nanoTime(), -1),
@@ -173,6 +196,9 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
         if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
             if (secure) {
                 type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            } else if (revealButton) {
+                // A revealed password is still one: no suggestions learn it.
+                type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             } else {
                 type = type or when (capitalization) {
                     CapitalizationCase.SENTENCES -> InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -214,12 +240,13 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
         if (isFocused) (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(this)
     }
 
-    // Applies the look, the placeholder and the tint.
+    // Applies the look, the placeholder, the room for the decorations and
+    // the tint.
     fun refresh() {
         hint = placeholder
         val pad = if (multiLine || look == FieldStyleCase.BORDERLESS) 0 else px(this, 12.0)
         val pv = if (multiLine || look == FieldStyleCase.BORDERLESS) 0 else px(this, 10.0)
-        setPaddingRelative(pad, pv, pad, pv)
+        setPaddingRelative(pad + leadingWidth().toInt(), pv, pad + trailingWidth().toInt(), pv)
         val tint = tintOf(this)
         highlightColor = (tint and 0xffffff) or (0x66 shl 24)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) textCursorDrawable?.setTint(tint)
@@ -247,9 +274,193 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
             }
         }
         super.draw(canvas)
+        if (!multiLine) drawDecorations(canvas)
+    }
+
+    private val gap get() = 6 * resources.displayMetrics.density
+    private val iconSide get() = textSize * 1.25f
+
+    private fun textWidth(s: String): Float {
+        decoPaint.textSize = textSize
+        decoPaint.typeface = typeface
+        return decoPaint.measureText(s)
+    }
+
+    // The width the decorations before the text take, gaps included.
+    private fun leadingWidth(): Float {
+        if (multiLine) return 0f
+        var w = 0f
+        if (leadingIcon.isNotEmpty()) w += iconSide + gap
+        if (leadingText.isNotEmpty()) w += textWidth(leadingText) + gap
+        return w
+    }
+
+    // The width the decorations after the text take, gaps included; the
+    // clear button's room is kept while it is hidden, so the text doesn't
+    // move when it shows.
+    private fun trailingWidth(): Float {
+        if (multiLine) return 0f
+        var w = 0f
+        if (trailingText.isNotEmpty()) w += textWidth(trailingText) + gap
+        if (trailingIcon.isNotEmpty()) w += iconSide + gap
+        if (clearButton) w += iconSide + gap
+        if (revealButton) w += iconSide + gap
+        return w
+    }
+
+    // Whether the clear button shows: while focused and holding text.
+    private val showsClear get() = clearButton && isFocused && text.isNotEmpty()
+
+    private fun icon(name: String): Drawable? {
+        val id = iconId(context, name)
+        if (id == 0) return null
+        return context.getDrawable(id)?.mutate()?.also { it.setTint(Backend.semantic(SemanticColor.SECONDARY_LABEL)) }
+    }
+
+    // Draws [name] as an icon whose start edge is [at] from the start edge,
+    // returning where its box is, in view coordinates.
+    private fun drawIcon(canvas: Canvas, name: String, at: Float, box: RectF? = null) {
+        val side = iconSide
+        val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val left = scrollX + if (rtl) width - at - side else at
+        val top = scrollY + (height - side) / 2
+        box?.set(left, top, left + side, top + side)
+        val d = icon(name) ?: return
+        d.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
+        d.draw(canvas)
+    }
+
+    private fun drawText(canvas: Canvas, s: String, at: Float) {
+        decoPaint.textSize = textSize
+        decoPaint.typeface = typeface
+        decoPaint.color = Backend.semantic(SemanticColor.SECONDARY_LABEL)
+        val w = decoPaint.measureText(s)
+        val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val left = scrollX + if (rtl) width - at - w else at
+        val base = scrollY + (layout?.let { extendedPaddingTop + it.getLineBaseline(0).toFloat() } ?: (height / 2f))
+        canvas.drawText(s, left, base, decoPaint)
+    }
+
+    // Draws the icons, texts and buttons around the text, in the room the
+    // padding keeps for them.
+    private fun drawDecorations(canvas: Canvas) {
+        clearBox.setEmpty()
+        revealBox.setEmpty()
+        val pad = if (look == FieldStyleCase.BORDERLESS) 0f else px(this, 12.0).toFloat()
+        var at = pad
+        if (leadingIcon.isNotEmpty()) {
+            drawIcon(canvas, leadingIcon, at)
+            at += iconSide + gap
+        }
+        if (leadingText.isNotEmpty()) drawText(canvas, leadingText, at)
+        // From the end edge: the reveal button, the clear button, the icon,
+        // then the text.
+        var end = pad
+        if (revealButton) {
+            end += iconSide
+            drawIcon(canvas, if (secure) "visibility" else "visibility_off", width - end, revealBox)
+            end += gap
+        }
+        if (clearButton) {
+            end += iconSide
+            if (showsClear) drawIcon(canvas, "close", width - end, clearBox)
+            end += gap
+        }
+        if (trailingIcon.isNotEmpty()) {
+            end += iconSide
+            drawIcon(canvas, trailingIcon, width - end)
+            end += gap
+        }
+        if (trailingText.isNotEmpty()) drawText(canvas, trailingText, width - end - textWidth(trailingText))
+    }
+
+    // Returns the button at the view point [x], [y]: 1 clear, 2 reveal, 0
+    // none, with a margin that makes each at least a touch target wide.
+    private fun buttonAt(x: Float, y: Float): Int {
+        val m = gap
+        val px = x + scrollX
+        val py = y + scrollY
+        if (!clearBox.isEmpty && px >= clearBox.left - m && px <= clearBox.right + m && py >= 0 + scrollY && py <= height + scrollY) return 1
+        if (!revealBox.isEmpty && px >= revealBox.left - m && px <= revealBox.right + m && py >= 0 + scrollY && py <= height + scrollY) return 2
+        return 0
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pressed = buttonAt(event.x, event.y)
+                if (pressed != 0) return true
+            }
+            MotionEvent.ACTION_UP -> if (pressed != 0) {
+                val button = pressed
+                pressed = 0
+                if (buttonAt(event.x, event.y) == button) press(button)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> pressed = 0
+            else -> if (pressed != 0) return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    // Runs the clear button, for [button] 1, or the reveal button, for 2.
+    fun press(button: Int) {
+        if (button == 1) {
+            setText("")
+        } else if (Events.live(this, Event.REVEAL_TEXT)) {
+            Backend.apply(Native.event(vexId, Event.REVEAL_TEXT, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, System.nanoTime(), -1))
+        }
+    }
+
+    // Whether the clear button, for [button] 1, or the reveal button, for
+    // 2, shows.
+    fun shows(button: Int): Boolean = if (button == 1) showsClear else revealButton && !multiLine
+
+    // The buttons drawn on the field are offered to assistive technologies
+    // as actions of the field.
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (showsClear) info.addAction(AccessibilityNodeInfo.AccessibilityAction(CLEAR_ACTION, "Clear text"))
+        if (revealButton) info.addAction(AccessibilityNodeInfo.AccessibilityAction(REVEAL_ACTION, if (secure) "Show password" else "Hide password"))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == CLEAR_ACTION && showsClear) {
+            press(1)
+            return true
+        }
+        if (action == REVEAL_ACTION && revealButton) {
+            press(2)
+            return true
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
+    // An input method can end a composition without changing the text,
+    // which no text watcher sees; it is reported here.
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val ic = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(ic, false) {
+            override fun finishComposingText(): Boolean {
+                val done = super.finishComposingText()
+                compositionFinished()
+                return done
+            }
+        }
+    }
+
+    // Reports the end of a composition that left the text as it was.
+    fun compositionFinished() {
+        if (!composing || BaseInputConnection.getComposingSpanStart(text) >= 0) return
+        composing = false
+        if (Backend.applying || !Events.live(this, Event.COMPOSITION)) return
+        Backend.apply(Native.event(vexId, Event.COMPOSITION, Phase.ENDED, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, serial, System.nanoTime(), -1))
     }
 
     companion object {
+        // The ids of the field's own accessibility actions.
+        private val CLEAR_ACTION = View.generateViewId()
+        private val REVEAL_ACTION = View.generateViewId()
         // The flag of a text change made while a composition is open.
         const val COMPOSING = 1
 
