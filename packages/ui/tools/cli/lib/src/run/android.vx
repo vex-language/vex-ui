@@ -1,0 +1,312 @@
+import "../devices"
+import "../protocol"
+import "vex:fs"
+import "vex:json"
+import "vex:os"
+import "vex:process"
+import "vex:time"
+
+/// Why a reload or restart on Android is turned down.
+pub const androidReloadNote = "hot reload and restart aren't on Android yet: press q and run again to see changes"
+
+/// The APK a Gradle build wrote and the application id it carries.
+pub struct ApkOutput {
+    /// The APK's file name, beside the metadata.
+    pub let file: string
+    /// The application id, with any suffix the build type adds.
+    pub let appId: string
+}
+
+/// Returns the APK and application id in the `output-metadata.json` text
+/// [text] Gradle writes beside its APKs, or nil.
+pub fn parseApkOutput(text: string) -> ApkOutput? {
+    guard let doc = try? json.parse(text), let appId = doc.get("applicationId")?.asString else {
+        return nil
+    }
+    for e in doc.get("elements")?.asList ?? [] {
+        if let file = e.get("outputFile")?.asString {
+            return ApkOutput(file: file, appId: appId)
+        }
+    }
+    return nil
+}
+
+/// Returns the Gradle task that builds the APK of [mode]. Android has no
+/// profile build type, so profile builds the release APK.
+pub fn gradleTask(mode: string) -> string => if mode == "debug" { "assembleDebug" } else { "assembleRelease" }
+
+/// Returns the launch activity in the output of `cmd package
+/// resolve-activity --brief`, such as `com.example.app/.MainActivity`, or
+/// nil.
+pub fn parseLaunchActivity(text: string) -> string? {
+    let lines = text.lines().map(fn(l) => l.trim()).filter(fn(l) => l.contains("/") && !l.contains(" "))
+    return lines.last
+}
+
+/// A line of the app's log, as a run reports it.
+pub struct AppLogLine {
+    /// `stdout` or `stderr`.
+    pub let stream: string
+    pub let text: string
+}
+
+/// Returns the line of `logcat -v tag` [line] as the app's output, where
+/// [tag] is the one the runtime writes standard output under, or nil for
+/// lines that aren't the app's.
+pub fn parseLogcatLine(line: string, tag: string) -> AppLogLine? {
+    if line.len < 3 || line.substring(1, 2) != "/" {
+        return nil
+    }
+    guard let colon = line.indexOf(": ") else {
+        return nil
+    }
+    let priority = line.substring(0, 1)
+    let from = line.substring(2, colon).trim()
+    let text = line.substring(colon + 2, line.len)
+    if from == tag {
+        return AppLogLine(stream: if priority == "E" || priority == "F" { "stderr" } else { "stdout" }, text: text)
+    }
+    return AppLogLine(stream: "stderr", text: "{from}: {text}")
+}
+
+/// Writes the app's machine-specific Android files from the version and
+/// API levels [vex] resolves: `android/vex.properties` naming the toolchain
+/// at [root] and package:ui at [ui], `android/local.properties` and the
+/// Gradle wrapper.
+pub async fn writeAndroidConfig(dir: string, ui: string, vex: string, root: string) throws {
+    let r = try await process.output([vex, "build", "--print-app-info", "--json", dir])
+    if !r.success {
+        throw Error("vex build --print-app-info failed:\n{r.stderr.trim()}")
+    }
+    let info = try json.parse(r.stdout)
+    let text = fn(key: string) -> string {
+        guard let v = info.get(key) else {
+            return ""
+        }
+        return v.asString ?? "{v.asInt ?? 0}"
+    }
+    let sdk = androidSdk()
+    var ndk = ""
+    if let s = sdk, let found = try? await findNdk(s) {
+        ndk = found.version
+    }
+    try fs.write("{dir}/android/vex.properties", """
+        # Written by vex for this machine; never edit or commit it.
+        vex.sdk={root}
+        vex.ui={ui}
+        version.name={text("versionName")}
+        version.code={text("buildNumber")}
+        sdk.min={text("androidMin")}
+        sdk.target={text("androidTarget")}
+        sdk.compile={text("androidCompile")}
+        ndk.version={ndk}
+
+        """)
+    if let s = sdk {
+        try fs.write("{dir}/android/local.properties", "# Written for this machine; never commit it.\nsdk.dir={s}\n")
+    }
+    let wrapper = "{ui}/platform/android/wrapper"
+    if fs.exists("{wrapper}/gradlew") {
+        try fs.makeDir("{dir}/android/gradle/wrapper") catch {}
+        let cp = try await process.output(["cp", "{wrapper}/gradlew", "{wrapper}/gradlew.bat", "{dir}/android/"])
+        let jar = try await process.output(["cp", "{wrapper}/gradle/wrapper/gradle-wrapper.jar", "{dir}/android/gradle/wrapper/"])
+        if !cp.success || !jar.success {
+            throw Error("copying the Gradle wrapper failed: {(cp.stderr + jar.stderr).trim()}")
+        }
+    }
+}
+
+/// Returns the folder of package:ui the app in [dir] builds with: its path
+/// dependency, or else the extension's own.
+fn uiOf(dir: string) -> string? {
+    if let text = try? fs.read("{dir}/package.toml"), let ui = uiDependency(text) {
+        return if ui.startsWith("/") { ui } else { normalize("{dir}/{ui}") }
+    }
+    return os.env("VEX_UI_PACKAGE")
+}
+
+/// Builds the APK of the app in [appDir] for the ABI [abi] with its Gradle
+/// project and returns it, or nil when the run was stopped.
+async fn buildApk(s: Session, opts: Options, device: devices.Device, appDir: string, abi: string) throws -> ApkOutput? {
+    if !fs.exists("{appDir}/android/app/build.gradle.kts") {
+        throw Error("{appDir}/android/app/build.gradle.kts not found: run from an app's folder, or name it")
+    }
+    guard let ui = uiOf(appDir) else {
+        throw Error("can't tell where package:ui is: VEX_UI_PACKAGE isn't set")
+    }
+    try await writeAndroidConfig(appDir, ui, s.toolchain.vex, s.toolchain.root ?? os.env("VEX_SDK") ?? "")
+    let config = if opts.mode == "debug" { "Debug" } else { "Release" }
+    s.out.emit(protocol.event("building").text("device", device.id).text("configuration", config).text("project", "android"))
+    s.out.say("Building for {device.name} ({config})...")
+    var env: [string: string] = [:]
+    if let java = await javaHome() {
+        env["JAVA_HOME"] = java
+    }
+    let reader = ErrorReader(dir: appDir)
+    var errors: [Diagnostic] = []
+    let status = try await s.step(["./gradlew", "-q", gradleTask(opts.mode), "-Pandroid.injected.build.abi={abi}"], dir: "{appDir}/android", env: env) { stream, line in
+        s.remember(line)
+        if opts.verbose {
+            s.out.emit(protocol.event("building").text("text", line))
+        }
+        if let d = reader.feed(line) {
+            errors.push(d)
+        }
+    }
+    if s.stoppedEarly() {
+        return nil
+    }
+    if !status.success {
+        for d in errors {
+            s.compileError(d)
+        }
+        throw Error(if errors.len > 0 { "the Vex code has errors" } else { "the Gradle build failed with exit code {status.code}" })
+    }
+    // A build for one ABI, as Android Studio's injected one, leaves its APK
+    // among the intermediates rather than the outputs.
+    let variant = config.lower()
+    var folder = "{appDir}/build/android/app/intermediates/apk/{variant}"
+    if !fs.exists("{folder}/output-metadata.json") {
+        folder = "{appDir}/build/android/app/outputs/apk/{variant}"
+    }
+    guard let text = try? fs.read("{folder}/output-metadata.json"), let out = parseApkOutput(text) else {
+        throw Error("the Gradle build wrote no APK in {folder}")
+    }
+    let apk = "{folder}/{out.file}"
+    if opts.mode == "debug" || !out.file.contains("-unsigned") {
+        return ApkOutput(file: apk, appId: out.appId)
+    }
+    return ApkOutput(file: try await signWithDebugKey(s, appDir, apk), appId: out.appId)
+}
+
+/// Signs the unsigned release APK [apk] with the debug key, as a release
+/// build without a signing config of its own is run, and returns the
+/// signed copy.
+async fn signWithDebugKey(s: Session, appDir: string, apk: string) throws -> string {
+    guard let sdk = androidSdk() else {
+        throw Error("no Android SDK: set ANDROID_HOME")
+    }
+    let home = os.env("HOME") ?? ""
+    let keystore = "{home}/.android/debug.keystore"
+    if !fs.exists(keystore) {
+        throw Error("{apk} is unsigned and there's no debug key at {keystore}: run once in debug mode, or give the release build a signing config")
+    }
+    let tools = try await process.output(["sh", "-c", "ls -1 \"$0/build-tools\" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1", sdk])
+    let version = tools.stdout.trim()
+    if version == "" {
+        throw Error("no build tools in {sdk}/build-tools: install them with the SDK manager")
+    }
+    try fs.makeDir("{appDir}/build/android/run") catch {}
+    let signed = "{appDir}/build/android/run/app-release.apk"
+    let r = try await s.step(["{sdk}/build-tools/{version}/apksigner", "sign", "--ks", keystore, "--ks-pass", "pass:android",
+        "--ks-key-alias", "androiddebugkey", "--key-pass", "pass:android", "--out", signed, apk]) { stream, line in s.remember(line) }
+    if !r.success {
+        throw Error("signing {apk} with the debug key failed: {s.tail.last ?? ""}")
+    }
+    return signed
+}
+
+/// Returns the pid of [appId] on [serial], waiting up to 10 seconds for it
+/// to start, or nil.
+async fn androidPid(serial: string, appId: string) -> int? {
+    let deadline = time.nanos() + 10_000_000_000
+    while time.nanos() < deadline {
+        let r = try? await process.output([devices.adb(), "-s", serial, "shell", "pidof", "-s", appId])
+        if let pid = int.parse(r?.stdout?.trim() ?? "") {
+            return pid
+        }
+        await time.sleep(200)
+    }
+    return nil
+}
+
+/// Builds, installs and runs the app in [appDir] on the Android device
+/// [device] until it exits or the run is stopped, streaming its log.
+pub async fn runAndroid(s: Session, opts: Options, target: devices.Device, appDir: string) throws {
+    var device = target
+    if device.kind == "emulator" && device.state == "shutdown" {
+        device = try await devices.launchEmulator(s.out, device.id)
+        if s.stoppedEarly() {
+            return
+        }
+    }
+    if !device.isReady {
+        throw Error("{device.name} can't be used: {device.reason ?? device.state}")
+    }
+    let adb = devices.adb()
+    let abi = (try await process.output([adb, "-s", device.id, "shell", "getprop", "ro.product.cpu.abi"])).stdout.trim()
+    if vexTarget(abi) == nil {
+        throw Error("{device.name} runs {abi}, which Vex doesn't build for")
+    }
+    guard let apk = try await buildApk(s, opts, device, appDir, abi) else {
+        return
+    }
+    let appId = apk.appId
+    s.out.emit(protocol.event("installing").text("path", apk.file))
+    // A build for one ABI is marked test-only, which needs -t.
+    let install = try await s.step([adb, "-s", device.id, "install", "-r", "-t", apk.file]) { stream, line in s.remember(line) }
+    if s.stoppedEarly() {
+        return
+    }
+    if !install.success {
+        throw Error("adb install failed: {s.tail.last ?? ""}")
+    }
+    let resolved = try? await process.output([adb, "-s", device.id, "shell", "cmd", "package", "resolve-activity", "--brief", appId])
+    let activity = parseLaunchActivity(resolved?.stdout ?? "") ?? "{appId}/.MainActivity"
+    s.out.emit(protocol.event("launching").text("appId", appId))
+    let started = try await process.output([adb, "-s", device.id, "shell", "am", "start", "-W", "-S", "-n", activity])
+    if !started.success || started.stdout.contains("Error") {
+        throw Error("starting {activity} failed: {(started.stderr + started.stdout).trim()}")
+    }
+    s.setState("adb {device.id} {appId}")
+    guard let pid = await androidPid(device.id, appId) else {
+        s.setState("")
+        if let sig = s.stopSignal() {
+            s.exited(Ending(signal: sig), stopped: true)
+            return
+        }
+        throw Error("{appId} didn't start on {device.name}")
+    }
+    let tag = packageName(appDir) ?? "vex"
+    let logcat = try process.start([adb, "-s", device.id, "logcat", "-v", "tag", "--pid={pid}", "{tag}:V", "AndroidRuntime:E", "System.err:W", "libc:F", "*:S"],
+        stdin: .discard, stdout: .pipe, stderr: .discard)
+    let logs = pump(logcat.stdout, "logcat") { stream, line in
+        if let l = parseLogcatLine(line, tag) {
+            s.log(l.stream, l.text)
+        }
+    }
+    // Ends when the app's process does, whether it exits, crashes or is
+    // stopped, or when the device goes away.
+    let watch = try process.start([adb, "-s", device.id, "shell", "while [ -d /proc/{pid} ]; do sleep 1; done"],
+        stdin: .discard, stdout: .pipe, stderr: .pipe)
+    let a = pump(watch.stdout, "stdout") { stream, line in }
+    let b = pump(watch.stderr, "stderr") { stream, line in }
+    let launch = s.adopt(watch, a, b)
+    s.markLaunched(appId, pid)
+    let commands = listen(s) { r in turnDownReload(s, r) }
+    let _ = await s.waitForEnd(launch)
+    commands.cancel()
+    // The last lines of an app that crashed come after its process ends.
+    await time.sleep(500)
+    logcat.kill()
+    await logs
+    s.setState("")
+    if let sig = s.stopSignal() {
+        let _ = try? await process.output([adb, "-s", device.id, "shell", "am", "force-stop", appId])
+        s.exited(Ending(signal: sig), stopped: true)
+        return
+    }
+    let state = try? await process.output([adb, "-s", device.id, "get-state"], timeoutMs: 5000)
+    if state?.stdout?.trim() != "device" {
+        s.exited(Ending(reason: deviceGone), stopped: false)
+        return
+    }
+    s.exited(Ending(), stopped: false)
+}
+
+/// Answers a reload or restart request on Android, which can't do either
+/// yet; the app runs on.
+async fn turnDownReload(s: Session, r: Request) {
+    reportReloading(s, r)
+    reportFailed(s, r, "unsupported", message: androidReloadNote)
+}

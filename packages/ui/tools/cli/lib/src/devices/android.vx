@@ -2,9 +2,6 @@ import "vex:fs"
 import "vex:os"
 import "vex:process"
 
-/// The note on every Android device until the Android layer exists.
-pub const androidNote = "Android apps can't run until the Android layer is built"
-
 /// A line of `adb devices -l`: a serial, its state and its properties.
 pub struct AdbEntry {
     /// The adb serial, such as `emulator-5554`.
@@ -94,7 +91,7 @@ async fn adbDevice(e: AdbEntry) -> Device {
     var name = (e.props["model"] ?? e.serial).replace("_", " ")
     var version = ""
     var state = if emulator { "booted" } else { "connected" }
-    var reason: string? = androidNote
+    var reason: string? = nil
     if e.state == "device" {
         version = await ask([adb(), "-s", e.serial, "shell", "getprop", "ro.build.version.release"]) ?? ""
         if emulator {
@@ -128,7 +125,7 @@ pub async fn listAndroid(listing: Listing) {
     for name in parseAvds(avds.stdout) {
         if !running.contains(name) {
             listing.devices.push(Device(id: name, name: name, platform: "android", kind: "emulator",
-                state: "shutdown", reason: androidNote))
+                state: "shutdown"))
         }
     }
 }

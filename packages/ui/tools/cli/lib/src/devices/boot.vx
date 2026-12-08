@@ -51,7 +51,7 @@ async fn emulatorSerial(avd: string) -> string? {
 /// Starts the Android emulator of the virtual device [avd], reporting
 /// progress to [out], and returns it once Android has finished booting.
 pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device {
-    let off = Device(id: avd, name: avd, platform: "android", kind: "emulator", state: "shutdown", reason: androidNote)
+    let off = Device(id: avd, name: avd, platform: "android", kind: "emulator", state: "shutdown")
     let log = tempPath("emulator").replace(".json", ".log")
     var emu: process.Process? = nil
     var serial = await emulatorSerial(avd)
@@ -86,7 +86,7 @@ pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device 
             if r?.stdout?.trim() == "1" {
                 let version = try? await process.output([adb(), "-s", s, "shell", "getprop", "ro.build.version.release"], timeoutMs: 5000)
                 let d = Device(id: s, name: avd, platform: "android", kind: "emulator", state: "booted",
-                    osVersion: version?.stdout?.trim() ?? "", reason: androidNote)
+                    osVersion: version?.stdout?.trim() ?? "")
                 out.emit(protocol.event("booted").value("device", d.line().asJson))
                 return d
             }

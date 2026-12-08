@@ -2,7 +2,6 @@
 /// commands to the built-in `vex`.
 import "../run"
 import "vex:fs"
-import "vex:json"
 import "vex:os"
 import "vex:process"
 
@@ -123,45 +122,5 @@ async fn configureAndroid(dir: string) throws {
     guard let ui = uiFolder(dir) else {
         throw Error("can't tell where package:ui is: VEX_UI_PACKAGE isn't set")
     }
-    let r = try await process.output([vex(), "build", "--print-app-info", "--json", dir])
-    if !r.success {
-        throw Error("vex build --print-app-info failed:\n{r.stderr.trim()}")
-    }
-    let info = try json.parse(r.stdout)
-    let text = fn(key: string) -> string {
-        guard let v = info.get(key) else {
-            return ""
-        }
-        return v.asString ?? "{v.asInt ?? 0}"
-    }
-    let sdk = androidSdkFolder()
-    var ndk = ""
-    if let s = sdk, let names = try? fs.list("{s}/ndk") {
-        ndk = newestVersion(names) ?? ""
-    }
-    let root = os.env("VEX_SDK") ?? ""
-    try fs.write("{dir}/android/vex.properties", """
-        # Written by vex for this machine; never edit or commit it.
-        vex.sdk={root}
-        vex.ui={ui}
-        version.name={text("versionName")}
-        version.code={text("buildNumber")}
-        sdk.min={text("androidMin")}
-        sdk.target={text("androidTarget")}
-        sdk.compile={text("androidCompile")}
-        ndk.version={ndk}
-
-        """)
-    if let s = sdk {
-        try fs.write("{dir}/android/local.properties", "# Written for this machine; never commit it.\nsdk.dir={s}\n")
-    }
-    let wrapper = "{ui}/platform/android/wrapper"
-    if fs.exists("{wrapper}/gradlew") {
-        try fs.makeDir("{dir}/android/gradle/wrapper") catch {}
-        let cp = try await process.output(["cp", "{wrapper}/gradlew", "{wrapper}/gradlew.bat", "{dir}/android/"])
-        let jar = try await process.output(["cp", "{wrapper}/gradle/wrapper/gradle-wrapper.jar", "{dir}/android/gradle/wrapper/"])
-        if !cp.success || !jar.success {
-            throw Error("copying the Gradle wrapper failed: {(cp.stderr + jar.stderr).trim()}")
-        }
-    }
+    try await run.writeAndroidConfig(dir, ui, vex(), os.env("VEX_SDK") ?? "")
 }

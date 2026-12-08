@@ -1,3 +1,4 @@
+import "../devices"
 import "../protocol"
 import "vex:datetime"
 import "vex:fs"
@@ -156,6 +157,10 @@ pub struct Session {
             out.say("Simulator closed; the app was stopped.")
             return
         }
+        if !stopped && ending.reason == deviceGone {
+            out.say("The device was disconnected.")
+            return
+        }
         let how = if let s = ending.signal { "with {s}" } else if let c = ending.code { "with code {c}" } else { "" }
         out.say(if stopped { "Stopped." } else { "The app exited {how}.".replace("  ", " ").replace(" .", ".") })
     }
@@ -222,6 +227,7 @@ pub struct Session {
         let args = match words[0] {
             "sim" => ["xcrun", "simctl", "terminate", words[1], words[2]]
             "phone" => ["xcrun", "devicectl", "device", "process", "terminate", "--device", words[1], "--pid", words[2]]
+            "adb" => [devices.adb(), "-s", words[1], "shell", "am", "force-stop", words[2]]
             "child" => ["kill", "-TERM", words[1]]
             _ => []
         }

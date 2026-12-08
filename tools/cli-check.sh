@@ -6,7 +6,9 @@
 # points it at an older toolchain, and restarts and reloads it
 # from the command channel after edits, checking the process stays the
 # same, and checks that shutting the simulator down ends a run. Needs a
-# Mac with Xcode and an iOS simulator runtime.
+# Mac with Xcode and an iOS simulator runtime. Last it builds that app's
+# APK with Gradle and runs it on a fake Android phone, an adb script in a
+# copy of the Android SDK, skipped without the SDK and its NDK.
 #
 # It runs only on the simulator named "vex-temp", creating it (an iPhone 16
 # on the newest iOS runtime) when it doesn't exist, and leaves it booted
@@ -232,6 +234,112 @@ check "a simulator that shuts down ends the run" '"event":"exited",.*"stopped":f
   shutdown status"; }
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" >/dev/null
+
+printf '\n== run on a fake Android phone\n'
+asdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+if ! "$cli" help build 2>&1 | grep -q android-arm64; then
+	echo "skipped: this vex doesn't build for Android"
+elif [ -z "$(ls "$asdk/ndk" 2>/dev/null)" ]; then
+	echo "skipped: no NDK in $asdk"
+else
+	# The SDK's folders, with an adb that plays a phone: the app "runs"
+	# while $fake/running exists, and force-stop removes it.
+	fake="$out/android-sdk"
+	mkdir -p "$fake/platform-tools"
+	for f in "$asdk"/*; do
+		[ "$(basename "$f")" = platform-tools ] || ln -s "$f" "$fake/"
+	done
+	cat >"$fake/platform-tools/adb" <<'ADB'
+#!/bin/sh
+dir=$(cd "$(dirname "$0")/.." && pwd)
+echo "$*" >>"$dir/adb.log"
+[ "$1" = -s ] && shift 2
+case "$*" in
+"devices"*) printf 'List of devices attached\nFAKE0001\tdevice product:fake model:Fake_Phone device:fake\n' ;;
+"shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
+"shell getprop ro.build.version.release") echo 16 ;;
+"install "*) echo Success ;;
+"shell cmd package resolve-activity"*) printf 'priority=0 preferredOrder=0\n%s/.MainActivity\n' "$6" ;;
+"shell am start "*) touch "$dir/running"; echo "Status: ok" ;;
+"shell pidof "*) [ -f "$dir/running" ] && echo 4242 ;;
+"shell am force-stop "*) rm -f "$dir/running" ;;
+"shell while "*) while [ -f "$dir/running" ]; do sleep 0.2; done ;;
+"logcat "*)
+	echo "I/restart_check: hello from vex"
+	echo "I/Choreographer: not the app's tag"
+	while [ -f "$dir/running" ]; do sleep 0.2; done
+	;;
+"get-state") echo device ;;
+*) exit 1 ;;
+esac
+ADB
+	chmod +x "$fake/platform-tools/adb"
+	ANDROID_HOME="$fake" "$cli" devices --json >"$out/android-devices.jsonl" 2>/dev/null &
+	finish $! 120 "devices --json with a fake phone"
+	check "a connected Android phone is ready" '"id":"FAKE0001",.*"state":"connected"' "$out/android-devices.jsonl"
+	if grep '"id":"FAKE0001"' "$out/android-devices.jsonl" | grep -q '"reason"'; then
+		printf 'FAIL  a connected Android phone has no reason\n'
+		failed="$failed
+  android reason"
+	else
+		printf 'ok    a connected Android phone has no reason\n'
+	fi
+
+	rm -f "$out/commands"
+	mkfifo "$out/commands"
+	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" <"$out/commands" >"$out/android.jsonl" 2>"$out/android.err" &
+	pid=$!
+	exec 3>"$out/commands"
+	aout="$out/android.jsonl"
+	waited=0
+	until grep -q '"event":"launched"' "$aout" 2>/dev/null; do
+		if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge 900 ]; then
+			break
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	echo '{"command":"reload","id":1}' >&3
+	waited=0
+	until grep -q '"event":"reloadFailed"' "$aout" 2>/dev/null || [ "$waited" -ge 30 ]; do
+		sleep 1
+		waited=$((waited + 1))
+	done
+	echo q >&3
+	finish "$pid" 60 "Android run stopped with q"
+	exec 3>&-
+	cat "$aout"
+	[ -s "$out/android.err" ] && tail -n 20 "$out/android.err"
+	for e in building installing launching launched; do
+		check "an Android run reports $e" "\"event\":\"$e\"" "$aout"
+	done
+	check "an Android run builds the debug APK" '"event":"installing","path":".*/intermediates/apk/debug/app-debug.apk"' "$aout"
+	check "an Android run streams the app's log" '"stream":"stdout","text":"hello from vex"' "$aout"
+	check "other tags show as the app's stderr" '"stream":"stderr","text":"Choreographer: not the app' "$aout"
+	check "a reload on Android is turned down" '"event":"reloadFailed","id":1,"reason":"unsupported"' "$aout"
+	check "q ends the Android run" '"event":"exited",.*"stopped":true' "$aout"
+	check "the app is started by its launch activity" "shell am start -W -S -n .*/.MainActivity" "$fake/adb.log"
+	[ "$status" -eq 0 ] || { printf 'FAIL  a stopped Android run exits 0 (got %s)\n' "$status"; failed="$failed
+  android status"; }
+
+	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" >"$out/android-int.jsonl" 2>/dev/null &
+	pid=$!
+	waited=0
+	until grep -q '"event":"launched"' "$out/android-int.jsonl" 2>/dev/null; do
+		if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge 600 ]; then
+			break
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	kill -INT "$pid" 2>/dev/null || true
+	finish "$pid" 60 "Android run stopped with SIGINT"
+	check "SIGINT ends the Android run" '"event":"exited",.*"stopped":true' "$out/android-int.jsonl"
+	[ ! -f "$fake/running" ] && printf 'ok    SIGINT stops the app\n' || { printf 'FAIL  SIGINT stops the app\n'; failed="$failed
+  android SIGINT"; }
+	[ "$status" -eq 0 ] || { printf 'FAIL  an Android run stopped with SIGINT exits 0 (got %s)\n' "$status"; failed="$failed
+  android SIGINT status"; }
+fi
 
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\n' "$failed" >&2
