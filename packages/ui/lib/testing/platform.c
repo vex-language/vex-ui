@@ -120,6 +120,12 @@ bool vxui_test_host_swipe_back(bool completes) {
     return host->swipe_back(completes);
 }
 
+// Swipes the drawer in front open or closed; returns false when there is no
+// drawer or it already is.
+bool vxui_test_host_swipe_drawer(bool open) {
+    return host->swipe_drawer(open);
+}
+
 const char *vxui_test_host_opened_urls(void) {
     return host->opened_urls();
 }

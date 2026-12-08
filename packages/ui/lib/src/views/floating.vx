@@ -1,0 +1,158 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+import "vex:math"
+import "vex:os"
+
+/// Where a floating button sits over the view it floats on.
+pub enum FloatingPlacement {
+    /// Above the bottom edge, at the trailing end.
+    endFloat
+    /// Above the bottom edge, centred.
+    centerFloat
+    /// Above the bottom edge, at the leading end.
+    startFloat
+    /// Centred on the bottom edge at the trailing end, half over a bottom
+    /// bar when there is one.
+    endDocked
+    /// Centred on the bottom edge, half over a bottom bar when there is
+    /// one.
+    centerDocked
+    /// Centred on the top edge at the trailing end, half over the bar
+    /// above.
+    endTop
+    /// Centred on the top edge at the leading end, half over the bar
+    /// above.
+    startTop
+}
+
+/// How large a floating button is.
+pub enum FloatingSize {
+    /// A 40-point circle showing the icon.
+    small
+    /// A 56-point circle showing the icon.
+    regular
+    /// A 96-point circle showing a larger icon.
+    large
+    /// A 56-point capsule showing the icon and the title.
+    extended
+}
+
+/// The distance between a floating button and the edges it is placed by.
+internal let floatingMargin = 16.0
+
+/// Returns the diameter of a floating button of [size], or its height for
+/// [FloatingSize.extended].
+internal fn floatingDiameter(size: FloatingSize) -> float => match size {
+    small => 40.0
+    regular => 56.0
+    large => 96.0
+    extended => 56.0
+}
+
+/// A view with a button floating over it, laid out at [placement] inside
+/// the frame the view is given, which a screen insets by its bars, the
+/// keyboard and the safe area.
+struct FloatingLayout: core.Primitive, layout.Layout, layout.NodeLayout {
+    /// The view, then the button.
+    children: [core.View]
+    placement: FloatingPlacement
+
+    /// Takes the whole proposal, as the screen-level view it floats on does.
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        if children.isEmpty {
+            return layout.Measured(size: layout.Size(width: 0, height: 0))
+        }
+        let inner = children[0].measure(proposal).size
+        return layout.Measured(size: layout.Size(width: proposal.width ?? inner.width, height: proposal.height ?? inner.height))
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        if children.isEmpty {
+            return
+        }
+        children[0].place(layout.Rect(origin: layout.Point(x: 0, y: 0), size: size))
+        if children.len < 2 {
+            return
+        }
+        let b = children[1].measure(layout.Proposal()).size
+        let m = floatingMargin
+        let start = m
+        let center = (size.width - b.width) / 2.0
+        let end = size.width - b.width - m
+        let floating = size.height - b.height - m
+        let docked = size.height - b.height / 2.0
+        let top = -b.height / 2.0
+        let origin = match placement {
+            endFloat => layout.Point(x: end, y: floating)
+            centerFloat => layout.Point(x: center, y: floating)
+            startFloat => layout.Point(x: start, y: floating)
+            endDocked => layout.Point(x: end, y: docked)
+            centerDocked => layout.Point(x: center, y: docked)
+            endTop => layout.Point(x: end, y: top)
+            startTop => layout.Point(x: start, y: top)
+        }
+        children[1].place(layout.Rect(origin: layout.Point(x: math.max(origin.x, 0.0), y: origin.y), size: b))
+    }
+
+    fn sameAs(other: layout.NodeLayout) -> bool {
+        guard let o = other as? FloatingLayout else {
+            return false
+        }
+        return placement == o.placement
+    }
+}
+
+/// Returns [button] drawn as a floating button of [size]: the platform
+/// draws the filled circle, or the capsule of [FloatingSize.extended], its
+/// shadow and touch feedback, and scales and fades it out while it is
+/// hidden unless [visible].
+internal fn floatingFace(button: Button, size: FloatingSize, visible: bool) -> core.View {
+    let d = floatingDiameter(size)
+    let font = match size {
+        small => layout.Font(size: 18, weight: .medium)
+        regular => layout.Font(size: 22, weight: .medium)
+        large => layout.Font(size: 34, weight: .medium)
+        extended => layout.Font(size: 16, weight: .semibold)
+    }
+    let shown: core.View = if size == .extended {
+        button.iconOnly(false).hidden(!visible).fill(axes: .vertical).frameLimits(minWidth: 80).frame(height: d)
+    } else {
+        button.iconOnly(button.icon != nil).hidden(!visible).fill().frame(width: d, height: d)
+    }
+    return reactive.EnvironmentSetter(content: shown, key: buttonLookKey, value: render.ButtonStyleCase.floating.rawValue).font(font)
+}
+
+pub extension core.View {
+    /// Returns this view with [button] floating over it at [placement],
+    /// drawn at [size]: a filled circle in the tint colour with a shadow and
+    /// the platform's touch feedback, or a capsule with its title for
+    /// [FloatingSize.extended].
+    ///
+    /// Apply it to a screen's content: the button then stays inside the
+    /// screen's safe area, above the keyboard, a bottom toolbar and a tab
+    /// bar. A button of the round sizes shows only its icon, its title read
+    /// by assistive technologies and shown on a long press where the
+    /// platform has tooltips. While [visible] is false the button is hidden,
+    /// scaled and faded out by the platform, such as while a list scrolls
+    /// down.
+    ///
+    /// ```
+    /// TaskList()
+    ///     .floatingButton(placement: .endFloat) {
+    ///         Button("New task", icon: .plus) { router.sheet.value = .newTask }
+    ///     }
+    /// ```
+    fn floatingButton(placement: FloatingPlacement = .endFloat, size: FloatingSize = .regular, visible: bool = true, button: [Button]) -> core.View {
+        if button.len != 1 {
+            if os.isDebug {
+                panic("floatingButton takes one Button, not {button.len}")
+            }
+            if button.isEmpty {
+                return self
+            }
+        }
+        return FloatingLayout(children: [self, floatingFace(button[0], size: size, visible: visible)], placement: placement)
+    }
+}

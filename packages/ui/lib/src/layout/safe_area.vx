@@ -71,10 +71,10 @@ fn ignoresKeyboard(child: LayoutChild) -> bool {
 
 /// The bits of a [Reaching] layout's edges, physical rather than leading
 /// and trailing.
-const reachTop = 1
-const reachLeft = 2
-const reachBottom = 4
-const reachRight = 8
+internal const reachTop = 1
+internal const reachLeft = 2
+internal const reachBottom = 4
+internal const reachRight = 8
 
 /// A layout whose node reaches past the frame its parent gives it to the
 /// window's edges, on each of its edges where that frame touches the safe

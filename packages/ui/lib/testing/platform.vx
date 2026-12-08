@@ -47,6 +47,9 @@ extern fn vxui_test_host_back() -> bool
 /// Swipes back, completing the gesture when [completes]; false when no
 /// stack can go back.
 extern fn vxui_test_host_swipe_back(completes: bool) -> bool
+/// Swipes the drawer in front open or closed; false when there is no
+/// drawer or it already is.
+extern fn vxui_test_host_swipe_drawer(open: bool) -> bool
 
 /// The backend of a platform's test host: the core drives the platform's
 /// own views in the host's window, and the views are read back for the
@@ -190,7 +193,21 @@ struct PlatformBackend: TestBackend {
     }
 
     fn back() {
+        if let d = shadow.frontDrawer(), d.props["presented"] == "true" {
+            d.change(0)
+        }
         vxui_test_host_back()
+        views = nil
+    }
+
+    fn swipeDrawer(open: bool) {
+        guard let d = shadow.frontDrawer(), (d.props["presented"] == "true") != open else {
+            return
+        }
+        d.change(if open { 1.0 } else { 0.0 })
+        if !vxui_test_host_swipe_drawer(open) {
+            panic("the platform found no drawer to swipe")
+        }
         views = nil
     }
 

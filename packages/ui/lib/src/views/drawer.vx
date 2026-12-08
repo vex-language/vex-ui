@@ -1,0 +1,255 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+import "vex:math"
+
+/// The side a drawer slides in from.
+pub enum DrawerEdge {
+    /// The leading edge: the left in left-to-right layouts, the right in
+    /// right-to-left ones.
+    leading
+    /// The trailing edge.
+    trailing
+}
+
+/// The widest a drawer's panel is, before the safe area on its side.
+internal let drawerWidth = 304.0
+/// The least width of the content a drawer's panel leaves uncovered.
+internal let drawerGap = 56.0
+
+/// The layout of a drawer: it reaches the edges it touches, and gives its
+/// content the whole frame and its panel the side of [edge].
+internal struct DrawerLayout: layout.NodeLayout, layout.Reaching {
+    /// The side the panel is on.
+    internal edge: DrawerEdge
+    /// How far the drawer reaches past the safe region around it on each
+    /// physical edge, as it was last placed.
+    internal outside: layout.EdgeInsets = layout.EdgeInsets()
+    /// The direction the drawer was last placed in.
+    internal placedDirection: layout.LayoutDirection = .leftToRight
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
+        layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        if children.isEmpty {
+            return
+        }
+        children[0].place(layout.Rect(origin: layout.Point(x: 0, y: 0), size: size))
+        if children.len < 2 {
+            return
+        }
+        let w = panelWidth(size.width)
+        let x = if edge == .leading { 0.0 } else { size.width - w }
+        children[1].place(layout.Rect(origin: layout.Point(x: x, y: 0), size: layout.Size(width: w, height: size.height)))
+    }
+
+    /// Returns the width of the panel in a drawer [width] wide: at most
+    /// [drawerWidth] and the safe area on its side, leaving [drawerGap].
+    internal fn panelWidth(width: float) -> float {
+        let side = sideInset()
+        return math.max(math.min(drawerWidth + side, width - drawerGap), 0.0)
+    }
+
+    /// Returns the safe area inset on the panel's physical side.
+    fn sideInset() -> float => if physicalLeft() { outside.leading } else { outside.trailing }
+
+    /// Returns whether the panel is on the physical left.
+    internal fn physicalLeft() -> bool => (edge == .leading) == (placedDirection == .leftToRight)
+
+    fn reachMask(direction: layout.LayoutDirection) -> int => layout.reachTop | layout.reachLeft | layout.reachBottom | layout.reachRight
+
+    fn reached(outside: layout.EdgeInsets, direction: layout.LayoutDirection) {
+        self.outside = outside
+        placedDirection = direction
+    }
+
+    fn sameAs(other: layout.NodeLayout) -> bool => other === self
+}
+
+/// The layout of a drawer's content or panel: a region with a safe area of
+/// its own, the drawer's on the edges it covers, that lays its children out
+/// inside it.
+internal struct DrawerPartLayout: layout.NodeLayout, layout.SafeRegion {
+    /// The layout of the drawer.
+    internal drawer: DrawerLayout
+    /// Whether this is the panel, which has the safe area of its own side
+    /// only.
+    internal panel: bool
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured =>
+        layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        let p = physicalInsets()
+        let rtl = drawer.placedDirection == .rightToLeft
+        let leading = if rtl { p.trailing } else { p.leading }
+        let trailing = if rtl { p.leading } else { p.trailing }
+        let inner = layout.Size(
+            width: math.max(size.width - leading - trailing, 0.0),
+            height: math.max(size.height - p.top - p.bottom, 0.0)
+        )
+        // The content is centred, as a window centres its root; the
+        // panel's content starts at its top leading corner.
+        for c in children {
+            let s = c.measure(layout.Proposal.exactly(inner)).size
+            let x = if panel { leading } else { leading + (inner.width - s.width) / 2.0 }
+            let y = if panel { p.top } else { p.top + (inner.height - s.height) / 2.0 }
+            c.place(layout.Rect(origin: layout.Point(x: x, y: y), size: s))
+        }
+    }
+
+    fn physicalInsets() -> layout.EdgeInsets {
+        let o = drawer.outside
+        if !panel {
+            return o
+        }
+        let left = drawer.physicalLeft()
+        return layout.EdgeInsets(top: o.top, leading: if left { o.leading } else { 0.0 }, bottom: o.bottom, trailing: if left { 0.0 } else { o.trailing })
+    }
+}
+
+/// What a drawer's element keeps.
+internal struct DrawerState: core.NativeState {
+    /// The layout of the drawer, kept for its whole life, which its parts'
+    /// layouts read.
+    panelLayout: DrawerLayout
+    /// Whether the native panel was last told, or last reported, it is open.
+    internal shown = false
+}
+
+/// Returns what [element], a drawer's, keeps, for a panel on [edge].
+fn drawerState(element: core.Element, edge: DrawerEdge) -> DrawerState {
+    if let n = element.native, let s = n as? DrawerState {
+        s.panelLayout.edge = edge
+        return s
+    }
+    let s = DrawerState(panelLayout: DrawerLayout(edge: edge))
+    element.native = s
+    return s
+}
+
+/// A panel that slides in over [content] from [edge] while [isPresented]
+/// holds, showing [panel].
+struct Drawer: core.Primitive, core.Parent, core.Reading, render.NativePrimitive, render.Handler {
+    content: core.View
+    panel: [core.View]
+    isPresented: reactive.Binding<bool>
+    edge: DrawerEdge
+    label: string
+    /// The value of [isPresented] read for this view.
+    open = false
+    /// The layout direction read for this view.
+    direction: layout.LayoutDirection = .leftToRight
+
+    fn read() {
+        open = isPresented.value
+        direction = reactive.Environment.current().layoutDirection
+    }
+
+    fn childViews() -> [core.View] => [
+        DrawerPart(children: [content], panel: false),
+        DrawerPart(children: panel, panel: true),
+    ]
+
+    get nativeKind -> render.NativeKind => .drawer
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        guard let e = leaf.element else {
+            return DrawerLayout(edge: edge)
+        }
+        return drawerState(e, edge: edge).panelLayout
+    }
+
+    /// Returns the drawerEdge case of the panel's physical side.
+    fn edgeCase() -> int {
+        let left = (edge == .leading) == (direction == .leftToRight)
+        return if left { render.DrawerEdgeCase.left.rawValue } else { render.DrawerEdgeCase.right.rawValue }
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let e = leaf.element else {
+            return false
+        }
+        let s = drawerState(e, edge: edge)
+        let o = if let old { old as? Drawer } else { nil }
+        let out = leaf.out
+        let id = leaf.id
+        let wasEdge = o?.edgeCase() ?? render.DrawerEdgeCase.left.rawValue
+        let nowEdge = edgeCase()
+        if wasEdge != nowEdge {
+            render.vxui_set_enum(out, id, .drawerEdge, nowEdge)
+        }
+        if (o?.label ?? "") != label {
+            render.vxui_set_string(out, id, .accessibilityLabel, label)
+        }
+        if o == nil || s.shown != open {
+            if o != nil || open {
+                render.vxui_set_bool(out, id, .presented, open)
+            }
+            s.shown = open
+        }
+        return (o?.edge ?? edge) != edge
+    }
+
+    fn events() -> int => render.event(.valueChange)
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let s = drawerState(element, edge: edge)
+        let next = event.value != 0.0
+        s.shown = next
+        isPresented.value = next
+        if isPresented.value != next {
+            // The binding refused the change: the panel goes back.
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// The content or the panel of a drawer, in a native view of its own.
+struct DrawerPart: core.Primitive, core.Parent, render.NativePrimitive {
+    children: [core.View]
+    panel: bool
+
+    fn childViews() -> [core.View] => children
+
+    get nativeKind -> render.NativeKind => .container
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        guard let e = leaf.element, let p = e.parent, let n = p.native, let s = n as? DrawerState else {
+            return layout.EmptyLayout()
+        }
+        return DrawerPartLayout(drawer: s.panelLayout, panel: panel)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        if old == nil && panel {
+            render.vxui_set_color(leaf.out, leaf.id, .background, render.patchColor(render.Color.background))
+        }
+        return false
+    }
+}
+
+pub extension core.View {
+    /// Returns this view with a panel sliding in over it from [edge] while
+    /// [isPresented] holds, showing [content].
+    ///
+    /// The platform slides the panel and dims this view behind it. A swipe
+    /// in from the edge opens it, and a swipe back, a tap on the dimmed
+    /// view or the back button closes it, each written to [isPresented] in
+    /// the same event. Assistive technologies read the panel alone while it
+    /// is open, announcing it by [label]. Apply it around the whole screen,
+    /// such as a [NavigationStack], so the panel covers its bar.
+    ///
+    /// ```
+    /// NavigationStack(path: router.tasks, destination: screen) {
+    ///     TaskListScreen(menuOpen: menuOpen)
+    /// }
+    /// .drawer(isPresented: menuOpen) {
+    ///     MainMenu(router: router)
+    /// }
+    /// ```
+    fn drawer(isPresented: reactive.Binding<bool>, edge: DrawerEdge = .leading, label: string = "Menu", content: [core.View]) -> core.View =>
+        Drawer(content: self, panel: content, isPresented: isPresented, edge: edge, label: label)
+}
