@@ -182,6 +182,11 @@ internal struct LayoutNode: LayoutChild {
     internal private(set) placeCount = 0
     /// The child nodes, in order.
     internal private(set) children: [LayoutNode] = []
+    /// How a fitting or turning layout above has this node's native view
+    /// drawn.
+    internal private(set) laidOut = LaidOutTransform()
+    /// The [laidOut] its native view was last sent.
+    internal sentLaidOut = LaidOutTransform()
 
     init {
         configure()
@@ -207,11 +212,27 @@ internal struct LayoutNode: LayoutChild {
     internal fn resendFrame() {
         hostFrame = Rect.make(x: -1, y: -1, width: -1, height: -1)
         markDirty()
+        sentLaidOut = LaidOutTransform()
+        if laidOut != sentLaidOut {
+            transformsPending.push(self)
+        }
+    }
+
+    /// Has this node's native view drawn with [t], sent after the pass
+    /// when it changed.
+    internal fn setLaidOut(t: LaidOutTransform) {
+        if t != laidOut {
+            laidOut = t
+            transformsPending.push(self)
+        }
     }
 
     /// Replaces the children with [nodes] and marks this node dirty.
     internal fn replaceChildren(nodes: [LayoutNode]) {
-        for c in children { c.parent = nil }
+        // A child another node took over in the same frame keeps that parent.
+        for c in children {
+            if c.parent === self { c.parent = nil }
+        }
         children = nodes
         attach()
         markDirty()
@@ -419,6 +440,22 @@ internal struct LayoutNode: LayoutChild {
         return n
     }
 }
+
+/// How a fitting or turning layout has a node's native view drawn: scaled
+/// on each axis, then turned by quarter turns clockwise, around its centre.
+@valueStruct
+internal struct LaidOutTransform: Equatable {
+    /// The scale along the width.
+    internal let scaleX: float = 1
+    /// The scale along the height.
+    internal let scaleY: float = 1
+    /// The quarter turns, from 0 to 3.
+    internal let turns = 0
+}
+
+/// The nodes whose [LayoutNode.laidOut] changed since the renderer last sent
+/// them.
+internal var transformsPending: [LayoutNode] = []
 
 /// The answers a dirty node gave before a pass, kept when it is measured early in the pass.
 struct EarlierAnswers {

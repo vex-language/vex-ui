@@ -72,6 +72,16 @@ pub struct Palette: Equatable {
     /// palette's colour for that role, its opacity kept, where the palette
     /// changes it.
     internal fn resolve(c: Color) -> Color {
+        if let g = c.gradient {
+            var changed = false
+            var resolved: [Color] = []
+            for s in g.colors {
+                let r = resolve(s)
+                changed = changed || r != s
+                resolved.push(r)
+            }
+            return if changed { g.copy(colors: resolved).fill() } else { c }
+        }
         if let d = c.dark {
             let light = resolve(c.copy(darkId: 0))
             let dark = resolve(d)

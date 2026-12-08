@@ -13,6 +13,10 @@ struct vxui_buffer {
     size_t len;
     size_t cap;
     uint32_t count;
+    // The offset of the payload of the last gradient appended, and its stop
+    // count.
+    size_t gradient;
+    uint32_t stops;
 };
 
 // The largest buffer, as its size must fit the header's uint32.
@@ -56,6 +60,8 @@ void vxui_buffer_free(vxui_buffer *b) {
 void vxui_buffer_reset(vxui_buffer *b) {
     b->len = sizeof(vxui_buffer_header);
     b->count = 0;
+    b->gradient = 0;
+    b->stops = 0;
     write_header(b);
 }
 
@@ -163,6 +169,34 @@ void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_col
         memcpy(p + 12, &c[i]->a, 4);
         put32(p + 16, c[i]->semantic);
     }
+}
+
+static void put_color(uint8_t *p, const vxui_color *c) {
+    memcpy(p, &c->r, 4);
+    memcpy(p + 4, &c->g, 4);
+    memcpy(p + 8, &c->b, 4);
+    memcpy(p + 12, &c->a, 4);
+    put32(p + 16, c->semantic);
+}
+
+void vxui_set_gradient(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t kind, uint32_t count, float x0, float y0,
+                       float x1, float y1) {
+    if (count == 0 || count > 1024) fail("gradient stop count out of range");
+    uint8_t *p = append(b, VXUI_OP_set, VXUI_VALUE_gradient, 0, id, prop, 24 + 48 * (size_t)count);
+    put32(p, kind);
+    put32(p + 4, count);
+    float g[4] = {x0, y0, x1, y1};
+    memcpy(p + 8, g, 16);
+    b->gradient = (size_t)(p - b->data);
+    b->stops = count;
+}
+
+void vxui_gradient_stop(vxui_buffer *b, uint32_t index, float location, vxui_color light, vxui_color dark) {
+    if (b->gradient == 0 || index >= b->stops) fail("gradient stop out of range");
+    uint8_t *p = b->data + b->gradient + 24 + 48 * (size_t)index;
+    memcpy(p, &location, 4);
+    put_color(p + 4, &light);
+    put_color(p + 24, &dark);
 }
 
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *data, int64_t len) {

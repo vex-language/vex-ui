@@ -150,6 +150,16 @@ typedef struct {
     vxui_color light, dark;
 } vxui_dynamic_color;
 
+// A gradient as a record carries it: its kind, stop count and four numbers
+// of geometry, with its stops left in the buffer for
+// [vxui_gradient_stop_at].
+typedef struct {
+    uint32_t kind;   // 0 linear, 1 radial, 2 angular
+    uint32_t count;  // the number of stops
+    float geometry[4];
+    const uint8_t *stops; // inside the buffer, 48 bytes each
+} vxui_gradient;
+
 // A frame relative to the nearest native ancestor.
 typedef struct {
     double x, y, width, height;
@@ -199,7 +209,8 @@ const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
 // Returns the value kind of the property [prop], or VXUI_VALUE_none when it is unknown.
 uint8_t vxui_prop_value_kind(uint16_t prop);
 // Returns whether a property whose value kind is [prop] takes a value of
-// kind [value]: the same kind, or a dynamic colour for a colour.
+// kind [value]: the same kind, or a dynamic colour or gradient for a
+// colour.
 bool vxui_value_fits(uint8_t prop, uint8_t value);
 // Returns the name of the case [c] of the enumerated property [prop], or NULL
 // when ops.def has no such case.
@@ -251,6 +262,14 @@ void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
 // Appends a set of the colour property [prop] of [id] to [light] in light
 // mode and [dark] in dark mode.
 void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color light, vxui_color dark);
+// Appends a set of the colour property [prop] of [id] to a gradient of
+// [kind] with [count] stops, all clear until [vxui_gradient_stop] sets them,
+// and the geometry [x0], [y0], [x1] and [y1] that ops.def describes.
+void vxui_set_gradient(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t kind, uint32_t count, float x0, float y0,
+                       float x1, float y1);
+// Sets the stop [index] of the gradient [vxui_set_gradient] appended last
+// to [location], [light] in light mode and [dark] in dark mode.
+void vxui_gradient_stop(vxui_buffer *b, uint32_t index, float location, vxui_color light, vxui_color dark);
 // Appends a set of the bytes property [prop] of [id] to [len] bytes at [p].
 void vxui_set_bytes(vxui_buffer *b, uint32_t id, uint16_t prop, const uint8_t *p, int64_t len);
 // Appends a set of the strings property [prop] of [id] to the [len] bytes at
@@ -297,6 +316,7 @@ typedef struct {
         uint32_t anchor;
         vxui_color color; // also the light colour of a dynamic colour
         vxui_dynamic_color dynamic;
+        vxui_gradient gradient;
         vxui_rect rect;
         vxui_range range;
         vxui_vector vector;
@@ -342,6 +362,9 @@ bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len);
 // Reads the next record of [d] into [r]. After an error every later call
 // returns the error again.
 vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r);
+// Reads the stop [i] of [g], a decoded gradient: its [location] and its
+// [light] and [dark] colours.
+void vxui_gradient_stop_at(const vxui_gradient *g, uint32_t i, float *location, vxui_color *light, vxui_color *dark);
 
 // A heap-allocated decoder for callers that can't hold a vxui_decoder, such as Vex.
 typedef struct vxui_reader vxui_reader;
@@ -370,6 +393,18 @@ uint32_t vxui_reader_anchor(const vxui_reader *r);
 vxui_color vxui_reader_color(const vxui_reader *r);
 // Returns the dark colour of the dynamic colour payload read last.
 vxui_color vxui_reader_dark_color(const vxui_reader *r);
+// Returns the kind of the gradient the record holds, or 0.
+uint32_t vxui_reader_gradient_kind(const vxui_reader *r);
+// Returns the number of stops of the gradient the record holds, or 0.
+int64_t vxui_reader_gradient_count(const vxui_reader *r);
+// Returns the number [i], 0 to 3, of the gradient's geometry, or 0.
+double vxui_reader_gradient_geometry(const vxui_reader *r, int64_t i);
+// Returns the location of the gradient's stop [i], or 0.
+double vxui_reader_gradient_location(const vxui_reader *r, int64_t i);
+// Returns the light colour of the gradient's stop [i], or clear.
+vxui_color vxui_reader_gradient_color(const vxui_reader *r, int64_t i);
+// Returns the dark colour of the gradient's stop [i], or clear.
+vxui_color vxui_reader_gradient_dark_color(const vxui_reader *r, int64_t i);
 // Returns the frame of the frame record read last.
 vxui_rect vxui_reader_rect(const vxui_reader *r);
 // Returns the range payload of the record read last.

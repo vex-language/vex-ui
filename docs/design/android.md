@@ -22,7 +22,8 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `kotlin/org/vexlang/ui/Measure.kt` | U-403 | Sizing instances for text and controls |
 | `kotlin/org/vexlang/ui/Text.kt` | U-501, U-502 | Typefaces, spans as a `SpannableString`, links, the cache of laid-out text |
 | `kotlin/org/vexlang/ui/Colors.kt` | U-503 | Colour values, fixed, semantic and dynamic, resolved for the current night mode |
-| `kotlin/org/vexlang/ui/Paint.kt` | U-505, U-506 | Each view's paint state: fill, border, outline and shadow |
+| `kotlin/org/vexlang/ui/Paint.kt` | U-505, U-506, U-540 | Each view's paint state: fill, border, outline, shadow and transform |
+| `kotlin/org/vexlang/ui/Gradient.kt` | U-539 | Gradients as the records gave them, built into shaders for a size and appearance |
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
 | `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.def` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |

@@ -15,7 +15,7 @@ Every command is a `vex` command (vex-ui PR #11): the framework has no tool of i
 
 V-515 lets an extension add commands, templates and doctor checks, but built-in commands can't be replaced. `run`, `build`, `test` and `clean` are built-ins, and an app needs its own version of each.
 
-**An extension claims projects by a table of `package.toml`, and built-in commands hand those projects to it.** The manifest's `[project]` names the table, `app`, and the built-in commands it takes over: `run`, `build`, `test` and `clean`. When one of those runs on a project whose `package.toml` has `[app]` or any `[app.<name>]`, `vex` hands the whole command line, unparsed, to the extension's executable. A project without `[app]` uses the built-ins, whatever folders it has: `ios/` and `android/` mark nothing. With `[app]` and no extension claiming it, the command fails and says to install the Vex UI SDK; it never builds the app as a program. Built-ins can't be replaced anywhere else, and `vex build` with `--xcode`, `--xcode-info-plist`, `--xcode-embed`, `--print-app-info`, `--shared` or `--archive` always runs the built-in, even in an app project, since the Xcode and Gradle build phases call it. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set hands nothing on: claimed built-ins run as built-ins, and extension commands, `vex-<cmd>` programs on `PATH` and extension doctor checks don't run, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
+**An extension claims projects by a table of `package.toml`, and built-in commands hand those projects to it.** The manifest's `[project]` names the table, `app`, and the built-in commands it takes over: `run`, `build`, `test` and `clean`. When one of those runs on a project whose `package.toml` has `[app]` or any `[app.<name>]`, `vex` hands the whole command line, unparsed, to the extension's executable. A project without `[app]` uses the built-ins, whatever folders it has: `ios/` and `android/` mark nothing. A module for an existing native app ([add to app](add-to-app.md)) is claimed the same way by `[module]` once V-929 widens the manifest to `tables = ["app", "module"]`; only `[app]` is built. With `[app]` and no extension claiming it, the command fails and says to install the Vex UI SDK; it never builds the app as a program. Built-ins can't be replaced anywhere else, and `vex build` with `--xcode`, `--xcode-info-plist`, `--xcode-embed`, `--print-app-info`, `--shared` or `--archive` always runs the built-in, even in an app project, since the Xcode and Gradle build phases call it. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set hands nothing on: claimed built-ins run as built-ins, and extension commands, `vex-<cmd>` programs on `PATH` and extension doctor checks don't run, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
 
 The result: `vex run` in an app folder runs the app on a phone, in a program folder runs the program, and the user never has to know which kind of project picks which spelling.
 
@@ -30,10 +30,11 @@ The result: `vex run` in an app folder runs the app on a phone, in a program fol
 | Command | Kind | Reaches the framework through |
 |---|---|---|
 | `vex new --template app <name>`, `vex new --app <name>` | built-in, template from the extension | V-515 templates and template flags |
-| `vex run` | built-in, handed on in app projects | claimed project table |
-| `vex build` | built-in, handed on in app projects | claimed project table |
-| `vex test` | built-in, handed on in app projects | claimed project table |
-| `vex clean` | built-in, handed on in app projects | claimed project table |
+| `vex new --module <name>` | built-in, template from the extension | V-515 template flag ([add to app](add-to-app.md)); not built yet |
+| `vex run` | built-in, handed on in app and module projects; `--attach` is the extension's | claimed project table (`[module]` by V-929) |
+| `vex build` | built-in, handed on in app and module projects; `--format package\|xcframework\|aar` is the extension's | claimed project table |
+| `vex test` | built-in, handed on in app and module projects | claimed project table |
+| `vex clean` | built-in, handed on in app and module projects | claimed project table |
 | `vex doctor` | built-in, with the extension's checks | V-515 doctor checks |
 | `vex devices` | extension command | V-515 commands |
 | `vex logs` | extension command | V-515 commands |
