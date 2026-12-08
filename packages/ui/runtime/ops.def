@@ -346,6 +346,19 @@ VXUI_PROP(columns, 95, int, LIST, 0, "1", 0x20000)
 // The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
 VXUI_PROP(rowHeight, 96, float, LIST_CELL, 0, "0", 0x20000)
 
+// The icon a text field shows before its text, by its platform name; empty for none.
+VXUI_PROP(leadingIcon, 110, string, TEXT_FIELD, 1, "", 0x20000)
+// The text a text field shows before its text, such as a currency sign; empty for none.
+VXUI_PROP(leadingText, 111, string, TEXT_FIELD, 1, "", 0x20000)
+// The text a text field shows after its text, such as a unit; empty for none.
+VXUI_PROP(trailingText, 112, string, TEXT_FIELD, 1, "", 0x20000)
+// The icon a text field shows after its text, by its platform name; empty for none.
+VXUI_PROP(trailingIcon, 113, string, TEXT_FIELD, 1, "", 0x20000)
+// Whether a text field shows a button that clears its text while it is focused and holds text; the clearing is reported as an edit.
+VXUI_PROP(clearButton, 114, bool, TEXT_FIELD, 0, "false", 0x20000)
+// Whether a text field shows a button at its trailing end that asks, with the revealText event, for its text to be shown or hidden; it shows an open eye while secure is on.
+VXUI_PROP(revealButton, 115, bool, TEXT_FIELD, 1, "false", 0x20000)
+
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
 // A long press, with phases.
@@ -376,6 +389,8 @@ VXUI_EVENT(scrollEnd, 13, SCROLL | LIST, 0x20000)
 VXUI_EVENT(menuSelect, 14, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0x20000)
 // An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
 VXUI_EVENT(imageLoad, 15, IMAGE, 0x20000)
+// The reveal button of a text field was tapped.
+VXUI_EVENT(revealText, 20, TEXT_FIELD, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)

@@ -293,6 +293,18 @@ internal extern enum Prop: uint16 {
     columns = 95
     /// The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
     rowHeight = 96
+    /// The icon a text field shows before its text, by its platform name; empty for none.
+    leadingIcon = 110
+    /// The text a text field shows before its text, such as a currency sign; empty for none.
+    leadingText = 111
+    /// The text a text field shows after its text, such as a unit; empty for none.
+    trailingText = 112
+    /// The icon a text field shows after its text, by its platform name; empty for none.
+    trailingIcon = 113
+    /// Whether a text field shows a button that clears its text while it is focused and holds text; the clearing is reported as an edit.
+    clearButton = 114
+    /// Whether a text field shows a button at its trailing end that asks, with the revealText event, for its text to be shown or hidden; it shows an open eye while secure is on.
+    revealButton = 115
 }
 
 /// A kind of event a backend sends.
@@ -327,6 +339,8 @@ internal extern enum EventKind: uint16 {
     menuSelect = 14
     /// An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
     imageLoad = 15
+    /// The reveal button of a text field was tapped.
+    revealText = 20
 }
 
 /// The phase of a continuous event.
