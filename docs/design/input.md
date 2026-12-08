@@ -308,6 +308,62 @@ A form prints as its primitives: `scroll (ScrollView)`, the sections' containers
 
 Section titles are headers, so screen-reader users can move between sections. Rows are read in order; each control keeps its own role and label.
 
+## Parity
+
+Every capability the leading cross-platform framework offers for text input, focus and forms, compared by what an app can do rather than by name. A look that only belongs to that framework's own design language is not a gap when the platform's own look is drawn instead. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+### Text field and text editor
+
+| Capability | Status | Notes |
+|---|---|---|
+| Placeholder, text binding, change and submit | have | `TextField`, `onSubmit` |
+| Bordered and borderless looks | have | a floating label is the other framework's own design language |
+| Keyboards: text, number, decimal, phone, email, URL | have | |
+| Signed-number and ASCII keyboards | missing U-555 | `numbersAndPunctuation`, `asciiCapable`; `TYPE_NUMBER_FLAG_SIGNED`, `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD` |
+| Return keys: done, go, next, search, send | have | |
+| Return keys: previous, join, continue, route | missing U-555 | iOS has join, route, continue; Android has previous; each falls back to the default label where absent |
+| Capitalisation, correction | have | |
+| Suggestions bar off; smart quotes and dashes | missing U-555 | `spellCheckingType`, `inlinePredictionType`, `smartQuotesType`, `smartDashesType`; `TYPE_TEXT_FLAG_NO_SUGGESTIONS`. Android has no smart punctuation, so that part is iOS only |
+| Autofill content types | have | `ContentType` |
+| Asking the platform to save the entered password | missing U-557 | saved on iOS when the fields leave the screen; `AutofillManager.commit()` on Android |
+| Secure entry | have | `TextField.secure` |
+| Showing the password on demand | missing U-553 | toggling `isSecureTextEntry`, keeping the caret; switching the transformation method |
+| A different obscuring character | infeasible | iOS's secure field draws its own dots |
+| Length limit | have | `maxLength`, in the core |
+| Filtering and formatting as the user types (digits only, phone and card masks) | missing U-554 | the core's `maxLength` path: a function from old and new text to the text kept, before the binding is written |
+| Read-only, selectable text in a field | missing U-555 | `shouldChangeCharactersIn` returning false; a null key listener |
+| Alignment of the text in a field | missing U-555 | `textAlignment`, `gravity` |
+| A selection binding; selecting all on focus | missing U-555 | the `selectionChange` event exists; `selectedTextRange`, `setSelection` |
+| Leading icon, trailing text or icon, clear button | missing U-553 | `leftView`, `rightView`, `clearButtonMode`; relative compound drawables and a clear button of the host's own |
+| Helper, error and counter text under a field | have | composed, as in Validation patterns |
+| Several lines growing with the text | have | `TextEditor` with `frameLimits` |
+| Caret colour | have | `tint` |
+| Caret width, height and radius | infeasible | `UITextField` has no public caret shape |
+| Custom items in the edit menu | missing U-559 | `editMenu(for:suggestedActions:)`; `setCustomSelectionActionModeCallback` |
+| Images inserted from the keyboard or pasted | missing U-559 | `UITextPasteDelegate`; `InputConnection.commitContent` (framework since API 25) |
+| Undo, handwriting, magnifier | have | the platform's own |
+| A search field | missing U-558 | `Style.search`: `UISearchTextField`; Android's `SearchView` |
+| Suggestions under a field (autocomplete) | missing U-558 | composed: a field and a list in an overlay |
+
+### Focus
+
+| Capability | Status | Notes |
+|---|---|---|
+| Moving focus by a binding, dismissing the keyboard | have | `focused`, `dismissKeyboard` |
+| Focus on appear | have | set the binding in `onAppear` |
+| Dismissing the keyboard on a tap outside the field | missing U-556 | a window-level tap recogniser on iOS; the root's touch dispatch on Android |
+| A custom order for the tab key | missing U-556 | `focusGroupIdentifier` and `focusGroupPriority`; `nextFocusForwardId` |
+| Hardware keyboard focus on controls | have | the platform's own |
+
+### Form and section
+
+| Capability | Status | Notes |
+|---|---|---|
+| Grouped sections with titles and footers, native look per platform | have | `Form`, `Section` |
+| Validation, saving and resetting | have | state holds the values; Validation patterns show validating on change and on submit |
+| Section headers and footers made of views | missing U-560 | composed |
+| Rows with a leading icon, title, subtitle, trailing value and disclosure mark | missing U-560 | composed, with the platform's row heights and chevron (`chevron.forward`, the shared icon set on Android) |
+
 ## Language features used
 
 - Generic methods in interface extensions over a `Binding<T?>` (`.focused<T: Hashable>`), V-196.

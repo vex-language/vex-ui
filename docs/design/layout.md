@@ -368,6 +368,34 @@ Stack(alignment: .bottomTrailing) {
 }
 ```
 
+## Parity
+
+Every layout capability the leading cross-platform framework offers, compared by what an app can do rather than by name. Everything here is computed in the core, so nothing depends on a platform. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason.
+
+| Capability | Status | Notes |
+|---|---|---|
+| Rows and columns: spacing, cross alignment, baselines | have | `Row`, `Column` |
+| Space between, around and evenly; packing at the start, centre or end | have | `Spacer`s |
+| Children sharing the free space by weight | have | `flex`, `layoutPriority` |
+| Children stretched to the tallest or widest sibling | missing U-568 | a stretch alignment, measured from the siblings' sizes |
+| A stack whose axis is data, keeping its children's state when it flips | missing U-568 | |
+| Reversed order | have | reverse the children |
+| Overlapping children, aligned or pinned to edges | have | `Stack`, `paddingEdges`, `offset` |
+| A stack showing one child and keeping the others alive | missing U-568 | the others kept in the tree and hidden |
+| Wrapping children onto new lines (tags, chips) | missing U-566 | `Wrap`: spacing, line spacing, alignment of lines and within them |
+| Columns of different widths, cells spanning columns (tables) | missing U-567 | |
+| Fixed, minimum and maximum sizes; filling the offered space | have | `frame`, `frameLimits`, `fill` |
+| Ignoring the offered size (ideal size) | have | `fixedSize` |
+| Aspect ratio | have | |
+| A fraction of the parent's size | have | `SizeReader` |
+| Scaling a child down to fit | missing U-540 | needs transforms |
+| Rotating layout by quarter turns | missing U-540 | |
+| Padding, directional insets, right-to-left | have | |
+| Safe areas and the keyboard | have | |
+| Reading the offered size | have | `SizeReader` |
+| Custom layouts | have | the `Layout` interface |
+| Views placed relative to another view (popovers, tooltips) | planned U-604 | sheets and popovers |
+
 ## Breaking changes
 
 - **Geometry fields are `let`.** The fields of `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured` and `TextMetrics` changed from `var` to `let`, so that these structs are stored by value (section 1). Code that assigned a field after creation, such as `rect.origin = p` or `insets.top += 8`, no longer compiles; it makes a new value instead: `Rect(origin: p, size: rect.size)`. Reading the fields, creating the values and comparing them with `==` are unchanged.

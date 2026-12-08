@@ -111,6 +111,43 @@ h.reportEnvironment()
 h.pump()
 ```
 
+## Parity
+
+Every capability the leading cross-platform framework offers for the app object and the values it publishes to views, compared by what an app can do rather than by name. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+### App
+
+| Capability | Status | Notes |
+|---|---|---|
+| A root view, an error handler, the debug banner | have | `app`, `AppConfig` |
+| A theme, light and dark | have | `.theme`, dynamic colours |
+| Forcing light or dark | missing U-544 | |
+| Title and colour in the app switcher | missing U-819 | the display name on iOS; `setTaskDescription` |
+| Status bar style per screen, Android navigation bar colour, hiding the bars | missing U-817 | `preferredStatusBarStyle`, `prefersStatusBarHidden`; `WindowInsetsController` appearance and `hide` |
+| Locking the orientation | missing U-817 | `supportedInterfaceOrientations`; `setRequestedOrientation` |
+| Translations and locale lists | planned U-807 | |
+| Routes and navigation | planned U-602, U-608 | |
+| Restoring state after the system ends the app | planned U-609 | |
+| Performance and semantics overlays | planned | Phase 10, U-811 |
+
+### Environment
+
+| Capability | Status | Notes |
+|---|---|---|
+| Colour scheme, locale, layout direction, text scale, display scale | have | |
+| Safe area insets, keyboard overlap, platform, app phase | have | |
+| Theme, tint, enabled, font, foreground colour | have | |
+| App-defined values | have | `EnvironmentKey` |
+| The window size | missing U-818 | the root's size, without a `SizeReader` |
+| Screen reader running | missing U-818 | `UIAccessibility.isVoiceOverRunning`; `AccessibilityManager.isTouchExplorationEnabled` |
+| Bold text | missing U-818 | `isBoldTextEnabled`; `Configuration.fontWeightAdjustment` (API 31), regular weight before |
+| Inverted colours | missing U-818 | `isInvertColorsEnabled`; the secure setting `accessibility_display_inversion_enabled` |
+| Reduce transparency, high contrast flags | missing U-818 | `isReduceTransparencyEnabled`, `isDarkerSystemColorsEnabled`; Android reports false for transparency |
+| Reduce motion | planned U-909 | |
+| 24-hour time | missing U-818 | the locale's time format; `DateFormat.is24HourFormat` |
+| System gesture insets | missing U-818 | `getSystemGestureInsets`; zero on iOS |
+| Fold and hinge positions | infeasible | Android publishes them only through AndroidX's window library |
+
 ## Alternatives
 
 | Option | Why not chosen |

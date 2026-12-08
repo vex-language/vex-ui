@@ -212,6 +212,22 @@ The approver's answers of 2026-12-04 to this doc's open questions, worked into t
 12. **Platform defaults**: iOS has 17-point body text and tinted text buttons; Android the backend's defaults on platform widgets.
 13. **Shorthands left out** of 1.0: `List.of(items, id:) { row }`, a bool form of `.focused`, custom section header views.
 
+## Parity
+
+Each view's design doc holds its parity table: every capability the leading cross-platform framework offers for it, marked have, missing (with its backlog task), planned or infeasible (with the reason), checked on UIKit and on Android views with no AndroidX.
+
+| Area | Doc | Missing | Tasks |
+|---|---|---|---|
+| Text, fonts, colours, theme, visual modifiers, shapes | [text and styling](text-and-styling.md) | 29 | U-535 to U-545 |
+| Buttons, toggles, sliders, pickers, date pickers, progress, menus, links | [controls](controls.md) | 19 | U-546 to U-552 |
+| Text fields, focus, forms | [input](input.md) | 18 | U-553 to U-560 |
+| Scroll views, grids, dividers | [scrolling and lists](scrolling-and-lists.md) | 12 | U-561 to U-565, U-567, U-568 |
+| Stacks, sizes and layouts | [layout](layout.md) | 7 | U-540, U-566 to U-568 |
+| Gestures and events | [events](events.md) | 4 | U-910 to U-913 |
+| App and environment | [environment](environment.md) | 11 | U-544, U-817 to U-819 |
+
+Two gaps cross every control: one size setting (`.controlSize`, U-546) and the platform's press feedback on any tappable view (U-910).
+
 ## Language features used
 
 - Structs with defaults, one enum for every look (`Style`) since `.case` shorthand needs an enum or struct, not an interface (checked with the compiler: an interface parameter gives "'.filled' needs an enum or struct here"), `self.copy(...)` for options that return a changed struct, non-`pub` fields hidden from other modules' constructors (checked with the compiler at `VEX_COMMIT`: a struct method returning `self.copy(field: value)` for a private field).
