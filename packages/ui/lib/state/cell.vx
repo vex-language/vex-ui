@@ -21,10 +21,13 @@ pub interface ReadCell<T> {
 /// only when they are the same cell.
 pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource {
     pub(init) held: T
-    pub private(set) version: int = 0
-    readers: reactive.Readers = reactive.Readers()
-    /// Where the cell was created, which messages about it name.
-    internal origin: SourceLocation = #callerLocation
+    // The first reader is kept here and the rest in [more], which most cells
+    // never need.
+    first: reactive.Scope? = nil
+    // The change count in the high 32 bits and the first reader's run in the
+    // low 32, which keeps a cell within 64 bytes.
+    stamp: int = 0
+    more: reactive.Readers? = nil
 
     init {
         if os.isDebug {
@@ -33,21 +36,46 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
     }
 
     get value -> T {
-        readers.record()
+        track()
         return held
     }
 
     set value(v: T) {
         if os.isDebug, let problem = reactive.writeProblem() {
-            panic("a {self.runtimeType.name} (created at {origin}) {problem}")
+            panic("a {self.runtimeType.name} {problem}")
         }
         if v == held {
             return
         }
         held = if os.isDebug { freeze(v) } else { v }
-        version += 1
-        readers.invalidate()
+        stamp += 0x1_0000_0000
+        if let f = first {
+            first = nil
+            if stamp & 0xffff_ffff == f.runs & 0xffff_ffff {
+                f.sourceChanged()
+            }
+        }
+        more?.invalidate()
     }
+
+    fn track() {
+        guard let s = reactive.currentScope() else {
+            return
+        }
+        let run = s.runs & 0xffff_ffff
+        if first === s {
+            stamp = stamp & ~0xffff_ffff | run
+        } else if let f = first, stamp & 0xffff_ffff == f.runs & 0xffff_ffff && f.mounted {
+            let m = more ?? reactive.Readers()
+            more = m
+            m.record()
+        } else {
+            first = s
+            stamp = stamp & ~0xffff_ffff | run
+        }
+    }
+
+    pub get version -> int => stamp >> 32
 
     /// This cell without its setter, for a store that keeps the cell private.
     pub get reader -> ReadCell<T> => self

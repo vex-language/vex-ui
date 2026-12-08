@@ -381,7 +381,7 @@ test "a flush that only settles derived values allocates nothing" {
 }
 
 @debugOnly
-@expectFatal("a Cell<int> (created at test/state/state_test.vx:")
+@expectFatal("a Cell<int> was written during the body of")
 test "debug builds stop at a cell written during body" {
     let c = Cell(0)
     mount(Show("w", Log()) {

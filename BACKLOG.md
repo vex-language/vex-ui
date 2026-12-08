@@ -329,7 +329,7 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [ ] **U-711** Persisted cells in `package:ui/persist`, on `vex:storage`, saved from a storage isolate once per frame (M)
 - [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines, judged by the median of several runs (M)
   - [x] B1, B2, B5, B6 and B13 in `bench/state.vx`, all within their targets.
-  - [ ] M1: a cell takes about 120 bytes against a target of 64, down from 140: its value is one private field (`pub(init) held`), so the starting value is no longer kept alive. What is left is the cell, its readers (five fields) and the origin.
+  - [x] M1: a cell takes 56 bytes (64 with the list that holds it in the benchmark), down from 140: its value is one private field, the first reader is kept in the cell and the rest in a `Readers` allocated on a second reader, and a cell no longer records where it was created, so the write-during-body message doesn't name the line (the stack trace does).
   - [ ] B3: a `Live` label in at most 1 µs and 2 allocations per frame. The reconcile step alone is 0.21 µs and 4 allocations; the rest is text measurement, layout and the patch, which the next attempt targets.
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
