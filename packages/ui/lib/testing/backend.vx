@@ -27,6 +27,15 @@ pub interface TestBackend {
     fn focus(id: int)
     /// Presses the return key of the text field [id].
     fn submit(id: int)
+    /// Taps the clear button of the focused text field [id], or its reveal
+    /// button when [reveal], through the event path a user's tap takes.
+    fn tapFieldButton(id: int, reveal: bool)
+    /// Shows [text] at the end of the text input [into] as text an input
+    /// method composes, in place of the text it composed before, focusing
+    /// the input first.
+    fn compose(text: string, into: int)
+    /// Commits the text the input method of the text input [id] composes.
+    fn commitComposition(id: int)
     /// Shows the keyboard overlapping the window by [height], or hides it
     /// for 0, reporting it as the platform does.
     fn showKeyboard(height: float)

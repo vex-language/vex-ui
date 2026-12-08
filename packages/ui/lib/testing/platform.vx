@@ -23,6 +23,13 @@ extern fn vxui_test_host_focus(id: int) -> bool
 /// Presses the return key of the text field [id] as the platform does;
 /// false when it has none.
 extern fn vxui_test_host_submit(id: int) -> bool
+/// Taps the clear button of the text field [id], or its reveal button for
+/// [button] 2, as the platform does; false when it shows no such button.
+extern fn vxui_test_host_field_button(id: int, button: int) -> bool
+/// Marks the [len] bytes of [text] at the end of the text input [id] as
+/// text an input method composes, or commits the marked text when
+/// [commit]; false when it takes no text or composes none to commit.
+extern fn vxui_test_host_compose(id: int, text: string, len: int, commit: bool) -> bool
 /// Reports the keyboard overlapping the window by [height], or hidden for
 /// 0, as the platform does.
 extern fn vxui_test_host_show_keyboard(height: float)
@@ -164,6 +171,39 @@ struct PlatformBackend: TestBackend {
         }
         if !vxui_test_host_submit(id) {
             panic("{title(n)} has no return key")
+        }
+        views = nil
+    }
+
+    fn tapFieldButton(id: int, reveal: bool) {
+        let n = existing(id, op: "tapFieldButton")
+        if n.kind != "textField" || !vxui_test_host_field_button(id, if reveal { 2 } else { 1 }) {
+            panic("{title(n)} shows no {if reveal { "reveal" } else { "clear" }} button")
+        }
+        if !reveal {
+            shadow.node(id)?.edit("")
+        }
+        views = nil
+    }
+
+    fn compose(text: string, into: int) {
+        let n = existing(into, op: "compose")
+        if !n.isTextInput || !n.events.contains("textChange") {
+            panic("{title(n)} takes no text")
+        }
+        shadow.focusShadow(into)
+        shadow.node(into)?.mark(text)
+        if !vxui_test_host_compose(into, text, text.toBytes().len, false) {
+            panic("{title(n)} takes no text")
+        }
+        views = nil
+    }
+
+    fn commitComposition(id: int) {
+        let n = existing(id, op: "commitComposition")
+        shadow.node(id)?.unmark()
+        if !vxui_test_host_compose(id, "", 0, true) {
+            panic("{title(n)} composes no text")
         }
         views = nil
     }

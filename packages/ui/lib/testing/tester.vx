@@ -303,6 +303,53 @@ pub struct ViewTester {
         backend.pump()
     }
 
+    /// Taps the clear button of the text field [finder] finds, which empties
+    /// it as an edit by the user, and runs the frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// field showing a clear button: one set with [ui.TextField.clearButton]
+    /// that is focused and holds text.
+    pub fn clearText(finder: Finder) {
+        let n = only(finder, op: "clearText", event: "textChange")
+        backend.tapFieldButton(n.id, reveal: false)
+        backend.pump()
+    }
+
+    /// Taps the reveal button of the secure field [finder] finds, which
+    /// shows or hides its text, and runs the frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// secure field with a [ui.TextField.revealButton].
+    pub fn toggleReveal(finder: Finder) {
+        let n = only(finder, op: "toggleReveal", event: "revealText")
+        backend.tapFieldButton(n.id, reveal: true)
+        backend.pump()
+    }
+
+    /// Shows [text] at the end of the text input [into] finds as text an
+    /// input method composes, such as kana before conversion or a Hangul
+    /// syllable being built, in place of what it composed before, and runs
+    /// the frame it asks for. The input takes the focus first.
+    ///
+    /// Stops the program, printing the tree, unless [into] finds one text
+    /// input that takes edits.
+    pub fn compose(text: string, into: Finder) {
+        let n = only(into, op: "compose", event: "textChange")
+        backend.compose(text, into: n.id)
+        backend.pump()
+    }
+
+    /// Commits the text the input method of the text input [finder] finds
+    /// composes, and runs the frame it asks for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one text
+    /// input composing text.
+    pub fn commitComposition(finder: Finder) {
+        let n = only(finder, op: "commitComposition", event: "textChange")
+        backend.commitComposition(n.id)
+        backend.pump()
+    }
+
     /// Returns whether the text input [finder] finds has the keyboard focus.
     ///
     /// Stops the program, printing the tree, unless [finder] finds one text
