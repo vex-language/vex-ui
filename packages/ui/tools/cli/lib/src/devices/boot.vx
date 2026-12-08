@@ -60,7 +60,7 @@ pub async fn launchEmulator(out: protocol.Output, avd: string) throws -> Device 
             throw Error("emulator not found: install the Android SDK emulator package or set ANDROID_HOME")
         }
         if !parseAvds(avds.stdout).contains(avd) {
-            throw Error("no Android virtual device named {avd}; vex-ui devices lists them")
+            throw Error("no Android virtual device named {avd}; vex devices lists them")
         }
         out.emit(protocol.event("booting").value("device", off.line().asJson))
         out.say("Starting {avd}...")
