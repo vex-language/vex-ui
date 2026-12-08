@@ -414,6 +414,8 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var animation = AnimationCase.AUTOMATIC
     var imageScale = 1.0
     var data: ByteArray? = null
+    var file = ""
+    var loadTransition = LoadTransitionCase.NONE
     // The image's own size in dp, whatever size it was decoded at.
     private var naturalW = 0.0
     private var naturalH = 0.0
@@ -467,6 +469,13 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
         naturalW = (drawable?.intrinsicWidth ?: 0).coerceAtLeast(0) / d.toDouble()
         naturalH = (drawable?.intrinsicHeight ?: 0).coerceAtLeast(0) / d.toDouble()
         relayout()
+    }
+
+    // Shows the image file at [path], read and decoded off the main thread.
+    fun takeFile(path: String) {
+        file = path
+        takeData(null)
+        if (path.isNotEmpty()) decode()
     }
 
     // Takes new bytes to show, dropping any decode still running.
@@ -523,7 +532,9 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     // drawn at, once per data unless the frame grows past that size; tiles
     // and cap insets draw at the image's own size.
     private fun decode() {
-        val bytes = data ?: return
+        val bytes = data
+        val path = file
+        if (bytes == null && path.isEmpty()) return
         val w = width
         val h = height
         val full = tile != TileCase.NONE || hasCaps
@@ -537,8 +548,16 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
         imageDecoder.execute {
             var nw = 0.0
             var nh = 0.0
-            val drawable = try {
-                ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { d, info, _ ->
+            var why = 2L
+            val source = if (bytes != null) {
+                ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+            } else {
+                val f = java.io.File(path)
+                if (!f.isFile) why = 3L
+                ImageDecoder.createSource(f)
+            }
+            val drawable = if (why == 3L) null else try {
+                ImageDecoder.decodeDrawable(source) { d, info, _ ->
                     nw = info.size.width / scale
                     nh = info.size.height / scale
                     if (full) {
@@ -554,8 +573,16 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
             }
             post {
                 if (gen == generation) {
+                    val first = naturalW == 0.0
                     naturalW = if (drawable != null) nw else 0.0
                     naturalH = if (drawable != null) nh else 0.0
+                    if (first && drawable != null && loadTransition == LoadTransitionCase.FADE &&
+                        android.animation.ValueAnimator.areAnimatorsEnabled()
+                    ) {
+                        alpha = 0f
+                        animate().alpha(1f).setDuration(250).start()
+                    }
+                    if (first) sendImageLoad(this, drawable != null, nw * scale, nh * scale, why)
                     setImageDrawable(drawable)
                     refreshTint()
                     refreshAnimation()

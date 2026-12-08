@@ -142,6 +142,8 @@ internal object Dump {
             Prop.INTERPOLATION -> case(prop, (v as VexImage).interpolation)
             Prop.FLIPS_FOR_RIGHT_TO_LEFT -> bool((v as VexImage).flips)
             Prop.ANIMATION -> case(prop, (v as VexImage).animation)
+            Prop.FILE -> quoted((v as VexImage).file)
+            Prop.LOAD_TRANSITION -> case(prop, (v as VexImage).loadTransition)
             Prop.IMAGE_SCALE -> number((v as VexImage).imageScale)
             Prop.FONT_SIZE -> number((v as? VexFont)?.fontSize ?: 0.0)
             Prop.FONT_WEIGHT -> "${(v as? VexFont)?.fontWeight ?: 0}"

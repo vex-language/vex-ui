@@ -319,6 +319,10 @@ VXUI_PROP(flipsForRightToLeft, 84, bool, IMAGE, 0, "false", 0x20000)
 VXUI_PROP(animation, 85, enum, IMAGE, 0, "automatic", 0x20000)
 // The pixels per point of an image from bytes.
 VXUI_PROP(imageScale, 86, float, IMAGE, 1, "1", 0x20000)
+// The path of an image file shown, decoded off the main thread at the size it is drawn; "" for none.
+VXUI_PROP(file, 87, string, IMAGE, 1, "", 0x20000)
+// How an image from a file or the network appears once decoded, of the loadTransition cases; none under reduced motion.
+VXUI_PROP(loadTransition, 88, enum, IMAGE, 0, "none", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -348,6 +352,8 @@ VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER, 0x
 VXUI_EVENT(scrollEnd, 13, SCROLL, 0x20000)
 // An entry of the view's menu was chosen; serial is its index among the encoded entries.
 VXUI_EVENT(menuSelect, 14, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0x20000)
+// An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
+VXUI_EVENT(imageLoad, 15, IMAGE, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
@@ -594,6 +600,10 @@ VXUI_CASE(animation, automatic, 0, 0x20000)
 VXUI_CASE(animation, on, 1, 0x20000)
 // Shows the first frame.
 VXUI_CASE(animation, off, 2, 0x20000)
+// Shown at once.
+VXUI_CASE(loadTransition, none, 0, 0x20000)
+// Faded in over a quarter of a second.
+VXUI_CASE(loadTransition, fade, 1, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

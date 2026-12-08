@@ -267,6 +267,10 @@ internal extern enum Prop: uint16 {
     animation = 85
     /// The pixels per point of an image from bytes.
     imageScale = 86
+    /// The path of an image file shown, decoded off the main thread at the size it is drawn; "" for none.
+    file = 87
+    /// How an image from a file or the network appears once decoded, of the loadTransition cases; none under reduced motion.
+    loadTransition = 88
 }
 
 /// A kind of event a backend sends.
@@ -299,6 +303,8 @@ internal extern enum EventKind: uint16 {
     scrollEnd = 13
     /// An entry of the view's menu was chosen; serial is its index among the encoded entries.
     menuSelect = 14
+    /// An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
+    imageLoad = 15
 }
 
 /// The phase of a continuous event.
@@ -645,6 +651,14 @@ internal extern enum AnimationCase: uint32 {
     on = 1
     /// Shows the first frame.
     off = 2
+}
+
+/// The cases of the [Prop.loadTransition] property.
+internal extern enum LoadTransitionCase: uint32 {
+    /// Shown at once.
+    none = 0
+    /// Faded in over a quarter of a second.
+    fade = 1
 }
 
 /// The bit numbers of the attributes of an encoded span.

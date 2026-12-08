@@ -507,6 +507,27 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     });
 }
 
+- (void)takeFile:(NSString *)path {
+    self.file = path;
+    [self takeData:nil];
+    if (path.length == 0) return;
+    NSUInteger generation = _generation;
+    __weak VXUIImageView *weak = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        VXUIImageView *v = weak;
+        if (v == nil || v->_generation != generation) return;
+        if (data == nil) {
+            vxui_ios_send_image_load(v, false, 0, 0, 3);
+            return;
+        }
+        v.data = data;
+        [v setNeedsLayout];
+      });
+    });
+}
+
 - (void)takeData:(NSData *)data {
     self.data = data.length > 0 ? data : nil;
     _generation++;
@@ -620,9 +641,20 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
         [v stopFrames];
         v->_frames = frames;
         v->_frameIndex = 0;
+        bool first = v->_natural.width == 0;
         v->_natural = frames != nil ? frames.natural : CGSizeZero;
+        if (first && frames != nil && v.loadTransition == VXUI_CASE_loadTransition_fade &&
+            !UIAccessibilityIsReduceMotionEnabled()) {
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.25;
+            [v.layer addAnimation:fade forKey:@"vxuiLoad"];
+        }
         [v showSource:[frames frame:0]];
         [v playFrames];
+        if (first) {
+            vxui_ios_send_image_load(v, frames != nil, frames.natural.width * dataScale, frames.natural.height * dataScale, 2);
+        }
       });
     });
 }
@@ -1439,6 +1471,12 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     }
     case VXUI_PROP_url:
         ((VXUIImageView *)v).url = string_of(r);
+        break;
+    case VXUI_PROP_file:
+        [(VXUIImageView *)v takeFile:string_of(r)];
+        break;
+    case VXUI_PROP_loadTransition:
+        ((VXUIImageView *)v).loadTransition = r->as.e;
         break;
     case VXUI_PROP_imageData:
         [(VXUIImageView *)v takeData:[NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len]];

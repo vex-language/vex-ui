@@ -164,3 +164,42 @@ test "bytes that aren't an image take no size and stop nothing" {
     let t = ViewTester(Image.bytes("not an image".toBytes()).resizable())
     expect(imageLines(t)[0].endsWith(" 0x0"), imageLines(t)[0])
 }
+
+/// Returns the text of what [phase] says, for placeholders.
+fn phaseText(phase: ImagePhase) -> View => match phase {
+    loading(f) => Text(if let f { "loading {f}" } else { "loading" })
+    failed(e) => Text("failed: {e}")
+}
+
+test "an image file takes the offer until it is decoded, then its own size" {
+    let t = ViewTester(Image.file("test/assets/images/hero@3x.png", scale: 3).frame(width: 100, height: 80), backend: assetBackend())
+    expect(imageLines(t)[0].contains(" file=\"test/assets/images/hero@3x.png\" ") && imageLines(t)[0].endsWith(" 100x80"), imageLines(t)[0])
+    t.pump()
+    t.pump()
+    expect(imageLines(t)[0].endsWith(" 390x240"), imageLines(t)[0])
+}
+
+test "a placeholder shows while an image loads and goes once it is drawn" {
+    let t = ViewTester(Image.file("test/assets/images/logo.png").placeholder { phase in phaseText(phase) }, backend: assetBackend())
+    expect(t.printout().contains("\"loading\""), t.printout())
+    t.pump()
+    t.pump()
+    expect(!t.printout().contains("loading"), t.printout())
+}
+
+test "a missing file and bytes that aren't an image give the failed phase" {
+    let t = ViewTester(Column {
+        Image.file("test/assets/images/none.png").placeholder { phase in phaseText(phase) }
+        Image.bytes("not an image".toBytes()).placeholder { phase in phaseText(phase) }
+    }, backend: assetBackend())
+    t.pump()
+    t.pump()
+    let p = t.printout()
+    expect(p.contains("\"failed: no image file at test/assets/images/none.png\""), p)
+    expect(p.contains("\"failed: the image's data can't be decoded\""), p)
+}
+
+test "a load transition prints" {
+    let t = ViewTester(Image.file("test/assets/images/logo.png").loadTransition(.fade), backend: assetBackend())
+    expect(imageLines(t)[0].contains(" loadTransition=fade "), imageLines(t)[0])
+}

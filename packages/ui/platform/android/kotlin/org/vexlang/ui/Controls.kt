@@ -67,6 +67,16 @@ internal fun mirrored(x: Int, w: Int, width: Int, rtl: Boolean): Int = if (rtl) 
 private fun checkedList(on: Int, off: Int): ColorStateList =
     ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(on, off))
 
+// Sends the imageLoad event of [v]: decoded at [width] by [height] pixels,
+// or failed for [why], as the event's serial numbers it.
+internal fun sendImageLoad(v: View, decoded: Boolean, width: Double, height: Double, why: Long) {
+    if (Backend.applying) return
+    val id = (v as? VexView)?.vexId ?: return
+    if (id == 0 || Backend.view(id) !== v || !Backend.wants(id, Event.IMAGE_LOAD)) return
+    val phase = if (decoded) Phase.ENDED else Phase.CANCELLED
+    Backend.apply(Native.event(id, Event.IMAGE_LOAD, phase, 0, 0.0, 0.0, width, height, 0.0, 0, 0, why, System.nanoTime(), -1))
+}
+
 // Sends a change of the value of [v] to [value], in [phase] or 0 for a
 // discrete change, marking the property it changed as set.
 internal fun sendValue(v: View, value: Double, phase: Int) {

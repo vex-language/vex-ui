@@ -240,6 +240,10 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return ((VXUIImageView *)v).flipsForRightToLeft ? @"true" : @"false";
     case VXUI_PROP_animation:
         return case_name(prop, ((VXUIImageView *)v).animation);
+    case VXUI_PROP_file:
+        return quoted(((VXUIImageView *)v).file);
+    case VXUI_PROP_loadTransition:
+        return case_name(prop, ((VXUIImageView *)v).loadTransition);
     case VXUI_PROP_imageScale:
         return number(((VXUIImageView *)v).imageScale);
     case VXUI_PROP_resizable:
