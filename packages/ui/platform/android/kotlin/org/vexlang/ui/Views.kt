@@ -23,6 +23,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
@@ -297,6 +298,9 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
     override var family = ""
     // The buttonStyle case.
     var look = ButtonStyleCase.AUTOMATIC
+    // Whether a floating button is hidden, or is being scaled and faded
+    // out.
+    var floatingHidden = false
     // The role case.
     var role = RoleCase.NORMAL
     // The colours set on the button, or null for the look's own.
@@ -340,7 +344,7 @@ internal class VexButton(context: Context) : Button(context, null, 0, 0), VexVie
     override fun setPressed(pressed: Boolean) {
         val was = isPressed
         super.setPressed(pressed)
-        if (pressed == was) return
+        if (pressed == was || look == ButtonStyleCase.FLOATING) return
         animate().cancel()
         if (pressed) {
             alpha = opacity * PRESSED
@@ -889,10 +893,42 @@ private fun fade(color: Int, percent: Int): Int = (color and 0xffffff) or (((col
 private fun dimmed(color: Int): ColorStateList =
     ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(fade(color, 38), color))
 
+// The elevation of a floating button, in dp.
+private const val FLOATING_ELEVATION = 6f
+
+// Hides or shows the floating button [v], scaling and fading it, at once
+// while transitions are off.
+internal fun hideFloating(v: VexButton, hidden: Boolean) {
+    if (v.floatingHidden == hidden) return
+    v.floatingHidden = hidden
+    v.animate().cancel()
+    if (!Navigation.transitions || !v.isAttachedToWindow) {
+        v.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        v.scaleX = 1f
+        v.scaleY = 1f
+        v.alpha = v.opacity
+        return
+    }
+    if (!hidden) {
+        v.visibility = View.VISIBLE
+        v.scaleX = 0f
+        v.scaleY = 0f
+        v.alpha = 0f
+    }
+    val end = if (hidden) 0f else 1f
+    v.animate().scaleX(end).scaleY(end).alpha(if (hidden) 0f else v.opacity).setDuration(200L).withEndAction {
+        if (v.floatingHidden != hidden) return@withEndAction
+        v.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        v.scaleX = 1f
+        v.scaleY = 1f
+        v.alpha = v.opacity
+    }
+}
+
 // Returns whether the look [look] draws a shape.
 private fun shaped(look: Int): Boolean =
     look == ButtonStyleCase.AUTOMATIC || look == ButtonStyleCase.TINTED ||
-        look == ButtonStyleCase.FILLED || look == ButtonStyleCase.OUTLINED
+        look == ButtonStyleCase.FILLED || look == ButtonStyleCase.OUTLINED || look == ButtonStyleCase.FLOATING
 
 // Returns a drawable of the button's shape: its clip outline when it has
 // one, else for the looks with a shape a rounded rectangle of its radius or
@@ -920,7 +956,7 @@ internal fun buttonBackground(v: VexButton) {
     val look = v.look
     val ink = v.titleColor ?: when (look) {
         ButtonStyleCase.PLAIN -> Backend.semantic(SemanticColor.LABEL)
-        ButtonStyleCase.AUTOMATIC, ButtonStyleCase.FILLED -> Backend.semantic(SemanticColor.ON_ACCENT)
+        ButtonStyleCase.AUTOMATIC, ButtonStyleCase.FILLED, ButtonStyleCase.FLOATING -> Backend.semantic(SemanticColor.ON_ACCENT)
         else -> accent
     }
     v.setTextColor(dimmed(ink))
@@ -941,11 +977,22 @@ internal fun buttonBackground(v: VexButton) {
         }
         layers.add(shape)
     }
-    v.background = when (layers.size) {
+    val drawn = when (layers.size) {
         0 -> null
         1 -> layers[0]
         else -> LayerDrawable(layers.toTypedArray())
     }
+    // A floating button shows the platform's ripple over its shape rather
+    // than dimming.
+    v.background = if (look == ButtonStyleCase.FLOATING) {
+        RippleDrawable(ColorStateList.valueOf(fade(ink, 24)), drawn, shapeOf(v).also { it.setColor(Color.WHITE) })
+    } else {
+        drawn
+    }
+    v.tooltipText = if (look == ButtonStyleCase.FLOATING && v.iconOnly) v.title else null
+    // A floating button casts the platform's elevation shadow along its
+    // shape, which a hidden button's scale and fade carry with it.
+    v.elevation = if (look == ButtonStyleCase.FLOATING) FLOATING_ELEVATION * density else 0f
     v.requestLayout()
     var h = ((if (shaped(look)) 24 else 12) * density).toInt()
     if (v.flush && !shaped(look)) h = 0

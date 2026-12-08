@@ -148,6 +148,9 @@ internal object Native {
     @JvmStatic
     fun testSwipeBack(completes: Boolean): Boolean = Navigation.swipeBack(completes)
 
+    @JvmStatic
+    fun testSwipeDrawer(open: Boolean): Boolean = Drawers.swipe(open)
+
     // Writes [text] as UTF-8 at the start of [scratch]; returns its length.
     fun putText(text: CharSequence): Int {
         val bytes = text.toString().toByteArray(Charsets.UTF_8)

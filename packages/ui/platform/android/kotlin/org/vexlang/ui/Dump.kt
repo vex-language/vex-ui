@@ -127,10 +127,12 @@ internal object Dump {
         return when (prop) {
             Prop.TEXT -> quoted(textOf(v))
             Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { buttonOf(v) == null && v !is VexShape })
-            Prop.HIDDEN -> bool(v.visibility != View.VISIBLE)
+            Prop.HIDDEN -> bool(if (v is VexButton && v.look == ButtonStyleCase.FLOATING) v.floatingHidden else v.visibility != View.VISIBLE)
             Prop.COLOR -> color(v, ColorSlot.COLOR, if (v is VexText) v.currentTextColor else null)
             Prop.ENABLED -> bool(v.isEnabled)
-            Prop.ACCESSIBILITY_LABEL -> quoted(if (v is VexButton) v.label else v.contentDescription)
+            Prop.ACCESSIBILITY_LABEL -> quoted(if (v is VexButton) v.label else if (v is VexDrawer) v.label else v.contentDescription)
+            Prop.PRESENTED -> bool((v as VexDrawer).presented)
+            Prop.DRAWER_EDGE -> case(prop, if ((v as VexDrawer).edgeRight) DrawerEdgeCase.RIGHT else DrawerEdgeCase.LEFT)
             Prop.ASSET -> quoted((v as VexImage).asset)
             Prop.URL -> quoted((v as VexImage).url)
             Prop.IMAGE_DATA -> "bytes(${(v as VexImage).data?.size ?: 0})"
