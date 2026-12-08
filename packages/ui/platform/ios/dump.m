@@ -34,6 +34,31 @@ static NSString *patch_color(vxui_color c) {
     return [NSString stringWithFormat:@"rgba(%@,%@,%@,%@)", number(c.r), number(c.g), number(c.b), number(c.a)];
 }
 
+// Returns [g] in its printed form, as the headless backend prints the
+// record.
+static NSString *gradient(VXUIGradient *g) {
+    static NSString *const kinds[] = {@"linear", @"radial", @"angular"};
+    NSMutableString *s = [NSMutableString stringWithFormat:@"%@(%@,%@,%@,%@", kinds[g.kind], number([g geometry:0]),
+                                                           number([g geometry:1]), number([g geometry:2]),
+                                                           number([g geometry:3])];
+    for (uint32_t i = 0; i < g.count; i++) {
+        float at;
+        vxui_color light, dark;
+        [g stop:i location:&at light:&light dark:&dark];
+        NSString *c = memcmp(&light, &dark, sizeof light) == 0
+                          ? patch_color(light)
+                          : [NSString stringWithFormat:@"dynamic(%@,%@)", patch_color(light), patch_color(dark)];
+        [s appendFormat:@";%@@%@", c, number(at)];
+    }
+    [s appendString:@")"];
+    return s;
+}
+
+// Returns the vector [x], [y] in its printed form.
+static NSString *vector(double x, double y) {
+    return [NSString stringWithFormat:@"%@x%@", number(x), number(y)];
+}
+
 static NSString *color(UIColor *c) {
     vxui_color light, dark;
     if (vxui_ios_color_source(c, &light, &dark)) {
@@ -199,10 +224,12 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_text:
         return quoted(text_of(v, kind));
     case VXUI_PROP_background:
+        if (vxui_ios_paint(v).background != nil) return gradient(vxui_ios_paint(v).background);
         return color(v.backgroundColor ?: [UIColor clearColor]);
     case VXUI_PROP_hidden:
         return v.hidden ? @"true" : @"false";
     case VXUI_PROP_color:
+        if (kind == VXUI_KIND_label && ((VXUILabel *)v).gradient != nil) return gradient(((VXUILabel *)v).gradient);
         return color(text_color(v, kind) ?: [UIColor labelColor]);
     case VXUI_PROP_enabled:
         if (kind == VXUI_KIND_textEditor) return ((VXUITextView *)v).enabled ? @"true" : @"false";
@@ -216,6 +243,40 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return quoted(((VXUIImageView *)v).asset);
     case VXUI_PROP_url:
         return quoted(((VXUIImageView *)v).url);
+    case VXUI_PROP_imageData:
+        return [NSString stringWithFormat:@"bytes(%lu)", (unsigned long)((VXUIImageView *)v).data.length];
+    case VXUI_PROP_contentMode:
+        return case_name(prop, ((VXUIImageView *)v).mode);
+    case VXUI_PROP_imageAlignment:
+        return case_name(prop, ((VXUIImageView *)v).alignment);
+    case VXUI_PROP_tile:
+        return case_name(prop, ((VXUIImageView *)v).tile);
+    case VXUI_PROP_capInsets: {
+        UIEdgeInsets c = ((VXUIImageView *)v).capInsets;
+        return [NSString stringWithFormat:@"%@,%@,%@,%@", number(c.top), number(c.left), number(c.bottom), number(c.right)];
+    }
+    case VXUI_PROP_blendColor: {
+        UIColor *c = ((VXUIImageView *)v).blendColor;
+        return c != nil ? color(c) : @"rgba(0,0,0,0)";
+    }
+    case VXUI_PROP_blendMode:
+        return case_name(prop, ((VXUIImageView *)v).blendMode);
+    case VXUI_PROP_interpolation:
+        return case_name(prop, ((VXUIImageView *)v).interpolation);
+    case VXUI_PROP_flipsForRightToLeft:
+        return ((VXUIImageView *)v).flipsForRightToLeft ? @"true" : @"false";
+    case VXUI_PROP_animation:
+        return case_name(prop, ((VXUIImageView *)v).animation);
+    case VXUI_PROP_file:
+        return quoted(((VXUIImageView *)v).file);
+    case VXUI_PROP_loadTransition:
+        return case_name(prop, ((VXUIImageView *)v).loadTransition);
+    case VXUI_PROP_imageScale:
+        return number(((VXUIImageView *)v).imageScale);
+    case VXUI_PROP_resizable:
+        return ((VXUIImageView *)v).resizable ? @"true" : @"false";
+    case VXUI_PROP_template:
+        return ((VXUIImageView *)v).templated ? @"true" : @"false";
     case VXUI_PROP_textSerial:
         return [NSString stringWithFormat:@"%lld", (long long)((UIView<VXUITextInput> *)v).textSerial];
     case VXUI_PROP_selection: {
@@ -290,7 +351,18 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_outlineRadius:
         return number(((VXUIShapeView *)v).outlineRadius);
     case VXUI_PROP_fill:
+        if (((VXUIShapeView *)v).fillGradient != nil) return gradient(((VXUIShapeView *)v).fillGradient);
         return color(((VXUIShapeView *)v).fill);
+    case VXUI_PROP_scale:
+        return vector(vxui_ios_paint(v).scaleX, vxui_ios_paint(v).scaleY);
+    case VXUI_PROP_rotation:
+        return number(vxui_ios_paint(v).rotation);
+    case VXUI_PROP_tilt:
+        return vector(vxui_ios_paint(v).rotationX, vxui_ios_paint(v).rotationY);
+    case VXUI_PROP_perspective:
+        return number(vxui_ios_paint(v).perspective);
+    case VXUI_PROP_anchor:
+        return vector(vxui_ios_paint(v).anchor.x, vxui_ios_paint(v).anchor.y);
     case VXUI_PROP_strokeColor:
         return color(((VXUIShapeView *)v).strokeColor ?: [UIColor clearColor]);
     case VXUI_PROP_strokeWidth:

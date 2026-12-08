@@ -110,7 +110,7 @@ internal object Dump {
     // colour [shown] when the view shows another than the source resolves to.
     private fun color(v: View, slot: Int, shown: Int? = null): String {
         val src = (v as VexView).state.colorOrNull(slot) ?: return "?"
-        if (shown != null && shown != src.resolve()) return rgba(shown)
+        if (shown != null && src.gradient == null && shown != src.resolve()) return rgba(shown)
         return src.print()
     }
 
@@ -132,6 +132,21 @@ internal object Dump {
             Prop.ACCESSIBILITY_LABEL -> quoted(if (v is VexButton) v.label else v.contentDescription)
             Prop.ASSET -> quoted((v as VexImage).asset)
             Prop.URL -> quoted((v as VexImage).url)
+            Prop.IMAGE_DATA -> "bytes(${(v as VexImage).data?.size ?: 0})"
+            Prop.CONTENT_MODE -> case(prop, (v as VexImage).mode)
+            Prop.RESIZABLE -> bool((v as VexImage).resizable)
+            Prop.TEMPLATE -> bool((v as VexImage).templated)
+            Prop.IMAGE_ALIGNMENT -> case(prop, (v as VexImage).alignment)
+            Prop.TILE -> case(prop, (v as VexImage).tile)
+            Prop.CAP_INSETS -> (v as VexImage).caps.joinToString(",") { number(it) }
+            Prop.BLEND_COLOR -> color(v, ColorSlot.BLEND)
+            Prop.BLEND_MODE -> case(prop, (v as VexImage).blendMode)
+            Prop.INTERPOLATION -> case(prop, (v as VexImage).interpolation)
+            Prop.FLIPS_FOR_RIGHT_TO_LEFT -> bool((v as VexImage).flips)
+            Prop.ANIMATION -> case(prop, (v as VexImage).animation)
+            Prop.FILE -> quoted((v as VexImage).file)
+            Prop.LOAD_TRANSITION -> case(prop, (v as VexImage).loadTransition)
+            Prop.IMAGE_SCALE -> number((v as VexImage).imageScale)
             Prop.FONT_SIZE -> number((v as? VexFont)?.fontSize ?: 0.0)
             Prop.FONT_WEIGHT -> "${(v as? VexFont)?.fontWeight ?: 0}"
             Prop.FONT_DESIGN -> "${(v as? VexFont)?.fontDesign ?: 0}"
@@ -163,6 +178,11 @@ internal object Dump {
             Prop.SHADOW_COLOR -> color(v, ColorSlot.SHADOW)
             Prop.SHADOW_RADIUS -> number(s.shadowRadius)
             Prop.SHADOW_OFFSET -> "${number(s.shadowX)}x${number(s.shadowY)}"
+            Prop.SCALE -> "${number(s.scaleX)}x${number(s.scaleY)}"
+            Prop.ROTATION -> number(s.rotation)
+            Prop.TILT -> "${number(s.tiltX)}x${number(s.tiltY)}"
+            Prop.PERSPECTIVE -> number(s.perspective)
+            Prop.ANCHOR -> "${number(s.anchorX)}x${number(s.anchorY)}"
             Prop.ALPHA -> if (v.alpha == s.alpha.toFloat()) number(s.alpha) else number(v.alpha.toDouble())
             Prop.TINT -> color(v, ColorSlot.TINT)
             Prop.OUTLINE -> case(prop, (v as VexShape).outline)

@@ -2,6 +2,8 @@
 
 The UI framework for the [Vex](https://github.com/vex-language/vex-lang) language. Apps are written in plain Vex and drawn with each platform's own widgets: UIKit on iOS and Android views on Android. When state changes, views build a new tree, the tree is compared with the previous one, and only the native views that changed are updated. One flex layout model, computed in Vex, places views the same way on both platforms.
 
+Website and guides: [ui.vexlang.org](https://ui.vexlang.org).
+
 Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 
 ## Layout

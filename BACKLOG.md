@@ -215,7 +215,7 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-521** Lists with recycled native cells (`UICollectionView`, the Android host's own `VexListView`, [performance](docs/design/performance.md)), identity by key, row state kept for recent rows (`.keepRowState`), the re-entry guard, plain, inset and grouped styles, and columns for long grids ([design](docs/design/scrolling-and-lists.md)) (XL)
   - [x] Headless
   - [ ] iOS
-  - [ ] Android, ticked when `VexListView` beats the comparison app on P2, P3 and P4 with their gates and the accessibility checks
+  - [ ] Android, ticked when `VexListView` beats the comparison app on P2, P3 and P4 with their gates and the accessibility checks. Measured at 120 Hz over 5 × 40 flings: late presents 4 against 84, frames over deadline 20 against 3, with about 97% of frames stuffed, as the platform's own `ListView` is on the same phone ([measured](docs/design/scrolling-and-lists.md))
 - [ ] **U-522** Sections with headers and footers ([design](docs/design/scrolling-and-lists.md)) (M)
 - [ ] **U-523** Swipe actions, delete and reorder ([design](docs/design/scrolling-and-lists.md)) (L)
 - [ ] **U-524** Pull to refresh and loading more at the end ([design](docs/design/scrolling-and-lists.md)) (M)
@@ -233,6 +233,51 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 - [ ] **U-529** Assets pipeline: the assets folder, its options in `package.toml`'s `[assets]` table, reading bundled files at run time ([design](docs/design/images.md)) (M)
 
 - [ ] **U-534** Design-width scaling (approved 2026-12-05; opt-in, documented as a migration aid, not the recommended layout approach): `.scaled(designWidth:)` scales spacing, padding and frame sizes in a subtree by the window width over the design width (clamped, rounded to whole pixels), for screens built from a fixed-width design. Text sizes are never scaled, so the user's text size still applies; width classes stay the way to change layout. The factor is computed once per width change, never per frame, and hit areas stay at least 44 pt / 48 dp after scaling (S)
+
+### Parity gaps
+Missing items from the parity tables in each design doc, grouped per view. Each task's new public API needs approval before it is built, and each follows "Done for a view or modifier" above.
+
+Text and styling ([parity](docs/design/text-and-styling.md#parity)):
+- [ ] **U-535** Text layout: justified alignment, clipping with no ellipsis and fading at the edge (one line), width of the longest line, a locale per text, shrinking to fit a width, line limit, alignment and truncation for a subtree (M)
+- [ ] **U-536** Text style: letter spacing, line height, text shadow, stroked glyphs, background colour of a run, font features (tabular digits, small caps), variable font axes (M)
+- [ ] **U-537** A limit on how far text scales with the user's text size, per view and per subtree (S)
+- [ ] **U-538** Inline views in text: icons and images inside a run (L)
+- [x] **U-539** Gradients: linear, radial and angular, as one fill type (a colour or a gradient) that `background`, `foregroundColor` and shape fills accept, not separate gradient modifiers (M)
+- [x] **U-540** Transforms: scale, rotation, 3D rotation with perspective, anchor point; scaling a view to fit its frame; quarter-turn rotation that rotates layout. Transforms never change layout, and hit testing follows the transformed shape (M)
+- [ ] **U-541** Borders and corners: per-side borders, dashed and dotted strokes, a radius per corner, continuous corners, `Outline.ellipse` (M)
+- [ ] **U-542** Path outlines: lines, arcs, curves and polygons with stroke caps, joins and dashes, for `Shape` and `clipShape` (L)
+- [ ] **U-543** Background blur behind a view: `UIVisualEffectView`; Android 12 and later a blurred backdrop, a translucent fill before (M)
+- [ ] **U-544** Forcing light or dark for the app or a subtree (S)
+- [ ] **U-545** Colour helpers: HSL and HSV, mixing, luminance and contrast ratio (S)
+
+Controls ([parity](docs/design/controls.md#parity)):
+- [ ] **U-546** Control sizes: small, regular and large for buttons, spinners, segmented pickers and toggles, set for a subtree (S)
+- [ ] **U-547** Long press actions on buttons; menu buttons with any content as their label (`Menu.content`) (S)
+- [ ] **U-548** Mixed-state checkbox; a radio look for pickers (`Style.radio`) (M)
+- [ ] **U-549** Slider: a range with two thumbs, each its own accessibility element with adjustable actions; start of drag; a secondary (buffered) track value (L)
+- [ ] **U-550** Picker options: icons in menu and segmented options, disabled options, several selected values (toggle button rows) (M)
+- [ ] **U-551** Date pickers: date ranges, each end its own accessibility element with adjustable actions; a 24-hour clock regardless of locale, a duration (countdown) picker (L)
+- [ ] **U-552** A preview above iOS context menus (S)
+
+Input ([parity](docs/design/input.md#parity)):
+- [ ] **U-553** Field decorations: leading icon, trailing text or icon, clear button, showing the password on demand (M)
+- [ ] **U-554** Filtering and formatting as the user types (digits only, phone and card masks), in the core before the binding is written (`.inputFilter`). Filters only committed text, never marked (composing) text; tested with an IME (M)
+- [ ] **U-555** Field options: read-only, text alignment, a selection binding and selecting all on focus, caret width and height, signed-number and ASCII keyboards, more return-key labels, suggestions off, smart punctuation (M)
+- [ ] **U-556** Focus: dismissing the keyboard on a tap outside the field, a custom tab-key order (S)
+- [ ] **U-557** Asking the platform to save entered credentials (S)
+- [ ] **U-558** Search fields (`Style.search`) and suggestions under a field (M)
+- [ ] **U-559** Custom edit menu items; images inserted from the keyboard or pasted (M)
+- [ ] **U-560** Form rows with a leading icon, title, subtitle, trailing value and disclosure mark; section headers and footers made of views (M)
+
+Scrolling and layout ([scrolling](docs/design/scrolling-and-lists.md#parity), [layout](docs/design/layout.md#parity)):
+- [ ] **U-561** Paging and snapping to children in scroll views (L)
+- [ ] **U-562** Scroll view options: scrolling to an offset, turning scrolling off, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
+- [ ] **U-563** Pinch zoom and pan of a scroll view's content (L)
+- [ ] **U-564** Headers pinned while a scroll view scrolls (M)
+- [ ] **U-565** Pull to refresh on scroll views, sharing U-524's refresh view (S)
+- [ ] **U-566** `Wrap`: children flowing onto new lines, with spacing and alignment (M)
+- [ ] **U-567** Grid columns of different widths (fixed, flexible, fitting content) and cells spanning columns (M)
+- [ ] **U-568** Layout extras: children stretched to the tallest sibling, a stack whose axis is data, a stack showing one child and keeping the others alive, divider colour and thickness (M)
 
 ### Privacy
 - [ ] **U-532** Secure field protection, after U-515: copy and cut off, `FLAG_SECURE` on Android while a secure field has focus, the text redacted in DevTools, the headless print, error messages and crash context (blocks 1.0) ([design](docs/design/security.md)) (S)
@@ -277,8 +322,8 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [x] **U-702** Stores and cells: `Store` with its derived listing, `Cell` with equality cutoff and identity `==`, `ReadCell` for read-only views, `AppConfig.stores`; no `batch`, writes wait for the frame (M)
 - [x] **U-703** Derived values: cached, recomputed only when read, cut off when unchanged, consistent within a flush (L)
 - [ ] **U-704** `Rows`: an ordered keyed collection with each item tracked on its own; `replaceAll` marks only what changed (M)
-- [ ] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
-- [ ] **U-706** `Pure`: skipping views whose fields are unchanged (M)
+- [x] **U-705** `Watch` scopes inside `body` and `Live` leaves that skip the diff (L)
+- [x] **U-706** `Pure`: skipping views whose fields are unchanged (M)
   - [x] An environment modifier whose value changes reaches the readers in subtrees that would be skipped: nothing below it is skipped in that update (see environment.md).
 - [ ] **U-707** Lifetimes: `Owned` stores for one screen, released on unmount; `Keyed` entries created on first read and released when unread, with `keepFor`, entries made outside a view scope (prefetches) kept for `keepFor` or one frame after the first scope read; `Releasable` (M)
   - [ ] A discarded `Derived` is released at once; today it stays a reader until a value it read is next written. Needed before any release with `package:ui/state`, and before a `Derived` is created in list rows or in `body`.
@@ -288,7 +333,8 @@ Goal: state shared across the app, and updates finer than a whole view, in `pack
 - [ ] **U-711** Persisted cells in `package:ui/persist`, on `vex:storage`, saved from a storage isolate once per frame (M)
 - [ ] **U-712** Benchmarks B1 to B16 and M1 of the state design, in `bench/state.vx` with baselines, judged by the median of several runs (M)
   - [x] B1, B2, B5, B6 and B13 in `bench/state.vx`, all within their targets.
-  - [ ] M1: a cell takes about 140 bytes against a target of 64, as three objects (the cell, its value, its readers). `Cell.initial` also keeps the starting value alive for the cell's whole life, so a cell that starts with a large list holds it after it's replaced; V-924 (a private mutable field set from a constructor parameter) should let the field go.
+  - [x] M1: a cell takes 56 bytes (64 with the list that holds it in the benchmark), down from 140: its value is one private field, the first reader is kept in the cell and the rest in a `Readers` allocated on a second reader, and a cell no longer records where it was created, so the write-during-body message doesn't name the line (the stack trace does).
+  - [ ] B3: a `Live` label in at most 1 µs and 2 allocations per frame. The reconcile step alone is 0.21 µs and 4 allocations; the rest is text measurement, layout and the patch, which the next attempt targets.
 
 **Phase 7 done when:** every primitive is approved, built, tested and meets its performance target.
 
@@ -314,6 +360,9 @@ Goal: what apps need from the device, built on the language's standard library w
 - [ ] **U-814** Network security defaults: the template's network security config (no cleartext, system trust anchors, a debug-only exception for the Mac's dev server), ATS left on, both hosts installing the platform's cleartext policy into `vex:http` and `vex:net` (blocks 1.0) ([design](docs/design/security.md)) (M)
 - [ ] **U-815** Safe logging: no app data in release messages and reports, release standard output kept out of logcat unless `[app] release-logs`, a test that a token reaches no log or report (blocks 1.0) ([design](docs/design/security.md)) (S)
 - [ ] **U-816** Privacy declarations: `App.framework`'s privacy manifest merged from the packages' `[privacy.ios]` tables, packages naming the usage strings they need and the build failing without them, the prompt rules in U-804's docs (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-817** System bars: status bar style per screen, Android navigation bar colour, hiding the bars, locking the orientation. The innermost presented screen wins; two screens at the same level asking for different values stop debug builds; iOS uses `setNeedsUpdateOfSupportedInterfaceOrientations` ([parity](docs/design/environment.md#parity)) (M)
+- [ ] **U-818** Environment values: window size, screen reader running, bold text, inverted colours, reduce transparency, high contrast, 24-hour time, system gesture insets ([parity](docs/design/environment.md#parity)) (M)
+- [ ] **U-819** App title and colour in the app switcher ([parity](docs/design/environment.md#parity)) (S)
 
 **Phase 8 done when:** a sample app uses every service on both platforms with passing integration tests.
 
@@ -332,6 +381,10 @@ Goal: interaction and motion that feel native. Animation runs on the platform's 
 - [ ] **U-907** Transitions for inserted and removed views, and page transitions (L)
 - [ ] **U-908** Gesture-driven animation: flings and springs from a gesture's velocity (L)
 - [ ] **U-909** Reduce Motion respected everywhere (S)
+- [ ] **U-910** The platform's press feedback on views with a tap action: a highlight on iOS, a ripple on Android; respects Reduce Motion and never fires for a touch that starts a scroll ([parity](docs/design/events.md#parity)) (S)
+- [ ] **U-911** Raw touches: down, move, up and cancel, with location, pressure and pointer kind ([parity](docs/design/events.md#parity)) (M)
+- [ ] **U-912** Letting touches pass through a view ([parity](docs/design/events.md#parity)) (S)
+- [ ] **U-913** Drag and drop inside the app and between apps ([parity](docs/design/events.md#parity)) (L)
 
 **Phase 9 done when:** a demo of each gesture and animation holds the display's frame rate on a mid-range phone.
 
@@ -491,6 +544,25 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1216** Native boundary checks: the event sink checked in every build as the decoder is, UTF-16 JNI text, no unbounded copies (a grep in `tools/check.sh`), libFuzzer targets for the decoder, the event sink and measurement requests under sanitizers, `tools/check.sh --fuzz` (blocks 1.0) ([design](docs/design/security.md)) (M)
 - [ ] **U-1217** Supply chain for apps: `build/<target>/sbom.spdx.json` from vex-lang's SBOM plus the native components the framework pins, a test that the app library builds identically in two folders, a checksum for the template's Gradle wrapper ([design](docs/design/security.md)) (M)
 
+### Add to app ([design](docs/design/add-to-app.md))
+
+- [ ] **U-1218** Named entries: `entry(name:build:)` with `Codable` arguments beside `app(root)`, duplicates reported (M)
+- [ ] **U-1219** Spike: one Swift package linking the debug or release XCFramework by build configuration; the two-package fallback if it fails (S)
+- [ ] **U-1220** Several roots: root handles in the core and ABI 3.0 (`vxui_root_open`, attach, detach and environment per root), one frame for all visible roots, hidden roots doing no work, per-root reload and restart; platform contract, iOS and Android docs updated (XL)
+- [ ] **U-1221** `vex build --target ios --format package|xcframework` and `vex new --module`: one XCFramework with the program, runtime, iOS layer and packages, the Swift API as source, package dependencies in `Package.swift`, both variants (L)
+- [ ] **U-1222** iOS host API: `VexViewController`, `VexView` with content sizing, `VexScreen`, `VexRuntime`, results, joining the host's navigation stack, closing (L)
+- [ ] **U-1223** `vex build --target android --format aar`: a local Maven repository with debug and release variants in module metadata, `libshopvex.so` naming, transitive dependencies, the platform floor with `tools:overrideLibrary` and `VexRuntime.isSupported` (L)
+- [ ] **U-1224** Android host API: `VexActivity.intent` and `contract`, `VexView`, the AndroidX artifact with `VexFragment` and `VexContent`, back through the host's dispatcher (L)
+- [ ] **U-1225** Host messages in Vex: `ToHost`, `FromHost`, `HostRequest`, `env.host`, `Host.process`, `close(result:)`, `testing.FakeHost` (M)
+- [ ] **U-1226** Generated Swift and Kotlin message and argument types from the module's API description, with the JSON coders (L)
+- [ ] **U-1227** Theming from the host: inherited tint, theme and traits, the host's accent in the environment, `VexTheme` (M)
+- [ ] **U-1228** Embedded lifecycle: visibility per container, hidden roots queued, process background, `VexRuntime.stop` (M)
+- [ ] **U-1229** `vex run --attach`: debug variant as a reloadable library, the run file and token, reload and restart inside the host (L)
+- [ ] **U-1230** DevTools roots and host messages; `VexTesting` with `debugDump()` for host tests (M)
+- [ ] **U-1231** Plugin for drawing-engine apps: `VexScreen.open`, `VexEmbed` as a platform view, generated message classes, documented costs; sample hosts in `examples/add-to-app/` (L)
+- [ ] **U-1232** Add-to-app gates: resident memory of the first and second root, return after closing, download size per slice and ABI, measured on the reference phones (M)
+- [ ] **U-1233** Message cost: JSON round trip and large payloads measured; a binary format only if hosts would notice (S)
+
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 
 ---
@@ -548,6 +620,11 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
+| V-929 Several project tables per extension (`[module]` claiming projects) | U-1221, U-1223, U-1229 |
+| V-930 `vex build --emit-api`, JSON from the `vex doc` model | U-1218, U-1226 |
+| V-931 An error naming both libraries when two runtimes load | U-1221, U-1223 |
+| V-932 `vex build --archive --xcframework` | U-1221 |
+| V-933 Lazy start on the first export call on its thread | U-1221, U-1222, U-1223 |
 | Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
 | Merged (67ab7ec): `Codable` on value structs, keeping them inline | U-711, app domain types |
 | Merged (67ab7ec): identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |

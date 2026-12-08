@@ -153,7 +153,13 @@ internal fn patchStyle(leaf: Leaf) -> bool {
     let before = leaf.sentStyle ?? Style()
     let style = leaf.style
     if before.color != style.color {
-        setColor(leaf.out, leaf.id, .color, style.color ?? Color.primary)
+        let c = style.color ?? Color.primary
+        // Labels draw a gradient; other leaves take its first colour.
+        if let n = leaf.element?.view as? NativePrimitive, n.nativeKind == .label {
+            setFill(leaf.out, leaf.id, .color, c)
+        } else {
+            setColor(leaf.out, leaf.id, .color, c)
+        }
     }
     let was = before.font
     let font = style.font

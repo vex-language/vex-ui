@@ -3,10 +3,22 @@ package org.vexlang.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlendMode
+import android.graphics.BlendModeColorFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -22,6 +34,7 @@ import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import kotlin.math.ceil
 
 // A backend view, which holds its full native id and what the backend
 // keeps for it.
@@ -168,6 +181,30 @@ internal class VexText(context: Context) : TextView(context), VexView, VexFont {
     var truncation = TruncationCase.TAIL
     // The link under the touch going down, which a lift over it taps.
     private var pressed: VexLink? = null
+    // The gradient the text is drawn in, or null for its colour.
+    private var gradient: GradientSource? = null
+
+    // Draws the text in [g], or in its colour again for null.
+    fun setGradient(g: GradientSource?) {
+        gradient = g
+        reshade()
+    }
+
+    // Builds the gradient's shader for the label's size and appearance.
+    private fun reshade() {
+        val g = gradient
+        paint.shader = if (g == null || width == 0 || height == 0) {
+            null
+        } else {
+            g.shader(0f, 0f, width.toFloat(), height.toFloat(), resources.displayMetrics.density, layoutDirection == LAYOUT_DIRECTION_RTL)
+        }
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (gradient != null) reshade()
+    }
 
     // Shows [plain] in the label's font, with its spans when it has any.
     fun refresh() {
@@ -374,8 +411,9 @@ internal fun restyleButton(v: View) {
     if (v is VexContentButton) v.restyle() else if (v is VexButton) buttonBackground(v)
 }
 
-// An image, scaled to fit its frame: an asset, or a shared icon drawn in
-// its font's size and its foreground colour.
+// An image drawn in its frame by its content mode, alignment, tiles or cap
+// insets: an asset, bytes decoded off the main thread at the drawn size, or
+// a shared icon drawn in its font's size and its foreground colour.
 internal class VexImage(context: Context) : ImageView(context), VexView, VexFont {
     override var vexId = 0
     override val state = ViewState()
@@ -387,15 +425,354 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var asset = ""
     var url = ""
     var symbol = ""
+    var mode = ContentModeCase.FIT
+    var resizable = false
+    var templated = false
+    var alignment = ImageAlignmentCase.CENTER
+    var tile = TileCase.NONE
+    // Top, leading, bottom and trailing, in dp.
+    val caps = DoubleArray(4)
+    var blendMode = BlendModeCase.MULTIPLY
+    var interpolation = InterpolationCase.LOW
+    var flips = false
+    var animation = AnimationCase.AUTOMATIC
+    var imageScale = 1.0
+    // Whether the first decode of the image shown waits for layout.
+    private var awaiting = false
+    var data: ByteArray? = null
+    var file = ""
+    var loadTransition = LoadTransitionCase.NONE
+    // The image's own size in dp, whatever size it was decoded at.
+    private var naturalW = 0.0
+    private var naturalH = 0.0
+    private var generation = 0
+    private var decodedSide = 0
+    private val drawMatrix = Matrix()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val src = Rect()
+    private val dst = RectF()
+
+    init {
+        scaleType = ScaleType.MATRIX
+    }
+
+    private val hasCaps get() = caps.any { it > 0 }
 
     // Shows the icon named [symbol] in the colour set, or the label colour.
     fun refreshSymbol() {
-        if (symbol.isEmpty()) return
-        val id = iconId(context, symbol)
-        if (id != 0) setImageResource(id) else setImageDrawable(null)
-        imageTintList = ColorStateList.valueOf(inkOf(this))
+        if (symbol.isNotEmpty()) {
+            scaleType = ScaleType.FIT_CENTER
+            val id = iconId(context, symbol)
+            if (id != 0) setImageResource(id) else setImageDrawable(null)
+        }
+        refreshTint()
+    }
+
+    // Colours an icon with the foreground colour by its tint, and an image
+    // as a template or by its blend colour with a colour filter.
+    fun refreshTint() {
+        if (symbol.isNotEmpty()) {
+            imageTintList = ColorStateList.valueOf(inkOf(this))
+            return
+        }
+        imageTintList = null
+        val blend = state.colorOrNull(ColorSlot.BLEND)?.takeIf { !it.isClear }
+        val filter = when {
+            templated -> BlendModeColorFilter(inkOf(this), BlendMode.SRC_IN)
+            blend != null -> BlendModeColorFilter(blend.resolve(), blendOf(blendMode))
+            else -> null
+        }
+        colorFilter = filter
+        paint.colorFilter = filter
+        invalidate()
+    }
+
+    // Shows the asset [name], or nothing for "".
+    fun showAsset(name: String) {
+        val res = drawableId(context, name)
+        if (res != 0) setImageResource(res) else setImageDrawable(null)
+        val d = resources.displayMetrics.density
+        naturalW = (drawable?.intrinsicWidth ?: 0).coerceAtLeast(0) / d.toDouble()
+        naturalH = (drawable?.intrinsicHeight ?: 0).coerceAtLeast(0) / d.toDouble()
+        relayout()
+    }
+
+    // Shows the image file at [path], read and decoded off the main thread.
+    fun takeFile(path: String) {
+        takeData(null)
+        file = path
+        if (path.isNotEmpty()) await()
+    }
+
+    // Takes new bytes to show, dropping any decode still running.
+    fun takeData(bytes: ByteArray?) {
+        data = bytes
+        file = ""
+        generation++
+        decodedSide = 0
+        if (awaiting) {
+            awaiting = false
+            imagesPending--
+        }
+        if (bytes == null) {
+            naturalW = 0.0
+            naturalH = 0.0
+            setImageDrawable(null)
+        } else {
+            await()
+        }
+    }
+
+    // Counts this image's first decode as pending from now, though it
+    // starts only once layout gives the view its size.
+    private fun await() {
+        awaiting = true
+        imagesPending++
+        decode()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (awaiting) decode(inLayout = true)
+    }
+
+    // Decodes the bytes again for options that change the size they are
+    // drawn at.
+    fun redecode() {
+        decodedSide = 0
+        decode()
+        relayout()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        decode(inLayout = true)
+        relayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        if (awaiting) {
+            awaiting = false
+            imagesPending--
+        }
+        (drawable as? AnimatedImageDrawable)?.stop()
+        super.onDetachedFromWindow()
+    }
+
+    // Plays an animated image unless its animation case, or animations
+    // turned off in the system's settings, say not to.
+    fun refreshAnimation() {
+        val a = drawable as? AnimatedImageDrawable ?: return
+        val plays = isAttachedToWindow && when (animation) {
+            AnimationCase.ON -> true
+            AnimationCase.OFF -> false
+            else -> android.animation.ValueAnimator.areAnimatorsEnabled()
+        }
+        if (plays) a.start() else a.stop()
+    }
+
+    // Decodes the bytes on a background thread at the pixel size they are
+    // drawn at, once per data unless the frame grows past that size; tiles
+    // and cap insets draw at the image's own size.
+    private fun decode(inLayout: Boolean = false) {
+        val bytes = data
+        val path = file
+        if (bytes == null && path.isEmpty()) return
+        // Sizes are known only once layout has run; a view laid out with no
+        // size decodes one pixel's worth, so its image still reports its
+        // size or its failure.
+        if (!inLayout && !isLaidOut) return
+        if (width <= 0 && !awaiting) return
+        val w = if (width > 0) width else 1
+        val h = if (height > 0) height else 1
+        val full = tile != TileCase.NONE || hasCaps
+        val side = if (full) Int.MAX_VALUE else maxOf(w, h)
+        if (side <= decodedSide) return
+        decodedSide = side
+        val gen = generation
+        val m = if (resizable) mode else ContentModeCase.STRETCH
+        val scale = if (imageScale > 0) imageScale else 1.0
+        val density = resources.displayMetrics.density.toDouble()
+        if (awaiting) awaiting = false else imagesPending++
+        imageDecoder.execute {
+            var nw = 0.0
+            var nh = 0.0
+            var why = 2L
+            val source = if (bytes != null) {
+                ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+            } else {
+                val f = java.io.File(path)
+                if (!f.isFile) why = 3L
+                ImageDecoder.createSource(f)
+            }
+            val drawable = if (why == 3L) null else try {
+                ImageDecoder.decodeDrawable(source) { d, info, _ ->
+                    nw = info.size.width / scale
+                    nh = info.size.height / scale
+                    if (full) {
+                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    } else {
+                        val r = drawnRect(w.toDouble(), h.toDouble(), nw * density, nh * density, m, ImageAlignmentCase.CENTER, false)
+                        val s = maxOf(r.width() / info.size.width, r.height() / info.size.height)
+                        if (s < 1) d.setTargetSize(maxOf(1, ceil(info.size.width * s).toInt()), maxOf(1, ceil(info.size.height * s).toInt()))
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                null
+            }
+            mainHandler.post {
+                imagesPending--
+                if (gen == generation) {
+                    val first = naturalW == 0.0
+                    naturalW = if (drawable != null) nw else 0.0
+                    naturalH = if (drawable != null) nh else 0.0
+                    if (first && drawable != null && loadTransition == LoadTransitionCase.FADE &&
+                        android.animation.ValueAnimator.areAnimatorsEnabled()
+                    ) {
+                        alpha = 0f
+                        animate().alpha(1f).setDuration(250).start()
+                    }
+                    if (first) sendImageLoad(this, drawable != null, nw * scale, nh * scale, why)
+                    setImageDrawable(drawable)
+                    refreshTint()
+                    refreshAnimation()
+                    relayout()
+                }
+            }
+        }
+    }
+
+    // Sets the matrix that draws the image in its drawn rect, mirrored in
+    // right-to-left layouts when it flips.
+    fun relayout() {
+        if (symbol.isNotEmpty()) return
+        val d = drawable
+        val w = width.toDouble()
+        val h = height.toDouble()
+        val density = resources.displayMetrics.density.toDouble()
+        drawMatrix.reset()
+        if (d != null && d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+            val nw = if (naturalW > 0) naturalW * density else d.intrinsicWidth.toDouble()
+            val nh = if (naturalH > 0) naturalH * density else d.intrinsicHeight.toDouble()
+            val m = if (resizable) mode else ContentModeCase.STRETCH
+            val r = drawnRect(w, h, nw, nh, m, alignment, layoutDirection == LAYOUT_DIRECTION_RTL)
+            drawMatrix.setScale(r.width() / d.intrinsicWidth, r.height() / d.intrinsicHeight)
+            drawMatrix.postTranslate(r.left, r.top)
+        }
+        if (flips && layoutDirection == LAYOUT_DIRECTION_RTL) drawMatrix.postScale(-1f, 1f, (w / 2).toFloat(), 0f)
+        imageMatrix = drawMatrix
+        val bitmap = (d as? BitmapDrawable)?.bitmap
+        val filtered = interpolation != InterpolationCase.NONE
+        (d as? BitmapDrawable)?.isFilterBitmap = filtered
+        paint.isFilterBitmap = filtered
+        if (interpolation == InterpolationCase.HIGH && bitmap != null && bitmap.config != Bitmap.Config.HARDWARE) bitmap.setHasMipMap(true)
+        paint.shader = if (tile != TileCase.NONE && bitmap != null) {
+            val shader = BitmapShader(
+                bitmap,
+                if (tile == TileCase.VERTICAL) Shader.TileMode.CLAMP else Shader.TileMode.REPEAT,
+                if (tile == TileCase.HORIZONTAL) Shader.TileMode.CLAMP else Shader.TileMode.REPEAT,
+            )
+            val m = Matrix()
+            m.setScale((naturalW * density / bitmap.width).toFloat(), (naturalH * density / bitmap.height).toFloat())
+            shader.setLocalMatrix(m)
+            shader
+        } else {
+            null
+        }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap
+        if (symbol.isNotEmpty() || bitmap == null || (tile == TileCase.NONE && !hasCaps)) {
+            super.onDraw(canvas)
+            return
+        }
+        val save = canvas.save()
+        if (flips && layoutDirection == LAYOUT_DIRECTION_RTL) canvas.scale(-1f, 1f, width / 2f, 0f)
+        if (tile != TileCase.NONE) {
+            val density = resources.displayMetrics.density
+            val tw = if (tile == TileCase.VERTICAL) minOf(width.toFloat(), (naturalW * density).toFloat()) else width.toFloat()
+            val th = if (tile == TileCase.HORIZONTAL) minOf(height.toFloat(), (naturalH * density).toFloat()) else height.toFloat()
+            canvas.drawRect(0f, 0f, tw, th, paint)
+        } else {
+            drawSlices(canvas, bitmap)
+        }
+        canvas.restoreToCount(save)
+    }
+
+    // Draws [bitmap] in nine slices: corners at their size, edges stretched
+    // along their length and the middle across the rest.
+    private fun drawSlices(canvas: Canvas, bitmap: Bitmap) {
+        val density = resources.displayMetrics.density
+        val px = bitmap.width / naturalW.coerceAtLeast(1e-9)
+        val py = bitmap.height / naturalH.coerceAtLeast(1e-9)
+        val sx = intArrayOf(0, (caps[1] * px).toInt(), bitmap.width - (caps[3] * px).toInt(), bitmap.width)
+        val sy = intArrayOf(0, (caps[0] * py).toInt(), bitmap.height - (caps[2] * py).toInt(), bitmap.height)
+        val dx = floatArrayOf(0f, (caps[1] * density).toFloat(), width - (caps[3] * density).toFloat(), width.toFloat())
+        val dy = floatArrayOf(0f, (caps[0] * density).toFloat(), height - (caps[2] * density).toFloat(), height.toFloat())
+        val shader = paint.shader
+        paint.shader = null
+        for (row in 0 until 3) for (col in 0 until 3) {
+            src.set(sx[col], sy[row], sx[col + 1], sy[row + 1])
+            dst.set(dx[col], dy[row], dx[col + 1], dy[row + 1])
+            if (src.width() > 0 && src.height() > 0 && dst.width() > 0 && dst.height() > 0) canvas.drawBitmap(bitmap, src, dst, paint)
+        }
+        paint.shader = shader
     }
 }
+
+// Returns the drawn rect, in pixels, of an image of [nw] by [nh] pixels in
+// a [w] by [h] frame by the contentMode case [mode] and the imageAlignment
+// case [align], [rtl] putting leading on the right.
+internal fun drawnRect(w: Double, h: Double, nw: Double, nh: Double, mode: Int, align: Int, rtl: Boolean): RectF {
+    if (nw <= 0 || nh <= 0) return RectF(0f, 0f, w.toFloat(), h.toFloat())
+    var sx = w / nw
+    var sy = h / nh
+    when (mode) {
+        ContentModeCase.FILL -> { sx = maxOf(sx, sy); sy = sx }
+        ContentModeCase.STRETCH -> {}
+        ContentModeCase.FIT_WIDTH -> sy = sx
+        ContentModeCase.FIT_HEIGHT -> sx = sy
+        ContentModeCase.ORIGINAL -> { sx = 1.0; sy = 1.0 }
+        ContentModeCase.SCALE_DOWN -> { sx = minOf(1.0, minOf(sx, sy)); sy = sx }
+        else -> { sx = minOf(sx, sy); sy = sx }
+    }
+    val dw = nw * sx
+    val dh = nh * sy
+    var col = align % 3
+    val row = align / 3
+    if (rtl) col = 2 - col
+    val x = (w - dw) * col / 2
+    val y = (h - dh) * row / 2
+    return RectF(x.toFloat(), y.toFloat(), (x + dw).toFloat(), (y + dh).toFloat())
+}
+
+// Returns the blend mode for the blendMode case [m].
+internal fun blendOf(m: Int): BlendMode = when (m) {
+    BlendModeCase.SCREEN -> BlendMode.SCREEN
+    BlendModeCase.OVERLAY -> BlendMode.OVERLAY
+    BlendModeCase.DARKEN -> BlendMode.DARKEN
+    BlendModeCase.LIGHTEN -> BlendMode.LIGHTEN
+    BlendModeCase.SOURCE_ATOP -> BlendMode.SRC_ATOP
+    else -> BlendMode.MULTIPLY
+}
+
+// The image decodes started or waiting for layout on the main thread and
+// not landed there yet.
+internal var imagesPending = 0
+
+// Runs the landing of decodes on the main thread, whether or not their view
+// is attached.
+internal val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+// The threads that decode images from bytes.
+internal val imageDecoder: java.util.concurrent.ExecutorService by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) }
 
 // The outline a view is clipped to: a clipOutline case and the radius of
 // its rounded rectangle, in pixels, and as set in dp.

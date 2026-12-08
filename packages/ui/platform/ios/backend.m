@@ -1,6 +1,7 @@
 // The UIKit backend: the id table, and patch records applied to UIKit views.
 #import "vxui_ios.h"
 
+#import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -189,9 +190,25 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
 @end
 
 @implementation VXUIPaint
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _scaleX = 1;
+        _scaleY = 1;
+        _perspective = 1000;
+        _anchor = CGPointMake(0.5, 0.5);
+    }
+    return self;
+}
 @end
 
-@implementation VXUIShapeView
+@implementation VXUIShapeView {
+    // The gradient fill, masked to the outline, and the stroke drawn over
+    // it; made for the first gradient fill.
+    CAGradientLayer *_gradientLayer;
+    CAShapeLayer *_strokeLayer;
+}
+
 + (Class)layerClass {
     return [CAShapeLayer class];
 }
@@ -242,9 +259,38 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
     }
     UITraitCollection *t = self.traitCollection;
     layer.path = path.CGPath;
-    layer.fillColor = [self.fill resolvedColorWithTraitCollection:t].CGColor;
-    layer.strokeColor = [self.strokeColor resolvedColorWithTraitCollection:t].CGColor;
-    layer.lineWidth = w;
+    CGColorRef stroke = [self.strokeColor resolvedColorWithTraitCollection:t].CGColor;
+    if (self.fillGradient == nil) {
+        [_gradientLayer removeFromSuperlayer];
+        [_strokeLayer removeFromSuperlayer];
+        _gradientLayer = nil;
+        _strokeLayer = nil;
+        layer.fillColor = [self.fill resolvedColorWithTraitCollection:t].CGColor;
+        layer.strokeColor = stroke;
+        layer.lineWidth = w;
+        return;
+    }
+    if (_gradientLayer == nil) {
+        _gradientLayer = [CAGradientLayer layer];
+        _gradientLayer.mask = [CAShapeLayer layer];
+        _strokeLayer = [CAShapeLayer layer];
+        _strokeLayer.fillColor = nil;
+        [layer addSublayer:_gradientLayer];
+        [layer addSublayer:_strokeLayer];
+    }
+    layer.fillColor = nil;
+    layer.strokeColor = nil;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _gradientLayer.frame = self.bounds;
+    ((CAShapeLayer *)_gradientLayer.mask).path = path.CGPath;
+    _strokeLayer.frame = self.bounds;
+    _strokeLayer.path = path.CGPath;
+    _strokeLayer.strokeColor = stroke;
+    _strokeLayer.lineWidth = w;
+    [CATransaction commit];
+    bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    [self.fillGradient applyTo:_gradientLayer size:self.bounds.size traits:t rtl:rtl];
 }
 @end
 
@@ -254,7 +300,224 @@ static UIImageSymbolWeight symbol_weight(int64_t w) {
     return (UIImageSymbolWeight)(n < 1 ? 1 : n > 9 ? 9 : n);
 }
 
-@implementation VXUIImageView
+// The most bytes an animation's decoded frames may hold before frames are
+// decoded one ahead as they play instead of all kept.
+static const size_t vxui_frames_cap = 16u << 20;
+
+// Returns the drawn rect of an image of [natural] points in [bounds] by the
+// contentMode case [mode] and the imageAlignment case [align], [rtl] putting
+// leading on the right.
+static CGRect vxui_drawn_rect(CGSize bounds, CGSize natural, uint32_t mode, uint32_t align, bool rtl) {
+    if (natural.width <= 0 || natural.height <= 0) return CGRectMake(0, 0, bounds.width, bounds.height);
+    CGFloat sx = bounds.width / natural.width, sy = bounds.height / natural.height;
+    switch (mode) {
+    case VXUI_CASE_contentMode_fill: sx = sy = MAX(sx, sy); break;
+    case VXUI_CASE_contentMode_stretch: break;
+    case VXUI_CASE_contentMode_fitWidth: sy = sx; break;
+    case VXUI_CASE_contentMode_fitHeight: sx = sy; break;
+    case VXUI_CASE_contentMode_original: sx = sy = 1; break;
+    case VXUI_CASE_contentMode_scaleDown: sx = sy = MIN(1, MIN(sx, sy)); break;
+    default: sx = sy = MIN(sx, sy); break;
+    }
+    CGFloat w = natural.width * sx, h = natural.height * sy;
+    int col = (int)(align % 3), row = (int)(align / 3);
+    if (rtl) col = 2 - col;
+    return CGRectMake((bounds.width - w) * col / 2, (bounds.height - h) * row / 2, w, h);
+}
+
+// Returns the blend mode for the blendMode case [m].
+static CGBlendMode vxui_blend_mode(uint32_t m) {
+    switch (m) {
+    case VXUI_CASE_blendMode_screen: return kCGBlendModeScreen;
+    case VXUI_CASE_blendMode_overlay: return kCGBlendModeOverlay;
+    case VXUI_CASE_blendMode_darken: return kCGBlendModeDarken;
+    case VXUI_CASE_blendMode_lighten: return kCGBlendModeLighten;
+    case VXUI_CASE_blendMode_sourceAtop: return kCGBlendModeSourceAtop;
+    default: return kCGBlendModeMultiply;
+    }
+}
+
+// The image reads and decodes started and not yet landed on the main
+// thread.
+static int images_pending;
+
+int vxui_ios_images_pending(void) {
+    return images_pending;
+}
+
+// Runs [block] on the main thread in the run loop's common modes, so the
+// result of an image read or decode lands during scrolling, and in a run
+// loop a test host spins while it waits.
+static void vxui_ios_land(dispatch_block_t block) {
+    CFRunLoopRef main = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(main, kCFRunLoopCommonModes, block);
+    CFRunLoopWakeUp(main);
+}
+
+// The frames of an image decoded from bytes: one for a still image, all of
+// an animation's when they fit in [vxui_frames_cap], else the source to
+// decode each from as it plays.
+@interface VXUIImageFrames : NSObject
+@property(nonatomic) NSArray<UIImage *> *frames;
+@property(nonatomic) NSArray<NSNumber *> *delays;
+@property(nonatomic) CGImageSourceRef source;
+@property(nonatomic) size_t count;
+@property(nonatomic) CGFloat maxPixel;
+@property(nonatomic) CGFloat scale;
+// The image's own size in points.
+@property(nonatomic) CGSize natural;
+@end
+
+@implementation VXUIImageFrames
+- (void)dealloc {
+    if (_source != NULL) CFRelease(_source);
+}
+
+// Returns frame [i] decoded at the drawn pixel size, turned upright.
+- (UIImage *)decode:(size_t)i {
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        (id)kCGImageSourceShouldCacheImmediately : @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize : @(MAX(self.maxPixel, 1)),
+    };
+    CGImageRef cg = CGImageSourceCreateThumbnailAtIndex(self.source, i, (__bridge CFDictionaryRef)options);
+    if (cg == NULL) return nil;
+    UIImage *image = [UIImage imageWithCGImage:cg scale:self.scale orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    return image;
+}
+
+- (UIImage *)frame:(size_t)i {
+    return self.frames != nil ? self.frames[i] : [self decode:i];
+}
+@end
+
+// Returns the seconds frame [i] of [src] shows for, as browsers read them.
+static double vxui_frame_delay(CGImageSourceRef src, size_t i) {
+    CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(src, i, NULL);
+    double delay = 0;
+    if (props != NULL) {
+        NSDictionary *p = (__bridge NSDictionary *)props;
+        NSDictionary *d = p[(id)kCGImagePropertyGIFDictionary] ?: p[(id)kCGImagePropertyWebPDictionary];
+        delay = [d[(id)kCGImagePropertyGIFUnclampedDelayTime] doubleValue];
+        if (delay <= 0) delay = [d[(id)kCGImagePropertyGIFDelayTime] doubleValue];
+        CFRelease(props);
+    }
+    return delay < 0.011 ? 0.1 : delay;
+}
+
+// Returns the frames [data] encodes, decoded at the pixel size they are
+// drawn at in [bounds] points on a screen of [scale] by the contentMode case
+// [mode], or at their own size for [full]; nil when it can't be decoded.
+static VXUIImageFrames *vxui_ios_decode(NSData *data, CGSize bounds, CGFloat scale, CGFloat dataScale, uint32_t mode,
+                                        bool full) {
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (src == NULL) return nil;
+    size_t count = CGImageSourceGetCount(src);
+    if (count == 0) {
+        CFRelease(src);
+        return nil;
+    }
+    CGFloat w = 0, h = 0;
+    CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(src, 0, NULL);
+    if (props != NULL) {
+        NSDictionary *p = (__bridge NSDictionary *)props;
+        w = [p[(id)kCGImagePropertyPixelWidth] doubleValue];
+        h = [p[(id)kCGImagePropertyPixelHeight] doubleValue];
+        int orientation = [p[(id)kCGImagePropertyOrientation] intValue];
+        if (orientation >= 5 && orientation <= 8) {
+            CGFloat t = w;
+            w = h;
+            h = t;
+        }
+        CFRelease(props);
+    }
+    VXUIImageFrames *f = [VXUIImageFrames new];
+    f.source = src;
+    f.count = count;
+    f.maxPixel = MAX(w, h);
+    f.scale = dataScale;
+    f.natural = CGSizeMake(w / dataScale, h / dataScale);
+    if (!full && w > 0 && h > 0) {
+        CGRect r = vxui_drawn_rect(bounds, CGSizeMake(w / dataScale, h / dataScale), mode, 0, false);
+        CGFloat s = MAX(r.size.width / (w / dataScale), r.size.height / (h / dataScale)) * scale / dataScale;
+        if (s < 1) {
+            f.maxPixel = ceil(f.maxPixel * s);
+            f.scale = dataScale * s;
+        }
+    }
+    UIImage *first = [f decode:0];
+    if (first == nil) return nil;
+    if (count == 1) {
+        f.frames = @[ first ];
+        return f;
+    }
+    NSMutableArray<NSNumber *> *delays = [NSMutableArray arrayWithCapacity:count];
+    for (size_t i = 0; i < count; i++) [delays addObject:@(vxui_frame_delay(src, i))];
+    f.delays = delays;
+    size_t bytes = (size_t)(first.size.width * first.scale) * (size_t)(first.size.height * first.scale) * 4 * count;
+    if (bytes <= vxui_frames_cap) {
+        NSMutableArray<UIImage *> *frames = [NSMutableArray arrayWithObject:first];
+        for (size_t i = 1; i < count; i++) [frames addObject:[f decode:i] ?: first];
+        f.frames = frames;
+    } else {
+        f.frames = nil;
+    }
+    return f;
+}
+
+// Returns [source] with [color] blended over it by the blendMode case
+// [mode], drawn at its own size.
+static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = source.scale;
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:source.size format:format];
+    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+      CGRect all = CGRectMake(0, 0, source.size.width, source.size.height);
+      [source drawInRect:all];
+      CGContextSetBlendMode(ctx.CGContext, vxui_blend_mode(mode));
+      [color setFill];
+      CGContextFillRect(ctx.CGContext, all);
+    }];
+}
+
+@implementation VXUIImageView {
+    // The asset or decoded first frame, before any blend.
+    UIImage *_source;
+    // What is drawn: _source, a frame of an animation, or a blended copy.
+    UIImage *_shown;
+    // The image's own size in points, whatever size it was decoded at.
+    CGSize _natural;
+    CALayer *_content;
+    CALayer *_mask;
+    VXUIImageFrames *_frames;
+    CADisplayLink *_link;
+    size_t _frameIndex;
+    CFTimeInterval _frameStart;
+    UIImage *_nextFrame;
+    bool _decodingNext;
+    NSUInteger _generation;
+    NSUInteger _blendGeneration;
+    CGFloat _decodedSide;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _imageScale = 1;
+        _alignment = VXUI_CASE_imageAlignment_center;
+        _interpolation = VXUI_CASE_interpolation_low;
+        [self registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitLayoutDirection.class ]
+                           withAction:@selector(traitsChanged)];
+    }
+    return self;
+}
+
+- (CGSize)naturalSize {
+    return _natural;
+}
+
 - (void)refreshSymbol {
     if (self.symbol.length == 0) return;
     double size;
@@ -264,6 +527,274 @@ static UIImageSymbolWeight symbol_weight(int64_t w) {
                                                                                      weight:symbol_weight(weight)];
     self.image = [UIImage systemImageNamed:self.symbol withConfiguration:c];
     self.tintColor = self.symbolColor ?: [UIColor labelColor];
+}
+
+- (void)traitsChanged {
+    [self reblend];
+    [self setNeedsLayout];
+}
+
+- (void)showAsset:(NSString *)name {
+    UIImage *image = name.length > 0 ? [UIImage imageNamed:name] : nil;
+    _natural = image != nil ? image.size : CGSizeZero;
+    [self showSource:image];
+}
+
+- (void)showSource:(UIImage *)source {
+    _source = source;
+    [self reblend];
+}
+
+// Draws the blended copy of the source off the main thread when a blend
+// colour is set, keeping what is shown until it lands, or shows the source.
+- (void)reblend {
+    NSUInteger generation = ++_blendGeneration;
+    UIImage *source = _source;
+    if (source == nil || self.blendColor == nil) {
+        _shown = source;
+        [self setNeedsLayout];
+        return;
+    }
+    UIColor *color = [self.blendColor resolvedColorWithTraitCollection:self.traitCollection];
+    uint32_t mode = self.blendMode;
+    __weak VXUIImageView *weak = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      UIImage *blended = vxui_blended(source, color, mode);
+      vxui_ios_land(^{
+        VXUIImageView *v = weak;
+        if (v == nil || v->_blendGeneration != generation) return;
+        v->_shown = blended;
+        [v setNeedsLayout];
+      });
+    });
+}
+
+- (void)takeFile:(NSString *)path {
+    self.file = path;
+    [self takeData:nil];
+    if (path.length == 0) return;
+    NSUInteger generation = _generation;
+    __weak VXUIImageView *weak = self;
+    images_pending++;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
+      vxui_ios_land(^{
+        images_pending--;
+        VXUIImageView *v = weak;
+        if (v == nil || v->_generation != generation) return;
+        if (data == nil) {
+            vxui_ios_send_image_load(v, false, 0, 0, 3);
+            return;
+        }
+        v.data = data;
+        [v setNeedsLayout];
+      });
+    });
+}
+
+- (void)takeData:(NSData *)data {
+    self.data = data.length > 0 ? data : nil;
+    _generation++;
+    _decodedSide = 0;
+    [self stopFrames];
+    _frames = nil;
+    _natural = CGSizeZero;
+    if (self.data == nil) [self showSource:nil];
+    [self setNeedsLayout];
+}
+
+// Decodes the bytes again at the next layout, for options that change the
+// size they are drawn at.
+- (void)redecode {
+    _decodedSide = 0;
+    [self setNeedsLayout];
+}
+
+- (void)restartAnimation {
+    [self stopFrames];
+    [self playFrames];
+}
+
+// Plays an animation's frames from the current one, unless its animation
+// case or the setting for reduced motion says not to.
+- (void)playFrames {
+    if (_link != nil || _frames == nil || _frames.count < 2 || self.window == nil) return;
+    if (self.animation == VXUI_CASE_animation_off) return;
+    if (self.animation == VXUI_CASE_animation_automatic && UIAccessibilityIsReduceMotionEnabled()) return;
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
+    [_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    _frameStart = CACurrentMediaTime();
+    if (_frames.frames == nil && _nextFrame == nil) [self decodeFrame:(_frameIndex + 1) % _frames.count];
+}
+
+- (void)stopFrames {
+    [_link invalidate];
+    _link = nil;
+    _nextFrame = nil;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window == nil) {
+        [self stopFrames];
+    } else {
+        [self playFrames];
+    }
+}
+
+// Moves to the next frame once the current one has shown for its delay;
+// frames over the cap decode one ahead off the main thread.
+- (void)step:(CADisplayLink *)link {
+    VXUIImageFrames *f = _frames;
+    if (link.targetTimestamp - _frameStart < [f.delays[_frameIndex] doubleValue]) return;
+    size_t next = (_frameIndex + 1) % f.count;
+    UIImage *image = f.frames != nil ? f.frames[next] : _nextFrame;
+    if (image == nil) {
+        if (!_decodingNext) [self decodeFrame:next];
+        return;
+    }
+    _frameIndex = next;
+    _frameStart = link.targetTimestamp;
+    _nextFrame = nil;
+    [self showSource:image];
+    if (f.frames == nil) [self decodeFrame:(next + 1) % f.count];
+}
+
+- (void)decodeFrame:(size_t)i {
+    VXUIImageFrames *f = _frames;
+    NSUInteger generation = _generation;
+    _decodingNext = true;
+    __weak VXUIImageView *weak = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      UIImage *image = [f decode:i];
+      vxui_ios_land(^{
+        VXUIImageView *v = weak;
+        if (v == nil || v->_generation != generation) return;
+        v->_decodingNext = false;
+        v->_nextFrame = image;
+      });
+    });
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.data != nil) [self decode];
+    [self relayout];
+}
+
+// Decodes the bytes on a background queue at the pixel size they are drawn
+// at, once per data unless the frame grows past that size; tiles and cap
+// insets draw at the image's own size.
+- (void)decode {
+    CGSize bounds = self.bounds.size;
+    CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 1;
+    bool full = self.tile != VXUI_CASE_tile_none || !UIEdgeInsetsEqualToEdgeInsets(self.capInsets, UIEdgeInsetsZero);
+    CGFloat side = full ? CGFLOAT_MAX : MAX(bounds.width, bounds.height) * scale;
+    // A view with no size decodes one pixel's worth, once, so its image
+    // still reports its size or its failure.
+    if (side <= 0 && _decodedSide == 0) {
+        bounds = CGSizeMake(1 / scale, 1 / scale);
+        side = 0.5;
+    }
+    if (side <= 0 || side <= _decodedSide) return;
+    _decodedSide = side;
+    NSData *data = self.data;
+    NSUInteger generation = _generation;
+    uint32_t mode = self.resizable ? self.mode : VXUI_CASE_contentMode_stretch;
+    CGFloat dataScale = self.imageScale > 0 ? self.imageScale : 1;
+    __weak VXUIImageView *weak = self;
+    images_pending++;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      VXUIImageFrames *frames = vxui_ios_decode(data, bounds, scale, dataScale, mode, full);
+      vxui_ios_land(^{
+        images_pending--;
+        VXUIImageView *v = weak;
+        if (v == nil || v->_generation != generation) return;
+        [v stopFrames];
+        v->_frames = frames;
+        v->_frameIndex = 0;
+        bool first = v->_natural.width == 0;
+        v->_natural = frames != nil ? frames.natural : CGSizeZero;
+        if (first && frames != nil && v.loadTransition == VXUI_CASE_loadTransition_fade &&
+            !UIAccessibilityIsReduceMotionEnabled()) {
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.25;
+            [v.layer addAnimation:fade forKey:@"vxuiLoad"];
+        }
+        [v showSource:[frames frame:0]];
+        [v playFrames];
+        if (first) {
+            vxui_ios_send_image_load(v, frames != nil, frames.natural.width * dataScale, frames.natural.height * dataScale, 2);
+        }
+      });
+    });
+}
+
+// Lays the shown image out in a sublayer by the mode, alignment, tiles and
+// cap insets, coloured as a template when it is one.
+- (void)relayout {
+    if (self.symbol.length > 0) {
+        _content.hidden = YES;
+        return;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (_content == nil) {
+        _content = [CALayer layer];
+        [self.layer addSublayer:_content];
+    }
+    _content.hidden = NO;
+    UIImage *image = _shown;
+    CALayer *carrier = _content;
+    if (self.templated) {
+        if (_mask == nil) _mask = [CALayer layer];
+        _content.mask = _mask;
+        _content.backgroundColor = [(self.symbolColor ?: [UIColor labelColor])
+                                       resolvedColorWithTraitCollection:self.traitCollection]
+                                       .CGColor;
+        carrier = _mask;
+    } else {
+        _content.mask = nil;
+        _content.backgroundColor = nil;
+    }
+    CGRect b = self.bounds;
+    bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGSize natural = _natural.width > 0 ? _natural : (image != nil ? image.size : CGSizeZero);
+    CGRect r = b;
+    carrier.contents = nil;
+    carrier.backgroundColor = nil;
+    carrier.contentsCenter = CGRectMake(0, 0, 1, 1);
+    if (image == nil) {
+        if (self.templated) _content.backgroundColor = nil;
+    } else if (self.tile != VXUI_CASE_tile_none) {
+        if (self.tile == VXUI_CASE_tile_horizontal) r.size.height = MIN(b.size.height, natural.height);
+        if (self.tile == VXUI_CASE_tile_vertical) r.size.width = MIN(b.size.width, natural.width);
+        UIImage *tile = [UIImage imageWithCGImage:image.CGImage
+                                            scale:image.scale * image.size.width / MAX(natural.width, 1)
+                                      orientation:UIImageOrientationUp];
+        carrier.backgroundColor = [UIColor colorWithPatternImage:tile].CGColor;
+    } else {
+        carrier.contents = (__bridge id)image.CGImage;
+        carrier.contentsScale = image.scale;
+        UIEdgeInsets c = self.capInsets;
+        if (!UIEdgeInsetsEqualToEdgeInsets(c, UIEdgeInsetsZero) && natural.width > 0 && natural.height > 0) {
+            carrier.contentsCenter =
+                CGRectMake(c.left / natural.width, c.top / natural.height, MAX(0, natural.width - c.left - c.right) / natural.width,
+                           MAX(0, natural.height - c.top - c.bottom) / natural.height);
+        } else if (self.resizable) {
+            r = vxui_drawn_rect(b.size, natural, self.mode, self.alignment, rtl);
+        }
+    }
+    carrier.contentsGravity = kCAGravityResize;
+    NSString *filter = self.interpolation == VXUI_CASE_interpolation_none ? kCAFilterNearest : kCAFilterLinear;
+    carrier.magnificationFilter = filter;
+    carrier.minificationFilter = self.interpolation == VXUI_CASE_interpolation_high ? kCAFilterTrilinear : filter;
+    _content.bounds = CGRectMake(0, 0, r.size.width, r.size.height);
+    _content.position = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
+    _content.transform = self.flipsForRightToLeft && rtl ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity;
+    if (carrier == _mask) _mask.frame = _content.bounds;
+    [CATransaction commit];
 }
 @end
 
@@ -524,13 +1055,16 @@ VXUIPaint *vxui_ios_paint(UIView *v) {
     return objc_getAssociatedObject(v, &paintKey);
 }
 
-// Resolves the border and shadow colours of [v] for its appearance; a
+// Resolves the border, shadow and gradient colours of [v] for its
+// appearance, and mirrors its gradient and anchor for its direction; a
 // layer's colours don't follow it.
 static void resolve_layer_colors(UIView *v) {
     VXUIPaint *p = vxui_ios_paint(v);
     UITraitCollection *t = v.traitCollection;
     v.layer.borderColor = [p.borderColor resolvedColorWithTraitCollection:t].CGColor;
     v.layer.shadowColor = [p.shadowColor resolvedColorWithTraitCollection:t].CGColor;
+    vxui_ios_layout_paint(v);
+    if (p.anchor.x != 0.5) vxui_ios_apply_transform(v);
 }
 
 // Returns the paint state of [v], made on first use, which also resolves
@@ -540,7 +1074,9 @@ static VXUIPaint *paint_of(UIView *v) {
     if (p == nil) {
         p = [VXUIPaint new];
         objc_setAssociatedObject(v, &paintKey, p, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [v registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class ]
+        [v registerForTraitChanges:@[
+            UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class, UITraitLayoutDirection.class
+        ]
                        withHandler:^(UIView *view, UITraitCollection *previous) {
                            (void)previous;
                            resolve_layer_colors(view);
@@ -769,9 +1305,16 @@ UIColor *vxui_ios_dynamic_color(vxui_color light, vxui_color dark) {
     return with_source(u, light, dark);
 }
 
-// Returns the colour of the colour or dynamic colour record [r].
+// Returns the gradient of the gradient record [r], or nil for a colour.
+static VXUIGradient *gradient_of(const vxui_decoded *r) {
+    return r->value == VXUI_VALUE_gradient ? [[VXUIGradient alloc] initWithRecord:&r->as.gradient] : nil;
+}
+
+// Returns the colour of the colour or dynamic colour record [r]; a
+// gradient's first colour.
 static UIColor *color_of(const vxui_decoded *r) {
     if (r->value == VXUI_VALUE_dynamicColor) return vxui_ios_dynamic_color(r->as.dynamic.light, r->as.dynamic.dark);
+    if (r->value == VXUI_VALUE_gradient) return [gradient_of(r) firstColor];
     return vxui_ios_color(r->as.color);
 }
 
@@ -901,13 +1444,6 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         }
         break;
     }
-    case VXUI_PROP_background:
-        if (kind == VXUI_KIND_list) {
-            ((VXUIListView *)v).background = color_of(r);
-        } else {
-            v.backgroundColor = color_of(r);
-        }
-        break;
     case VXUI_PROP_listStyle:
         ((VXUIListView *)v).look = r->as.e;
         break;
@@ -917,6 +1453,23 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_rowHeight:
         vxui_ios_resize_cell(v, r->as.f);
         break;
+    case VXUI_PROP_background: {
+        if (kind == VXUI_KIND_list) {
+            ((VXUIListView *)v).background = color_of(r);
+            break;
+        }
+        VXUIGradient *g = gradient_of(r);
+        if (g != nil || vxui_ios_paint(v).background != nil) vxui_ios_set_background_gradient(v, paint_of(v), g);
+        if (g == nil) v.backgroundColor = color_of(r);
+        break;
+    }
+    case VXUI_PROP_blendColor: {
+        VXUIImageView *i = (VXUIImageView *)v;
+        bool clear = r->value == VXUI_VALUE_color && r->as.color.a == 0 && r->as.color.semantic == 0;
+        i.blendColor = clear ? nil : color_of(r);
+        [i reblend];
+        break;
+    }
     case VXUI_PROP_contentSize:
         ((UIScrollView *)v).contentSize = CGSizeMake(r->as.vector.x, r->as.vector.y);
         break;
@@ -957,6 +1510,7 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         if (kind == VXUI_KIND_label) {
             VXUILabel *l = (VXUILabel *)v;
             l.plainColor = c;
+            l.gradient = gradient_of(r);
             [l refresh];
         } else if (kind == VXUI_KIND_button) {
             VXUIButton *b = (VXUIButton *)v;
@@ -973,7 +1527,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         } else if (kind == VXUI_KIND_image) {
             VXUIImageView *i = (VXUIImageView *)v;
             i.symbolColor = c;
-            [i refreshSymbol];
+            if (i.symbol.length > 0) {
+                [i refreshSymbol];
+            } else {
+                [i setNeedsLayout];
+            }
         } else if (kind == VXUI_KIND_textEditor) {
             ((UITextView *)v).textColor = c;
         } else {
@@ -991,6 +1549,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
         v.accessibilityLabel = s.length > 0 ? s : nil;
+        // An image with a label is an image element; one without is hidden.
+        if (kind == VXUI_KIND_image) {
+            v.isAccessibilityElement = s.length > 0;
+            v.accessibilityTraits = UIAccessibilityTraitImage;
+        }
         // A container with a label is read as one element, its label.
         if ([v isKindOfClass:[VXUIContainerView class]]) {
             v.isAccessibilityElement = s.length > 0;
@@ -1008,11 +1571,65 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_asset: {
         VXUIImageView *i = (VXUIImageView *)v;
         i.asset = string_of(r);
-        i.image = i.asset.length > 0 ? [UIImage imageNamed:i.asset] : nil;
+        [i showAsset:i.asset];
         break;
     }
     case VXUI_PROP_url:
         ((VXUIImageView *)v).url = string_of(r);
+        break;
+    case VXUI_PROP_file:
+        [(VXUIImageView *)v takeFile:string_of(r)];
+        break;
+    case VXUI_PROP_loadTransition:
+        ((VXUIImageView *)v).loadTransition = r->as.e;
+        break;
+    case VXUI_PROP_imageData:
+        [(VXUIImageView *)v takeData:[NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len]];
+        break;
+    case VXUI_PROP_contentMode:
+        ((VXUIImageView *)v).mode = r->as.e;
+        [(VXUIImageView *)v redecode];
+        break;
+    case VXUI_PROP_resizable:
+        ((VXUIImageView *)v).resizable = r->as.b;
+        [(VXUIImageView *)v redecode];
+        break;
+    case VXUI_PROP_imageAlignment:
+        ((VXUIImageView *)v).alignment = r->as.e;
+        [v setNeedsLayout];
+        break;
+    case VXUI_PROP_tile:
+        ((VXUIImageView *)v).tile = r->as.e;
+        [(VXUIImageView *)v redecode];
+        break;
+    case VXUI_PROP_capInsets:
+        ((VXUIImageView *)v).capInsets = UIEdgeInsetsMake(r->as.insets.top, r->as.insets.leading, r->as.insets.bottom,
+                                                          r->as.insets.trailing);
+        [(VXUIImageView *)v redecode];
+        break;
+    case VXUI_PROP_blendMode:
+        ((VXUIImageView *)v).blendMode = r->as.e;
+        [(VXUIImageView *)v reblend];
+        break;
+    case VXUI_PROP_interpolation:
+        ((VXUIImageView *)v).interpolation = r->as.e;
+        [v setNeedsLayout];
+        break;
+    case VXUI_PROP_flipsForRightToLeft:
+        ((VXUIImageView *)v).flipsForRightToLeft = r->as.b;
+        [v setNeedsLayout];
+        break;
+    case VXUI_PROP_animation:
+        ((VXUIImageView *)v).animation = r->as.e;
+        [(VXUIImageView *)v restartAnimation];
+        break;
+    case VXUI_PROP_imageScale:
+        ((VXUIImageView *)v).imageScale = r->as.f;
+        [(VXUIImageView *)v redecode];
+        break;
+    case VXUI_PROP_template:
+        ((VXUIImageView *)v).templated = r->as.b;
+        [v setNeedsLayout];
         break;
     case VXUI_PROP_textSerial:
         ((UIView<VXUITextInput> *)v).textSerial = r->as.i;
@@ -1119,6 +1736,28 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_alpha:
         v.alpha = r->as.f;
         break;
+    case VXUI_PROP_scale:
+    case VXUI_PROP_rotation:
+    case VXUI_PROP_tilt:
+    case VXUI_PROP_perspective:
+    case VXUI_PROP_anchor: {
+        VXUIPaint *p = paint_of(v);
+        if (r->arg == VXUI_PROP_scale) {
+            p.scaleX = r->as.vector.x;
+            p.scaleY = r->as.vector.y;
+        } else if (r->arg == VXUI_PROP_rotation) {
+            p.rotation = r->as.f;
+        } else if (r->arg == VXUI_PROP_tilt) {
+            p.rotationX = r->as.vector.x;
+            p.rotationY = r->as.vector.y;
+        } else if (r->arg == VXUI_PROP_perspective) {
+            p.perspective = r->as.f;
+        } else {
+            p.anchor = CGPointMake(r->as.vector.x, r->as.vector.y);
+        }
+        vxui_ios_apply_transform(v);
+        break;
+    }
     case VXUI_PROP_tint:
         v.tintColor = color_of(r);
         break;
@@ -1130,7 +1769,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         VXUIShapeView *shape = (VXUIShapeView *)v;
         if (r->arg == VXUI_PROP_outline) shape.outline = r->as.e;
         else if (r->arg == VXUI_PROP_outlineRadius) shape.outlineRadius = r->as.f;
-        else if (r->arg == VXUI_PROP_fill) shape.fill = color_of(r);
+        else if (r->arg == VXUI_PROP_fill) {
+            shape.fill = color_of(r);
+            shape.fillGradient = gradient_of(r);
+        }
         else if (r->arg == VXUI_PROP_strokeColor) shape.strokeColor = color_of(r);
         else shape.strokeWidth = r->as.f;
         [shape redraw];
@@ -1345,6 +1987,7 @@ static void frame_now(UIView *v, vxui_rect f) {
     v.bounds = b;
     CGPoint a = v.layer.anchorPoint;
     v.center = CGPointMake(f.x + f.width * a.x, f.y + f.height * a.y);
+    vxui_ios_layout_paint(v);
     if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) {
         clip(v);
     } else {

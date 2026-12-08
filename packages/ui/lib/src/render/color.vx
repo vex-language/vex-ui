@@ -1,5 +1,14 @@
+import "vex:os"
+import "../layout"
+
 /// A colour: fixed components in the sRGB colour space, or a semantic colour
 /// the platform resolves, so it follows light and dark mode with no rebuild.
+///
+/// It is also the fill type: a colour made with [Color.linearGradient],
+/// [Color.radialGradient] or [Color.angularGradient] is a gradient, which
+/// backgrounds, foreground colours of text and shapes, and shape fills
+/// draw. Everything else that takes a colour, such as a border, takes the
+/// gradient's first colour.
 ///
 /// Its fields are all `let` and fit in 64 bytes, so a colour is stored
 /// inline and copied by value.
@@ -19,6 +28,16 @@ pub struct Color: Hashable {
     /// The number of the colour shown in dark mode in [darkColors], counted
     /// from 1, or 0 for a colour that isn't dynamic.
     let darkId = 0
+    /// The number of the gradient this colour fills with in [gradients],
+    /// counted from 1, or 0 for a plain colour.
+    let gradientId = 0
+
+    /// The gradient this colour fills with, for a colour made by one of the
+    /// gradient functions.
+    internal get gradient -> Gradient? => if gradientId == 0 { nil } else { gradients[gradientId - 1] }
+
+    /// Whether this colour fills with a gradient.
+    internal get isGradient -> bool => gradientId != 0
 
     /// The colour shown in dark mode in place of this one, for a colour made
     /// with [Color.dynamic].
@@ -66,8 +85,16 @@ pub struct Color: Hashable {
         blue: float(value & 255) / 255.0
     )
 
-    /// Returns this colour with its opacity multiplied by [amount].
+    /// Returns this colour with its opacity multiplied by [amount]; a
+    /// gradient's colours each.
     pub fn opacity(amount: float) -> Color {
+        if let g = gradient {
+            var faded: [Color] = []
+            for c in g.colors {
+                faded.push(c.opacity(amount))
+            }
+            return g.copy(colors: faded).fill()
+        }
         let d = if let d = dark { darkNumber(d.opacity(amount)) } else { 0 }
         return self.copy(alpha: alpha * amount, darkId: d)
     }
@@ -76,6 +103,56 @@ pub struct Color: Hashable {
     /// resolved by the platform with no rebuild.
     pub static fn dynamic(light: Color, dark: Color) -> Color =>
         light.copy(darkId: darkNumber(dark.dark ?? dark))
+
+    /// Returns a gradient through [colors] along the line from [start] to
+    /// [end], evenly spaced unless [stops] gives each colour's place from 0
+    /// to 1. Before [start] and past [end] it keeps its end colours.
+    pub static fn linearGradient(colors: [Color], stops: [float] = [], start: layout.UnitPoint = .top, end: layout.UnitPoint = .bottom) -> Color =>
+        made(0, colors: colors, stops: stops, geometry: [start.x, start.y, end.x, end.y])
+
+    /// Returns a gradient through [colors] in circles around [center], from
+    /// [startRadius] to [endRadius] points, evenly spaced unless [stops]
+    /// gives each colour's place from 0 to 1; no [endRadius] reaches half
+    /// the shorter side of what it fills. Past the end it keeps its last
+    /// colour.
+    pub static fn radialGradient(colors: [Color], stops: [float] = [], center: layout.UnitPoint = .center, startRadius: float = 0, endRadius: float? = nil) -> Color =>
+        made(1, colors: colors, stops: stops, geometry: [center.x, center.y, startRadius, endRadius ?? -1.0])
+
+    /// Returns a gradient through [colors] swept around [center], from
+    /// [startAngle] to [endAngle] degrees clockwise from the trailing side,
+    /// evenly spaced unless [stops] gives each colour's place from 0 to 1.
+    /// Outside the sweep it keeps its end colours.
+    pub static fn angularGradient(colors: [Color], stops: [float] = [], center: layout.UnitPoint = .center, startAngle: float = 0, endAngle: float = 360) -> Color =>
+        made(2, colors: colors, stops: stops, geometry: [center.x, center.y, startAngle, endAngle])
+
+    /// Returns the gradient of [kind] through [colors] at [stops], or evenly
+    /// spaced when [stops] is empty, with [geometry] as the patch record
+    /// carries it.
+    ///
+    /// Debug builds stop at stops that don't match the colours or go back;
+    /// release builds space such colours evenly, or keep the stops going
+    /// forward.
+    static fn made(kind: int, colors: [Color], stops: [float], geometry: [float]) -> Color {
+        assert(!colors.isEmpty, "a gradient needs at least one colour")
+        let matched = stops.isEmpty || stops.len == colors.len
+        if os.isDebug && !matched {
+            panic("a gradient has {colors.len} colours and {stops.len} stops; give one stop per colour, or none")
+        }
+        var plain: [Color] = []
+        var at: [float] = []
+        var last = 0.0
+        for i, c in colors {
+            plain.push(c.copy(gradientId: 0))
+            let even = if colors.len == 1 { 0.0 } else { float(i) / float(colors.len - 1) }
+            let s = if stops.isEmpty || !matched { even } else { stops[i] }
+            if os.isDebug && s < last {
+                panic("a gradient's stops go back, from {last} to {s}; give them in order")
+            }
+            last = if s < last { last } else if s > 1.0 { 1.0 } else { s }
+            at.push(last)
+        }
+        return Gradient(kind: kind, colors: plain, stops: at, geometry: geometry).fill()
+    }
 
     /// Returns the semantic colour [s].
     static fn resolved(s: SemanticColor) -> Color => Color(red: 0, green: 0, blue: 0, semantic: s.rawValue)
@@ -99,13 +176,91 @@ fn darkNumber(c: Color) -> int {
     return darkColors.len
 }
 
+/// A gradient's colours and where they change, made by the gradient
+/// functions of [Color].
+internal struct Gradient: Hashable {
+    /// The kind: 0 linear, 1 radial, 2 angular.
+    internal kind: int
+    /// The colours, none of them gradients.
+    internal colors: [Color]
+    /// The place of each colour, from 0 to 1, never going back.
+    internal stops: [float]
+    /// The four numbers that place the gradient, as the patch record
+    /// carries them.
+    internal geometry: [float]
+
+    operator ==(other: Gradient) -> bool => kind == other.kind && colors == other.colors && stops == other.stops && geometry == other.geometry
+
+    fn hash() -> int {
+        var h = hash(kind, geometry[0], geometry[1], geometry[2], geometry[3])
+        for i, c in colors {
+            h = hash(h, c, stops[i])
+        }
+        return h
+    }
+
+    /// Returns the colour that fills with this gradient, its first colour
+    /// for what can't.
+    fn fill() -> Color => colors[0].copy(gradientId: gradientNumber(self))
+}
+
+/// The gradients made so far, each once, so a colour refers to its gradient
+/// by number and stays small.
+var gradients: [Gradient] = []
+/// The number of each gradient in [gradients].
+var gradientNumbers: [Gradient: int] = [:]
+
+/// Returns the number of [g] in [gradients], adding it when it is new.
+fn gradientNumber(g: Gradient) -> int {
+    if let n = gradientNumbers[g] {
+        return n
+    }
+    gradients.push(g)
+    gradientNumbers[g] = gradients.len
+    return gradients.len
+}
+
 /// Returns [c] as a patch record carries it; the light colour of a dynamic
 /// one.
 internal fn patchColor(c: Color) -> PatchColor => PatchColor(r: c.red, g: c.green, b: c.blue, a: c.alpha, semantic: c.semantic)
 
 /// Appends to [out] a set of the colour property [prop] of [id] to [c], as a
+/// gradient or a dynamic colour when it is one; for a property that takes
+/// gradients: a background, a shape's fill or a label's colour.
+internal fn setFill(out: PatchBuffer, id: int, prop: Prop, c: Color) {
+    guard let g = c.gradient else {
+        setColor(out, id, prop, c)
+        return
+    }
+    let p = g.geometry
+    vxui_set_gradient(out, id, prop, g.kind, g.colors.len, p[0], p[1], p[2], p[3])
+    for i, s in g.colors {
+        let light = patchColor(s)
+        vxui_gradient_stop(out, i, g.stops[i], light, if let d = s.dark { patchColor(d) } else { light })
+    }
+}
+
+/// Returns the modifier that sets the colour property [prop], which takes
+/// one colour, for the message that a gradient can't be it.
+fn modifierOf(prop: Prop) -> string => match prop {
+    borderColor => "border"
+    shadowColor => "shadow"
+    tint => "tint"
+    strokeColor => "stroke"
+    blendColor => "colorBlend"
+    color => "foregroundColor"
+    _ => "a colour of {prop}"
+}
+
+/// Appends to [out] a set of the colour property [prop] of [id] to [c], as a
 /// dynamic colour when it is one.
+///
+/// The property takes one colour: debug builds stop at a gradient, naming
+/// the modifier that set it, and release builds use its first colour.
 internal fn setColor(out: PatchBuffer, id: int, prop: Prop, c: Color) {
+    if os.isDebug && c.isGradient {
+        panic("a gradient can't be the colour of .{modifierOf(prop)}, which takes one colour; use a plain colour")
+    }
     if let d = c.dark {
         vxui_set_dynamic_color(out, id, prop, patchColor(c), patchColor(d))
     } else {

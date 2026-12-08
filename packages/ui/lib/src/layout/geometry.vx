@@ -30,6 +30,36 @@ pub struct Point: Equatable {
     pub let y: float
 }
 
+/// A point in a frame as fractions of its size from the top-leading corner,
+/// mirrored in right-to-left layouts: where a gradient starts, or what a
+/// transform turns around.
+@valueStruct
+pub struct UnitPoint: Equatable {
+    /// The fraction of the width from the leading edge.
+    pub let x: float
+    /// The fraction of the height from the top edge.
+    pub let y: float
+
+    /// The top-leading corner.
+    pub static let topLeading = UnitPoint(x: 0, y: 0)
+    /// The middle of the top edge.
+    pub static let top = UnitPoint(x: 0.5, y: 0)
+    /// The top-trailing corner.
+    pub static let topTrailing = UnitPoint(x: 1, y: 0)
+    /// The middle of the leading edge.
+    pub static let leading = UnitPoint(x: 0, y: 0.5)
+    /// The centre.
+    pub static let center = UnitPoint(x: 0.5, y: 0.5)
+    /// The middle of the trailing edge.
+    pub static let trailing = UnitPoint(x: 1, y: 0.5)
+    /// The bottom-leading corner.
+    pub static let bottomLeading = UnitPoint(x: 0, y: 1)
+    /// The middle of the bottom edge.
+    pub static let bottom = UnitPoint(x: 0.5, y: 1)
+    /// The bottom-trailing corner.
+    pub static let bottomTrailing = UnitPoint(x: 1, y: 1)
+}
+
 /// A rectangle given by its top-leading corner and its size.
 @valueStruct
 pub struct Rect: Equatable {

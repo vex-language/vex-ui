@@ -187,6 +187,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Images](images.md) | U-526 to U-529 | Images from assets, bytes and URLs, icons, the assets pipeline |
 | [Navigation](navigation.md) | U-601 to U-610 | Route values in stores, stacks, tabs, sheets, dialogs, toasts and toolbars, back handling, links and their validation, restoration, ABI 2.0 additions, build slices |
 | [Performance](performance.md) | U-1074 to U-1083 | Principles, frame and scenario budgets, large lists and the Android recycler, animation on the platform, threading, the device benchmark suite and its release gates, comparison runs |
+| [Add to app](add-to-app.md) | U-1218 to U-1233 | Vex screens and apps inside existing UIKit, Android and drawing-engine apps: entries, several roots, the host API, typed messages, `vex build --format package\|xcframework\|aar`, build slices |
 
 ## Decisions of Phase 1
 
@@ -246,7 +247,7 @@ Every vex-lang task the framework waits on. Merged tasks are listed for complete
 | V-617 | `vex_wake_fd`, waking the host's run loop | Sleeping until work arrives instead of a 10 ms timer | Filed |
 | V-618 | `vex_poll` inside a task as a runtime error; `Future.isDone` | Clear failure for `app()` in `async fn main()`; the event router | Filed |
 | V-300, V-400 | iOS and Android targets, `[c.ios]`, `os.target == .ios` | Phases 3 and 4 | Filed |
-| V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Filed, joined to V-196's follow-up |
+| V-196 follow-up | `Self` in interface extensions, and `Equatable` as a super-interface (or `AnyEquatable`) | Field-by-field `unchanged(from:)` for every `Pure` view | Merged |
 
 Reported by the Phase 1 docs and filed in vex-lang #187:
 

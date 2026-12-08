@@ -272,6 +272,16 @@ void vxui_ios_send_menu(UIView *v, int64_t index) {
     send(&e, nil);
 }
 
+void vxui_ios_send_image_load(UIView *v, bool decoded, double width, double height, int64_t why) {
+    if (!wanted(v, VXUI_EVENT_imageLoad)) return;
+    vxui_event e = event_for(v, VXUI_EVENT_imageLoad);
+    e.phase = decoded ? VXUI_PHASE_ended : VXUI_PHASE_cancelled;
+    e.dx = width;
+    e.dy = height;
+    e.serial = why;
+    send(&e, nil);
+}
+
 void vxui_ios_send_value(UIView *v, double value, uint8_t phase) {
     uint32_t id = (uint32_t)v.tag;
     if (vxui_ios_applying() || id == 0 || vxui_ios_view(id) != v) return;

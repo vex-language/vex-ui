@@ -137,6 +137,22 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
         read_color(&r->as.dynamic.light, p);
         read_color(&r->as.dynamic.dark, p + 20);
         return VXUI_DECODE_RECORD;
+    case VXUI_VALUE_gradient: {
+        if (n < 24) return fail(d, "gradient payload shorter than its header");
+        uint32_t kind = get32(p), count = get32(p + 4);
+        if (kind > 2) return fail(d, "gradient of an unknown kind");
+        if (count == 0 || (size_t)count > (n - 24) / 48 || 24 + 48 * (size_t)count != n) {
+            return fail(d, "gradient payload size differs from its stop count");
+        }
+        for (uint32_t i = 0; i < count; i++) {
+            if (!zeroes(p + 24 + 48 * (size_t)i + 44, 4)) return fail(d, "padding not 0");
+        }
+        r->as.gradient.kind = kind;
+        r->as.gradient.count = count;
+        memcpy(r->as.gradient.geometry, p + 8, 16);
+        r->as.gradient.stops = p + 24;
+        return VXUI_DECODE_RECORD;
+    }
     case VXUI_VALUE_range:
         if (n != 16) return fail(d, "range payload not 16 bytes");
         memcpy(&r->as.range.start, p, 8);
@@ -335,6 +351,53 @@ vxui_color vxui_reader_color(const vxui_reader *r) {
 vxui_color vxui_reader_dark_color(const vxui_reader *r) {
     vxui_color none = {0, 0, 0, 0, 0};
     return r->r.value == VXUI_VALUE_dynamicColor ? r->r.as.dynamic.dark : none;
+}
+
+void vxui_gradient_stop_at(const vxui_gradient *g, uint32_t i, float *location, vxui_color *light, vxui_color *dark) {
+    const uint8_t *p = g->stops + 48 * (size_t)i;
+    memcpy(location, p, 4);
+    read_color(light, p + 4);
+    read_color(dark, p + 24);
+}
+
+uint32_t vxui_reader_gradient_kind(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_gradient ? r->r.as.gradient.kind : 0;
+}
+
+int64_t vxui_reader_gradient_count(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_gradient ? r->r.as.gradient.count : 0;
+}
+
+double vxui_reader_gradient_geometry(const vxui_reader *r, int64_t i) {
+    return r->r.value == VXUI_VALUE_gradient && i >= 0 && i < 4 ? r->r.as.gradient.geometry[i] : 0;
+}
+
+// Reads the stop [i] of the gradient the record holds; returns false when
+// there is none.
+static bool reader_stop(const vxui_reader *r, int64_t i, float *location, vxui_color *light, vxui_color *dark) {
+    if (r->r.value != VXUI_VALUE_gradient || i < 0 || i >= r->r.as.gradient.count) return false;
+    vxui_gradient_stop_at(&r->r.as.gradient, (uint32_t)i, location, light, dark);
+    return true;
+}
+
+double vxui_reader_gradient_location(const vxui_reader *r, int64_t i) {
+    float at = 0;
+    vxui_color light, dark;
+    return reader_stop(r, i, &at, &light, &dark) ? at : 0;
+}
+
+vxui_color vxui_reader_gradient_color(const vxui_reader *r, int64_t i) {
+    float at;
+    vxui_color light = {0, 0, 0, 0, 0}, dark;
+    reader_stop(r, i, &at, &light, &dark);
+    return light;
+}
+
+vxui_color vxui_reader_gradient_dark_color(const vxui_reader *r, int64_t i) {
+    float at;
+    vxui_color light, dark = {0, 0, 0, 0, 0};
+    reader_stop(r, i, &at, &light, &dark);
+    return dark;
 }
 
 vxui_rect vxui_reader_rect(const vxui_reader *r) {

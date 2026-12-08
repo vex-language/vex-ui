@@ -1,0 +1,98 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// Why an image couldn't be shown.
+@nonExhaustive
+pub enum ImageError {
+    /// Loading it over the network failed, for [reason].
+    network(reason: string)
+    /// Its data isn't an image the platform can decode.
+    decode
+    /// No file is at [path].
+    notFound(path: string)
+    /// Loading it stopped before it finished.
+    cancelled
+
+    /// Returns a message that describes the failure.
+    fn toString() -> string => match self {
+        network(r) => "the image couldn't be loaded: {r}"
+        decode => "the image's data can't be decoded"
+        notFound(p) => "no image file at {p}"
+        cancelled => "loading the image was cancelled"
+    }
+}
+
+/// Where an image that isn't drawn yet is, as its placeholder sees it.
+pub enum ImagePhase {
+    /// It is loading or decoding; [fraction] is how much has loaded, or nil
+    /// when its size isn't known.
+    loading(fraction: float?)
+    /// It can't be shown, for [error].
+    failed(error: ImageError)
+}
+
+/// How an image from a file or the network appears once it is decoded.
+@nonExhaustive
+pub enum ImageTransition {
+    /// At once.
+    none
+    /// Faded in over a quarter of a second, or at once when the person
+    /// asked for reduced motion.
+    fade
+}
+
+/// What an image's element keeps: the pixel size of its file as the
+/// platform reported it, and the size its layout was made with.
+internal struct ImageState: core.NativeState {
+    /// The file the sizes are for.
+    internal path = ""
+    /// The pixel size reported, or nil before the file is decoded.
+    internal pixels: layout.Size? = nil
+    /// The pixel size the layout was last made with.
+    internal laidOut: layout.Size? = nil
+}
+
+/// Returns what [element], an image's, keeps.
+internal fn imageState(element: core.Element) -> ImageState {
+    if let n = element.native, let s = n as? ImageState {
+        return s
+    }
+    let s = ImageState()
+    element.native = s
+    return s
+}
+
+/// Returns the error a cancelled imageLoad event gives in [serial].
+fn loadError(serial: int, path: string) -> ImageError => match serial {
+    1 => .network(reason: "")
+    3 => .notFound(path: path)
+    4 => .cancelled
+    _ => .decode
+}
+
+/// An image with views shown in its place while it loads and if it fails.
+struct ImagePlaceholder: core.View {
+    /// The image shown once it is decoded.
+    image: Image
+    /// Returns the views shown for a phase.
+    content: fn(ImagePhase) -> core.View
+    /// The phase, or nil once the image is drawn.
+    phase: reactive.State<ImagePhase?> = reactive.State(.loading(fraction: nil))
+
+    fn body() -> core.View {
+        var shown = phase.value
+        // Bytes with no image header fail at once.
+        if let data = image.data, layout.imagePixelSize(data) == nil {
+            shown = .failed(error: .decode)
+        }
+        let loading = image.copy(onLoad: fn(p: ImagePhase?) { phase.value = p })
+        return layout.Stack {
+            loading
+            if let p = shown {
+                content(p)
+            }
+        }
+    }
+}

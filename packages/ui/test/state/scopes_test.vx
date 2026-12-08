@@ -1,0 +1,296 @@
+import "package:ui"
+import "package:ui/testing"
+import "../src/core"
+import "vex:os"
+
+test "a watch block runs alone when a value it read changes" {
+    let n = Cell(0)
+    let own = State(0)
+    let log = Log()
+    let h = mount(Built {
+        log.add("body")
+        return Column {
+            Text("still")
+            Watch {
+                log.add("watch")
+                return Row {
+                    Text("n {n.value}")
+                    Text("own {own.value}")
+                }
+            }
+        }
+    })
+    expect(log.take() == ["body": 1, "watch": 1])
+    n.value = 1
+    own.value = 2
+    h.pump()
+    expect(log.take() == ["watch": 1])
+    expect(h.printout().contains("n 1") && h.printout().contains("own 2"))
+}
+
+/// Shows what [build] returns.
+struct Built: View {
+    build: fn() -> View
+
+    fn body() -> View => build()
+}
+
+test "a watch block and a live leaf follow what their parent gives them" {
+    let outer = Cell(1)
+    let inner = Cell(1)
+    let h = mount(Built {
+        let o = outer.value
+        return Column {
+            Watch { Text("watch {o} {inner.value}") }
+            Live { Text("live {o} {inner.value}") }
+        }
+    })
+    outer.value = 2
+    h.pump()
+    expect(h.printout().contains("watch 2 1") && h.printout().contains("live 2 1"))
+    inner.value = 3
+    h.pump()
+    expect(h.printout().contains("watch 2 3") && h.printout().contains("live 2 3"))
+    outer.value = 4
+    inner.value = 4
+    h.pump()
+    expect(h.printout().contains("watch 4 4") && h.printout().contains("live 4 4"))
+}
+
+test "a live leaf sets its changed property and runs no body" {
+    let n = Cell(10)
+    let log = Log()
+    let h = mount(Built {
+        log.add("body")
+        return Live { Text("{n.value} open").font(.title).background(.surface) }
+    })
+    log.take()
+    let bodies = core.bodyRuns
+    let patches = core.leafPatches
+    n.value = 11
+    h.pump()
+    expect(log.take() == [:])
+    expect(core.bodyRuns == bodies)
+    expect(core.leafPatches == patches + 1)
+    expect(h.lastFrame.len == 1 && h.lastFrame[0].contains("text \"11 open\""), "{h.lastFrame}")
+}
+
+/// A live label between two others, in a row and a column that fit them.
+fn sized(text: ReadCell<string>, live: bool) -> View => Column {
+    Row {
+        Text("a")
+        if live {
+            Live { Text(text.value).background(.surface) }
+        } else {
+            Text(text.value).background(.surface)
+        }
+        Text("b")
+    }
+        .padding(8)
+        .background(.fill)
+    Text("below")
+}
+
+test "a live leaf that changes size lays out the views around it" {
+    let text = Cell("short")
+    let h = mount(sized(text, live: true))
+    let texts = ["rather longer than before", "long enough to wrap on a second line and then on a third one, pushing what is below it", "s"]
+    let bodies = core.bodyRuns
+    var patched: [string] = []
+    for next in texts {
+        text.value = next
+        h.pump()
+        patched.push(h.printout())
+    }
+    expect(core.bodyRuns == bodies)
+    for i in 0..texts.len {
+        let fresh = mount(sized(Cell(texts[i]), live: false)).printout()
+        expect(patched[i] == fresh, "{patched[i]}\n{fresh}")
+    }
+}
+
+test "layout modifiers in a live leaf are updated with it" {
+    let n = Cell(1)
+    let view = fn() -> View => Column {
+        Live { Text("{n.value}").padding(float(n.value)).frame(width: 40 + float(n.value)).background(.surface) }
+        Text("below")
+    }
+    let h = mount(view())
+    let patches = core.leafPatches
+    n.value = 20
+    h.pump()
+    expect(core.leafPatches == patches + 1)
+    let patched = h.printout()
+    expect(patched == mount(view()).printout(), patched)
+}
+
+test "a live leaf that keeps its size moves nothing" {
+    let n = Cell(1)
+    let h = mount(Column {
+        Live { Text("{n.value}") }
+        Text("below")
+    })
+    n.value = 2
+    h.pump()
+    expect(h.lastFrame.len == 1, "{h.lastFrame}")
+}
+
+test "controls in live leaves are patched and take input" {
+    let on = Cell(false)
+    let taps = Cell(0)
+    let t = ViewTester(Column {
+        Live { Toggle("Wi-Fi {taps.value}", isOn: on) }
+        Live { Button("Tapped {taps.value}") { taps.value += 1 } }
+        Live { Progress(value: float(taps.value) / 10.0) }
+    })
+    let bodies = core.bodyRuns
+    let patches = core.leafPatches
+    t.tap(t.find(type: "Button"))
+    t.pump()
+    t.tap(t.find(type: "Button"))
+    t.pump()
+    t.toggle(t.find(type: "Toggle"))
+    t.pump()
+    expect(on.value && taps.value == 2)
+    expect(t.find(text: "Tapped 2").exists)
+    expect(core.bodyRuns == bodies)
+    expect(core.leafPatches - patches == 6, "{core.leafPatches - patches}")
+}
+
+test "a live leaf follows the theme and the environment above it" {
+    let dark = Cell(false)
+    let n = Cell(0)
+    let view = fn() -> View => Built {
+        Column {
+            Live { Text("{n.value} {Environment.current().isEnabled}").background(.surface) }
+        }
+            .theme(if dark.value { Theme(colors: Palette(surface: .accent)) } else { Theme() })
+            .disabled(dark.value)
+    }
+    let t = ViewTester(view())
+    dark.value = true
+    t.pump()
+    n.value = 1
+    t.pump()
+    let updated = t.printout()
+    expect(updated.contains("1 false"))
+    expect(updated == ViewTester(view()).printout())
+}
+
+test "a live leaf can show nothing and come back" {
+    let n = Cell(0)
+    let h = mount(Live { if n.value == 1 { EmptyView() } else { Text("n {n.value}") } })
+    n.value = 1
+    h.pump()
+    expect(!h.printout().contains("label"))
+    n.value = 2
+    h.pump()
+    expect(h.printout().contains("n 2"))
+}
+
+test "a live leaf that goes stops following its values" {
+    let shown = Cell(true)
+    let n = Cell(0)
+    let h = mount(Gate(shown: shown, child: Live { Text("{n.value}") }))
+    n.value = 1
+    shown.value = false
+    h.pump()
+    n.value = 2
+    expect(!h.pump())
+}
+
+test "live leaves in skipped pure rows still update" {
+    let s = ItemStore.of(2)
+    let h = mount(Built {
+        let _ = s.tick.value
+        return Column {
+            LiveRow(id: 0, items: s)
+            LiveRow(id: 1, items: s)
+        }
+    })
+    s.log.take()
+    s.tick.value += 1
+    s.counts[1].value = 7
+    h.pump()
+    expect(s.log.take() == [:])
+    expect(h.printout().contains("1: 7"))
+}
+
+/// A pure row whose count is a live leaf.
+struct LiveRow: View, Pure {
+    id: int
+    items: ItemStore
+
+    fn body() -> View {
+        items.log.add("row")
+        return Row {
+            Text("row")
+            Live { Text("{id}: {items.counts[id].value}") }
+        }
+    }
+}
+
+@debugOnly
+@expectFatal("returned a Column")
+test "debug builds stop at a live block that returns a container" {
+    mount(Live { Column { Text("a") } })
+}
+
+@debugOnly
+@expectFatal("scopes_test.vx:")
+test "debug builds stop at a live block that becomes a container" {
+    let n = Cell(0)
+    let h = mount(Live { if n.value == 0 { Text("a") } else { Row { Text("a") } } })
+    n.value = 1
+    h.pump()
+}
+
+test "release builds update a live container as a watch block" {
+    if os.isDebug {
+        return
+    }
+    let n = Cell(0)
+    let h = mount(Live {
+        Row {
+            Text("a {n.value}")
+            if n.value > 0 {
+                Text("more")
+            }
+        }
+    })
+    n.value = 1
+    h.pump()
+    expect(h.printout().contains("a 1") && h.printout().contains("more"))
+}
+
+test "a live update allocates the leaf, its string and its change" {
+    let n = Cell(0)
+    let r = core.Reconciler()
+    r.mountRoot(Live { Text("{n.value}") })
+    let count = allocations {
+        r.dropOps()
+        n.value += 1
+        r.rebuildDirty()
+    }
+    expect(count <= 4, "{count}")
+}
+
+test "a watch update allocates the same whatever is around it" {
+    var counts: [int] = []
+    for size in [10, 400] {
+        let n = Cell(0)
+        let r = core.Reconciler()
+        r.mountRoot(Column {
+            for i in 0..size {
+                Text("{i}")
+            }
+            Watch { Text("{n.value}") }
+        })
+        counts.push(allocations {
+            r.dropOps()
+            n.value += 1
+            r.rebuildDirty()
+        })
+    }
+    expect(counts[0] == counts[1] && counts[0] <= 6, "{counts}")
+}

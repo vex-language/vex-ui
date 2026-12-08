@@ -290,7 +290,7 @@ interface LeafScope: View {
 ```
 
 - **Tracking scopes.** Every element is a `Scope`, and its `body()` runs as the current one. `Watch { }` needs nothing more: it is a composed view, so its block is an element with its own scope.
-- **Leaf patch.** When a value read by `leaf()` changes, the flush runs `leaf()` again. If the result has the types the element already shows, a leaf in modifiers without a layout of their own (paint, environment, effects), its native view is compared with the new leaf and only the changed properties are set: no `body`, no child matching, and layout only if a measured property changed. Anything else is rebuilt as a `body` is.
+- **Leaf patch.** When a value read by `leaf()` changes, the flush runs `leaf()` again. If the result has the types the element already shows, a leaf in any modifiers, its native view is compared with the new leaf and only the changed properties are set: no `body`, no child matching, and layout only if a measured property changed. Anything else is rebuilt as a `body` is.
 - **Skip check.** Before updating a composed element, the reconciler asks its new view whether it is `unchanged`. If so, the element keeps its old view and nothing below it runs; elements below that wait in the dirty queue still get their turn. Core's own views never implement it.
 - **Skipping and the environment.** Below a modifier whose value changed, nothing is skipped in that update, since native views take their style from the environment as they are updated.
 - **Writes from another isolate.** Each isolate has its own copy of a top-level state, so a write there reaches no view. Debug builds stop at one while an app runs.
@@ -339,32 +339,3 @@ Long lists in apps use recycled cells (U-521), which mount only the visible rows
 
 - **V-198:** the type id of an interface value's dynamic type and `AnyHashable`, for element identity and keys of any `Hashable` type. Addition from this design: the type id must be stable across a hot reload (V-500), as matching after a reload depends on it; V-198 makes it a hash of the qualified type name and type arguments.
 - **V-199:** the derived list of a struct's `State` fields, to carry state from the old view into the new one on update.
-- **Identity of function values (joined to V-198).** The skip check of `Pure` treats closures as equal when they are the same closure, as the state model says, but function values can be compared neither by value nor by reference:
-
-  ```swift
-  fn main() {
-      let f = fn() {}
-      let g = f
-      println(f === g)    // error: '===' compares references, but a fn() is a value
-      println(f == g)     // error: values of type fn() can't be compared with ==
-  }
-  ```
-
-  Needed: `===` on function values, true when both are the same function or closure object, and derived `Equatable` using it for fields of function type. A closure created in the parent's `body` is a new object on every run, so a `Pure` view given one never skips; tear-offs and closures stored in fields do.
-- **Comparing two views of the same dynamic type from interface code (`Self` in interface extensions, joined to V-196's follow-up).** `Pure` should give every view a field-by-field skip check without each view writing one. Neither `Self` in an interface extension nor `Equatable` as an interface's parent is accepted:
-
-  ```swift
-  interface View { fn body() -> View }
-  interface Pure: View {}
-  extension Pure {
-      fn unchanged(from: View) -> bool {
-          if let o = from as? Self { return self == o }
-          // error: Self can only be used in the requirements of an interface
-          //        and in the methods of a struct or enum
-          return false
-      }
-  }
-  interface PureEq: View, Equatable {}   // error: unknown interface 'Equatable'
-  ```
-
-  Needed: either `Self` (the dynamic type) in interface extensions with `Equatable` as a constraint on it, or an `AnyEquatable` alongside V-198's `AnyHashable` that compares two interface values when their dynamic types match. Without it, each `Pure` view writes `unchanged(from:)` by hand.

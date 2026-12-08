@@ -71,6 +71,22 @@ pub struct ViewTester {
     /// Under the test clock of `time.testClock()`, a wait for a timer moves
     /// the clock to it at once. Stops the program when the views still ask
     /// for frames after [settleLimit] of them.
+    /// Waits for the images from files and bytes to finish decoding on the
+    /// platform, for at most [timeout] seconds, then runs the frames their
+    /// results ask for; stops the program when decodes still run.
+    pub fn waitForImages(timeout: float = 2) {
+        if !backend.waitForImages(timeout) {
+            panic("waitForImages: images still decoding after {timeout} seconds\n{printout()}")
+        }
+        var frames = 0
+        while backend.pump() {
+            frames += 1
+            if frames >= settleLimit {
+                panic("waitForImages: the views still ask for frames after {frames}\n{printout()}")
+            }
+        }
+    }
+
     pub async fn settle() {
         var frames = 0
         while true {
