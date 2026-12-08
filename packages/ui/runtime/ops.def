@@ -362,18 +362,20 @@ VXUI_PROP(titleDisplay, 101, enum, SCREEN, 1, "automatic", 0x20000)
 // Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
 VXUI_PROP(barHidden, 102, bool, SCREEN, 1, "false", 0x20000)
 
-// The icon a text field shows before its text, by its platform name; empty for none.
-VXUI_PROP(leadingIcon, 103, string, TEXT_FIELD, 1, "", 0x20000)
+// The icon a text input shows before its text, by its platform name, at its first line in an editor; empty for none.
+VXUI_PROP(leadingIcon, 103, string, TEXT_FIELD | TEXT_EDITOR, 1, "", 0x20000)
 // The text a text field shows before its text, such as a currency sign; empty for none.
 VXUI_PROP(leadingText, 104, string, TEXT_FIELD, 1, "", 0x20000)
 // The text a text field shows after its text, such as a unit; empty for none.
 VXUI_PROP(trailingText, 105, string, TEXT_FIELD, 1, "", 0x20000)
-// The icon a text field shows after its text, by its platform name; empty for none.
-VXUI_PROP(trailingIcon, 106, string, TEXT_FIELD, 1, "", 0x20000)
+// The icon a text input shows after its text, by its platform name, at its first line in an editor; empty for none.
+VXUI_PROP(trailingIcon, 106, string, TEXT_FIELD | TEXT_EDITOR, 1, "", 0x20000)
 // Whether a text field shows a button that clears its text while it is focused and holds text; the clearing is reported as an edit.
 VXUI_PROP(clearButton, 107, bool, TEXT_FIELD, 0, "false", 0x20000)
 // Whether a text field shows a button at its trailing end that asks, with the revealText event, for its text to be shown or hidden; it shows an open eye while secure is on.
 VXUI_PROP(revealButton, 108, bool, TEXT_FIELD, 1, "false", 0x20000)
+// The error a text input is in, shown in the error colour and announced by screen readers when it changes; empty for none.
+VXUI_PROP(errorText, 109, string, TEXT_FIELD | TEXT_EDITOR, 0, "", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
