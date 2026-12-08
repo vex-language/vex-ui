@@ -281,9 +281,70 @@ test "a swipe back pops the store's path" {
 
 Cases for U-602: push, pop, pop to root, replace the top, replace the whole path, the same route at two depths, state kept on covered screens and dropped on pop, `Owned` released and tasks cancelled on pop, a covered screen running no `body` while its store changes and showing the new value when popped to, `.onAppear` and `.onDisappear` on cover and reveal, titles from nested views, two conflicting titles warning, a stack inside a stack failing, no animation in the first frame.
 
+### A stack with one screen (proposed)
+
+A one-screen app wants a title bar without a path. Proposed with slice 1, for approval: `path` becomes optional and `destination` gets a default, so a stack can show its root alone:
+
+```swift
+pub struct NavigationStack<R: Hashable>: Primitive {
+    pub path: Binding<[R]>? = nil
+    pub root: View
+    pub destination: fn(R) -> View = fn(route: R) -> View => EmptyView()
+}
+
+NavigationStack<int>(root: SettingsScreen().navigationTitle("Settings"))
+```
+
+- The type argument is written today, since nothing in the call names `R`. With default type arguments (`struct NavigationStack<R: Hashable = Never>`, a language gap below) the call becomes `NavigationStack(root: SettingsScreen())`.
+- The builder form `NavigationStack { SettingsScreen() }` can't be had: a trailing block fills the last function or list parameter, which is `destination`, so the block would be taken as the destination closure. It would need `root` to be the block's parameter, which breaks the approved `NavigationStack(path:, root:) { route in ... }`.
+- Back with no path does nothing in the stack: the platform's own back applies.
+
+### Parity
+
+Every item the leading framework offers for a stack of pages, its app bar and its back handling, with where it lands here. "Slice 1" items are built and tested on headless, iOS and Android in this slice.
+
+| Item | Here | iOS | Android | When |
+|---|---|---|---|---|
+| Push a page | a write that appends to `path` | `setViewControllers:animated:` | `VexStack` slide | Slice 1 |
+| Pop, maybe-pop, can-pop | a write that drops the last route; `path.value.len > 0` | the same | the same | Slice 1 |
+| Pop with a result | the screen writes the result to a store before popping; no result channel, by design (Decisions 1, 3) | – | – | – |
+| Pop until, push and remove until, push replacement, remove a route, replace | writes to `path` (replace the top, the whole path, pop to the root) | one `setViewControllers` per frame | one transition per frame | Slice 1 |
+| Declarative pages list with a pop callback | `NavigationStack(path:)`, the platform's pops written back | delegate `didShow` sends `pop` | up button and system back send `pop` | Slice 1 |
+| Named routes, route generation, unknown routes | route enums and the `destination` match; an unknown route doesn't compile | – | – | Slice 1 |
+| URL routes, initial route from a link | `Links`, `AppConfig.links` | – | – | Slice 7 |
+| Page state kept while covered | covered screens stay mounted, their `body` held until shown | – | covered views `INVISIBLE` | Slice 1 |
+| Unmounting covered pages (maintain state off) | not offered: a covered screen keeps its state, and its scopes wait, so it costs memory but no work | – | – | – |
+| Route observers (did push, did pop next) | `.onAppear` and `.onDisappear` driven by the stack | – | – | Slice 1 |
+| Title | `.navigationTitle` | `navigationItem.title` | `Toolbar.title` | Slice 1 |
+| Large title collapsing on scroll | `.titleDisplay(.large)`, automatic at the root | `largeTitleDisplayMode`, `prefersLargeTitles` | small bar only (Decisions from review, 2) | Slice 1 (iOS); Android later |
+| Previous page title on the back button | the title of the screen below | UIKit's back button | – | Slice 1 |
+| Automatic back button | shown above the root | UIKit's | up button, "Navigate up" | Slice 1 |
+| Hiding the bar | `.navigationBarHidden()` | `setNavigationBarHidden:animated:` | toolbar `GONE` | Slice 1 |
+| Leading and trailing actions | `.toolbar(.leading)`, `.toolbar(.trailing)` | bar button items | toolbar items | Slice 3 |
+| Custom leading view, flexible space, bottom widget in the bar | not offered: arbitrary views in bars lose the platform's looks and accessibility (Alternatives) | – | – | – |
+| Centred title, title spacing, bar height, title style | not offered: each platform's own placement and metrics | – | – | – |
+| Bar colours, elevation, scrolled-under look, status bar style | needs API: bar appearance with U-817's system bars | `UINavigationBarAppearance` | toolbar background, elevation | Later (U-817) |
+| iOS edge swipe back | UIKit's, written back to `path` | `interactivePopGestureRecognizer` | – | Slice 1 |
+| System back | pops the stack in front | – | `OnBackInvokedCallback`, `onBackPressed` | Slice 1 |
+| Predictive back preview | the screen below shows from the gesture's start (`reveal`) | – | `OnBackAnimationCallback` | Slice 2 (`reveal` itself in slice 1) |
+| Pop interception (can-pop false, on-pop-invoked) | `.onBack(enabled:)` | `backAction`, gesture disabled | callback consumes back | Slice 2 |
+| Full-screen dialog pages | `.fullScreenCover` | `UIModalPresentationFullScreen` | cover layer | Slice 5 |
+| Modal sheets and dialogs as routes | `.sheet`, `.alert`, `.confirmationDialog` | – | – | Slices 5, 6 |
+| Nested navigators | a stack in a tab or a sheet; a stack in a screen of a stack is a debug error | – | – | Slices 4, 5 |
+| Page transitions per platform | each platform's own motion | UIKit's push and pop | slide and fade, 300 ms | Slice 1 |
+| Custom transitions, durations, shared elements | `transition` in place of `skipAnimation`, zoom from a source view | iOS 18 zoom | shared element motion | Phase 9 |
+| No transition | first frame, replay, app not active (`skipAnimation`) | `animated:NO` | no animator | Slice 1; app control in Phase 9 |
+| Restorable pushes | `restorable` path cells | – | – | Slice 8 |
+| Route announcements | the platform's | UIKit announces the screen | `accessibilityPaneTitle` | Slice 1 |
+| A navigator object found from the tree | not offered (Alternatives) | – | – | – |
+
+Built in slice 1 beyond the list above: a screen's own safe area for `Environment.current().safeArea`, `.ignoresSafeArea` and scroll views inside it, which reach the screen's edges under its bar. Not yet: `.ignoresKeyboard()` on a screen's root, which the window's root supports; it joins slice 5, where sheets need the same rule.
+
 ### Language gaps
 
-None. Generic primitives (`ForEach` already is one) and `as?` against them without type arguments are V-198; the renderer reaches the path through an internal non-generic interface the stack implements.
+Generic primitives (`ForEach` already is one) and `as?` against them without type arguments are V-198; the renderer reaches the path through an internal non-generic interface the stack implements, so that needs nothing.
+
+Default type arguments (`struct NavigationStack<R: Hashable = Never>`, with an uninhabited `Never`) for the stack with one screen above: without them the call writes a type argument. For `../VEX/BACKLOG.md`.
 
 ## 2. Toolbars and bar buttons (U-606)
 
@@ -1016,7 +1077,7 @@ Examples use `State` paths until Phase 7's `Cell` lands, then move to the router
 
 Each needs the owner's approval before it is built:
 
-- `package:ui`: `NavigationStack`, `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
+- `package:ui`: `NavigationStack` (its `path` optional and `destination` defaulted, proposed with slice 1 for a stack with one screen), `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
 - `package:ui/state`: `restorable`.
 - `package:ui/testing`: `back`, `swipeBack`, `selectTab`, `dismissSheet`, `tapBarItem`, `barItem`, `chooseDialogButton`, `dismissDialog`, `tapToastAction`, `openLink`, `saveState`, `ViewTester(restoring:)`.
 - DevTools protocol: `nav.get`, the `nav` stream and `navigation` event.
@@ -1067,6 +1128,7 @@ For `../VEX/BACKLOG.md`. Nothing in this design works around them.
 1. **Enums that can grow (merged at vex-lang 408f16f).** `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration`, `LinkError` and `Badge` are `@nonExhaustive`, so an app's `match` on them ends with `_` and a later case breaks no app.
 2. **`strings.percentEncode` and `strings.percentDecode` (in progress in vex-lang),** with a choice between a URL component and a full URL. The matcher switches from `vex:http`'s `decodeComponent` to `percentDecode` in its component form when it lands.
 3. **Fuzz blocks (queued).** `fuzz "name" { ... }` run by `vex test --fuzz`; at `VEX_COMMIT` a `fuzz` block gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'". U-610 ships its validation with table tests first; its fuzz item stays open until fuzz blocks land.
+4. **Default type arguments.** `struct NavigationStack<R: Hashable = Never>` and an uninhabited `Never`, so the stack with one screen is `NavigationStack(root: Screen())`; at `VEX_COMMIT` a default gives "expected ',' or '>', found '='" and the call writes `NavigationStack<int>(root:)`.
 
 Toolchain, not a gap: `VEX_COMMIT` moves past vex-lang 0009074 (#280, `Codable` value structs inline) before slice 8.
 

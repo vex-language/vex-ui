@@ -298,7 +298,7 @@ Parts of the tasks above that U-312 and U-1014 need first, done on headless and 
 Goal: multi-screen apps that behave natively on each platform. (was V-600) The design is [navigation](docs/design/navigation.md), which orders the tasks into nine build slices.
 
 - [x] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration ([design](docs/design/navigation.md)) (M)
-- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
+- [~] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
 - [ ] **U-603** Tabs with badges, each tab keeping its own stack ([design](docs/design/navigation.md)) (L)
 - [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks ([design](docs/design/navigation.md)) (L)
 - [ ] **U-605** Alerts, confirmation dialogs and toasts ([design](docs/design/navigation.md)) (M)
