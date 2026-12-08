@@ -1,0 +1,179 @@
+/// Returns the pixel size of the encoded image [data], read from its header
+/// without decoding it: PNG, JPEG, WebP or HEIC, turned upright as its
+/// orientation says; nil for data in none of these formats.
+internal fn imagePixelSize(data: Bytes) -> Size? {
+    if data.len >= 24 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47 {
+        return pixels(bigEndian(data, 16, 4), bigEndian(data, 20, 4))
+    }
+    if data.len >= 4 && data[0] == 0xff && data[1] == 0xd8 {
+        return jpegSize(data)
+    }
+    if data.len >= 30 && ascii(data, 0, "RIFF") && ascii(data, 8, "WEBP") {
+        return webpSize(data)
+    }
+    if data.len >= 12 && ascii(data, 4, "ftyp") {
+        return heifSize(data)
+    }
+    return nil
+}
+
+/// Returns a size of [width] by [height] pixels, or nil when either is zero.
+fn pixels(width: int, height: int) -> Size? {
+    if width <= 0 || height <= 0 {
+        return nil
+    }
+    return Size(width: float(width), height: float(height))
+}
+
+/// Returns the [count]-byte big-endian number at [at] in [data].
+fn bigEndian(data: Bytes, at: int, count: int) -> int {
+    var n = 0
+    for i in 0..count {
+        n = (n << 8) | data[at + i]
+    }
+    return n
+}
+
+/// Returns the [count]-byte little-endian number at [at] in [data].
+fn littleEndian(data: Bytes, at: int, count: int) -> int {
+    var n = 0
+    for i in 0..count {
+        n = n | (data[at + i] << (8 * i))
+    }
+    return n
+}
+
+/// Returns whether [data] holds the ASCII [text] at [at].
+fn ascii(data: Bytes, at: int, text: string) -> bool {
+    let want = text.toBytes()
+    if at + want.len > data.len {
+        return false
+    }
+    for i in 0..want.len {
+        if data[at + i] != want[i] {
+            return false
+        }
+    }
+    return true
+}
+
+/// Returns the size in the first start-of-frame marker of a JPEG, its
+/// sides swapped when its EXIF orientation turns it a quarter.
+fn jpegSize(data: Bytes) -> Size? {
+    var at = 2
+    var turned = false
+    while at + 9 <= data.len {
+        if data[at] != 0xff {
+            return nil
+        }
+        let marker = data[at + 1]
+        // Fill bytes and markers without a length.
+        if marker == 0xff {
+            at += 1
+            continue
+        }
+        if marker == 0xd8 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7) {
+            at += 2
+            continue
+        }
+        let length = bigEndian(data, at + 2, 2)
+        if marker == 0xe1 && ascii(data, at + 4, "Exif") {
+            turned = exifTurned(data, at + 10, at + 2 + length)
+        }
+        // SOF0 to SOF15, except DHT (c4), JPG (c8) and DAC (cc).
+        if marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc {
+            let h = bigEndian(data, at + 5, 2)
+            let w = bigEndian(data, at + 7, 2)
+            return if turned { pixels(h, w) } else { pixels(w, h) }
+        }
+        at += 2 + length
+    }
+    return nil
+}
+
+/// Returns whether the TIFF block of EXIF data from [start] to [end] gives
+/// an orientation of 5 to 8, a quarter turn.
+fn exifTurned(data: Bytes, start: int, end: int) -> bool {
+    let limit = if end < data.len { end } else { data.len }
+    if start + 8 > limit {
+        return false
+    }
+    let little = data[start] == 0x49
+    let read = fn(at: int, count: int) -> int {
+        return if little { littleEndian(data, at, count) } else { bigEndian(data, at, count) }
+    }
+    let ifd = start + read(start + 4, 4)
+    if ifd + 2 > limit {
+        return false
+    }
+    let entries = read(ifd, 2)
+    for i in 0..entries {
+        let e = ifd + 2 + i * 12
+        if e + 12 > limit {
+            return false
+        }
+        if read(e, 2) == 0x0112 {
+            let orientation = read(e + 8, 2)
+            return orientation >= 5 && orientation <= 8
+        }
+    }
+    return false
+}
+
+/// Returns the size of a WebP image from its first chunk: lossy, lossless or
+/// extended.
+fn webpSize(data: Bytes) -> Size? {
+    if ascii(data, 12, "VP8X") {
+        return pixels(littleEndian(data, 24, 3) + 1, littleEndian(data, 27, 3) + 1)
+    }
+    if ascii(data, 12, "VP8L") {
+        let bits = littleEndian(data, 21, 4)
+        return pixels((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1)
+    }
+    if ascii(data, 12, "VP8 ") {
+        return pixels(littleEndian(data, 26, 2) & 0x3fff, littleEndian(data, 28, 2) & 0x3fff)
+    }
+    return nil
+}
+
+/// Returns the size of a HEIF image (HEIC or AVIF): the largest image
+/// spatial extent among its item properties, which is the whole image when
+/// it is a grid of tiles, its sides swapped when it is turned a quarter.
+fn heifSize(data: Bytes) -> Size? {
+    var width = 0
+    var height = 0
+    var turned = false
+    // The boxes that hold others: meta (after its version and flags),
+    // iprp and ipco.
+    var at = 0
+    var end = data.len
+    while at + 8 <= end {
+        let size = bigEndian(data, at, 4)
+        if size < 8 || at + size > data.len {
+            return nil
+        }
+        if ascii(data, at + 4, "meta") {
+            end = at + size
+            at += 12
+            continue
+        }
+        if ascii(data, at + 4, "iprp") || ascii(data, at + 4, "ipco") {
+            end = at + size
+            at += 8
+            continue
+        }
+        if ascii(data, at + 4, "ispe") && size >= 20 {
+            let w = bigEndian(data, at + 12, 4)
+            let h = bigEndian(data, at + 16, 4)
+            if w * h > width * height {
+                width = w
+                height = h
+            }
+        }
+        if ascii(data, at + 4, "irot") && size >= 9 {
+            turned = (data[at + 8] & 3) % 2 == 1
+        }
+        at += size
+    }
+    return if turned { pixels(height, width) } else { pixels(width, height) }
+}
