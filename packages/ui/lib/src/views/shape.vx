@@ -46,7 +46,8 @@ pub enum Outline: Equatable {
 pub struct Shape: core.Primitive, render.NativePrimitive {
     /// The outline drawn.
     pub outline: Outline
-    /// The colour inside the outline, or nil for the foreground colour.
+    /// The colour or gradient inside the outline, or nil for the foreground
+    /// colour.
     pub fill: render.Color? = nil
     /// The colour of the stroke, set by [stroke].
     strokeColor: render.Color? = nil
@@ -75,7 +76,7 @@ pub struct Shape: core.Primitive, render.NativePrimitive {
         let fill = painted(leaf.style)
         let before = if let o { o.painted(leaf.sentStyle ?? render.Style()) } else { render.Color.primary }
         if fill != before {
-            render.setColor(out, id, .fill, fill)
+            render.setFill(out, id, .fill, fill)
         }
         let stroke = if let c = strokeColor { leaf.style.resolveColor(c) } else { render.Color.clear }
         let strokeBefore = if let c = o?.strokeColor, let sent = leaf.sentStyle { sent.resolveColor(c) } else { render.Color.clear }

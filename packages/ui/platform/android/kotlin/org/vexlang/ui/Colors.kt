@@ -12,9 +12,13 @@ internal class ColorSource {
     private var darkSemantic = 0
     var dynamic = false
         private set
+    // The gradient the record gave, whose first colour this colour holds,
+    // or null for a colour.
+    var gradient: GradientSource? = null
+        private set
 
     // Whether the colour depends on light and dark.
-    val varies get() = dynamic || lightSemantic != 0
+    val varies get() = dynamic || lightSemantic != 0 || gradient != null
 
     // Whether the colour is clear, which an image's blend colour is for none.
     val isClear get() = !dynamic && lightSemantic == 0 && light[3] == 0f
@@ -22,9 +26,23 @@ internal class ColorSource {
     // Reads the color or dynamicColor payload at [at] of the record of
     // value kind [value].
     fun read(b: ByteBuffer, at: Int, value: Int) {
+        if (value == Value.GRADIENT) {
+            gradient = GradientSource(b, at)
+            readStop(b, at + 28)
+            return
+        }
+        gradient = null
         readOne(b, at, light).also { lightSemantic = it }
         dynamic = value == Value.DYNAMIC_COLOR
         if (dynamic) darkSemantic = readOne(b, at + 20, dark)
+    }
+
+    // Reads the light and dark colours of the gradient stop at [at], dynamic
+    // when they differ.
+    fun readStop(b: ByteBuffer, at: Int) {
+        lightSemantic = readOne(b, at, light)
+        darkSemantic = readOne(b, at + 20, dark)
+        dynamic = lightSemantic != darkSemantic || !light.contentEquals(dark)
     }
 
     // Reads the colour of the span payload at [at], and its dark side at
@@ -57,6 +75,7 @@ internal class ColorSource {
     // Returns the colour in its printed form, as the headless backend
     // prints the record.
     fun print(): String {
+        gradient?.let { return it.print() }
         if (!dynamic) return printOne(light, lightSemantic)
         return "dynamic(${printOne(light, lightSemantic)},${printOne(dark, darkSemantic)})"
     }

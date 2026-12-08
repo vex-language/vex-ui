@@ -181,6 +181,30 @@ internal class VexText(context: Context) : TextView(context), VexView, VexFont {
     var truncation = TruncationCase.TAIL
     // The link under the touch going down, which a lift over it taps.
     private var pressed: VexLink? = null
+    // The gradient the text is drawn in, or null for its colour.
+    private var gradient: GradientSource? = null
+
+    // Draws the text in [g], or in its colour again for null.
+    fun setGradient(g: GradientSource?) {
+        gradient = g
+        reshade()
+    }
+
+    // Builds the gradient's shader for the label's size and appearance.
+    private fun reshade() {
+        val g = gradient
+        paint.shader = if (g == null || width == 0 || height == 0) {
+            null
+        } else {
+            g.shader(0f, 0f, width.toFloat(), height.toFloat(), resources.displayMetrics.density, layoutDirection == LAYOUT_DIRECTION_RTL)
+        }
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (gradient != null) reshade()
+    }
 
     // Shows [plain] in the label's font, with its spans when it has any.
     fun refresh() {

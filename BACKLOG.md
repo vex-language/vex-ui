@@ -235,11 +235,11 @@ Missing items from the parity tables in each design doc, grouped per view. Each 
 
 Text and styling ([parity](docs/design/text-and-styling.md#parity)):
 - [ ] **U-535** Text layout: justified alignment, clipping with no ellipsis and fading at the edge (one line), width of the longest line, a locale per text, shrinking to fit a width, line limit, alignment and truncation for a subtree (M)
-- [ ] **U-536** Text style: letter spacing, line height, text shadow, background colour of a run, font features (tabular digits, small caps), variable font axes (M)
+- [ ] **U-536** Text style: letter spacing, line height, text shadow, stroked glyphs, background colour of a run, font features (tabular digits, small caps), variable font axes (M)
 - [ ] **U-537** A limit on how far text scales with the user's text size, per view and per subtree (S)
 - [ ] **U-538** Inline views in text: icons and images inside a run (L)
-- [ ] **U-539** Gradients: linear, radial and angular, as one fill type (a colour or a gradient) that `background`, `foregroundColor` and shape fills accept, not separate gradient modifiers (M)
-- [ ] **U-540** Transforms: scale, rotation, 3D rotation with perspective, anchor point; scaling a view to fit its frame; quarter-turn rotation that rotates layout. Transforms never change layout, and hit testing follows the transformed shape (M)
+- [x] **U-539** Gradients: linear, radial and angular, as one fill type (a colour or a gradient) that `background`, `foregroundColor` and shape fills accept, not separate gradient modifiers (M)
+- [x] **U-540** Transforms: scale, rotation, 3D rotation with perspective, anchor point; scaling a view to fit its frame; quarter-turn rotation that rotates layout. Transforms never change layout, and hit testing follows the transformed shape (M)
 - [ ] **U-541** Borders and corners: per-side borders, dashed and dotted strokes, a radius per corner, continuous corners, `Outline.ellipse` (M)
 - [ ] **U-542** Path outlines: lines, arcs, curves and polygons with stroke caps, joins and dashes, for `Shape` and `clipShape` (L)
 - [ ] **U-543** Background blur behind a view: `UIVisualEffectView`; Android 12 and later a blurred backdrop, a translucent fill before (M)

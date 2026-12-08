@@ -192,6 +192,13 @@ internal extern fn vxui_set_color(b: PatchBuffer, id: uint32, prop: Prop, c: Pat
 /// Appends a set of the colour property [prop] of [id] to [light] in light
 /// mode and [dark] in dark mode.
 internal extern fn vxui_set_dynamic_color(b: PatchBuffer, id: uint32, prop: Prop, light: PatchColor, dark: PatchColor)
+/// Appends a set of the colour property [prop] of [id] to a gradient of
+/// [kind] with [count] stops, clear until [vxui_gradient_stop] sets them,
+/// and the geometry [x0], [y0], [x1] and [y1].
+internal extern fn vxui_set_gradient(b: PatchBuffer, id: uint32, prop: Prop, kind: uint32, count: uint32, x0: float32, y0: float32, x1: float32, y1: float32)
+/// Sets the stop [index] of the gradient appended last to [location],
+/// [light] in light mode and [dark] in dark mode.
+internal extern fn vxui_gradient_stop(b: PatchBuffer, index: uint32, location: float32, light: PatchColor, dark: PatchColor)
 /// Appends a set of the bytes property [prop] of [id].
 internal extern fn vxui_set_bytes(b: PatchBuffer, id: uint32, prop: Prop, data: Bytes)
 /// Appends a set of the strings property [prop] of [id] to [data], each
