@@ -15,19 +15,28 @@ pub enum KeyboardDismissMode {
 }
 
 /// Where a scroll view or a list comes to rest when a drag ends.
+@nonExhaustive
 pub enum ScrollSnap: Equatable {
     /// Wherever the drag and the deceleration leave it.
     none
-    /// On a whole page, a multiple of the view's size, moving at most one
-    /// page per drag.
+    /// On a whole page, moving at most one page per drag. A page is the
+    /// size of the viewport, the visible area, whatever the children's
+    /// sizes.
     paging
     /// With a child at [alignment] of the visible area: one of a scroll
     /// view's children, or a list's row. The content's ends stay reachable.
+    ///
+    /// A list snaps to row edges from the heights of the rows it has laid
+    /// out and estimates for rows not yet bound, so a target can shift
+    /// slightly as estimates are corrected.
     children(alignment: SnapAlignment)
 }
 
 /// Which part of a child a snapping scroll view lines up with the same
 /// part of its visible area.
+///
+/// Start and end are leading and trailing along a horizontal axis, so they
+/// flip in right-to-left layouts.
 pub enum SnapAlignment {
     /// The child's leading or top edge.
     start

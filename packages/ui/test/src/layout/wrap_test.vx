@@ -89,3 +89,17 @@ test "a wrap runs from the right in a right-to-left layout" {
     laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, children: []), c), width: 100, height: 55, direction: .rightToLeft)
     expect(c[0].windowFrame.origin.x == 70.0 && c[1].windowFrame.origin.x == 30.0, "{origins(c)}")
 }
+
+test "a wrap's start and end, and its run order, flip in a right-to-left layout" {
+    // Runs of 70, 70 and 60 in 100 packed at the end sit on the left.
+    let c = chips()
+    laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, alignment: .end, children: []), c), width: 100, height: 55, direction: .rightToLeft)
+    let xs = [c[0].windowFrame.origin.x, c[1].windowFrame.origin.x, c[4].windowFrame.origin.x]
+    expect(xs == [40.0, 0.0, 0.0], "{xs}")
+    // A vertical wrap adds its columns from the right, and a child narrower
+    // than its column sits at the column's leading, right edge.
+    let v = [box(10, height: 30), box(10, height: 30), box(20, height: 30), box(10, height: 30)]
+    laidOut(wrapNode(Wrap(axis: .vertical, runSpacing: 4, children: []), v), width: 34, height: 70, direction: .rightToLeft)
+    let vx = v.map { it.windowFrame.origin.x }
+    expect(vx == [24.0, 24.0, 0.0, 10.0], "{vx}")
+}

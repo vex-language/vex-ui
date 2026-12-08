@@ -2,6 +2,9 @@ import "../core"
 import "vex:math"
 
 /// How a [Wrap] spreads free space along a run, or across its runs.
+///
+/// Start and end are leading and trailing along a horizontal axis, so they
+/// flip in right-to-left layouts.
 pub enum WrapAlignment {
     /// Packed at the start.
     start
@@ -18,6 +21,7 @@ pub enum WrapAlignment {
 }
 
 /// Where a child shorter than its run sits across it.
+@nonExhaustive
 pub enum WrapCrossAlignment {
     /// At the run's start: its top, or its leading edge for a vertical wrap.
     start
@@ -33,7 +37,13 @@ pub enum WrapCrossAlignment {
 ///
 /// A child longer than a run is offered the run's whole length and placed
 /// alone on its run. The wrap is as long as its longest run; give it more
-/// length, such as with `fill`, for [alignment] to spread every run.
+/// length, such as with `fill`, for [alignment] to spread every run. With
+/// no limit along [axis], such as in a horizontal scroll view, every child
+/// goes on one run.
+///
+/// A horizontal wrap fills its rows from the leading edge, and a vertical
+/// one adds its columns from the leading edge, so both flip in
+/// right-to-left layouts.
 pub struct Wrap: core.Primitive, core.Located, Layout, NodeLayout {
     /// The axis the children run along: horizontal fills rows, vertical
     /// fills columns.

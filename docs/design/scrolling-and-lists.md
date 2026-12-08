@@ -91,6 +91,7 @@ Native: VoiceOver's three-finger scroll and TalkBack's scroll actions work, and 
 
 ```swift
 /// Where a scroll view or a list comes to rest when a drag ends.
+@nonExhaustive
 pub enum ScrollSnap: Equatable {
     none
     paging
@@ -104,6 +105,8 @@ extension ScrollView { pub fn snap(snap: ScrollSnap) -> ScrollView }
 extension List { pub fn snap(snap: ScrollSnap) -> List }
 ```
 
+`ScrollSnap` is `@nonExhaustive`, so more ways to come to rest can be added later; `SnapAlignment` has every alignment a child has and is exhaustive.
+
 ```swift
 ScrollView(axes: .horizontal) {
     for card in cards { CardView(card).frame(width: 300) }
@@ -111,9 +114,11 @@ ScrollView(axes: .horizontal) {
 .snap(.children(alignment: .center))
 ```
 
-- **Paging.** A page is the view's whole size along the axis, as UIKit pages, and a drag moves at most one page: the next one for a fling faster than 300 points a second, else the nearest. A scroll view that scrolls both ways pages on both.
+- **Paging.** A page is the viewport's size along the axis, whatever the children's sizes, as UIKit pages, and a drag moves at most one page: the next one for a fling faster than 300 points a second, else the nearest. A scroll view that scrolls both ways pages on both.
 - **Snapping to children.** A scroll view's own children are the snap targets, along the axis it stacks them on. The layout works out each child's offset at the alignment, inside the insets and kept within the content, so the content's ends stay reachable, and sends them once per layout that changes them as the `snapOffsets` property. A list snaps to its rows; the platform finds them, since most aren't laid out.
 - **No Vex work while scrolling.** Both decisions happen in the host when the finger lifts. iOS sets `targetContentOffset` in `scrollViewWillEndDragging` to the offset nearest the natural end, or the next one on for a fling that would otherwise go back. Android picks the same way, then flings with the velocity that the platform's own fling physics (`OverScroller`) carry exactly to that point, found by a short search, so the content decelerates as a free fling does; a release with no fling flings to the nearest point. A list whose target row's height differed from its estimate aims again once the row is bound.
+- **Lists snap from estimates.** A list knows the heights of the rows it has laid out and estimates the rest, so the row edges it snaps to past the bound rows are estimates; a target can shift slightly as rows are bound and their estimates corrected.
+- **Right to left.** `start` and `end` are leading and trailing, so on a horizontal axis they flip in right-to-left layouts.
 - **Headless.** The scroll view's line shows `scrollSnap=` and `snapOffsets=` (points, ascending); a list's line shows `scrollSnap=`.
 
 ## U-519 Grids

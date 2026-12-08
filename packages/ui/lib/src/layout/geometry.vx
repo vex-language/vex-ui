@@ -100,7 +100,9 @@ pub enum Edge {
     trailing
 }
 
-/// A choice of one or both axes.
+/// A choice of one or both axes, for what can act along both at once, such
+/// as the axes a [ScrollView] scrolls along; use [Axis] where exactly one
+/// is meant.
 pub enum Axes {
     horizontal
     vertical
@@ -113,7 +115,8 @@ pub enum Axes {
     pub get includesVertical -> bool => self != .horizontal
 }
 
-/// One axis: the main axis of a row, a column or a [Wrap].
+/// One axis, for what runs along exactly one, such as a [Wrap]'s; use
+/// [Axes] where both can be meant.
 pub enum Axis {
     horizontal
     vertical

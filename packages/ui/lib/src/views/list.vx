@@ -32,7 +32,7 @@ pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimi
     pub fn columns(columns: layout.GridColumns) -> List => self.copy(gridColumns: columns)
 
     /// Returns this list coming to rest as [snap] says when a drag ends:
-    /// by pages of its height, or with a row at the alignment.
+    /// by pages of its visible height, or with a row at the alignment.
     ///
     /// The platform pages and snaps as the drag ends, with no Vex work
     /// while it scrolls.
