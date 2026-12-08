@@ -6,7 +6,7 @@ pluginManagement {
     val plugin = run {
         val properties = java.util.Properties()
         val file = file("vex.properties")
-        require(file.exists()) { "android/vex.properties is missing: run vex build android once" }
+        require(file.exists()) { "android/vex.properties is missing: run vex build --config-only once" }
         file.inputStream().use { properties.load(it) }
         val ui = requireNotNull(properties.getProperty("vex.ui")) { "vex.ui isn't set in android/vex.properties" }
         val from = file("$ui/platform/android/gradle")

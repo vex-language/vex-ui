@@ -42,7 +42,7 @@ internal struct StateDescription {
 /// The state belongs to the view's element, not to the view: when a parent
 /// rebuilds and creates the view anew, the new view's state takes over the
 /// old one's value, and [initial] is used only when the view first appears.
-pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described {
+pub struct State<T>: Binding<T>, AnyState, OwnedState, Carriable, Described, Identity {
     /// The value the state starts with when its view is first mounted.
     pub let initial: T
     storage: StateBox<T>? = nil

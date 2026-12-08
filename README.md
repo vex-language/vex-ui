@@ -17,13 +17,30 @@ Vex UI is in early development; see [BACKLOG.md](BACKLOG.md) for the plan.
 | `packages/ui/test/` | The tests, mirroring `lib/`: `test/src/core/` tests `lib/src/core` and sees its private names; `test/support/` holds the fixtures they share |
 | `packages/ui/runtime/` | The C runtime: patch buffer, decoder, native ids and backend entry points |
 | `packages/ui/platform/ios/`, `packages/ui/platform/android/` | The platform layers that apply patches to native views |
-| `examples/` | Example apps, each a project depending on `packages/ui` with a committed `ios/` project, run with `packages/ui/tools/vex-ui run --device <id> examples/counter` |
+| `packages/ui/extension/`, `packages/ui/tools/cli/`, `packages/ui/templates/app/` | The `ui` extension of the Vex SDK: its manifest, the program behind the app commands and the app template |
+| `examples/` | Example apps, each a project depending on `packages/ui` with a committed `ios/` project |
 | `editors/vscode/` | The Vex UI extension for Visual Studio Code: device picker, app commands and running apps ([README](editors/vscode/README.md)) |
 | `tools/` | Scripts for building and checking the framework |
 | `docs/design/` | Design documents |
 | `VEX_COMMIT` | The vex-lang commit the framework builds with |
 
 The C runtime and platform layers live inside the package because a package's `[c]` sources ship with it.
+
+## Making apps
+
+Vex UI is installed into the Vex SDK as its `ui` extension, and apps are made and run with `vex` alone:
+
+```sh
+vex new --app my_app        # --id com.example.my_app by default
+cd my_app
+vex test                    # the view tests, on the headless backend
+vex devices                 # simulators, emulators and phones
+vex run                     # build, install and run on the running device, or --device <id or name>
+vex logs                    # the app's log from a device
+vex doctor                  # Xcode, simulators, the Android SDK, devices and this app
+```
+
+`vex build --target ios-sim` builds the app for simulators and `vex build --config-only` writes the files Xcode and Gradle need on this machine. Until releases ship the SDK with the extension inside, `tools/install-extension.sh [sdk]` installs this checkout into a local SDK (the argument, else `$VEX_SDK`, else `~/Documents/VEX`), linked back to it, so that SDK's `vex` has the app commands.
 
 ## Building
 

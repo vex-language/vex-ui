@@ -406,7 +406,7 @@ android/
 
 ### vex.properties and local.properties
 
-`vex build --gradle` (and until it exists `tools/create-app.sh`) writes `android/vex.properties`, which nothing else writes and nobody edits:
+`vex build --gradle` (and until it exists the extension's `vex build --config-only`, which `vex run` runs too) writes `android/vex.properties`, which nothing else writes and nobody edits:
 
 | Key | Holds |
 |---|---|
@@ -418,7 +418,7 @@ android/
 
 It also writes `android/local.properties` with `sdk.dir` when that file is missing, as Android Studio does, so a command-line build finds the SDK; a `local.properties` the user or Studio wrote is left alone.
 
-**Gradle wrapper.** The template pins the Gradle version, the `bin` distribution, in `gradle-wrapper.properties`, committed, with `distributionSha256Sum` set to the checksum Gradle publishes for it, so the wrapper refuses any other download. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `tools/create-app.sh` copies them when it creates the app.
+**Gradle wrapper.** The template pins the Gradle version, the `bin` distribution, in `gradle-wrapper.properties`, committed, with `distributionSha256Sum` set to the checksum Gradle publishes for it, so the wrapper refuses any other download. The wrapper scripts and jar are kept out of the app's repository by its `.gitignore` and written by `vex` beside them from `package:ui`'s `platform/android/wrapper/`, the same three files for every app, whose jar the template check compares with the checksum Gradle publishes for that version. `vex build --config-only`, and so `vex run`, copies them.
 
 ### The Gradle plugin
 
@@ -430,7 +430,7 @@ It also writes `android/local.properties` with `sdk.dir` when that file is missi
 
 Applied from `app/build.gradle.kts`, the plugin:
 
-- **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build android once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
+- **Offers the `vex` extension**, read from `vex.properties` when the plugin is applied, so the `android {}` block can use it: `vex.versionName`, `vex.versionCode`, `vex.minSdkVersion`, `vex.targetSdkVersion` and `vex.compileSdkVersion`. A missing file fails the build with "android/vex.properties is missing: run vex build --config-only once". A literal in the build file in place of any of them wins; a `minSdk` below `sdk.min` fails the build naming the floor, as platform versions requires.
 - **Builds the Vex library** with one task per variant, `vexBuild<Variant>`, which runs `"$vex.sdk/bin/vex" build` for each ABI as above (debug variants as `vex run` builds, release variants as `vex build` does) and is registered as a generated `jniLibs` folder of the variant, so Gradle packages, strips and signs the libraries. The task always runs and `vex` decides what is out of date, as the Xcode phase does; its output under `build/android/app/vex/<variant>` is rewritten only when it changes. Compile errors are printed in Gradle's output with their file and line.
 - **Adds the host**: `platform/android/kotlin` as a Kotlin source folder of every variant, no library dependencies, since the host uses only platform classes, and `proguard-rules.pro` as a rules file of every build type.
 - **Keeps the drawables found by name.** An image's drawable is looked up by name with `Resources.getIdentifier`, from a name in the Vex code, which the resource shrinker can't see. One task per variant, `vexKeep<Variant>`, lists every drawable in the app's own resource folders in a generated `raw/vex_keep.xml` (`tools:keep="@drawable/vexmark,..."`), so the shrinker keeps them and drops the file itself. Libraries' drawables are shrunk as usual. Without it the template's release APK loses `drawable/vexmark` and the image draws nothing.
@@ -442,7 +442,7 @@ The same project builds without `vex` once `vex.properties` exists: `./gradlew a
 
 **Proposal:** the Kotlin host is compiled as part of the app module, not published as an Android library. A library module would need its own module and publishing step in the plugin's build; source folders need neither, and the code shrinker sees the host with the app.
 
-**Template.** U-410 makes the template's `android/` build: `MainActivity` loses its comment saying the project doesn't build, `tools/create-app.sh` writes the wrapper files and `local.properties`, and `tools/template-check.sh` builds the debug APK when the Android SDK and the NDK are installed and checks that it holds `libapp.so` for each ABI and the host's classes. `VEX_TEMPLATE_VERSION` stays 1, since no app was ever created from a template whose Android project built.
+**Template.** U-410 makes the template's `android/` build: `MainActivity` loses its comment saying the project doesn't build, `vex build --config-only` writes the wrapper files and `local.properties`, and `tools/template-check.sh` builds the debug APK when the Android SDK and the NDK are installed and checks that it holds `libapp.so` for each ABI and the host's classes. `VEX_TEMPLATE_VERSION` stays 1, since no app was ever created from a template whose Android project built.
 
 **Signing and bundles** are U-407's: release builds sign with the upload key named by `signing.toml` or the `VEX_ANDROID_*` variables, which the plugin turns into a signing configuration, and `bundleRelease` gives the `.aab`.
 
@@ -462,7 +462,7 @@ They stay out of `tools/check.sh`, which runs on any machine.
 
 ### The view tests (U-408)
 
-View tests run on a phone, not an emulator. `vex-ui test --device <serial>` builds the project's tests with `vex test --archive` for the phone's ABI, links each into `libapp.so` with the NDK, and makes a host project from the app template in `build/android-test`, whose `vex.properties` names the prebuilt libraries in `vex.libs` so the plugin copies them instead of running `vex build`. It installs the debug APK with `adb -s`, starts it, streams the logcat tag the runtime writes standard output under, the package's name, which carries `vex test`'s own output, and uninstalls the app when the module ends.
+View tests run on a phone, not an emulator. `vex test --device <serial>` builds the project's tests with `vex test --archive` for the phone's ABI, links each into `libapp.so` with the NDK, and makes a host project from the app template in `build/android-test`, whose `vex.properties` names the prebuilt libraries in `vex.libs` so the plugin copies them instead of running `vex build`. It installs the debug APK with `adb -s`, starts it, streams the logcat tag the runtime writes standard output under, the package's name, which carries `vex test`'s own output, and uninstalls the app when the module ends.
 
 The host knows a test library by its missing `start` entry. It then runs `vex_test_main` on a thread of its own with a 16 MB stack, so the tests' tasks don't run on the main thread's stack, which ART checks. Every call into the views is sent to the main thread through a pipe on its `ALooper`, and the test thread waits for it; events the views send while a test runs are queued and delivered on the test thread. The exit status is printed as the same note iOS prints; the runner stops the app once it reads it.
 

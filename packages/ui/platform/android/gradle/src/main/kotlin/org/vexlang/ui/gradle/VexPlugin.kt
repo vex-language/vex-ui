@@ -51,10 +51,10 @@ class VexExtension internal constructor(properties: Properties, file: File) {
 }
 
 private fun Properties.required(key: String, file: File): String =
-    getProperty(key)?.takeIf { it.isNotBlank() } ?: throw GradleException("$key isn't set in $file: run vex build android again")
+    getProperty(key)?.takeIf { it.isNotBlank() } ?: throw GradleException("$key isn't set in $file: run vex build --config-only again")
 
 private fun Properties.number(key: String, file: File): Int =
-    required(key, file).toIntOrNull() ?: throw GradleException("$key in $file isn't a number: run vex build android again")
+    required(key, file).toIntOrNull() ?: throw GradleException("$key in $file isn't a number: run vex build --config-only again")
 
 // The vex target of each Android ABI the plugin builds.
 private val targets = linkedMapOf(
@@ -69,7 +69,7 @@ private val targets = linkedMapOf(
 class VexPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val file = File(project.rootDir, "vex.properties")
-        if (!file.exists()) throw GradleException("android/vex.properties is missing: run vex build android once")
+        if (!file.exists()) throw GradleException("android/vex.properties is missing: run vex build --config-only once")
         val properties = Properties()
         file.inputStream().use { properties.load(it) }
         val vex = VexExtension(properties, file)

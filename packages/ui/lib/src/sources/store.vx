@@ -20,4 +20,4 @@ pub interface AnySource {
 /// and their names with `fieldNames()`; fields of other types, such as the
 /// services it calls, are left out. A store reaches a view as a field, given
 /// by the code that made it.
-pub interface Store: Fields<AnySource> {}
+pub interface Store: Fields<AnySource>, Identity {}

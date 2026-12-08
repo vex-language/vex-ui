@@ -8,8 +8,6 @@ struct ItemStore: Store {
     pub let tick: Cell<int> = Cell(0)
     pub let log: Log = Log()
 
-    pub operator ==(other: ItemStore) -> bool => self === other
-
     fn fields() -> [AnySource] => [tick, for c in counts c]
 
     static fn of(n: int) -> ItemStore => ItemStore(counts: [for _ in 0..n Cell(0)])
@@ -127,15 +125,14 @@ test "a closure made in the parent's body makes a pure view unequal" {
     expect(s.log.take() == ["act": 1])
 }
 
-/// A pure view with a state of its own and a binding, which it compares
-/// itself.
+/// A pure view with a state of its own, which it leaves out of its `==`.
 struct Expander: View, Pure {
     id: int
     on: Binding<bool>
     log: ItemStore
     taps: State<int> = State(0)
 
-    pub operator ==(other: Expander) -> bool => id == other.id && on === other.on
+    pub operator ==(other: Expander) -> bool => id == other.id && on == other.on
 
     fn body() -> View {
         log.log.add("expander")

@@ -3,7 +3,7 @@
 /// A control that changes a value takes a binding, so the value stays with
 /// whoever owns it. Reading [value] inside a view's body is a read of the
 /// state behind the binding, so the view updates when that state changes.
-pub interface Binding<T> {
+pub interface Binding<T>: Identity {
     /// The current value.
     get value -> T
     /// Replaces the current value.

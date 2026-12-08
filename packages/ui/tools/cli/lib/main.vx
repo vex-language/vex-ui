@@ -1,24 +1,26 @@
-/// The command line that lists devices, boots them and runs apps on them,
-/// for people, scripts and editors alike.
+/// The ui extension's program, which `vex` runs for the app commands: run,
+/// build, test and clean in app projects, devices, logs, help and the
+/// doctor checks, for people, scripts and editors alike.
+import "src/app"
 import "src/devices"
 import "src/protocol"
 import "src/run"
 import "vex:os"
 
-/// The usage text printed for `help` and for usage errors.
+/// The usage text printed for usage errors.
 const usage = """
-    Usage:
-      vex-ui version [--json]
-      vex-ui devices [--json] [--watch]
-      vex-ui devices boot <id> [--json]
-      vex-ui emulators launch <avd> [--json]
-      vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
-      vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
+    Usage, through vex:
+      vex run [--device <id or name>] [--target ios|android] [--release] [--machine] [program]
+      vex build --target ios-sim [--debug] | --config-only
+      vex test [--device <id or name>] [-filter text] [-timeout seconds] [--json] [program]
+      vex clean
+      vex devices [--json] [--watch] [--boot <id or name>]
+      vex logs [--device <id or name>]
     """
 
 /// Prints [message] and the usage, and exits with status 2.
 fn usageError(message: string) {
-    os.stderr.writeln("vex-ui: {message}\n\n{usage}")
+    os.stderr.writeln("vex: {message}\n\n{usage}")
     os.exit(2)
 }
 
@@ -30,6 +32,8 @@ struct Flags {
     oslog = false
     verbose = false
     device: string? = nil
+    target: string? = nil
+    boot: string? = nil
     mode = "debug"
     filter: string? = nil
     timeout: int? = nil
@@ -43,7 +47,7 @@ fn parse(args: [string]) -> Flags {
     while i < args.len {
         let a = args[i]
         i += 1
-        let valued = ["--device", "--mode", "-filter", "--filter", "-timeout", "--timeout"]
+        let valued = ["--device", "--target", "--boot", "--mode", "-filter", "--filter", "-timeout", "--timeout"]
         if valued.contains(a) {
             if i >= args.len {
                 usageError("{a} needs a value")
@@ -52,6 +56,8 @@ fn parse(args: [string]) -> Flags {
             i += 1
             match a.replace("--", "-") {
                 "-device" => f.device = v
+                "-target" => f.target = v
+                "-boot" => f.boot = v
                 "-mode" => f.mode = v
                 "-filter" => f.filter = v
                 _ => {
@@ -66,9 +72,12 @@ fn parse(args: [string]) -> Flags {
         }
         match a {
             "--json" => f.json = true
+            "--machine" => f.json = true
             "--watch" => f.watch = true
             "--oslog" => f.oslog = true
             "--verbose" => f.verbose = true
+            "--debug" => f.mode = "debug"
+            "--profile" => f.mode = "profile"
             "--release" => f.mode = "release"
             "--update-snapshots" => f.updateSnapshots = true
             "-h" => f.words = ["help"]
@@ -85,7 +94,26 @@ fn parse(args: [string]) -> Flags {
 }
 
 async fn main() {
-    let f = parse(os.args())
+    let args = os.args()
+    let command = args.first ?? ""
+    let rest = args.slice(if args.isEmpty { 0 } else { 1 }, args.len)
+    // These take the command line as vex passed it.
+    if command == "build" {
+        os.exit(await app.build(rest))
+    } else if command == "clean" {
+        os.exit(await app.clean(rest))
+    } else if command == "logs" {
+        os.exit(await app.logs(rest))
+    } else if command == "doctor" {
+        await app.doctor(rest.filter(fn(a) => !a.startsWith("-")))
+        return
+    } else if command == "help" {
+        os.stdout.writeln(app.help(rest.first ?? "") ?? usage)
+        return
+    } else if command == "test" && !rest.any(fn(a) => a == "--device" || a.startsWith("--device=")) {
+        os.exit(await app.builtin(args))
+    }
+    let f = parse(args)
     let out = protocol.Output(isJson: f.json)
     try await dispatch(out, f) catch e {
         out.error(e.message)
@@ -101,9 +129,12 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
         os.stdout.writeln(usage)
     } else if command == "version" {
         out.emit(protocol.header("version"))
-        out.show("vex-ui {protocol.version} (protocol {protocol.protocol})")
+        out.show("ui {protocol.version} (protocol {protocol.protocol})")
     } else if command == "devices" {
-        if f.watch {
+        if let id = f.boot {
+            let d = try await run.pickDevice(id, nil)
+            try await devices.boot(out, d.id)
+        } else if f.watch {
             await devices.watch(out)
         } else {
             await devices.devices(out)
@@ -113,18 +144,14 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
     } else if words.len == 3 && words[0] == "emulators" && words[1] == "launch" {
         try await devices.launch(out, words[2])
     } else if words[0] == "run" && words.len <= 2 {
-        guard let device = f.device else {
-            usageError("run needs --device <id>; vex-ui devices lists them")
-            return
-        }
-        let opts = run.Options(device: device, mode: f.mode, program: if words.len == 2 { words[1] } else { "." },
+        let opts = run.Options(device: f.device, target: f.target, mode: f.mode, program: if words.len == 2 { words[1] } else { "." },
             oslog: f.oslog, verbose: f.verbose)
         if !await run.run(out, opts) {
             os.exit(1)
         }
     } else if words[0] == "test" && words.len <= 2 {
         guard let device = f.device else {
-            usageError("test needs --device <id>; vex-ui devices lists them")
+            usageError("test needs --device <id>; vex devices lists them")
             return
         }
         if f.updateSnapshots {

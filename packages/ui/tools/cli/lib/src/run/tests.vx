@@ -156,9 +156,9 @@ pub async fn test(out: protocol.Output, opts: TestOptions) -> int {
 
 /// Finds the device and runs the tests there.
 async fn testOn(s: Session, opts: TestOptions) throws -> int {
-    let d = try await findDevice(opts.device)
+    let d = try await pickDevice(opts.device, nil)
     if d.platform == "headless" {
-        throw Error("tests run headless with vex test; vex-ui test runs them on a simulator or an Android device")
+        throw Error("tests run headless with vex test; vex test --device runs them on a simulator or an Android device")
     }
     if d.platform != "android" && d.kind != "simulator" {
         throw Error("tests run on iOS simulators and Android devices; {d.name} is an iOS device")

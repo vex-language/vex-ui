@@ -89,12 +89,13 @@ export function expandHome(p: string): string {
 }
 
 /**
- * Returns the command that runs the Vex UI tools for the project in [root].
+ * Returns the command that runs the app commands: `vex`, which hands them to the Vex UI extension
+ * installed in its SDK.
  *
- * A non-empty [setting] wins: a path to the tools, or a command line such as `vex ui`.
- * Otherwise it is `tools/vex-ui` inside the project's `ui` dependency.
+ * A non-empty [setting] wins: a path to a program, or a command line. Otherwise it is [vex], the
+ * `vex.path` setting, or `vex` on the `PATH`.
  */
-export function resolveCli(root: string | undefined, setting: string): CliCommand | undefined {
+export function resolveCli(root: string | undefined, setting: string, vex = ""): CliCommand {
   const configured = setting.trim();
   if (configured !== "") {
     const asPath = path.resolve(root ?? process.cwd(), expandHome(configured));
@@ -102,21 +103,7 @@ export function resolveCli(root: string | undefined, setting: string): CliComman
     const [command, ...args] = configured.split(/\s+/);
     return { command: expandHome(command), args };
   }
-  const ui = root && uiPackageDir(root);
-  if (!ui) return undefined;
-  const tool = path.join(ui, "tools", "vex-ui");
-  return isFile(tool) ? { command: tool, args: [] } : undefined;
-}
-
-/** Returns the script that creates a new app: [setting], or `tools/create-app.sh` in [root] or beside its `ui` package. */
-export function resolveCreateApp(root: string | undefined, setting: string): string | undefined {
-  const configured = setting.trim();
-  if (configured !== "") return path.resolve(root ?? process.cwd(), expandHome(configured));
-  if (!root) return undefined;
-  const candidates = [path.join(root, "tools", "create-app.sh")];
-  const ui = uiPackageDir(root);
-  if (ui) candidates.push(path.join(ui, "tools", "create-app.sh"), path.join(ui, "..", "..", "tools", "create-app.sh"));
-  return candidates.find(isFile);
+  return { command: vex.trim() === "" ? "vex" : expandHome(vex.trim()), args: [] };
 }
 
 /** Returns the error in an app name, or undefined when [name] is valid. */

@@ -1,0 +1,50 @@
+test "a flag's value is read after it or after =" {
+    expect(flagValue(["--target", "ios-sim", "--debug"], "--target") == "ios-sim")
+    expect(flagValue(["--device=vex-temp"], "--device") == "vex-temp")
+    expect(flagValue(["--target"], "--target") == nil)
+    expect(flagValue(["--debug"], "--device") == nil)
+}
+
+test "the application id is read from the Gradle file" {
+    let text = """
+        android \{
+            namespace = "com.example.notes"
+            defaultConfig \{
+                applicationId = "com.example.notes"
+                minSdk = vex.minSdkVersion
+            \}
+        \}
+        """
+    expect(gradleString(text, "applicationId") == "com.example.notes")
+    expect(gradleString(text, "minSdk") == nil)
+    expect(gradleString(text, "versionName") == nil)
+}
+
+test "the newest NDK is picked by its numbers" {
+    expect(newestVersion(["27.0.12077973", "28.1.13356709", "28.0.13004108"]) == "28.1.13356709")
+    expect(newestVersion(["9.1", "10.0"]) == "10.0")
+    expect(newestVersion([]) == nil)
+    expect(isNewer("28.1", "28"))
+    expect(!isNewer("28", "28"))
+}
+
+test "doctor reads Xcode's version and the template version" {
+    expect(xcodeMajor("Xcode 26.4\nBuild version 17E192\n") == 26)
+    expect(xcodeMajor("xcode-select: error\n") == nil)
+    expect(recordedTemplateVersion("#include? \"Generated.xcconfig\"\nVEX_TEMPLATE_VERSION = 1\n") == 1)
+    expect(recordedTemplateVersion("org.gradle.jvmargs=-Xmx2g\nVEX_TEMPLATE_VERSION=2\n") == 2)
+    expect(recordedTemplateVersion("VEX_LINK = phase\n") == nil)
+}
+
+test "doctor results are JSON lines without empty fields" {
+    expect(Result(status: "ok", summary: "Xcode 26.4").line("xcode").toString() == "\{\"id\":\"xcode\",\"status\":\"ok\",\"summary\":\"Xcode 26.4\"\}")
+    let warning = Result(status: "warning", summary: "no AVD", fix: "Create one").line("android-emulators").toString()
+    expect(warning == "\{\"id\":\"android-emulators\",\"status\":\"warning\",\"summary\":\"no AVD\",\"fix\":\"Create one\"\}")
+}
+
+test "every command has help" {
+    for c in ["run", "build", "test", "clean", "devices", "logs"] {
+        expect(help(c) != nil)
+    }
+    expect(help("fmt") == nil)
+}

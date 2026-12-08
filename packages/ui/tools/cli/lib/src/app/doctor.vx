@@ -1,0 +1,202 @@
+/// The checks the extension adds to `vex doctor`, each reported as one
+/// JSON line.
+import "../devices"
+import "../protocol"
+import "../run"
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// The oldest Xcode major version the framework supports.
+pub const oldestXcode = 26
+
+/// The result of one check.
+pub struct Result {
+    /// `ok`, `warning`, `error` or `skipped`.
+    pub let status: string
+    /// One line saying what was found.
+    pub let summary: string
+    /// More about it, or empty.
+    pub let details = ""
+    /// What to do about a problem, or empty.
+    pub let fix = ""
+
+    /// The result as the JSON line of the check [id].
+    pub fn line(id: string) -> protocol.Line =>
+        protocol.Line()
+        .text("id", id)
+        .text("status", status)
+        .text("summary", summary)
+        .text("details", if details == "" { nil } else { details })
+        .text("fix", if fix == "" { nil } else { fix })
+}
+
+/// Runs the checks [ids] and prints one JSON line for each.
+pub async fn doctor(ids: [string]) {
+    for id in ids {
+        let r = await check(id)
+        println(r.line(id).toString())
+    }
+}
+
+/// Returns the result of the check [id].
+async fn check(id: string) -> Result {
+    return match id {
+        "xcode" => await xcode()
+        "ios-simulators" => await iosSimulators()
+        "android-sdk" => await androidSdk()
+        "android-emulators" => await androidEmulators()
+        "devices" => await phones()
+        "project" => project()
+        _ => Result(status: "error", summary: "unknown check {id}")
+    }
+}
+
+/// Returns the output of [args] when it succeeds, or nil.
+async fn outputOf(args: [string]) -> string? {
+    guard let r = try? await process.output(args, timeoutMs: 30000), r.success else {
+        return nil
+    }
+    return r.stdout
+}
+
+/// Returns the major version in Xcode's `xcodebuild -version` [output].
+pub fn xcodeMajor(output: string) -> int? {
+    let first = output.trim().lines().first ?? ""
+    guard first.startsWith("Xcode ") else {
+        return nil
+    }
+    return int.parse(first.substring(6, first.len).split(".")[0])
+}
+
+async fn xcode() -> Result {
+    if os.target != .macos {
+        return Result(status: "skipped", summary: "iOS apps are built on a Mac")
+    }
+    let fix = "Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app"
+    guard let path = await outputOf(["xcode-select", "-p"]), !path.contains("CommandLineTools") else {
+        return Result(status: "warning", summary: "Xcode isn't selected, only the Command Line Tools", details: "iOS apps can't be built.", fix: fix)
+    }
+    guard let out = await outputOf(["xcodebuild", "-version"]), let major = xcodeMajor(out) else {
+        return Result(status: "warning", summary: "xcodebuild doesn't run", details: "Its licence may need accepting.", fix: "sudo xcodebuild -license accept")
+    }
+    let version = (out.trim().lines().first ?? "").substring(6, (out.trim().lines().first ?? "").len)
+    if major < oldestXcode {
+        return Result(status: "warning", summary: "Xcode {version} is older than {oldestXcode}", fix: "Update Xcode from the App Store")
+    }
+    return Result(status: "ok", summary: "Xcode {version} at {path.trim()}")
+}
+
+async fn iosSimulators() -> Result {
+    if os.target != .macos {
+        return Result(status: "skipped", summary: "iOS simulators run on a Mac")
+    }
+    guard let out = await outputOf(["xcrun", "simctl", "list", "runtimes", "available"]) else {
+        return Result(status: "warning", summary: "simctl doesn't run", fix: "Install Xcode")
+    }
+    let runtimes = out.lines().filter(fn(l) => l.startsWith("iOS "))
+    if runtimes.isEmpty {
+        return Result(status: "warning", summary: "no iOS simulator runtime", fix: "Add one in Xcode > Settings > Components")
+    }
+    let names = runtimes.map(fn(l) => l.split(" (")[0])
+    return Result(status: "ok", summary: names.join(", "))
+}
+
+async fn androidSdk() -> Result {
+    guard let sdk = androidSdkFolder() else {
+        return Result(status: "warning", summary: "no Android SDK found", details: "Android apps can't be built. Looked at ANDROID_HOME, ANDROID_SDK_ROOT and the default folder.",
+            fix: "Install Android Studio and its SDK, or set ANDROID_HOME")
+    }
+    var missing: [string] = []
+    if !fs.exists("{sdk}/platform-tools/adb") {
+        missing.push("platform-tools (adb)")
+    }
+    let ndks = try fs.list("{sdk}/ndk") catch { [] }
+    if ndks.isEmpty {
+        missing.push("an NDK")
+    }
+    if !fs.isDir("{sdk}/platforms/android-36") {
+        missing.push("the Android 36 platform")
+    }
+    if os.target == .macos && await outputOf(["/usr/libexec/java_home", "-v", "17+"]) == nil {
+        missing.push("JDK 17 or later")
+    }
+    if !missing.isEmpty {
+        return Result(status: "warning", summary: "{sdk} lacks {missing.join(", ")}", fix: "Install them with Android Studio's SDK Manager")
+    }
+    return Result(status: "ok", summary: "{sdk}, NDK {newestVersion(ndks) ?? ""}")
+}
+
+async fn androidEmulators() -> Result {
+    guard androidSdkFolder() != nil else {
+        return Result(status: "skipped", summary: "no Android SDK")
+    }
+    let avds = devices.parseAvds(await outputOf([devices.androidTool("emulator", "emulator"), "-list-avds"]) ?? "")
+    if avds.isEmpty {
+        let phones = devices.parseAdbDevices(await outputOf([devices.androidTool("platform-tools", "adb"), "devices", "-l"]) ?? "")
+            .filter(fn(e) => e.state == "device" && !e.serial.startsWith("emulator-"))
+        if !phones.isEmpty {
+            return Result(status: "ok", summary: "no virtual device; {phones.len} phone connected")
+        }
+        return Result(status: "warning", summary: "no Android virtual device", fix: "Create one in Android Studio's Device Manager, or connect a phone")
+    }
+    return Result(status: "ok", summary: avds.join(", "))
+}
+
+async fn phones() -> Result {
+    let listing = await devices.list()
+    let physical = listing.devices.filter(fn(d) => d.kind == "physical")
+    // A paired phone that is away isn't a problem.
+    let blocked = physical.filter(fn(d) => !d.isReady && d.reason != "not connected")
+    if !blocked.isEmpty {
+        return Result(status: "warning", summary: blocked.map(fn(d) => "{d.name}: {d.reason ?? d.state}").join("; "),
+            fix: "Unlock the phone and trust this computer, or allow USB debugging on Android")
+    }
+    if physical.isEmpty {
+        return Result(status: "ok", summary: "no phone connected")
+    }
+    return Result(status: "ok", summary: physical.map(fn(d) => d.name).join(", "))
+}
+
+/// Returns the template version an app's native project file [text]
+/// records, or nil.
+pub fn recordedTemplateVersion(text: string) -> int? {
+    for line in text.lines() {
+        let kv = line.split("=", limit: 2)
+        if kv.len == 2 && kv[0].trim() == "VEX_TEMPLATE_VERSION" {
+            return int.parse(kv[1].trim())
+        }
+    }
+    return nil
+}
+
+fn project() -> Result {
+    guard let dir = run.projectOf(run.absolute(".")), let text = try? fs.read("{dir}/package.toml"),
+    text.lines().any(fn(l) => l.trim() == "[app]" || l.trim().startsWith("[app.")) else {
+        return Result(status: "skipped", summary: "not in an app folder")
+    }
+    var notes: [string] = []
+    var status = "ok"
+    for file in ["ios/Vex/Debug.xcconfig", "android/gradle.properties"] {
+        guard let content = try? fs.read("{dir}/{file}") else {
+            continue
+        }
+        guard let v = recordedTemplateVersion(content) else {
+            continue
+        }
+        if v > templateVersion {
+            status = "error"
+            notes.push("{file} is at template version {v}, newer than this Vex UI's {templateVersion}")
+        } else if v < templateVersion && status == "ok" {
+            status = "warning"
+            notes.push("{file} is at template version {v}; this Vex UI's is {templateVersion}")
+        }
+    }
+    if status == "error" {
+        return Result(status: status, summary: notes.join("; "), fix: "Install the Vex UI release the app was made with, or a newer one")
+    }
+    if status == "warning" {
+        return Result(status: status, summary: notes.join("; "), fix: "Apply the patches in Vex UI's release notes and raise VEX_TEMPLATE_VERSION")
+    }
+    return Result(status: "ok", summary: "{dir}, template version {templateVersion}")
+}

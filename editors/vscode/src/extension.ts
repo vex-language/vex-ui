@@ -5,7 +5,7 @@ import { Devices } from "./devices";
 import { DevTools } from "./devtools";
 import { newApp } from "./newApp";
 import { Reloads } from "./reload";
-import { expandHome, isAppProject, resolveCli } from "./project";
+import { isAppProject, resolveCli } from "./project";
 
 /** Returns the first workspace folder that is an app project. */
 export function appRoot(): string | undefined {
@@ -19,12 +19,11 @@ export interface CliContext {
   env: NodeJS.ProcessEnv;
 }
 
-/** Returns how to run the Vex UI tools for the project in [root], passing the `vex.path` setting on as `VEX`. */
+/** Returns how to run the app commands for the project in [root]: `vex`, or the `vex.path` setting. */
 export function cliFor(root: string | undefined): CliContext {
   const setting = vscode.workspace.getConfiguration("vexui").get<string>("cli", "");
-  const vex = vscode.workspace.getConfiguration("vex").get<string>("path", "").trim();
-  const env = vex === "" ? process.env : { ...process.env, VEX: expandHome(vex) };
-  return { cli: resolveCli(root, setting), cwd: root, env };
+  const vex = vscode.workspace.getConfiguration("vex").get<string>("path", "");
+  return { cli: resolveCli(root, setting, vex), cwd: root, env: process.env };
 }
 
 let devices: Devices | undefined;
@@ -74,7 +73,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("vexui.selectDevice", () => getDevices().pick()),
     vscode.commands.registerCommand("vexui.launchEmulator", () => getDevices().launchEmulator()),
-    vscode.commands.registerCommand("vexui.newApp", () => newApp(root ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, log)),
+    vscode.commands.registerCommand("vexui.newApp", () => newApp(cliFor(root ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath).cli!, log)),
     vscode.commands.registerCommand("vexui.showLogs", () => log.show(true)),
   );
 }

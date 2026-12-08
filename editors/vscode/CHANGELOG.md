@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+### Changed
+
+- Every device and run command goes through `vex` (`vex devices`, `vex run`, `vex test --device`), which hands it to the Vex UI extension installed in the SDK; `vexui.cli` is empty by default and `vex.path` names the `vex` to use.
+- **Vex UI: New App…** creates the app with `vex new --app`.
+
+### Removed
+
+- `vexui.createApp`.
+
 ## 0.2.1
 
 ### Changed
