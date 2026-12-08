@@ -373,12 +373,12 @@ struct NavTitled: View {
 }
 
 test "the outermost title in a screen wins, wherever the modifiers are" {
-    let tester = ViewTester(NavigationStack<int> { NavTitled() })
+    let tester = ViewTester(NavigationStack { NavTitled() })
     expect(tester.printout().contains("title=\"Outer\""))
 }
 
 test "a title set deep in a screen reaches its bar" {
-    let tester = ViewTester(NavigationStack<int> {
+    let tester = ViewTester(NavigationStack {
         Column {
             Row {
                 support.TestText("deep").navigationTitle("Deep")
@@ -389,10 +389,10 @@ test "a title set deep in a screen reaches its bar" {
 }
 
 test "a stack without a path shows its root with a bar" {
-    let tester = ViewTester(NavigationStack<int> { support.TestText("only").navigationTitle("Only") }, backend: HeadlessBackend())
+    let tester = ViewTester(NavigationStack { support.TestText("only").navigationTitle("Only") }, backend: HeadlessBackend())
     expect(tester.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          navStack (NavigationStack<int>) depth=0 on=pop,reveal 0,0 390x844
+          navStack (NavigationStack<NoRoute>) depth=0 on=pop,reveal 0,0 390x844
             screen (TestText) safe=143,0,34,0 title="Only" 0,0 390x844
               label (TestText) "only" 179,467 32x20
         """)
@@ -401,12 +401,12 @@ test "a stack without a path shows its root with a bar" {
 }
 
 test "a hidden bar leaves the screen's top inset at the status bar" {
-    let tester = ViewTester(NavigationStack<int> { support.TestText("bare").navigationBarHidden() }, backend: HeadlessBackend())
+    let tester = ViewTester(NavigationStack { support.TestText("bare").navigationBarHidden() }, backend: HeadlessBackend())
     expect(tester.printout().contains("safe=47,0,34,0"))
 }
 
 test "the Android look has a 64 point bar whatever the title display" {
-    let tester = ViewTester(NavigationStack<int> { support.TestText("droid").navigationTitle("Droid") }, backend: HeadlessBackend(), platform: .android)
+    let tester = ViewTester(NavigationStack { support.TestText("droid").navigationTitle("Droid") }, backend: HeadlessBackend(), platform: .android)
     expect(tester.printout().contains("safe=111,0,34,0"))
 }
 
@@ -416,7 +416,7 @@ struct NavSafeTop: View {
 }
 
 test "views in a screen read the screen's safe area" {
-    let tester = ViewTester(NavigationStack<int> { NavSafeTop().titleDisplay(.inline) }, backend: HeadlessBackend())
+    let tester = ViewTester(NavigationStack { NavSafeTop().titleDisplay(.inline) }, backend: HeadlessBackend())
     tester.pump()
     expect(tester.find(text: "top 91").exists)
 }
@@ -433,20 +433,20 @@ test "a screen's safe area follows the window's direction" {
     let backend = HeadlessBackend()
     backend.direction = .rightToLeft
     backend.safeLeft = 30
-    let tester = ViewTester(NavigationStack<int> { NavSafeSides() }, backend: backend)
+    let tester = ViewTester(NavigationStack { NavSafeSides() }, backend: backend)
     tester.pump()
     expect(tester.find(text: "sides 0 30").exists, tester.printout())
     expect(tester.printout().contains("safe=143,30,34,0"))
 }
 
 test "a view ignoring the safe area reaches the screen's edges" {
-    let tester = ViewTester(NavigationStack<int> { support.TestText("all").fill().background(Color.accent).ignoresSafeArea().titleDisplay(.inline) }, backend: HeadlessBackend())
+    let tester = ViewTester(NavigationStack { support.TestText("all").fill().background(Color.accent).ignoresSafeArea().titleDisplay(.inline) }, backend: HeadlessBackend())
     let l = tester.printout().split("\n")
     expect(l[3].startsWith("      container") && l[3].endsWith(" 0,0 390x844"), tester.printout())
 }
 
 test "a scroll view in a screen reaches under its bar and insets its content" {
-    let tester = ViewTester(NavigationStack<int> {
+    let tester = ViewTester(NavigationStack {
         ScrollView {
             support.TestText("row")
         }.navigationTitle("List")
@@ -457,7 +457,7 @@ test "a scroll view in a screen reaches under its bar and insets its content" {
 
 /// A stack whose root holds another stack.
 struct NavNested: View {
-    fn body() -> View => NavigationStack<int> { NavigationStack<int> { support.TestText("inner") } }
+    fn body() -> View => NavigationStack { NavigationStack { support.TestText("inner") } }
 }
 
 @debugOnly

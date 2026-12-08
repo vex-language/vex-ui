@@ -116,7 +116,7 @@ pub struct App: View {
 ```swift
 /// A stack of screens: [root] at the bottom and one screen for each route
 /// in [path] above it, the last one shown.
-pub struct NavigationStack<R: Hashable>: Primitive {
+pub struct NavigationStack<R: Hashable = NoRoute>: Primitive {
     /// The routes of the screens above [root], bottom first; nil for a
     /// stack that shows [root] alone.
     pub path: Binding<[R]>? = nil
@@ -287,12 +287,12 @@ Cases for U-602: push, pop, pop to root, replace the top, replace the whole path
 Approved with slice 1: `root` is the last field, a builder block, so the trailing block fills it; `path` is optional and `destination` has a default, so a one-screen app gets a title bar:
 
 ```swift
-NavigationStack<int> {
+NavigationStack {
     SettingsScreen().navigationTitle("Settings")
 }
 ```
 
-- The type argument is written until default type arguments land (V-935, `struct NavigationStack<R: Hashable = Never>`); then the call is `NavigationStack { SettingsScreen() }`.
+- `R` defaults to `NoRoute`, `pub enum NoRoute: Hashable { none }`, so the call names no route type. `none` goes when empty enums land (V-937).
 - `destination` is passed as a closure inside the parentheses, `destination: fn(route) => match route { ... }`: a `{ route in ... }` block is only a trailing block in Vex.
 - Back with no path does nothing in the stack: the platform's own back applies.
 
@@ -341,7 +341,7 @@ Built in slice 1 beyond the list above: a screen's own safe area for `Environmen
 
 Generic primitives (`ForEach` already is one) and `as?` against them without type arguments are V-198; the renderer reaches the path through an internal non-generic interface the stack implements, so that needs nothing.
 
-Default type arguments (V-935, `struct NavigationStack<R: Hashable = Never>` with an uninhabited `Never`) for the stack with one screen above: until then the call writes a type argument.
+Default type arguments (V-935) give the stack with one screen its route type, `NoRoute`. Empty enums (V-937) will let `NoRoute` drop its `none` case.
 
 ## 2. Toolbars and bar buttons (U-606)
 
@@ -1074,7 +1074,7 @@ Examples use `State` paths until Phase 7's `Cell` lands, then move to the router
 
 Each needs the owner's approval before it is built:
 
-- `package:ui`: `NavigationStack` (its `path` optional, `destination` defaulted and `root` a builder block, approved with slice 1), `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
+- `package:ui`: `NavigationStack` (its `path` optional, `destination` defaulted, `root` a builder block and `R` defaulting to `NoRoute`, approved with slice 1), `NoRoute`, `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
 - `package:ui/state`: `restorable`.
 - `package:ui/testing`: `back`, `swipeBack`, `selectTab`, `dismissSheet`, `tapBarItem`, `barItem`, `chooseDialogButton`, `dismissDialog`, `tapToastAction`, `openLink`, `saveState`, `ViewTester(restoring:)`.
 - DevTools protocol: `nav.get`, the `nav` stream and `navigation` event.
@@ -1125,7 +1125,7 @@ For `../VEX/BACKLOG.md`. Nothing in this design works around them.
 1. **Enums that can grow (merged at vex-lang 408f16f).** `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration`, `LinkError` and `Badge` are `@nonExhaustive`, so an app's `match` on them ends with `_` and a later case breaks no app.
 2. **`strings.percentEncode` and `strings.percentDecode` (in progress in vex-lang),** with a choice between a URL component and a full URL. The matcher switches from `vex:http`'s `decodeComponent` to `percentDecode` in its component form when it lands.
 3. **Fuzz blocks (queued).** `fuzz "name" { ... }` run by `vex test --fuzz`; at `VEX_COMMIT` a `fuzz` block gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'". U-610 ships its validation with table tests first; its fuzz item stays open until fuzz blocks land.
-4. **Default type arguments (V-935).** `struct NavigationStack<R: Hashable = Never>` and an uninhabited `Never`, so the stack with one screen is `NavigationStack { Screen() }`; at `VEX_COMMIT` a default gives "expected ',' or '>', found '='" and the call writes `NavigationStack<int> { Screen() }`.
+4. **Empty enums (V-937).** Default type arguments (V-935) landed at vex-lang 757231c, so the stack with one screen is `NavigationStack { Screen() }` with `R` defaulting to `NoRoute`; `NoRoute` has a `none` case until an enum can have no cases.
 
 Toolchain, not a gap: `VEX_COMMIT` moves past vex-lang 0009074 (#280, `Codable` value structs inline) before slice 8.
 
