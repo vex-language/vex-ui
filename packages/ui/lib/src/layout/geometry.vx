@@ -113,8 +113,8 @@ pub enum Axes {
     pub get includesVertical -> bool => self != .horizontal
 }
 
-/// One axis, the main axis of a row or a column.
-enum Axis {
+/// One axis: the main axis of a row, a column or a [Wrap].
+pub enum Axis {
     horizontal
     vertical
 
