@@ -574,6 +574,57 @@ vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, c
 // Measures a control of [kind] described by the set records at [props].
 vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal);
 
+// Returns a new navStack's view, which holds its navigation controller.
+UIView *vxui_ios_make_stack(void);
+// Returns the view of a new screen, whose controller it keeps.
+UIView *vxui_ios_make_screen(void);
+// Applies the decoded set record [r] of a bar property to the screen [v].
+void vxui_ios_set_screen(UIView *v, const vxui_decoded *r);
+// Returns the title, the titleDisplay case and whether the bar is hidden,
+// as last set on the screen [v].
+NSString *vxui_ios_screen_title(UIView *v);
+uint32_t vxui_ios_screen_display(UIView *v);
+bool vxui_ios_screen_bar_hidden(UIView *v);
+// Inserts the screen [screen] into the stack [stack] before [anchor], or
+// last for nil, or moves it there when [move]; returns false when the
+// record is malformed. The stack shows its screens once the buffer is
+// applied.
+bool vxui_ios_place_screen(UIView *stack, UIView *screen, UIView *anchor, bool move);
+// Takes the screen [screen] out of its stack, when it is destroyed; UIKit
+// slides it out once the buffer is applied.
+void vxui_ios_drop_screen(UIView *screen);
+// Lets go of the controllers of the stack or screen [v], when its view is
+// destroyed or the backend released.
+void vxui_ios_forget_navigation(UIView *v);
+// Makes the next change of the stack [stack] in this buffer apply without
+// a transition.
+void vxui_ios_skip_animation(UIView *stack);
+// Fits the navigation controller and the screens of [stack] to its bounds.
+void vxui_ios_stack_resized(UIView *stack);
+// Notes that the children of the screen [screen] changed.
+void vxui_ios_screen_content_changed(UIView *screen);
+// Makes each stack changed by the buffer just applied show its screens.
+void vxui_ios_flush_stacks(void);
+// Returns the screens of the stack [v], bottom first, or nil when [v] is no
+// stack.
+NSArray<UIView *> *vxui_ios_stack_screens(UIView *v);
+// Returns the geometry a screen of [kind] described by the set records at
+// [props] gets inside [container].
+vxui_screen_geometry vxui_ios_measure_screen(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                             const vxui_screen_geometry *container);
+// Turns the transitions of stacks on or off, off for tests that read the
+// views back at once.
+void vxui_ios_set_stack_animations(bool on);
+// Pops the top screen of the stack in front as its back button does, as a
+// test does; returns false when no stack can go back.
+bool vxui_ios_back(void);
+// Swipes back on the stack in front through an interactive pop, as the edge
+// swipe does, completing it when [completes] and abandoning it otherwise,
+// as a test does; returns false when no stack can go back.
+bool vxui_ios_swipe_back(bool completes);
+// Sends the event [e] to the core and notes it was delivered.
+void vxui_ios_send(const vxui_event *e);
+
 // Returns the native tree read back from the views, in the headless
 // backend's printed form without view types.
 NSString *vxui_ios_dump(void);

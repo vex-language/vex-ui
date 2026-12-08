@@ -132,6 +132,7 @@ typedef struct {
 #define VXUI_GUARD_MEASURE_TEXT 2
 #define VXUI_GUARD_MEASURE_CONTROL 3
 #define VXUI_GUARD_REQUEST_FRAME 4
+#define VXUI_GUARD_MEASURE_SCREEN 5
 
 // The flag bit of a scrollTo or scrollToItem command that animates the
 // scroll.
@@ -585,6 +586,13 @@ typedef struct {
     double text_style_sizes[VXUI_TEXT_STYLES];
 } vxui_environment;
 
+// The size and safe area of a screen-like view, or of the container it is
+// in, in points or dp.
+typedef struct {
+    double width, height;
+    double safe_top, safe_left, safe_bottom, safe_right; // physical edges
+} vxui_screen_geometry;
+
 // An event a backend reports.
 typedef struct {
     uint32_t id;    // native id with generation; 0 for the window
@@ -610,6 +618,12 @@ typedef struct {
     vxui_size (*measure_control)(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal);
     void (*request_frame)(void *ctx);
     void (*release)(void *ctx);
+    // Returns the geometry the platform will give a screen-like view of
+    // [kind], described by the [len] bytes at [props] as for
+    // measure_control, inside [container]: its bar's height and the status
+    // bar come off its top inset.
+    vxui_screen_geometry (*measure_screen)(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                           const vxui_screen_geometry *container);
 } vxui_backend;
 
 // Returns the backend in use before an attach and after a detach, which does nothing.
@@ -632,6 +646,14 @@ void vxui_environment_changed(const vxui_environment *env, const char *locale);
 void vxui_send_event(const vxui_event *e, const char *text, size_t len);
 // Runs the frame the core requested.
 void vxui_frame(double time);
+
+// Reports that the platform gave the screen-like view [id] the geometry
+// [g], which differs from what measure_screen answered or last reported,
+// such as after a rotation or a bar that changed. Called during the
+// platform's layout pass, it is followed by vxui_frame, so no frame of the
+// old layout shows; one that arrives during a call of the core into the
+// backend waits for it to return, as events do.
+void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 
 // Called by the backend from its list cell callbacks, on the main thread,
 // never from inside apply, measure_text, measure_control or request_frame
@@ -688,6 +710,8 @@ void vxui_set_restore_handler(void (*handler)(void *ctx, uint8_t *data, int64_t 
 void vxui_keep_state(const uint8_t *data, int64_t len);
 // Keeps a copy of [json] as the report of the last adoption.
 void vxui_keep_state_report(const char *json);
+// Registers the core's handler for vxui_screen_changed.
+void vxui_set_screen_handler(void (*handler)(void *ctx, int64_t id, vxui_screen_geometry g), void *ctx);
 // Asks the backend for one frame; repeated requests before the frame runs are dropped.
 void vxui_request_frame(void);
 // Returns whether an app runs and the calling thread isn't the one that
@@ -705,6 +729,11 @@ vxui_text_metrics vxui_measure_text(vxui_text_request r, const char *text, int64
 // buffer of set records with id 0, one for each size-affecting property not at
 // its default. A negative length in [proposal] means no proposal on that axis.
 vxui_size vxui_measure_control(uint16_t kind, const uint8_t *props, int64_t len, vxui_size proposal);
+// Returns the geometry the backend will give a screen-like view of [kind]
+// described by the [len] bytes at [props] inside [container], or
+// [container] itself when the backend doesn't measure screens.
+vxui_screen_geometry vxui_measure_screen(uint16_t kind, const uint8_t *props, int64_t len,
+                                         vxui_screen_geometry container);
 
 #ifdef __cplusplus
 }

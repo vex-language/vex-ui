@@ -1,0 +1,189 @@
+import "../reactive"
+
+/// A primitive whose children are the screens of a stack: one for its root
+/// and one for each route of the path it reads itself, the last one shown.
+///
+/// A path change mounts the screens of the new routes and unmounts those
+/// that went, and leaves the others alone, with no `body` run in them.
+internal interface Stacked: Primitive {
+    /// The number of screens, the root's included, as last read.
+    get entryCount -> int
+    /// Returns the key of the screen at [depth], 0 being the root's, which
+    /// keeps its element while the routes up to it are unchanged.
+    fn entryKey(depth: int) -> AnyHashable?
+    /// Returns the screen at [depth], 0 being the root's.
+    fn entryView(depth: int) -> View
+}
+
+/// What the element of a screen of a stack keeps.
+internal struct ScreenState: NativeState {
+    /// Whether a screen above it in its stack covers it.
+    internal covered = false
+    /// The elements in the screen marked dirty while it was covered, rebuilt
+    /// just before it shows again.
+    internal held: [Element] = []
+    /// The elements of the modifiers in the screen that set its title and
+    /// bar.
+    internal settings: [Element] = []
+    /// What the screen's native view was last sent, by the renderer.
+    internal sent: NativeState? = nil
+}
+
+/// The number of covered screens mounted, so frames with none skip looking
+/// for them.
+internal var coveredScreens = 0
+
+/// Returns what [element], a screen's, keeps.
+internal fn screenState(element: Element) -> ScreenState {
+    if let n = element.native, let s = n as? ScreenState {
+        return s
+    }
+    let s = ScreenState()
+    element.native = s
+    return s
+}
+
+/// Returns the element of the nearest screen at or above [element], or nil
+/// outside any screen.
+internal fn screenOf(element: Element) -> Element? {
+    var at: Element? = element
+    while let a = at {
+        if a.native is ScreenState {
+            return a
+        }
+        at = a.parent
+    }
+    return nil
+}
+
+/// Returns whether [element], marked dirty, is inside a covered screen;
+/// then it is held there until the screen shows again, staying dirty.
+internal fn heldByCover(element: Element) -> bool {
+    var at = element.parent
+    while let a = at {
+        if let n = a.native, let s = n as? ScreenState {
+            if !s.covered {
+                return false
+            }
+            if !s.held.any(fn(x) => x === element) {
+                s.held.push(element)
+            }
+            return true
+        }
+        at = a.parent
+    }
+    return false
+}
+
+extension Reconciler {
+    /// Mounts the screens of [element]'s stack [s] as its children, each
+    /// covered but the last.
+    fn mountEntries(element: Element, s: Stacked) {
+        for depth in 0..s.entryCount {
+            let c = mount(Child(view: s.entryView(depth), key: s.entryKey(depth)), element)
+            screenState(c)
+            element.children.push(c)
+            ops.push(.insert(c, parent: element, before: nil))
+        }
+        coverBelowTop(element)
+    }
+
+    /// Updates the screens of [element], a [Stacked] primitive, to its
+    /// entries: those whose routes up to them are unchanged stay, the rest
+    /// are unmounted from the top down, and the new ones mounted. With
+    /// [all], after its parent gave it a new view, the screens that stay get
+    /// new views too.
+    internal fn syncStack(element: Element, all: bool) {
+        guard let s = element.view as? Stacked else {
+            return
+        }
+        let old = element.children
+        let count = s.entryCount
+        var keep = 0
+        while keep < old.len && keep < count && old[keep].key == s.entryKey(keep) {
+            keep += 1
+        }
+        if keep == old.len && keep == count {
+            if all {
+                for depth in 0..keep {
+                    update(old[depth], s.entryView(depth))
+                }
+            }
+            return
+        }
+        var i = old.len - 1
+        while i >= keep {
+            unmount(old[i])
+            ops.push(.remove(old[i], parent: element))
+            i -= 1
+        }
+        var next: [Element] = []
+        for depth in 0..keep {
+            if all {
+                update(old[depth], s.entryView(depth))
+            }
+            next.push(old[depth])
+        }
+        for depth in keep..count {
+            let c = mount(Child(view: s.entryView(depth), key: s.entryKey(depth)), element)
+            screenState(c)
+            next.push(c)
+            ops.push(.insert(c, parent: element, before: nil))
+        }
+        element.children = next
+        coverBelowTop(element)
+    }
+
+    /// Marks every screen of [element]'s stack covered but the top one,
+    /// which shows the changes held while it was covered.
+    fn coverBelowTop(element: Element) {
+        let screens = element.children
+        for i in 0..screens.len {
+            setCovered(screens[i], covered: i < screens.len - 1)
+        }
+    }
+
+    /// Covers or uncovers the screen [screen]: covering runs the
+    /// disappearance of its `onDisappear` modifiers; uncovering rebuilds
+    /// what changed while it was covered and runs its `onAppear` modifiers
+    /// again.
+    fn setCovered(screen: Element, covered: bool) {
+        let s = screenState(screen)
+        if s.covered == covered {
+            return
+        }
+        s.covered = covered
+        if covered {
+            coveredScreens += 1
+            queueCovered(screen)
+        } else {
+            coveredScreens -= 1
+            flushHeld(screen)
+            queueRevealed(screen)
+        }
+    }
+
+    /// Rebuilds the elements held in [screen] while it was covered, parents
+    /// first, in the frame that shows it.
+    internal fn flushHeld(screen: Element) {
+        let s = screenState(screen)
+        if s.held.isEmpty {
+            return
+        }
+        let held = s.held
+        s.held = []
+        if held.len > 1 {
+            held.sort(by: fn(a, b) => a.depth < b.depth)
+        }
+        for e in held {
+            if e.dirty && e.mounted {
+                rebuildElement(e)
+            }
+        }
+    }
+}
+
+/// Returns the screen of [stack], a [Stacked] primitive's element, at
+/// [depth], or nil when it has none there.
+internal fn screenAt(stack: Element, depth: int) -> Element? =>
+    if depth >= 0 && depth < stack.children.len { stack.children[depth] } else { nil }

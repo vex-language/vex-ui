@@ -685,6 +685,8 @@ void vxui_ios_release_lists(void) {
 }
 
 NSArray<UIView *> *vxui_ios_children(UIView *v) {
+    NSArray<UIView *> *screens = vxui_ios_stack_screens(v);
+    if (screens != nil) return screens;
     if ([v isKindOfClass:[VXUIListCell class]]) return ((VXUIListCell *)v).contentView.subviews;
     if (![v isKindOfClass:[VXUIListView class]]) return v.subviews;
     VXUIListView *l = (VXUIListView *)v;

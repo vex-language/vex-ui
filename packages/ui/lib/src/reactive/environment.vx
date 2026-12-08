@@ -239,6 +239,34 @@ pub extension core.View {
     fn environment<T: Equatable>(key: EnvironmentKey<T>, value: T) -> core.View => EnvironmentSetter(content: self, key: key, value: value)
 }
 
+/// Returns the safe area insets the views of [scope] read.
+internal fn safeAreaIn(scope: EnvironmentScope) -> layout.EdgeInsets {
+    var at: EnvironmentScope? = scope
+    while let s = at {
+        if let e = s.entries[safeAreaKey.id], let typed = e as? Entry<layout.EdgeInsets> {
+            return typed.value
+        }
+        at = s.parent
+    }
+    return safeAreaKey.defaultValue
+}
+
+/// Returns a scope in front of [above] that holds safe area insets of its
+/// own, for the views of a screen, starting as those [above] holds.
+internal fn safeAreaScope(above: EnvironmentScope) -> EnvironmentScope {
+    let s = EnvironmentScope(parent: above)
+    s.entries[safeAreaKey.id] = Entry(value: safeAreaIn(above))
+    return s
+}
+
+/// Sets the safe area insets that [scope] holds for the views below it,
+/// rebuilding those that read them when they change.
+internal fn showSafeArea(scope: EnvironmentScope, insets: layout.EdgeInsets) {
+    if let e = scope.entries[safeAreaKey.id], let typed = e as? Entry<layout.EdgeInsets> {
+        typed.set(insets)
+    }
+}
+
 /// The values the platform reports, in the scope above every other.
 internal struct PlatformValues {
     colorScheme: Entry<ColorScheme> = Entry(value: .light)

@@ -720,8 +720,9 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     checked_backend.apply = checked_apply;
     // The keyboard a previous test brought up is no part of this one.
     keyboard = 0;
-    // Tests read the views back at once, so scrolls land at once.
+    // Tests read the views back at once, so scrolls and stacks land at once.
     vxui_ios_set_scroll_animations(false);
+    vxui_ios_set_stack_animations(false);
     reported = environment_of(root, root.bounds.size);
     reported_locale = locale();
     core->attach(&checked_backend, &reported, reported_locale.UTF8String);
@@ -833,10 +834,18 @@ static int64_t test_pixel(double x, double y) {
     return ((int64_t)rgba[3] << 24) | ((int64_t)rgba[0] << 16) | ((int64_t)rgba[1] << 8) | rgba[2];
 }
 
+static bool test_back(void) {
+    return vxui_ios_back();
+}
+
+static bool test_swipe_back(bool completes) {
+    return vxui_ios_swipe_back(completes);
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
     test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
-    test_wait_images, test_pixel};
+    test_wait_images, test_pixel, test_back, test_swipe_back};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit
@@ -845,7 +854,9 @@ static void run_tests(void) {
     static bool started;
     if (started) return;
     started = true;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // A run loop block rather than the main queue's, so the main queue's
+    // work, such as UIKit's transitions, runs while a test spins the loop.
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
         core->test_host(&test_host);
         int status = core->test_main(main_argc, main_argv);
         fflush(stdout);
@@ -853,6 +864,7 @@ static void run_tests(void) {
         fflush(stdout);
         exit(status);
     });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
 int vxui_ios_main(int argc, char *argv[]) {

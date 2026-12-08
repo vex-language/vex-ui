@@ -41,6 +41,12 @@ extern fn vxui_test_host_opened_urls() -> string
 extern fn vxui_test_host_wait_images(seconds: float) -> bool
 /// Returns the ARGB colour drawn at the window point [x], [y], in points.
 extern fn vxui_test_host_pixel(x: float, y: float) -> int
+/// Goes back as the platform's back button or system back does; false when
+/// no stack can go back.
+extern fn vxui_test_host_back() -> bool
+/// Swipes back, completing the gesture when [completes]; false when no
+/// stack can go back.
+extern fn vxui_test_host_swipe_back(completes: bool) -> bool
 
 /// The backend of a platform's test host: the core drives the platform's
 /// own views in the host's window, and the views are read back for the
@@ -180,6 +186,16 @@ struct PlatformBackend: TestBackend {
         if !vxui_test_host_scroll(id, x, y) {
             panic("{title(n)} doesn't scroll")
         }
+        views = nil
+    }
+
+    fn back() {
+        vxui_test_host_back()
+        views = nil
+    }
+
+    fn swipeBack(progress: [float], completes: bool) {
+        vxui_test_host_swipe_back(completes)
         views = nil
     }
 

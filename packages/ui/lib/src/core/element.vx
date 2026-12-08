@@ -316,6 +316,10 @@ extension Reconciler {
         queueAppear(element)
         reactive.tracking(element) {
             readOwn(element)
+            if let s = view as? Stacked {
+                mountEntries(element, s)
+                return
+            }
             let children = flatten(childViews(element))
             checkKeys(element, children, changed: true)
             for next in children {
@@ -363,7 +367,9 @@ extension Reconciler {
             reconcileChild(element, runBody(element))
         } else {
             readOwn(element)
-            if let p = view as? Parent, let only = p.soleChild() {
+            if view is Stacked {
+                syncStack(element, all: true)
+            } else if let p = view as? Parent, let only = p.soleChild() {
                 reconcileChild(element, only)
             } else if !(view is Recycler) {
                 reconcileChildren(element, childViews(element))
@@ -411,6 +417,9 @@ extension Reconciler {
     internal fn reread(element: Element) {
         queueUpdate(element, element.view)
         reactive.tracking(element) { readOwn(element) }
+        if element.view is Stacked {
+            syncStack(element, all: false)
+        }
     }
 
     /// Lets [element]'s view, when it is a [Reading] primitive, read its
@@ -435,6 +444,11 @@ extension Reconciler {
         }
         element.cancelTasks()
         element.mounted = false
+        if let n = element.native, let s = n as? ScreenState, s.covered {
+            s.covered = false
+            s.held = []
+            coveredScreens -= 1
+        }
         queueDisappear(element)
     }
 }

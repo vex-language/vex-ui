@@ -34,7 +34,7 @@ pub extension View {
 }
 
 /// The app's phase as the backend last reported it.
-var currentPhase: AppPhase = .active
+internal var currentPhase: AppPhase = .active
 
 /// The elements with a [PhaseEffect] that have appeared, in the order they
 /// appeared.

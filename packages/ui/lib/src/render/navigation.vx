@@ -1,0 +1,349 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "vex:os"
+
+/// The values of a screen's bar that a modifier sets, nil for those it
+/// leaves to others.
+internal struct BarValues {
+    /// The title.
+    internal title: string? = nil
+    /// How the title is shown, as a case of the titleDisplay property.
+    internal display: int? = nil
+    /// Whether the bar is hidden.
+    internal hidden: bool? = nil
+}
+
+/// A modifier that sets values of the bar of the screen it is in.
+internal interface BarModifier: core.Primitive, core.Parent {
+    /// The values set.
+    get bar -> BarValues
+    /// Where the modifier was applied.
+    get barOrigin -> SourceLocation?
+    /// The name of the modifier, for messages.
+    get barName -> string
+}
+
+/// What a stack's element keeps.
+internal struct StackState: core.NativeState {
+    /// The layout of the stack, kept for its whole life, which its screens'
+    /// layouts read.
+    internal stackLayout = layout.NavStackLayout()
+    /// The depth from which screens the platform popped are shown again,
+    /// after a path that refused the pop; 0 for none.
+    internal reshowFrom = 0
+}
+
+/// Returns what [element], a stack's, keeps.
+internal fn stackState(element: core.Element) -> StackState {
+    if let n = element.native, let s = n as? StackState {
+        return s
+    }
+    let s = StackState()
+    element.native = s
+    return s
+}
+
+/// What a screen's native view was last sent.
+struct SentBar: core.NativeState {
+    title = ""
+    display = 0
+    hidden = false
+}
+
+/// Returns what [screen]'s native view was last sent.
+fn sentBar(screen: core.Element) -> SentBar {
+    let s = core.screenState(screen)
+    if let n = s.sent, let b = n as? SentBar {
+        return b
+    }
+    let b = SentBar()
+    s.sent = b
+    return b
+}
+
+/// The bar values of [screen] after its modifiers: for each, the one set by
+/// the outermost modifier that sets it.
+fn resolveBar(screen: core.Element) -> SentBar {
+    let out = SentBar()
+    let settings = core.screenState(screen).settings
+    var title: core.Element? = nil
+    var display: core.Element? = nil
+    var hidden: core.Element? = nil
+    for e in settings {
+        guard let m = e.view as? BarModifier else {
+            continue
+        }
+        let b = m.bar
+        if let t = b.title {
+            if let was = title, let w = barOf(was).title {
+                if w != t {
+                    warnConflict(screen, was, e, what: "titles")
+                }
+                if e.depth < was.depth {
+                    title = e
+                    out.title = t
+                }
+            } else {
+                title = e
+                out.title = t
+            }
+        }
+        if let d = b.display {
+            if let was = display, let w = barOf(was).display {
+                if w != d {
+                    warnConflict(screen, was, e, what: "title displays")
+                }
+                if e.depth < was.depth {
+                    display = e
+                    out.display = d
+                }
+            } else {
+                display = e
+                out.display = d
+            }
+        }
+        if let h = b.hidden {
+            if let was = hidden, let w = barOf(was).hidden {
+                if w != h {
+                    warnConflict(screen, was, e, what: "bar visibilities")
+                }
+                if e.depth < was.depth {
+                    hidden = e
+                    out.hidden = h
+                }
+            } else {
+                hidden = e
+                out.hidden = h
+            }
+        }
+    }
+    return out
+}
+
+/// Returns the values the bar modifier of [e] sets.
+fn barOf(e: core.Element) -> BarValues => if let m = e.view as? BarModifier { m.bar } else { BarValues() }
+
+/// Warns, in debug builds, that the modifiers of [a] and [b] in [screen]
+/// set different [what]; the outer one is used.
+fn warnConflict(screen: core.Element, a: core.Element, b: core.Element, what: string) {
+    guard os.isDebug else {
+        return
+    }
+    os.stderr.writeln("warning: {describeBar(a)} and {describeBar(b)} in {screen.path()} set different {what}; the outer one is used")
+}
+
+/// Returns how a message names the modifier of [e]: its name and where it
+/// was applied.
+fn describeBar(e: core.Element) -> string {
+    guard let m = e.view as? BarModifier else {
+        return e.typeId.name
+    }
+    if let o = m.barOrigin {
+        return "{m.barName} at {o}"
+    }
+    return m.barName
+}
+
+/// Returns the titleDisplay case [screen] is measured with: large or
+/// inline, automatic being large at the bottom of its stack and inline
+/// above it.
+fn measuredDisplay(screen: core.Element, display: int) -> int {
+    if display != TitleDisplayCase.automatic.rawValue {
+        return display
+    }
+    let bottom = if let p = screen.parent { p.children.len > 0 && p.children[0] === screen } else { true }
+    return if bottom { TitleDisplayCase.large.rawValue } else { TitleDisplayCase.inline.rawValue }
+}
+
+/// Returns the layout of [screen], a screen's element, inside its stack.
+internal fn screenLayout(leaf: Leaf, screen: core.Element) -> layout.ScreenLayout {
+    let stack = if let p = screen.parent { stackState(p).stackLayout } else { layout.NavStackLayout() }
+    return layout.ScreenLayout(
+        stack: stack,
+        measureScreen: fn(container: layout.ScreenGeometry) -> layout.ScreenGeometry { return measureScreen(screen, container) },
+        onInsets: fn(insets: layout.EdgeInsets) { showSafeArea(screen, insets) }
+    )
+}
+
+/// The buffer a screen's size-affecting properties are written to.
+let screenScratch: PatchBuffer = vxui_buffer_new()
+
+/// Returns the geometry the backend gives [screen] inside [container].
+fn measureScreen(screen: core.Element, container: layout.ScreenGeometry) -> layout.ScreenGeometry {
+    let b = sentBar(screen)
+    if b.title != "" {
+        vxui_set_string(screenScratch, 0, .title, b.title)
+    }
+    vxui_set_enum(screenScratch, 0, .titleDisplay, measuredDisplay(screen, b.display))
+    if b.hidden {
+        vxui_set_bool(screenScratch, 0, .barHidden, true)
+    }
+    let c = NativeScreenGeometry(
+        width: container.width,
+        height: container.height,
+        safeTop: container.top,
+        safeLeft: container.left,
+        safeBottom: container.bottom,
+        safeRight: container.right
+    )
+    let g = vxui_measure_screen(.screen, vxui_buffer_data(screenScratch), vxui_buffer_size(screenScratch), c)
+    vxui_buffer_reset(screenScratch)
+    return layout.ScreenGeometry(width: g.width, height: g.height, top: g.safeTop, left: g.safeLeft, bottom: g.safeBottom, right: g.safeRight)
+}
+
+/// Gives the views in [screen] [insets] as their safe area.
+fn showSafeArea(screen: core.Element, insets: layout.EdgeInsets) {
+    if let scope = screen.scope {
+        reactive.showSafeArea(scope, insets)
+    }
+}
+
+/// Sends the properties of [screen]'s native view that aren't at their
+/// defaults, for a native view made again.
+internal fn patchScreen(leaf: Leaf, screen: core.Element) {
+    let b = sentBar(screen)
+    let id = leaf.id
+    if b.title != "" {
+        vxui_set_string(leaf.out, id, .title, b.title)
+    }
+    if b.display != 0 {
+        vxui_set_enum(leaf.out, id, .titleDisplay, b.display)
+    }
+    if b.hidden {
+        vxui_set_bool(leaf.out, id, .barHidden, true)
+    }
+}
+
+/// Sends again the screens of [stack] the platform popped, from the depth
+/// a refused pop left, so the platform shows them as the path still does.
+internal fn patchStack(leaf: Leaf, stack: core.Element) {
+    let st = stackState(stack)
+    if st.reshowFrom <= 0 {
+        return
+    }
+    let screens = stack.children
+    for i in st.reshowFrom..screens.len {
+        if screens[i].host != 0 {
+            vxui_move(leaf.out, screens[i].host, leaf.id, 0)
+        }
+    }
+    st.reshowFrom = 0
+}
+
+extension Renderer {
+    /// Starts following the bar modifier of [e] in its screen.
+    fn trackBar(e: core.Element) {
+        guard let screen = core.screenOf(e) else {
+            if os.isDebug {
+                os.stderr.writeln("warning: {describeBar(e)} is outside any screen of a NavigationStack, so it does nothing")
+            }
+            return
+        }
+        let s = core.screenState(screen)
+        if !s.settings.any(fn(x) => x === e) {
+            s.settings.push(e)
+        }
+        barChanged(screen)
+    }
+
+    /// Stops following the bar modifier of [e], which is going.
+    fn untrackBar(e: core.Element) {
+        guard let screen = core.screenOf(e) else {
+            return
+        }
+        let s = core.screenState(screen)
+        s.settings.removeWhere { it === e }
+        if screen.mounted {
+            barChanged(screen)
+        }
+    }
+
+    /// Queues [screen]'s bar to be resolved again after the frame's changes
+    /// are recorded.
+    fn barChanged(screen: core.Element) {
+        if !barsDirty.any(fn(x) => x === screen) {
+            barsDirty.push(screen)
+        }
+    }
+
+    /// Sends the bar properties of the screens whose modifiers changed, and
+    /// lays out again those whose bar changed size.
+    fn sendBars() {
+        if barsDirty.isEmpty {
+            return
+        }
+        let screens = barsDirty
+        barsDirty = []
+        for screen in screens {
+            if !screen.mounted || screen.host == 0 {
+                continue
+            }
+            let id = screen.host
+            let now = resolveBar(screen)
+            let was = sentBar(screen)
+            var resized = false
+            if now.title != was.title {
+                vxui_set_string(buffer, id, .title, now.title)
+                resized = true
+            }
+            if now.display != was.display {
+                vxui_set_enum(buffer, id, .titleDisplay, now.display)
+                resized = true
+            }
+            if now.hidden != was.hidden {
+                vxui_set_bool(buffer, id, .barHidden, now.hidden)
+                resized = true
+            }
+            core.screenState(screen).sent = now
+            if resized, let node = screen.node, let l = node.layout as? layout.ScreenLayout {
+                l.remeasure()
+                node.markDirty()
+            }
+        }
+    }
+
+    /// Takes the geometry the backend reported for the screen [id] and lays
+    /// it out again in the next frame.
+    internal fn screenChanged(id: int, g: NativeScreenGeometry) {
+        guard let e = hosts[id], let node = e.node, let l = node.layout as? layout.ScreenLayout else {
+            return
+        }
+        let r = layout.ScreenGeometry(width: g.width, height: g.height, top: g.safeTop, left: g.safeLeft, bottom: g.safeBottom, right: g.safeRight)
+        if let was = l.reported, was == r {
+            return
+        }
+        l.reported = r
+        node.markDirty()
+        reactive.requestFrame()
+    }
+
+    /// Shows the changes held in the screen of [stack] at [depth] while it
+    /// was covered, for a back gesture about to reveal it, and commits them
+    /// at once.
+    internal fn revealed(stack: core.Element, depth: int) {
+        guard let screen = core.screenAt(stack, depth) else {
+            return
+        }
+        run { reconciler.flushHeld(screen) }
+    }
+
+    /// Makes the next change of the stack [id] take effect without a
+    /// transition, in the buffer being recorded.
+    fn skipAnimation(id: int) {
+        if !queuedCommands.any(fn(c) => c.id == id && c.command == .skipAnimation) {
+            queuedCommands.push(QueuedCommand(id: id, command: .skipAnimation))
+        }
+    }
+
+    /// Checks that the stack of [e], a new one, is in no screen of another,
+    /// stopping debug builds when it is.
+    fn checkNesting(e: core.Element) {
+        guard os.isDebug, let p = e.parent, let screen = core.screenOf(p), let outer = screen.parent else {
+            return
+        }
+        let inner = if let l = e.view as? core.Located, let o = l.origin { " at {o}" } else { "" }
+        let around = if let l = outer.view as? core.Located, let o = l.origin { " at {o}" } else { "" }
+        panic("the NavigationStack{inner} is inside a screen of the NavigationStack{around}; a stack can't hold another, so push the inner stack's screens onto the outer one")
+    }
+}

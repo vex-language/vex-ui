@@ -119,7 +119,7 @@ static void on_shutdown(void *ctx) {
 }
 
 static vxui_backend test_backend(void) {
-    vxui_backend b = {VXUI_ABI, "test", &seen, apply, measure_text, measure_control, request_frame, release};
+    vxui_backend b = {VXUI_ABI, "test", &seen, apply, measure_text, measure_control, request_frame, release, NULL};
     return b;
 }
 
@@ -293,11 +293,76 @@ static void test_takeover_and_stale_detach(void) {
     vxui_buffer_free(frame_buffer);
 }
 
+// What the screen handler saw.
+static int screens_seen;
+static uint32_t screen_id;
+static double screen_top;
+// Whether the frame handler reports a screen's geometry while it runs.
+static bool screen_during_frame;
+
+static void on_screen(void *ctx, int64_t id, vxui_screen_geometry g) {
+    (void)ctx;
+    screens_seen++;
+    screen_id = (uint32_t)id;
+    screen_top = g.safe_top;
+}
+
+static void screen_frame(void *ctx, double time) {
+    (void)ctx;
+    (void)time;
+    if (screen_during_frame) {
+        vxui_screen_geometry g = {.width = 390, .height = 844, .safe_top = 91};
+        vxui_screen_changed(9, &g);
+        CHECK(screens_seen == 1); // held until the frame ends
+    }
+}
+
+static vxui_screen_geometry measure_screen(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                           const vxui_screen_geometry *container) {
+    (void)ctx;
+    (void)props;
+    vxui_screen_geometry g = *container;
+    g.safe_top += 44 + (double)len + kind;
+    return g;
+}
+
+// Checks that screens are measured through the backend, or answer their
+// container without one, and that a screen's geometry reported during a
+// frame waits for it to end.
+static void test_screens(void) {
+    int ctx;
+    vxui_screen_geometry container = {.width = 390, .height = 844, .safe_top = 47, .safe_bottom = 34};
+    vxui_screen_geometry g = vxui_measure_screen(VXUI_KIND_screen, NULL, 0, container);
+    CHECK(g.safe_top == 47 && g.safe_bottom == 34); // the no-op backend answers the container
+
+    vxui_set_screen_handler(on_screen, &ctx);
+    vxui_set_frame_handler(screen_frame, &ctx);
+    vxui_set_attach_handler(on_attach, &ctx);
+    frame_buffer = vxui_buffer_new();
+    vxui_backend b = test_backend();
+    b.measure_screen = measure_screen;
+    vxui_environment env = {.width = 390, .height = 844, .scale = 3};
+    vxui_attach(&b, &env, "en");
+    g = vxui_measure_screen(VXUI_KIND_screen, NULL, 0, container);
+    CHECK(g.safe_top == 47 + 44 + VXUI_KIND_screen && g.width == 390);
+
+    vxui_screen_geometry now = {.width = 390, .height = 844, .safe_top = 143};
+    vxui_screen_changed(7, &now);
+    CHECK(screens_seen == 1 && screen_id == 7 && screen_top == 143);
+    screen_during_frame = true;
+    vxui_frame(1);
+    screen_during_frame = false;
+    CHECK(screens_seen == 2 && screen_id == 9 && screen_top == 91);
+    vxui_shutdown();
+    vxui_buffer_free(frame_buffer);
+}
+
 int main(void) {
     RUN(test_noop_before_attach);
     RUN(test_abi_compatible);
     RUN(test_attach_frames_events_detach);
     RUN(test_replacing_releases_previous);
     RUN(test_takeover_and_stale_detach);
+    RUN(test_screens);
     return finish();
 }

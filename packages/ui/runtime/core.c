@@ -16,7 +16,7 @@
 #define CALLS_CORE
 #endif
 
-static const vxui_backend noop = {VXUI_ABI, "none", NULL, NULL, NULL, NULL, NULL, NULL};
+static const vxui_backend noop = {VXUI_ABI, "none", NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static const vxui_backend *backend = &noop;
 static bool requested;
@@ -50,6 +50,8 @@ static double (*on_bind)(void *ctx, int64_t list, int64_t cell, int64_t section,
 static void *bind_ctx;
 static void (*on_unbind)(void *ctx, int64_t list, int64_t cell, int64_t interrupted);
 static void *unbind_ctx;
+static void (*on_screen)(void *ctx, int64_t id, vxui_screen_geometry g);
+static void *screen_ctx;
 // The call of the core into the backend in progress, a VXUI_GUARD_ value:
 // the re-entry guard a list call checks.
 static int guarded;
@@ -68,6 +70,15 @@ typedef struct {
 
 static queued *queue;
 static size_t queue_len, queue_cap;
+
+// A screen's geometry reported during a frame, delivered after it.
+typedef struct {
+    uint32_t id;
+    vxui_screen_geometry g;
+} queued_screen;
+
+static queued_screen *screens;
+static size_t screens_len, screens_cap;
 static char *arena;
 static size_t arena_len, arena_cap;
 // Holds a NUL-terminated copy of the text being delivered.
@@ -116,8 +127,15 @@ CALLS_CORE static void deliver(const vxui_event *e, const char *text, size_t len
     sink(sink_ctx, *e, s);
 }
 
-// Delivers the events queued during a frame, in order.
+CALLS_CORE static void deliver_screen(uint32_t id, vxui_screen_geometry g) {
+    if (on_screen != NULL) on_screen(screen_ctx, id, g);
+}
+
+// Delivers the screen geometries and then the events queued during a
+// frame, each in order.
 static void drain(void) {
+    for (size_t i = 0; i < screens_len; i++) deliver_screen(screens[i].id, screens[i].g);
+    screens_len = 0;
     for (size_t i = 0; i < queue_len; i++) {
         queued q = queue[i];
         deliver(&q.e, q.has_text ? arena + q.text : NULL, q.len);
@@ -164,6 +182,15 @@ void vxui_send_event(const vxui_event *e, const char *text, size_t len) {
         arena[arena_len++] = '\0';
     }
     queue[queue_len++] = q;
+}
+
+void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g) {
+    if (!in_frame) {
+        deliver_screen(id, *g);
+        return;
+    }
+    screens = reserve(screens, &screens_cap, screens_len + 1, sizeof *screens);
+    screens[screens_len++] = (queued_screen){id, *g};
 }
 
 CALLS_CORE void vxui_frame(double time) {
@@ -316,6 +343,11 @@ CALLS_CORE void vxui_list_unbind(uint32_t list, uint32_t cell) {
     on_unbind(unbind_ctx, list, cell, guarded);
 }
 
+void vxui_set_screen_handler(void (*f)(void *ctx, int64_t id, vxui_screen_geometry g), void *ctx) {
+    on_screen = f;
+    keep(&screen_ctx, ctx);
+}
+
 void vxui_request_frame(void) {
     if (requested) return;
     requested = true;
@@ -371,4 +403,14 @@ vxui_size vxui_measure_control(uint16_t kind, const uint8_t *props, int64_t len,
     vxui_size s = backend->measure_control(backend->ctx, kind, props, len < 0 ? 0 : (size_t)len, proposal);
     guarded = outer;
     return s;
+}
+
+vxui_screen_geometry vxui_measure_screen(uint16_t kind, const uint8_t *props, int64_t len,
+                                         vxui_screen_geometry container) {
+    if (backend->measure_screen == NULL) return container;
+    int outer = guarded;
+    guarded = VXUI_GUARD_MEASURE_SCREEN;
+    vxui_screen_geometry g = backend->measure_screen(backend->ctx, kind, props, len < 0 ? 0 : (size_t)len, &container);
+    guarded = outer;
+    return g;
 }

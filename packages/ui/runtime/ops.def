@@ -151,6 +151,10 @@ VXUI_KIND(menuButton, MENU_BUTTON, 17, 0x20000)
 VXUI_KIND(list, LIST, 18, 0x20000)
 // A cell of a list, made by the platform; it holds the native views of the row the core last bound to it, at their frames.
 VXUI_KIND(listCell, LIST_CELL, 19, 0x20000)
+// A stack of screens, the last one shown, with the platform's bar, back button, back gesture and transitions; it holds screens, bottom first, and makes its stack match them once per buffer, after the apply that changed them returns.
+VXUI_KIND(navStack, NAV_STACK, 20, 0x20000)
+// A screen of a stack: a layout root whose frame and safe area the platform gives, reported through vxui_screen_changed; it never takes a frame record.
+VXUI_KIND(screen, SCREEN, 21, 0x20000)
 
 // The text a label, button, text field, text editor, toggle, stepper or menu button shows, or the title of a progress indicator, picker or date picker.
 VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 1, "", 0x10000)
@@ -351,6 +355,12 @@ VXUI_PROP(scrollSnap, 97, enum, SCROLL | LIST, 0, "none", 0x20000)
 VXUI_PROP(snapOffsets, 98, bytes, SCROLL, 0, "", 0x20000)
 // Whether a scroll view or a list scrolls when dragged; the app can still scroll it.
 VXUI_PROP(scrollEnabled, 99, bool, SCROLL | LIST, 0, "true", 0x20000)
+// The title a screen shows in its bar, and its back button above it.
+VXUI_PROP(title, 100, string, SCREEN, 1, "", 0x20000)
+// How a screen's title is shown in its bar, of the titleDisplay cases.
+VXUI_PROP(titleDisplay, 101, enum, SCREEN, 1, "automatic", 0x20000)
+// Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
+VXUI_PROP(barHidden, 102, bool, SCREEN, 1, "false", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -382,6 +392,10 @@ VXUI_EVENT(scrollEnd, 13, SCROLL | LIST, 0x20000)
 VXUI_EVENT(menuSelect, 14, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0x20000)
 // An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
 VXUI_EVENT(imageLoad, 15, IMAGE, 0x20000)
+// The platform popped screens of a stack by its back button or gesture or by system back; value is the number of screens left above the bottom one.
+VXUI_EVENT(pop, 16, NAV_STACK, 0x20000)
+// A back gesture started on a stack and is about to show the screen below the top one; value is that screen's depth, 0 for the bottom one.
+VXUI_EVENT(reveal, 17, NAV_STACK, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
@@ -433,6 +447,8 @@ VXUI_COMMAND(scrollTo, 4, 0x20000)
 VXUI_COMMAND(listUpdate, 5, 0x20000)
 // Scrolls the list [id] so the item in the vector payload, section then item, is at the top of its visible area, in the middle when bit 1 of the flags is set or at the bottom when bit 2 is, as far as the content allows, animated when bit 0 is set; the first item at the top and the last at the bottom are the content's ends.
 VXUI_COMMAND(scrollToItem, 6, 0x20000)
+// Makes the next change of the stack [id]'s screens in this buffer, and its bar, take effect at once, without a transition; no payload.
+VXUI_COMMAND(skipAnimation, 7, 0x20000)
 
 // The lines line up on the leading edge.
 VXUI_CASE(textAlignment, leading, 0, 0x20000)
@@ -654,6 +670,12 @@ VXUI_CASE(scrollSnap, start, 2, 0x20000)
 VXUI_CASE(scrollSnap, center, 3, 0x20000)
 // With a child's end at the end of the visible area.
 VXUI_CASE(scrollSnap, end, 4, 0x20000)
+// Large at the bottom of a stack and in the bar above it, as the platform does.
+VXUI_CASE(titleDisplay, automatic, 0, 0x20000)
+// Large below the bar, shrinking into it as the content scrolls.
+VXUI_CASE(titleDisplay, large, 1, 0x20000)
+// In the bar.
+VXUI_CASE(titleDisplay, inline, 2, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed
