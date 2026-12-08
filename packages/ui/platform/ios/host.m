@@ -723,6 +723,7 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     // Tests read the views back at once, so scrolls and stacks land at once.
     vxui_ios_set_scroll_animations(false);
     vxui_ios_set_stack_animations(false);
+    vxui_ios_set_drawer_animations(false);
     reported = environment_of(root, root.bounds.size);
     reported_locale = locale();
     core->attach(&checked_backend, &reported, reported_locale.UTF8String);
@@ -835,7 +836,11 @@ static int64_t test_pixel(double x, double y) {
 }
 
 static bool test_back(void) {
-    return vxui_ios_back();
+    return vxui_ios_close_drawer() || vxui_ios_back();
+}
+
+static bool test_swipe_drawer(bool open) {
+    return vxui_ios_swipe_drawer(open);
 }
 
 static bool test_swipe_back(bool completes) {
@@ -845,7 +850,7 @@ static bool test_swipe_back(bool completes) {
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
     test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
-    test_wait_images, test_pixel, test_back, test_swipe_back};
+    test_wait_images, test_pixel, test_back, test_swipe_back, test_swipe_drawer};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

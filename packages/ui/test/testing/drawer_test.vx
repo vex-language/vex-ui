@@ -1,0 +1,147 @@
+import "package:ui"
+import "test/support"
+
+/// The number of times the drawer app's content ran its body.
+var drawerBodies = 0
+
+/// A screen with a drawer on [edge] and a button that opens it.
+struct DrawerApp: View {
+    open: Binding<bool>
+    edge: DrawerEdge = .leading
+
+    fn body() -> View {
+        drawerBodies += 1
+        return Column {
+            support.TestText("content")
+            Button("Open") { open.value = true }
+        }
+            .drawer(isPresented: open, edge: edge) {
+                Column {
+                    support.TestText("Inbox")
+                    Button("Close") { open.value = false }
+                }
+            }
+    }
+}
+
+/// A drawer around a stack, whose panel covers the stack's bar.
+struct DrawerStackApp: View {
+    open: Binding<bool>
+    path: Binding<[int]>
+
+    fn body() -> View => NavigationStack(path: path, destination: fn(n) => support.TestText("page {n}")) {
+        support.TestText("home").navigationTitle("Home")
+    }
+        .drawer(isPresented: open) {
+            support.TestText("Inbox")
+        }
+}
+
+fn drawerStarted(open: Binding<bool>, edge: DrawerEdge = .leading, backend: HeadlessBackend = HeadlessBackend()) -> ViewTester {
+    drawerBodies = 0
+    return ViewTester(DrawerApp(open: open, edge: edge), backend: backend)
+}
+
+test "a closed drawer lays its panel out at its edge" {
+    let tester = drawerStarted(State(false))
+    expect(tester.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          drawer (Drawer) accessibilityLabel="Menu" on=valueChange 0,0 390x844
+            container (DrawerPart) 0,0 390x844
+              label (TestText) "content" 167,401 56x20
+              button (Button) "Open" traits=button on=tap 167,421 56x36
+            container (DrawerPart) background=semantic(3) 0,0 304x844
+              label (TestText) "Inbox" 12,47 40x20
+              button (Button) "Close" traits=button on=tap 0,67 64x36
+        """)
+}
+
+test "opening the drawer from the binding sends one property and runs no frame after" {
+    let open = State(false)
+    let tester = drawerStarted(open)
+    tester.tap(tester.find(text: "Open"))
+    expect(tester.backend.lastFrame == ["set 1 presented true"])
+    expect(tester.printout().contains("presented=true"))
+    expect(!tester.pump())
+}
+
+test "finders reach a drawer's panel only while it is open" {
+    let open = State(false)
+    let tester = drawerStarted(open)
+    expect(!tester.find(text: "Inbox").exists)
+    expect(tester.find(text: "content").exists)
+    open.value = true
+    tester.pump()
+    expect(tester.find(text: "Inbox").exists)
+    expect(!tester.find(text: "content").exists)
+    tester.tap(tester.find(text: "Close"))
+    expect(!open.value)
+    expect(tester.printout().contains("presented=false"))
+}
+
+test "a swipe opens and closes the drawer and writes the binding" {
+    let open = State(false)
+    let tester = drawerStarted(open)
+    let before = drawerBodies
+    tester.swipeDrawer()
+    expect(open.value)
+    expect(tester.find(text: "Inbox").exists)
+    tester.swipeDrawer(open: false)
+    expect(!open.value)
+    expect(!tester.find(text: "Inbox").exists)
+    // The platform moved the panel itself; nothing is sent back to it.
+    expect(!tester.backend.lastFrame.any(fn(r) => r.contains("presented")))
+    // The drawer reads its binding itself, so no body runs.
+    expect(drawerBodies == before)
+}
+
+test "back closes an open drawer before popping the stack" {
+    let open = State(true)
+    let path = State([1])
+    let tester = ViewTester(DrawerStackApp(open: open, path: path), backend: HeadlessBackend())
+    tester.back()
+    expect(!open.value)
+    expect(path.value == [1])
+    tester.back()
+    expect(path.value.isEmpty)
+}
+
+test "a drawer around a stack covers its bar and reaches the window's edges" {
+    let tester = ViewTester(DrawerStackApp(open: State(true), path: State<[int]>([])), backend: HeadlessBackend())
+    let p = tester.printout()
+    expect(p.contains("drawer (Drawer) accessibilityLabel=\"Menu\" presented=true on=valueChange 0,0 390x844"))
+    expect(p.contains("navStack (NavigationStack<int>) depth=0 on=pop,reveal 0,0 390x844"))
+    expect(p.contains("container (DrawerPart) background=semantic(3) 0,0 304x844\n      label (TestText) \"Inbox\" 0,47 40x20"))
+}
+
+test "a trailing drawer sits at the right, and a leading one in right-to-left" {
+    let trailing = drawerStarted(State(false), edge: .trailing)
+    let p = trailing.printout()
+    expect(p.contains("drawerEdge=right"))
+    expect(p.contains("container (DrawerPart) background=semantic(3) 86,0 304x844"))
+    let backend = HeadlessBackend()
+    backend.direction = .rightToLeft
+    let rtl = drawerStarted(State(false), backend: backend)
+    let q = rtl.printout()
+    expect(q.contains("drawerEdge=right"))
+    expect(q.contains("container (DrawerPart) background=semantic(3) 86,0 304x844"))
+}
+
+test "the drawer's panel leaves room to tap the content on narrow windows" {
+    let backend = HeadlessBackend()
+    backend.width = 320
+    let tester = drawerStarted(State(false), backend: backend)
+    expect(tester.printout().contains("container (DrawerPart) background=semantic(3) 0,0 264x844"))
+}
+
+test "a binding that refuses the swipe sends the drawer back" {
+    let tester = ViewTester(DrawerApp(open: constant(false)), backend: HeadlessBackend())
+    tester.swipeDrawer()
+    expect(tester.printout().contains("presented=false"))
+}
+
+test "the drawer's label is sent for assistive technologies" {
+    let open = State(false)
+    let tester = ViewTester(Text("x").drawer(isPresented: open, label: "Folders") { Text("y") }, backend: HeadlessBackend())
+    expect(tester.printout().contains("accessibilityLabel=\"Folders\""))
+}

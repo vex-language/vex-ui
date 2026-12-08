@@ -85,6 +85,7 @@ internal fun sendValue(v: View, value: Double, phase: Int) {
     if (id == 0 || Backend.view(id) !== v) return
     v.state.mark(
         when (Backend.kindOf(id)) {
+            Kind.DRAWER -> Prop.PRESENTED
             Kind.TOGGLE -> Prop.IS_ON
             Kind.PICKER -> Prop.SELECTED_INDEX
             Kind.DATE_PICKER -> Prop.DATE

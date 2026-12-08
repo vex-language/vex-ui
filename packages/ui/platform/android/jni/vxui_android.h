@@ -38,6 +38,7 @@ typedef struct {
     jmethodID test_pixel;          // (DD)I
     jmethodID test_back;           // ()Z
     jmethodID test_swipe_back;     // (Z)Z
+    jmethodID test_swipe_drawer;   // (Z)Z
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;

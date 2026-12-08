@@ -418,6 +418,7 @@ internal object Backend {
             Kind.LIST_CELL -> pendingCell?.also { pendingCell = null } ?: VexListCell(c)
             Kind.NAV_STACK -> VexStack(c)
             Kind.SCREEN -> VexScreen(c)
+            Kind.DRAWER -> VexDrawer(c)
             Kind.TOGGLE -> VexToggle(c)
             Kind.SLIDER -> VexSlider(c)
             Kind.STEPPER -> VexStepper(c)
@@ -517,7 +518,7 @@ internal object Backend {
         }
         val parent = hostOf(live(b, at, parentId)) ?: fail(b, at, "the parent's kind takes no children")
         val kind = kindOf(parentId)
-        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON && kind != Kind.LIST_CELL && kind != Kind.SCREEN) {
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON && kind != Kind.LIST_CELL && kind != Kind.SCREEN && kind != Kind.DRAWER) {
             fail(b, at, "the parent's kind takes no children")
         }
         if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
@@ -669,6 +670,8 @@ internal object Backend {
             Prop.TITLE -> (v as VexScreen).showTitle(string(b, at))
             Prop.TITLE_DISPLAY -> (v as VexScreen).titleDisplay = b.getInt(at + 16)
             Prop.BAR_HIDDEN -> (v as VexScreen).barHidden = b.getLong(at + 16) != 0L
+            Prop.PRESENTED -> (v as VexDrawer).setPresented(b.getLong(at + 16) != 0L)
+            Prop.DRAWER_EDGE -> (v as VexDrawer).edgeRight = b.getInt(at + 16) == DrawerEdgeCase.RIGHT
             Prop.ICON, Prop.ICON_ONLY, Prop.FLUSH -> {
                 val bt = v as? VexButton ?: return false
                 when (prop) {
@@ -761,7 +764,9 @@ internal object Backend {
                 d.restyle()
             }
             Prop.MENU -> setMenu(v, kindOf(v.vexId), if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
-            Prop.HIDDEN -> {
+            Prop.HIDDEN -> if (v is VexButton && v.look == ButtonStyleCase.FLOATING) {
+                hideFloating(v, b.getLong(at + 16) != 0L)
+            } else {
                 v.visibility = if (b.getLong(at + 16) != 0L) View.INVISIBLE else View.VISIBLE
                 if (state.shadow != null) (v.parent as? View)?.invalidate()
             }
@@ -772,7 +777,9 @@ internal object Backend {
             }
             Prop.ACCESSIBILITY_LABEL -> {
                 val label = string(b, at).ifEmpty { null }
-                if (v is VexButton) {
+                if (v is VexDrawer) {
+                    v.label = label
+                } else if (v is VexButton) {
                     v.label = label
                     buttonLabel(v)
                 } else {
@@ -878,7 +885,10 @@ internal object Backend {
             Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
                 val bt = buttonOf(v) ?: return false
                 when (prop) {
-                    Prop.BUTTON_STYLE -> bt.look = b.getInt(at + 16)
+                    Prop.BUTTON_STYLE -> {
+                        bt.look = b.getInt(at + 16)
+                        bt.floatingHidden = bt.visibility != View.VISIBLE
+                    }
                     Prop.ROLE -> bt.role = b.getInt(at + 16)
                     else -> bt.radius = b.getDouble(at + 16)
                 }

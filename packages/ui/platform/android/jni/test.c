@@ -282,10 +282,26 @@ static bool test_swipe_back(bool completes) {
     return io;
 }
 
+static void swipe_drawer_main(void *arg) {
+    bool *io = arg;
+    JNIEnv *env = vxui_android_env;
+    *io = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_swipe_drawer, (jboolean)*io);
+    vxui_android_check("Native.testSwipeDrawer");
+}
+
+// Swipes the drawer in front open or closed, then delivers the events it
+// sent.
+static bool test_swipe_drawer(bool open) {
+    bool io = open;
+    vxui_android_on_main(swipe_drawer_main, &io);
+    vxui_android_deliver_events();
+    return io;
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
     test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
-    test_wait_images, test_pixel,    test_back,       test_swipe_back};
+    test_wait_images, test_pixel,    test_back,       test_swipe_back,   test_swipe_drawer};
 
 static int argc_;
 static char **argv_;

@@ -339,7 +339,8 @@ void vxui_ios_send_value(UIView *v, double value, uint8_t phase) {
     uint32_t id = (uint32_t)v.tag;
     if (vxui_ios_applying() || id == 0 || vxui_ios_view(id) != v) return;
     uint16_t kind = vxui_ios_kind(id);
-    vxui_ios_mark_set(id, kind == VXUI_KIND_toggle       ? VXUI_PROP_isOn
+    vxui_ios_mark_set(id, kind == VXUI_KIND_drawer       ? VXUI_PROP_presented
+                          : kind == VXUI_KIND_toggle     ? VXUI_PROP_isOn
                           : kind == VXUI_KIND_picker     ? VXUI_PROP_selectedIndex
                           : kind == VXUI_KIND_datePicker ? VXUI_PROP_date
                                                          : VXUI_PROP_value);

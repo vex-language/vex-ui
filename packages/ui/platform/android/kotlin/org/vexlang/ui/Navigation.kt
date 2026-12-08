@@ -46,7 +46,7 @@ internal object Navigation {
     // Works out again whether system back can pop a screen: whether a
     // stack on screen shows a screen above its bottom one.
     fun update() {
-        var can = false
+        var can = Drawers.anyOpen()
         for (s in stacks) {
             if (s.model.canPop && s.isShown) {
                 can = true
@@ -80,6 +80,7 @@ internal object Navigation {
     // Pops the top screen of the stack in front as system back does;
     // returns false when no stack can pop.
     fun back(): Boolean {
+        if (Drawers.closeFront()) return true
         val s = front() ?: return false
         return s.popTo(s.model.depth - 1)
     }

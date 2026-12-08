@@ -2,6 +2,7 @@ import ".." as ui
 import "../src/core"
 import "../src/reactive"
 import "../src/render"
+import "../src/views"
 import "vex:datetime"
 import "vex:math"
 import "vex:time"
@@ -350,9 +351,10 @@ pub struct ViewTester {
         return unquoted(t)
     }
 
-    /// Goes back as the platform's back button or system back does, popping
-    /// the top screen of the stack in front, and runs the frame it asks for;
-    /// does nothing when no stack can go back.
+    /// Goes back as the platform's back button or system back does, closing
+    /// the drawer in front when it is open or else popping the top screen of
+    /// the stack in front, and runs the frame it asks for; does nothing when
+    /// neither can go back.
     pub fn back() {
         backend.back()
         backend.pump()
@@ -365,6 +367,14 @@ pub struct ViewTester {
     /// the gesture [completes], or stays when it is abandoned.
     pub fn swipeBack(progress: [float] = [0.3, 0.6], completes: bool = true) {
         backend.swipeBack(progress, completes: completes)
+        backend.pump()
+    }
+
+    /// Swipes the drawer in front open from its edge, or closed across its
+    /// panel, as a user does, and runs the frame it asks for; does nothing
+    /// when there is no drawer or it already is.
+    pub fn swipeDrawer(open: bool = true) {
+        backend.swipeDrawer(open)
         backend.pump()
     }
 
@@ -473,10 +483,17 @@ pub struct Finder {
     }
 
     /// Adds [e] and its descendants that match to [out], in tree order;
-    /// covered screens are skipped, as a finger can't reach them.
+    /// covered screens, a closed drawer's panel and the content under an
+    /// open one are skipped, as a finger can't reach them.
     fn collect(e: core.Element, out: [core.Element]) {
         if let n = e.native, let s = n as? core.ScreenState, s.covered {
             return
+        }
+        if let p = e.parent, let n = p.native, let d = n as? views.DrawerState {
+            let isPanel = p.children.len > 1 && p.children[1] === e
+            if isPanel != d.shown {
+                return
+            }
         }
         if accepts(e) {
             out.push(e)

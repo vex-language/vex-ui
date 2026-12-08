@@ -1,0 +1,72 @@
+import "package:ui"
+import "test/support"
+
+/// The number of taps of the floating button.
+var floatingTaps = 0
+
+/// A screen with a floating button at [placement] and [size].
+struct FloatingApp: View {
+    placement: FloatingPlacement = .endFloat
+    size: FloatingSize = .regular
+    visible: bool = true
+
+    fn body() -> View => support.TestText("list")
+        .floatingButton(placement: placement, size: size, visible: visible) {
+            Button("New task", icon: .add) { floatingTaps += 1 }
+        }
+}
+
+fn floatingStarted(app: FloatingApp = FloatingApp(), backend: HeadlessBackend = HeadlessBackend()) -> ViewTester {
+    floatingTaps = 0
+    return ViewTester(app, backend: backend)
+}
+
+/// Returns the line of the floating button in [tester]'s printout.
+fn fabLine(tester: ViewTester) -> string {
+    for line in tester.printout().split("\n") {
+        if line.contains("New task") {
+            return line.trim()
+        }
+    }
+    return ""
+}
+
+/// Returns the centre of the floating button's frame in [tester]'s
+/// printout, as "x,y".
+fn fabCenter(tester: ViewTester) -> string {
+    let parts = fabLine(tester).split(" ")
+    let at = parts[parts.len - 2].split(",")
+    let size = parts[parts.len - 1].split("x")
+    let x = (float.parse(at[0]) ?? 0) + (float.parse(size[0]) ?? 0) / 2.0
+    let y = (float.parse(at[1]) ?? 0) + (float.parse(size[1]) ?? 0) / 2.0
+    return "{int(x)},{int(y)}"
+}
+
+test "a regular button floats at the trailing end above the safe area" {
+    let tester = floatingStarted()
+    // 16 from the trailing edge and from the bottom of the safe area.
+    expect(fabCenter(tester) == "346,766")
+    expect(fabLine(tester).contains("buttonStyle=floating"))
+    expect(fabLine(tester).contains("iconOnly=true"))
+    tester.tap(tester.find(text: "New task"))
+    expect(floatingTaps == 1)
+}
+
+test "a floating button follows each placement" {
+    expect(fabCenter(floatingStarted(FloatingApp(placement: .centerFloat))) == "195,766")
+    expect(fabCenter(floatingStarted(FloatingApp(placement: .startFloat))) == "44,766")
+    expect(fabCenter(floatingStarted(FloatingApp(placement: .endDocked))) == "346,810")
+    expect(fabCenter(floatingStarted(FloatingApp(placement: .endTop))) == "346,47")
+}
+
+test "a floating button rises above the keyboard" {
+    let tester = floatingStarted()
+    tester.showKeyboard(300)
+    expect(fabCenter(tester) == "346,500")
+}
+
+test "a hidden floating button keeps its place" {
+    let tester = floatingStarted(FloatingApp(visible: false))
+    expect(fabLine(tester).contains("hidden=true"))
+    expect(fabCenter(tester) == "346,766")
+}

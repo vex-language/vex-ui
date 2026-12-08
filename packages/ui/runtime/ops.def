@@ -155,6 +155,8 @@ VXUI_KIND(listCell, LIST_CELL, 19, 0x20000)
 VXUI_KIND(navStack, NAV_STACK, 20, 0x20000)
 // A screen of a stack: a layout root whose frame and safe area the platform gives, reported through vxui_screen_changed; it never takes a frame record.
 VXUI_KIND(screen, SCREEN, 21, 0x20000)
+// A panel that slides in over its first child from a side edge: it holds the content and then the panel, draws a dimmed scrim between them while open, opens by a swipe from its edge and closes by a swipe, a tap on the scrim or back, animating itself.
+VXUI_KIND(drawer, DRAWER, 22, 0x20000)
 
 // The text a label, button, text field, text editor, toggle, stepper or menu button shows, or the title of a progress indicator, picker or date picker.
 VXUI_PROP(text, 1, string, LABEL | BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 1, "", 0x10000)
@@ -167,7 +169,7 @@ VXUI_PROP(color, 4, color, LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | T
 // Whether a control accepts input.
 VXUI_PROP(enabled, 5, bool, BUTTON | TEXT_FIELD | TEXT_EDITOR | TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER | MENU_BUTTON, 0, "true", 0x10000)
 // The label read by assistive technologies.
-VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "", 0x10000)
+VXUI_PROP(accessibilityLabel, 6, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | LIST | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON | DRAWER, 0, "", 0x10000)
 // The text a field shows, dimmed, while it is empty.
 VXUI_PROP(placeholder, 7, string, TEXT_FIELD | TEXT_EDITOR, 1, "", 0x10001)
 // The name of the asset an image shows.
@@ -361,6 +363,10 @@ VXUI_PROP(title, 100, string, SCREEN, 1, "", 0x20000)
 VXUI_PROP(titleDisplay, 101, enum, SCREEN, 1, "automatic", 0x20000)
 // Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
 VXUI_PROP(barHidden, 102, bool, SCREEN, 1, "false", 0x20000)
+// Whether a drawer's panel is open; a change slides it in or out.
+VXUI_PROP(presented, 103, bool, DRAWER, 0, "false", 0x20000)
+// The physical edge a drawer's panel slides in from, of the drawerEdge cases.
+VXUI_PROP(drawerEdge, 104, enum, DRAWER, 0, "left", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -384,8 +390,8 @@ VXUI_EVENT(composition, 9, TEXT_FIELD | TEXT_EDITOR, 0x10001)
 VXUI_EVENT(keyboard, 10, 0, 0x10002)
 // A link span of a label was tapped; serial is the span's index.
 VXUI_EVENT(link, 11, LABEL, 0x20000)
-// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
-VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER, 0x20000)
+// The user changed a control's value, carried in value: 1 or 0 for a toggle or for a drawer opened or closed, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
+VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER | DRAWER, 0x20000)
 // A scroll view came to rest after a drag, a deceleration or an animated scroll, or a list also after any scrollToItem or a change of its rows that moved its offset; dx and dy carry the offset from the content's place at rest.
 VXUI_EVENT(scrollEnd, 13, SCROLL | LIST, 0x20000)
 // An entry of the view's menu was chosen; serial is its index among the encoded entries.
@@ -492,6 +498,8 @@ VXUI_CASE(buttonStyle, filled, 3, 0x20000)
 VXUI_CASE(buttonStyle, outlined, 4, 0x20000)
 // The title or content in the foreground colour, with no tint and no shape.
 VXUI_CASE(buttonStyle, plain, 5, 0x20000)
+// A floating action button: a filled round or capsule shape in the tint colour with a shadow and the platform's touch feedback; hiding it scales and fades it out.
+VXUI_CASE(buttonStyle, floating, 6, 0x20000)
 // An ordinary action.
 VXUI_CASE(role, normal, 0, 0x20000)
 // An action that deletes or can't be undone, drawn in the error colour.
@@ -676,6 +684,10 @@ VXUI_CASE(titleDisplay, automatic, 0, 0x20000)
 VXUI_CASE(titleDisplay, large, 1, 0x20000)
 // In the bar.
 VXUI_CASE(titleDisplay, inline, 2, 0x20000)
+// The panel slides in from the left edge.
+VXUI_CASE(drawerEdge, left, 0, 0x20000)
+// The panel slides in from the right edge.
+VXUI_CASE(drawerEdge, right, 1, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

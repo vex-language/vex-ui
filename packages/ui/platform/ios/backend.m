@@ -86,6 +86,10 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
 }
 
 - (void)restyle {
+    if (self.look != VXUI_CASE_buttonStyle_floating && vxui_ios_paint(self).shadowColor == nil) {
+        self.layer.shadowOpacity = 0;
+        self.layer.shadowPath = nil;
+    }
     UIColor *accent = self.actionRole == VXUI_CASE_role_destructive ? [UIColor systemRedColor] : nil;
     UIButtonConfiguration *c;
     switch (self.look) {
@@ -98,6 +102,20 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
         c = [UIButtonConfiguration filledButtonConfiguration];
         c.baseForegroundColor = self.titleColor;
         c.baseBackgroundColor = accent;
+        break;
+    case VXUI_CASE_buttonStyle_floating:
+        // A floating button: a filled capsule, its outline from the clip,
+        // with roomier insets for an extended one's title.
+        c = [UIButtonConfiguration filledButtonConfiguration];
+        c.baseForegroundColor = self.titleColor;
+        c.baseBackgroundColor = accent;
+        c.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        c.contentInsets = NSDirectionalEdgeInsetsMake(16, 20, 16, 20);
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.3;
+        self.layer.shadowRadius = 3;
+        self.layer.shadowOffset = CGSizeMake(0, 3);
+        [self setNeedsLayout];
         break;
     case VXUI_CASE_buttonStyle_outlined: {
         c = [UIButtonConfiguration plainButtonConfiguration];
@@ -121,7 +139,7 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
     // A clip outline on the button is its shape; else the radius set, if
     // any, rounds the shape of the looks that draw one.
     bool shaped = self.look == VXUI_CASE_buttonStyle_tinted || self.look == VXUI_CASE_buttonStyle_filled ||
-                  self.look == VXUI_CASE_buttonStyle_outlined;
+                  self.look == VXUI_CASE_buttonStyle_outlined || self.look == VXUI_CASE_buttonStyle_floating;
     bool clipped = vxui_ios_paint(self).clipOutline != VXUI_CASE_clipOutline_none;
     if (shaped && (clipped || !isnan(self.radius))) {
         c.cornerStyle = UIButtonConfigurationCornerStyleFixed;
@@ -189,6 +207,12 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
 - (void)layoutSubviews {
     [super layoutSubviews];
     if (vxui_ios_paint(self).clipOutline != VXUI_CASE_clipOutline_none) clip(self);
+    // A floating button casts its own shadow, along its capsule.
+    if (self.look == VXUI_CASE_buttonStyle_floating) {
+        CGRect b = self.bounds;
+        CGFloat r = MIN(b.size.width, b.size.height) / 2;
+        self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:r].CGPath;
+    }
 }
 @end
 
@@ -997,7 +1021,7 @@ static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
     if (kind == VXUI_KIND_button) return ((VXUIButton *)vxui_ios_view(id)).content;
     return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_listCell ||
-           kind == VXUI_KIND_navStack || kind == VXUI_KIND_screen;
+           kind == VXUI_KIND_navStack || kind == VXUI_KIND_screen || kind == VXUI_KIND_drawer;
 }
 
 bool vxui_ios_in_target(UIView *v, CGPoint p) {
@@ -1204,6 +1228,8 @@ UIView *vxui_ios_make(uint16_t kind) {
         return vxui_ios_make_stack();
     case VXUI_KIND_screen:
         return vxui_ios_make_screen();
+    case VXUI_KIND_drawer:
+        return [VXUIDrawerView new];
     case VXUI_KIND_debugBadge:
         return [VXUIDebugBadge new];
     case VXUI_KIND_shape:
@@ -1412,6 +1438,36 @@ static void set_input_trait(UIView *v, uint16_t kind, const vxui_decoded *r) {
     if (v.isFirstResponder) [v reloadInputViews];
 }
 
+void vxui_ios_hide_floating(UIView *v, bool hidden) {
+    VXUIButton *b = (VXUIButton *)v;
+    if (b.floatingHidden == hidden) return;
+    b.floatingHidden = hidden;
+    CGAffineTransform small = CGAffineTransformMakeScale(0.01, 0.01);
+    if (!vxui_ios_animates() || v.window == nil) {
+        v.hidden = hidden;
+        return;
+    }
+    if (!hidden) {
+        v.hidden = NO;
+        v.alpha = 0;
+        v.transform = small;
+    }
+    [UIView animateWithDuration:0.2
+        delay:0
+        options:UIViewAnimationOptionBeginFromCurrentState
+        animations:^{
+            v.alpha = hidden ? 0 : 1;
+            v.transform = hidden ? small : CGAffineTransformIdentity;
+        }
+        completion:^(BOOL finished) {
+            (void)finished;
+            if (b.floatingHidden != hidden) return;
+            v.hidden = hidden;
+            v.alpha = 1;
+            v.transform = CGAffineTransformIdentity;
+        }];
+}
+
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     if (r->arg == VXUI_PROP_menu) {
         vxui_ios_set_menu(v, kind, r->as.bytes.data, (int64_t)r->as.bytes.len);
@@ -1537,7 +1593,17 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
                                                       : UIScrollViewKeyboardDismissModeNone;
         break;
     case VXUI_PROP_hidden:
-        v.hidden = r->as.b;
+        if (kind == VXUI_KIND_button && ((VXUIButton *)v).look == VXUI_CASE_buttonStyle_floating) {
+            vxui_ios_hide_floating(v, r->as.b);
+        } else {
+            v.hidden = r->as.b;
+        }
+        break;
+    case VXUI_PROP_presented:
+        ((VXUIDrawerView *)v).presented = r->as.b;
+        break;
+    case VXUI_PROP_drawerEdge:
+        ((VXUIDrawerView *)v).edgeRight = r->as.e == VXUI_CASE_drawerEdge_right;
         break;
     case VXUI_PROP_color: {
         UIColor *c = color_of(r);
@@ -1817,7 +1883,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_icon:
     case VXUI_PROP_iconOnly: {
         VXUIButton *b = (VXUIButton *)v;
-        if (r->arg == VXUI_PROP_buttonStyle) b.look = r->as.e;
+        if (r->arg == VXUI_PROP_buttonStyle) {
+            b.look = r->as.e;
+            b.floatingHidden = b.hidden;
+        }
         else if (r->arg == VXUI_PROP_role) b.actionRole = r->as.e;
         else if (r->arg == VXUI_PROP_icon) b.icon = string_of(r);
         else b.iconOnly = r->as.b;

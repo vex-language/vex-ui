@@ -111,7 +111,9 @@ pub struct NativeNode {
     /// Shows [value] as the control's value, as a user's change does: on
     /// when not 0 for a toggle, the number for a slider or stepper.
     fn change(value: float) {
-        if kind == "toggle" {
+        if kind == "drawer" {
+            props["presented"] = if value != 0.0 { "true" } else { "false" }
+        } else if kind == "toggle" {
             props["isOn"] = if value != 0.0 { "true" } else { "false" }
         } else if kind == "picker" {
             props["selectedIndex"] = "{int(value)}"
@@ -668,6 +670,45 @@ pub struct HeadlessBackend: TestBackend {
         return found
     }
 
+    /// Returns the drawer in front: the last one in tree order, outside
+    /// covered screens and closed drawers' panels.
+    fn frontDrawer() -> NativeNode? {
+        var found: NativeNode? = nil
+        findDrawer(window, found: fn(n: NativeNode) { found = n })
+        return found
+    }
+
+    fn findDrawer(n: NativeNode, found: fn(NativeNode)) {
+        if n.kind == "drawer" {
+            found(n)
+            let parts = n.children
+            let open = n.props["presented"] == "true"
+            if parts.len > 0 {
+                findDrawer(if open && parts.len > 1 { parts[1] } else { parts[0] }, found: found)
+            }
+            return
+        }
+        if n.kind == "navStack" {
+            if let top = n.children.last {
+                findDrawer(top, found: found)
+            }
+            return
+        }
+        for c in n.children {
+            findDrawer(c, found: found)
+        }
+    }
+
+    /// Swipes the drawer in front open or closed, as a swipe from its edge
+    /// or across its panel does, through the same event path a platform
+    /// backend uses; does nothing when there is no drawer or it already is.
+    pub fn swipeDrawer(open: bool) {
+        guard let d = frontDrawer(), (d.props["presented"] == "true") != open else {
+            return
+        }
+        changeValue(d.id, value: if open { 1.0 } else { 0.0 }, phase: 0)
+    }
+
     fn findBackStack(n: NativeNode, found: fn(NativeNode)) {
         if n.kind == "navStack" {
             if n.children.len > 1 {
@@ -688,6 +729,10 @@ pub struct HeadlessBackend: TestBackend {
     /// event path a platform backend uses; does nothing when no stack can
     /// go back.
     pub fn back() {
+        if let d = frontDrawer(), d.props["presented"] == "true" {
+            changeValue(d.id, value: 0, phase: 0)
+            return
+        }
         if let stack = backStack() {
             send(NativeEvent(id: stack.id, kind: render.EventKind.pop.rawValue, value: float(stack.children.len - 2)), text: nil)
         }
