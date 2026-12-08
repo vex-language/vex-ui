@@ -27,6 +27,7 @@ pub enum ImageMode {
 ///
 /// Every mode but [sourceAtop] also colours the image's transparent pixels;
 /// clip the image or use [sourceAtop] to keep the colour inside its shape.
+@nonExhaustive
 pub enum BlendMode {
     /// The colour times the pixel, which darkens.
     multiply
@@ -44,6 +45,7 @@ pub enum BlendMode {
 }
 
 /// How an image's pixels are sampled when it is drawn at another size.
+@nonExhaustive
 pub enum Interpolation {
     /// The nearest pixel, so edges stay sharp, as pixel art wants.
     none
