@@ -20,41 +20,69 @@ pub interface ReadCell<T> {
 /// A cell is a [Binding], so it drives a control directly. Two cells are `==`
 /// only when they are the same cell.
 pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource {
-    /// The value the cell starts with.
-    pub let initial: T
-    let held: Held<T>
-    pub private(set) version: int = 0
-    readers: reactive.Readers = reactive.Readers()
-    /// Where the cell was created, which messages about it name.
-    internal origin: SourceLocation = #callerLocation
+    pub(init) held: T
+    // The first reader is kept here and the rest in [more], which most cells
+    // never need.
+    first: reactive.Scope? = nil
+    // The change count in the high 32 bits and the first reader's run in the
+    // low 32, which keeps a cell within 64 bytes.
+    stamp: int = 0
+    more: reactive.Readers? = nil
 
     init {
-        held = Held(value: initial)
+        if os.isDebug {
+            held = freeze(held)
+        }
     }
 
     get value -> T {
-        readers.record()
-        return held.value
+        track()
+        return held
     }
 
     set value(v: T) {
         if os.isDebug, let problem = reactive.writeProblem() {
-            panic("a {self.runtimeType.name} (created at {origin}) {problem}")
+            panic("a {self.runtimeType.name} {problem}")
         }
-        if v == held.value {
+        if v == held {
             return
         }
-        held.value = v
-        version += 1
-        readers.invalidate()
+        held = if os.isDebug { freeze(v) } else { v }
+        stamp += 0x1_0000_0000
+        if let f = first {
+            first = nil
+            if stamp & 0xffff_ffff == f.runs & 0xffff_ffff {
+                f.sourceChanged()
+            }
+        }
+        more?.invalidate()
     }
+
+    fn track() {
+        guard let s = reactive.currentScope() else {
+            return
+        }
+        let run = s.runs & 0xffff_ffff
+        if first === s {
+            stamp = stamp & ~0xffff_ffff | run
+        } else if let f = first, stamp & 0xffff_ffff == f.runs & 0xffff_ffff && f.mounted {
+            let m = more ?? reactive.Readers()
+            more = m
+            m.record()
+        } else {
+            first = s
+            stamp = stamp & ~0xffff_ffff | run
+        }
+    }
+
+    pub get version -> int => stamp >> 32
 
     /// This cell without its setter, for a store that keeps the cell private.
     pub get reader -> ReadCell<T> => self
 
     pub operator ==(other: Cell<T>) -> bool => self === other
 
-    fn toString() -> string => "Cell({held.value})"
+    fn toString() -> string => "Cell({held})"
 }
 
 /// The current value of a tracked value.
