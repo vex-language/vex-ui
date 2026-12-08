@@ -1,18 +1,28 @@
 #!/bin/sh
-# Runs the Vex UI command line, which lists devices, boots them and runs
-# apps on them (docs/design/devices-cli.md). The program is the Vex project
-# in cli/, built on first use and again when its sources change.
+# The ui extension's executable, which vex runs for the app commands:
+# vex run, build, test and clean in app projects, vex devices, vex logs and
+# the extension's vex doctor checks (docs/design/tool.md). The program is
+# the Vex project in the extension's cli/, built on first use and again
+# when its sources change.
 #
 # A Vex program can't catch signals yet, so this script does: on SIGINT or
 # SIGTERM it stops what the program says is running, through the files in
 # VEX_UI_STATE and VEX_UI_STOP, and the program then reports how it ended.
 #
-# Usage: vex-ui <command> [flags]   (vex-ui help lists the commands)
-#   VEX  the vex command to build with; default vex on the PATH
+# Usage: vex-ui <command> [flags], as vex calls it
+#   VEX  the vex command to build with, which vex sets; default vex on the PATH
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
-cli="$here/cli"
+ext=$(cd "$(dirname "$0")/.." && pwd)
+# Installed, the extension holds cli/ and package/; in this repository the
+# folder is packages/ui/extension.
+if [ -d "$ext/cli" ]; then
+	cli="$ext/cli"
+	package="$ext/package"
+else
+	cli="$(dirname "$ext")/tools/cli"
+	package=$(dirname "$ext")
+fi
 bin="$cli/build/vex-ui"
 vex=${VEX:-vex}
 case "$vex" in
@@ -60,7 +70,7 @@ trap 'stop SIGTERM' TERM
 
 # A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C
 # reaches only this script; stdin is passed on for the command channel.
-VEX="$vex" VEX_UI_PACKAGE="$(dirname "$here")" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
+VEX="$vex" VEX_UI_PACKAGE="$package" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
 pid=$!
 # A trapped signal ends wait early, so wait until the program has ended.
 while :; do

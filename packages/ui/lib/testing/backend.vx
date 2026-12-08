@@ -43,6 +43,10 @@ pub interface TestBackend {
     /// Chooses the entry [index] of the menu of the native view [id], counted
     /// depth first, through the event path a user's choice takes.
     fn chooseMenu(index: int, id: int)
+    /// Lets the platform finish the image reads and decodes it has started
+    /// and deliver their imageLoad events, for at most [seconds]; returns
+    /// false when some still run then.
+    fn waitForImages(seconds: float) -> bool
     /// Returns the live native view [id], or nil when there is none; id 0 is
     /// the window.
     fn node(id: int) -> NativeNode?

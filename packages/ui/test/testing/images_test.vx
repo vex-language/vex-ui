@@ -1,0 +1,278 @@
+import "package:ui"
+import "vex:fs"
+
+/// A 4 by 2 PNG of red pixels.
+let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802000000f0caea34000000104944415478da63f8cfc000470cc81c006faa07f968ddafa70000000049454e44ae426082") ?? Bytes()
+
+/// A 4 by 2 GIF of two frames, red then blue, a tenth of a second each.
+let blinkGif = Bytes.fromHex("47494638396104000200810000ff000000000000000000000021ff0b4e45545343415045322e30030100000021f904000a0000002c00000000040002000008070001081c2830200021f904010a0001002c0000000004000200810000ff00000000000000000008070001081c283020003b") ?? Bytes()
+
+/// The folder of the test assets, beside this file's folder, found from
+/// where this file was compiled or from where the tests run.
+let testAssets = assetsFolder()
+
+/// Returns the first of the places the test assets may be that holds them.
+fn assetsFolder(at: SourceLocation = #callerLocation) -> string {
+    let file = at.file
+    let folder = if let i = file.lastIndexOf("/") { file.substring(0, i) } else { "." }
+    for candidate in ["{folder}/../assets", "test/assets", "packages/ui/test/assets"] {
+        if fs.exists("{candidate}/images/logo.png") {
+            return candidate
+        }
+    }
+    return "test/assets"
+}
+
+/// Returns a headless backend reading the image assets in [testAssets].
+fn assetBackend() -> HeadlessBackend => HeadlessBackend(assetsFolder: testAssets)
+
+/// Whether the test assets can be read: on a device the tests run away from
+/// the package, so the tests that read them run headless only.
+fn assetsHere() -> bool => fs.exists("{testAssets}/images/logo.png")
+
+/// Returns whether the line [l] ends in a size within half a point of [w]
+/// by [h], as a device rounds frames to its pixels.
+fn sized(l: string, w: float, h: float) -> bool {
+    let words = l.trim().split(" ")
+    let parts = words[words.len - 1].split("x")
+    guard parts.len == 2, let a = float.parse(parts[0]), let b = float.parse(parts[1]) else {
+        return false
+    }
+    return a - w <= 0.5 && w - a <= 0.5 && b - h <= 0.5 && h - b <= 0.5
+}
+
+/// Returns the lines of [t]'s printout below the window's.
+fn imageLines(t: ViewTester) -> [string] {
+    let all = t.printout().split("\n")
+    return all.slice(1, all.len)
+}
+
+test "an asset's size is its file's pixels over its density" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Column {
+        Image("logo")
+        Image("hero")
+        Image("onboarding/step1")
+        Image("photo")
+        Image("card")
+        Image("missing")
+    }, backend: assetBackend())
+    let l = imageLines(t)
+    expect(l[0].endsWith(" 64x48"), l[0])
+    expect(l[1].endsWith(" 390x240"), l[1])
+    expect(l[2].contains(" asset=\"onboarding/step1\" ") && l[2].endsWith(" 40x20"), l[2])
+    expect(l[3].endsWith(" 64x48"), l[3])
+    expect(l[4].endsWith(" 64x48"), l[4])
+    expect(l[5].endsWith(" 0x0"), l[5])
+}
+
+test "a resizable image prints its mode and takes the size offered" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(ScrollView {
+        Image("hero").resizable(mode: .fill).frame(height: 240)
+    }, backend: assetBackend())
+    let l = imageLines(t)
+    expect(l[1] == "    image (Image) asset=\"hero\" contentMode=fill resizable=true 0,0 390x240", l[1])
+}
+
+test "a fitting image hugs what it draws" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Column(spacing: 0) {
+        Image("logo").resizable().frame(width: 128, height: 128)
+        Image("logo").resizable().frame(width: 32)
+    }, backend: assetBackend())
+    let l = imageLines(t)
+    expect(l[0].contains(" resizable=true ") && !l[0].contains("contentMode") && l[0].endsWith(" 128x96"), l[0])
+    expect(l[1].endsWith(" 32x24"), l[1])
+}
+
+test "an image's label is read by assistive technologies" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Column {
+        Image("logo", label: "Acme")
+        Image("logo")
+    }, backend: assetBackend())
+    let l = imageLines(t)
+    expect(l[0].contains(" accessibilityLabel=\"Acme\" "), l[0])
+    expect(!l[1].contains("accessibilityLabel"), l[1])
+    expect(t.find(label: "Acme").count == 1)
+}
+
+test "a changed mode moves the layout and sends only what changed" {
+    guard assetsHere() else {
+        return
+    }
+    let fill = State(false)
+    let t = ViewTester(ModeSwitch(fill: fill), backend: assetBackend())
+    expect(imageLines(t)[0].endsWith(" 100x75"), imageLines(t)[0])
+    fill.value = true
+    t.pump()
+    let l = imageLines(t)
+    expect(l[0].contains(" contentMode=fill ") && l[0].endsWith(" 100x100"), l[0])
+}
+
+/// An image that fits or fills a square by [fill].
+struct ModeSwitch: View {
+    fill: State<bool>
+
+    fn body() -> View => Image("logo").resizable(mode: if fill.value { .fill } else { .fit }).frame(width: 100, height: 100)
+}
+
+// The tests below run on every backend.
+
+test "an image from bytes takes its pixel size and draws in the mode set" {
+    let t = ViewTester(Column(spacing: 0) {
+        Image.bytes(redPng)
+        Image.bytes(redPng, label: "Red").resizable().frame(width: 40, height: 40)
+        Image.bytes(redPng).resizable(mode: .fill).frame(width: 30, height: 30)
+    })
+    let l = imageLines(t)
+    expect(l.len == 3, "{l}")
+    expect(l[0].contains(" imageData=bytes(73) ") && sized(l[0], 4, 2), l[0])
+    expect(l[1].contains(" accessibilityLabel=\"Red\" ") && l[1].contains(" resizable=true ") && sized(l[1], 40, 20), l[1])
+    expect(l[2].contains(" contentMode=fill ") && sized(l[2], 30, 30), l[2])
+}
+
+test "a template image is drawn in the foreground colour" {
+    let t = ViewTester(Column {
+        Image.bytes(redPng).template().foregroundColor(.error)
+        Image.bytes(redPng).template()
+    })
+    let l = imageLines(t)
+    expect(l[0].contains(" color=semantic(8) ") && l[0].contains(" template=true "), l[0])
+    expect(l[1].contains(" template=true ") && !l[1].contains(" color="), l[1])
+}
+
+test "every image mode prints and sizes as it draws" {
+    let t = ViewTester(Column(spacing: 0) {
+        Image.bytes(redPng).resizable(mode: .stretch).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .fitWidth, alignment: .top).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .fitHeight, alignment: .leading).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .original, alignment: .bottomTrailing).frame(width: 40, height: 10)
+        Image.bytes(redPng).resizable(mode: .scaleDown).frame(width: 40, height: 10)
+    })
+    let l = imageLines(t)
+    expect(l[0].contains(" contentMode=stretch ") && sized(l[0], 40, 10), l[0])
+    expect(l[1].contains(" contentMode=fitWidth imageAlignment=top ") && sized(l[1], 40, 10), l[1])
+    expect(l[2].contains(" contentMode=fitHeight imageAlignment=leading ") && sized(l[2], 40, 10), l[2])
+    expect(l[3].contains(" contentMode=original imageAlignment=bottomTrailing ") && sized(l[3], 40, 10), l[3])
+    expect(l[4].contains(" contentMode=scaleDown ") && sized(l[4], 4, 2), l[4])
+}
+
+test "image tiles, cap insets, blends, sampling, mirroring and animation print" {
+    let t = ViewTester(Column(spacing: 0) {
+        Image.bytes(redPng).tiled(axes: .horizontal).frame(width: 40, height: 10)
+        Image.bytes(redPng).capInsets(EdgeInsets(top: 0.5, leading: 1, bottom: 0.5, trailing: 1)).frame(width: 40, height: 10)
+        Image.bytes(redPng).colorBlend(.error, mode: .screen)
+        Image.bytes(redPng).interpolation(.none)
+        Image.bytes(redPng).flipsForRightToLeft()
+        Image.bytes(redPng).animated(false)
+        Image.bytes(redPng, scale: 2)
+    })
+    let l = imageLines(t)
+    expect(l[0].contains(" tile=horizontal ") && sized(l[0], 40, 10), l[0])
+    expect(l[1].contains(" capInsets=0.5,1,0.5,1 ") && sized(l[1], 40, 10), l[1])
+    expect(l[2].contains(" blendColor=semantic(8) blendMode=screen "), l[2])
+    expect(l[3].contains(" interpolation=none "), l[3])
+    expect(l[4].contains(" flipsForRightToLeft=true "), l[4])
+    expect(l[5].contains(" animation=off "), l[5])
+    expect(l[6].contains(" imageScale=2 ") && sized(l[6], 2, 1), l[6])
+}
+
+test "an animated image plays by default and when asked" {
+    let t = ViewTester(Column {
+        Image.bytes(redPng)
+        Image.bytes(redPng).animated(true)
+    })
+    let l = imageLines(t)
+    expect(!l[0].contains("animation="), l[0])
+    expect(l[1].contains(" animation=on "), l[1])
+}
+
+test "an animated GIF takes its size and prints how it plays" {
+    let t = ViewTester(Column {
+        Image.bytes(blinkGif)
+        Image.bytes(blinkGif).animated(false)
+    })
+    let l = imageLines(t)
+    expect(sized(l[0], 4, 2) && !l[0].contains("animation="), l[0])
+    expect(l[1].contains(" animation=off "), l[1])
+}
+
+test "bytes that aren't an image take no size and stop nothing" {
+    let t = ViewTester(Image.bytes("not an image".toBytes()).resizable())
+    expect(sized(imageLines(t)[0], 0, 0), imageLines(t)[0])
+}
+
+/// Returns the text of what [phase] says, for placeholders.
+fn phaseText(phase: ImagePhase) -> View => match phase {
+    loading(f) => Text(if let f { "loading {f}" } else { "loading" })
+    failed(e) => Text("failed: {e}")
+}
+
+test "an image file takes the offer until it is decoded, then its own size" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Image.file("{testAssets}/images/hero@3x.png", scale: 3).frame(width: 100, height: 80), backend: assetBackend())
+    expect(imageLines(t)[0].contains(" file=\"{testAssets}/images/hero@3x.png\" ") && imageLines(t)[0].endsWith(" 100x80"), imageLines(t)[0])
+    t.pump()
+    t.pump()
+    expect(imageLines(t)[0].endsWith(" 390x240"), imageLines(t)[0])
+}
+
+test "a placeholder shows while an image loads and goes once it is drawn" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Image.file("{testAssets}/images/logo.png").placeholder { phase in phaseText(phase) }, backend: assetBackend())
+    expect(t.printout().contains("\"loading\""), t.printout())
+    t.pump()
+    t.pump()
+    expect(!t.printout().contains("loading"), t.printout())
+}
+
+test "a missing file and bytes that aren't an image give the failed phase" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Column {
+        Image.file("{testAssets}/images/none.png").placeholder { phase in phaseText(phase) }
+        Image.bytes("not an image".toBytes()).placeholder { phase in phaseText(phase) }
+    }, backend: assetBackend())
+    t.pump()
+    t.pump()
+    let p = t.printout()
+    expect(p.contains("\"failed: no image file at {testAssets}/images/none.png\""), p)
+    expect(p.contains("\"failed: the image's data can't be decoded\""), p)
+}
+
+test "a load transition prints" {
+    guard assetsHere() else {
+        return
+    }
+    let t = ViewTester(Image.file("{testAssets}/images/logo.png").loadTransition(.fade), backend: assetBackend())
+    expect(imageLines(t)[0].contains(" loadTransition=fade "), imageLines(t)[0])
+}
+
+test "image placeholders go once decoded and say why a file failed" {
+    let t = ViewTester(Column {
+        Image.file("/no/such/image.png").placeholder { phase in phaseText(phase) }
+        Image.bytes(redPng).placeholder { phase in phaseText(phase) }
+        Image.bytes("not an image".toBytes()).placeholder { phase in phaseText(phase) }
+    })
+    t.waitForImages()
+    let l = imageLines(t)
+    let p = t.printout()
+    expect(l.len == 5, p)
+    expect(p.contains("\"failed: no image file at /no/such/image.png\"") && !p.contains("\"loading\""), p)
+    expect(p.contains("\"failed: the image's data can't be decoded\""), p)
+}

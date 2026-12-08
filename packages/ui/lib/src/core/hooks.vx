@@ -15,9 +15,8 @@ internal interface Skippable: View {
 /// A composed view that shows one leaf, built by [leaf], which updates the
 /// leaf's native view alone when a value [leaf] read changes.
 ///
-/// The leaf may carry modifiers without a layout of their own. When [leaf]
-/// returns anything else, or another type than before, the view is rebuilt
-/// as any other.
+/// The leaf may carry modifiers. When [leaf] returns anything else, or
+/// another type than before, the view is rebuilt as any other.
 internal interface LeafScope: View {
     /// Returns the leaf, reading the values it shows.
     fn leaf() -> View
@@ -74,20 +73,41 @@ extension Reconciler {
     }
 }
 
-/// Returns whether [view] is a leaf in modifiers without a layout, of the
-/// same types as the views [element] and its subtree show.
+/// Returns whether [view] is a leaf in its modifiers, of the same types
+/// as the views [element] and its subtree show.
 fn sameLeaf(element: Element, view: View) -> bool {
     var e = element
     var v = view
     while e.key == nil && e.typeId == v.runtimeType && v is Primitive {
         guard let p = v as? Parent else {
-            return e.children.isEmpty && !(v is layout.Layout) && !(v is ElementParent) && plainChild(v) != nil
+            return e.children.isEmpty && endsLeaf(v)
         }
-        guard let only = p.soleChild(), e.children.len == 1 else {
+        guard let only = p.soleChild() else {
+            return e.children.isEmpty && endsLeaf(v)
+        }
+        if e.children.len != 1 {
             return false
         }
         e = e.children[0]
         v = only
     }
     return false
+}
+
+/// Returns whether [view] is a leaf in its modifiers, or shows nothing.
+internal fn isLeaf(view: View) -> bool {
+    var v = view
+    while let p = v as? Parent, let only = p.soleChild() {
+        v = only
+    }
+    return v is EmptyView || v is Primitive && endsLeaf(v)
+}
+
+/// Returns whether [view], a primitive without a sole child, has no children
+/// and stays one view when flattened.
+fn endsLeaf(view: View) -> bool {
+    if view is layout.Layout || view is ElementParent || plainChild(view) == nil {
+        return false
+    }
+    return (view as? Parent)?.childViews()?.isEmpty ?? true
 }

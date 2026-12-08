@@ -76,7 +76,7 @@ What U-309 asks: the view tests that pass on the headless backend run against UI
 #### The command
 
 ```sh
-vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
+vex test --device <id> [-filter text] [-timeout seconds] [--json] [program]
 ```
 
 **Approved:** a `test` command in the CLI ([devices and run](devices-cli.md)), the command [app commands](tool.md) already names `vex test --device`, which it becomes with V-515. `program` is a project folder, as for `run`. It runs the project's test modules on the device and prints what `vex test ./...` prints for them, each module's own output followed by an `ok` or `FAIL` line and the count, and exits as `vex test` does: 0 when every test passed, 1 when one failed, 2 for a usage error. `-filter` and `-timeout` are handed to the tests. `--update-snapshots` is refused with `--device`, since snapshots record headless layout (Snapshots, below). With `--json` it prints the `run` command's `building`, `installing`, `launching` and `log` events, then `{"event":"tested","module":"test/src","code":0}` per module and `exited` with the overall status.
@@ -122,7 +122,7 @@ The UIKit side is internal:
 
 #### Which tests run
 
-- `tools/ios-check.sh` runs `vex-ui test --device` on `examples/counter`, `examples/todo` and the framework's `packages/ui/lib/testing` module (the tests in `packages/ui/test/testing`). Tests there that depend on headless metrics pass a `HeadlessBackend`: the counter's "a tap changes only the count's text" and the tester's "pump runs a frame only when one was asked for", whose frame records depend on text widths, and the debug badge's place, which depends on the headless window's width.
+- `tools/ios-check.sh` runs `vex test --device` on `examples/counter`, `examples/todo` and the framework's `packages/ui/lib/testing` module (the tests in `packages/ui/test/testing`). Tests there that depend on headless metrics pass a `HeadlessBackend`: the counter's "a tap changes only the count's text" and the tester's "pump runs a frame only when one was asked for", whose frame records depend on text widths, and the debug badge's place, which depends on the headless window's width.
 - `tools/template-check.sh` runs the template's tests the same way once it installs on a simulator; today it installs nothing.
 - `integration_test/` modules run on the device the same way; the app tester's device actions are U-1206's.
 

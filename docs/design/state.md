@@ -280,7 +280,7 @@ struct TaskRow: View, Pure { id: int; tasks: TaskStore; ... }
 
 - **`Watch { }`** is a scope of its own inside `body`: what the block reads marks the block, not the view. Its result is matched and diffed like any child.
 - **`Live { }`** is a scope that must produce one primitive leaf (`Text`, `Image`, `Toggle`, `ProgressView`, ...), with any modifiers that fold into it. When it re-runs, the renderer compares the new leaf's properties with the old and emits a `set` for each one that changed: no element matching, no diff of children, no layout unless a measured property changed. A block that returns a container stops the program in debug builds and is treated as a `Watch` in release builds.
-- **`Pure`** marks a view that may be skipped when every field `==` the previous view's. Reads inside it are still tracked on their own, so a skipped row still updates when its own item changes. Fields must be `Equatable`: values, cells and stores (by identity). Closures created in a parent's `body` are new each time and make a view never equal, so app screens pass ids and stores, and call store methods from inside the row.
+- **`Pure`** marks a view that may be skipped when every field `==` the previous view's. Reads inside it are still tracked on their own, so a skipped row still updates when its own item changes. Fields must be `Equatable`: values, and states, bindings, cells and stores, which list `Identity` and compare by identity. Closures created in a parent's `body` are new each time and make a view never equal, so app screens pass ids and stores, and call store methods from inside the row. A `State` field is new with each view, so a view that holds one writes its own `pub operator ==` over the fields it is given, and a skipped view keeps its state.
 - `State` reads inside `Watch`, `Live` and `Derived` are tracked the same way, so the granular tools work on local state too.
 
 Which to use is taught in one rule: start with plain reads; mark list rows and other repeated views `Pure`; put a frequently changing value (a timer, a counter, a progress figure) in `Live`; use `Watch` for a frequently changing group.
@@ -422,7 +422,6 @@ Each is filed in `../VEX/BACKLOG.md` by the language session, in the language ow
 |---|---|---|
 | **Compile-time key paths**, `\Task.title` as `KeyPath<Root, Value>`, a static constant: read (`get(root)`), write by copy (`set(root, value) -> Root`, nested, built on the derived `copy`), `==` and hash by identity, composition (`\Form.draft.title`), and the field's name in debug builds | `draft.at(\.title)` bindings with no closures made per `body`, comparable so `Pure` views holding them are skipped; per-field subscriptions inside one cell's value; DevTools labels for slices | `field(get:set:)` with two closures; slices are `Derived` |
 | **Nested copy**: `s.copy(at: \.address.city, "Oslo")`, derived like `copy` | One-line updates of nested store values | Nested `copy` calls |
-| **Derived identity equality** for reference structs, by listing an interface | Stores usable as `Pure` view fields with nothing written | Each store passed to `Pure` views writes `operator ==(other: S) -> bool => self === other` |
 | **Cancelling `isolate.run` work** | A screen that leaves stops its heavy work instead of letting it run to the end | The result is dropped, the work isn't |
 
 **Later**

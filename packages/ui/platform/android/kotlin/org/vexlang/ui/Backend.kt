@@ -378,10 +378,7 @@ internal object Backend {
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
             Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
-            Kind.IMAGE -> VexImage(c).also {
-                it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                it.isClickable = false
-            }
+            Kind.IMAGE -> VexImage(c).also { it.isClickable = false }
             Kind.DEBUG_BADGE -> VexBadge(c)
             Kind.SHAPE -> VexShape(c).also { it.paint.fill = semantic(SemanticColor.LABEL) }
             Kind.TEXT_FIELD -> VexField(c, multiLine = false)
@@ -497,6 +494,8 @@ internal object Backend {
         f.width = right - left
         f.height = bottom - top
         v.requestLayout()
+        val s = (v as VexView).state
+        if (s.anchorX != 0.5 || s.anchorY != 0.5) placePivot(v)
     }
 
     private fun set(b: ByteBuffer, at: Int, id: Int) {
@@ -512,9 +511,9 @@ internal object Backend {
     }
 
     // Returns whether a value of kind [value] fits the property [prop]; a
-    // dynamic colour is taken wherever a colour is.
+    // dynamic colour or a gradient is taken wherever a colour is.
     fun fits(prop: Int, value: Int): Boolean =
-        propValues[prop] == value || (propValues[prop] == Value.COLOR && value == Value.DYNAMIC_COLOR)
+        propValues[prop] == value || (propValues[prop] == Value.COLOR && (value == Value.DYNAMIC_COLOR || value == Value.GRADIENT))
 
     // Applies the set record at [at] of property [prop] to [v]; returns
     // false when this backend doesn't apply the property yet.
@@ -719,10 +718,56 @@ internal object Backend {
             }
             Prop.ASSET -> if (v is VexImage) {
                 v.asset = string(b, at)
-                val res = drawableId(v.context, v.asset)
-                if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
+                v.showAsset(v.asset)
             } else return false
             Prop.URL -> if (v is VexImage) v.url = string(b, at) else return false
+            Prop.FILE -> (v as VexImage).takeFile(string(b, at))
+            Prop.LOAD_TRANSITION -> (v as VexImage).loadTransition = b.getInt(at + 16)
+            Prop.IMAGE_DATA -> (v as VexImage).takeData(if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
+            Prop.CONTENT_MODE -> (v as VexImage).let {
+                it.mode = b.getInt(at + 16)
+                it.redecode()
+            }
+            Prop.RESIZABLE -> (v as VexImage).let {
+                it.resizable = b.getLong(at + 16) != 0L
+                it.redecode()
+            }
+            Prop.IMAGE_ALIGNMENT -> (v as VexImage).let {
+                it.alignment = b.getInt(at + 16)
+                it.relayout()
+            }
+            Prop.TILE -> (v as VexImage).let {
+                it.tile = b.getInt(at + 16)
+                it.redecode()
+            }
+            Prop.CAP_INSETS -> (v as VexImage).let {
+                for (k in 0 until 4) it.caps[k] = b.getDouble(at + 16 + 8 * k)
+                it.redecode()
+            }
+            Prop.BLEND_MODE -> (v as VexImage).let {
+                it.blendMode = b.getInt(at + 16)
+                it.refreshTint()
+            }
+            Prop.INTERPOLATION -> (v as VexImage).let {
+                it.interpolation = b.getInt(at + 16)
+                it.relayout()
+            }
+            Prop.FLIPS_FOR_RIGHT_TO_LEFT -> (v as VexImage).let {
+                it.flips = b.getLong(at + 16) != 0L
+                it.relayout()
+            }
+            Prop.ANIMATION -> (v as VexImage).let {
+                it.animation = b.getInt(at + 16)
+                it.refreshAnimation()
+            }
+            Prop.IMAGE_SCALE -> (v as VexImage).let {
+                it.imageScale = b.getDouble(at + 16)
+                it.redecode()
+            }
+            Prop.TEMPLATE -> (v as VexImage).let {
+                it.templated = b.getLong(at + 16) != 0L
+                it.refreshTint()
+            }
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {
@@ -745,6 +790,25 @@ internal object Backend {
             Prop.SHADOW_OFFSET -> {
                 state.shadowX = b.getDouble(at + 16)
                 state.shadowY = b.getDouble(at + 24)
+            }
+            Prop.SCALE, Prop.ROTATION, Prop.TILT, Prop.PERSPECTIVE, Prop.ANCHOR -> {
+                when (prop) {
+                    Prop.SCALE -> {
+                        state.scaleX = b.getDouble(at + 16)
+                        state.scaleY = b.getDouble(at + 24)
+                    }
+                    Prop.ROTATION -> state.rotation = b.getDouble(at + 16)
+                    Prop.TILT -> {
+                        state.tiltX = b.getDouble(at + 16)
+                        state.tiltY = b.getDouble(at + 24)
+                    }
+                    Prop.PERSPECTIVE -> state.perspective = b.getDouble(at + 16)
+                    else -> {
+                        state.anchorX = b.getDouble(at + 16)
+                        state.anchorY = b.getDouble(at + 24)
+                    }
+                }
+                applyTransform(v)
             }
             Prop.BUTTON_STYLE, Prop.ROLE, Prop.BUTTON_RADIUS -> {
                 val bt = buttonOf(v) ?: return false
@@ -832,10 +896,21 @@ internal object Backend {
     // when the view doesn't take it on this backend.
     private fun applyColor(v: View, slot: Int): Boolean {
         val state = (v as VexView).state
-        val c = state.color(slot).resolve()
+        val src = state.color(slot)
+        val c = src.resolve()
+        val density = v.resources.displayMetrics.density
         when (slot) {
-            ColorSlot.BACKGROUND -> setBackground(v, c)
+            ColorSlot.BACKGROUND -> {
+                setBackground(v, c)
+                if (buttonOf(v) == null && v !is VexShape && (src.gradient != null || v.background is VexPaint)) {
+                    paintOf(v).setGradient(src.gradient, density)
+                }
+            }
             ColorSlot.COLOR -> when (v) {
+                is VexText -> {
+                    setTextColor(v, if (src.gradient != null) Color.BLACK else c)
+                    v.setGradient(src.gradient)
+                }
                 is TextView -> setTextColor(v, c)
                 is VexImage -> v.refreshSymbol()
                 is VexStyled -> v.restyle()
@@ -847,8 +922,12 @@ internal object Backend {
                 setTint(v, c)
                 if (v is VexText && v.spans != null) v.refresh()
             }
-            ColorSlot.FILL -> (v as VexShape).paint.fill = c
+            ColorSlot.FILL -> (v as VexShape).paint.let {
+                it.fill = c
+                it.setGradient(src.gradient, density)
+            }
             ColorSlot.STROKE -> (v as VexShape).paint.stroke = c
+            ColorSlot.BLEND -> (v as VexImage).refreshTint()
         }
         return true
     }

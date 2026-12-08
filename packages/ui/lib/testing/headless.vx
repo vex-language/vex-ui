@@ -1,4 +1,5 @@
 import "vex:datetime"
+import "vex:fs"
 import "vex:math"
 import ".." as ui
 import "../src/core"
@@ -201,9 +202,13 @@ pub struct HeadlessBackend: TestBackend {
     pub phase: ui.AppPhase = .active
     /// The locale reported, as a BCP 47 tag.
     pub locale = "en"
-    /// The size of each image asset, by name; an image of an asset not listed
-    /// measures zero.
+    /// The size of each image asset, by name, for assets with no file; an
+    /// asset not listed takes the size its file in [assetsFolder] gives.
     pub assets: [string: ui.Size] = [:]
+    /// The folder of the app's assets, whose `images/` holds the files that
+    /// give image assets their sizes: an image's pixel size, read from its
+    /// header, over the density in its name (`@2x`, `@3x`).
+    pub assetsFolder = "assets"
     /// The window, the native view with id 0 that holds the others.
     pub private(set) window: NativeNode = NativeNode(id: 0, kind: "window")
     /// The number of patch buffers applied; a frame that changes nothing
@@ -217,6 +222,9 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
+    /// The images from files and bytes set since the last pump, each with
+    /// its view's id, its file's path or "", and its bytes.
+    loads: [(int, string, Bytes)] = []
     /// The text input with the keyboard focus, if any.
     focused: NativeNode? = nil
     metrics: layout.FixedMetrics = layout.FixedMetrics()
@@ -290,6 +298,7 @@ pub struct HeadlessBackend: TestBackend {
 
     /// Runs a frame if the core asked for one; returns whether it did.
     pub fn pump() -> bool {
+        decodeImages()
         if !vxui_frame_requested() {
             return false
         }
@@ -478,6 +487,13 @@ pub struct HeadlessBackend: TestBackend {
     /// first, through the same event path a platform backend uses.
     ///
     /// Stops the program, naming the view, when it has no menu.
+    /// Reports the images from files and bytes set so far as decoded or
+    /// failed, as [pump] does; always finishes.
+    pub fn waitForImages(seconds: float) -> bool {
+        decodeImages()
+        return true
+    }
+
     pub fn chooseMenu(index: int, id: int) {
         let n = existing(id, op: "chooseMenu")
         if !n.events.contains("menuSelect") {
@@ -487,6 +503,35 @@ pub struct HeadlessBackend: TestBackend {
     }
 
     /// Delivers [event] to the core, with [text] when it carries one.
+    /// Reports each image from a file or bytes set since the last pump as
+    /// decoded, with the pixel size its header gives, or as failed, as a
+    /// platform does once its decode lands.
+    fn decodeImages() {
+        if loads.isEmpty {
+            return
+        }
+        let pending = loads
+        loads = []
+        for (id, path, bytes) in pending {
+            guard let n = node(id), n.events.contains("imageLoad") else {
+                continue
+            }
+            var data = bytes
+            if path != "" {
+                if !fs.exists(path) {
+                    send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.cancelled.rawValue, serial: 3), text: nil)
+                    continue
+                }
+                data = (try? fs.readBytes(path)) ?? Bytes()
+            }
+            if let px = layout.imagePixelSize(data) {
+                send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.ended.rawValue, dx: px.width, dy: px.height), text: nil)
+            } else {
+                send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.cancelled.rawValue, serial: 2), text: nil)
+            }
+        }
+    }
+
     fn send(event: NativeEvent, text: string?) {
         let len = if let text { text.toBytes().len } else { 0 }
         vxui_headless_send_event(event, text, len)
@@ -599,6 +644,10 @@ pub struct HeadlessBackend: TestBackend {
                 n.options = list
             } else if name == "menu" {
                 n.menuEntries = menuLines(readBytes(r))
+            } else if name == "file" {
+                loads.push((n.id, vxui_reader_string(r), Bytes()))
+            } else if name == "imageData" {
+                loads.push((n.id, "", readBytes(r)))
             }
             var v = value(r, h, prop: name)
             if name == "textSerial" {
@@ -733,6 +782,7 @@ pub struct HeadlessBackend: TestBackend {
             "string" => quoted(vxui_reader_string(r))
             "color" => color(vxui_reader_color(r))
             "dynamicColor" => "dynamic({color(vxui_reader_color(r))},{color(vxui_reader_dark_color(r))})"
+            "gradient" => gradient(r)
             "bytes" => if prop == "spans" { spans(readBytes(r)) } else if prop == "menu" { menu(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
             "strings" => strings(r)
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
@@ -782,10 +832,32 @@ pub struct HeadlessBackend: TestBackend {
         guard let native = render.NativeKind(rawValue: kind) else {
             return NativeSize(width: 0, height: 0)
         }
+        if native == .image, let p = props[.asset], p case stringValue(name), name != "", metrics.assets[name] == nil {
+            metrics.assets[name] = assetSize(name)
+        }
         let w: float? = if proposal.width >= 0.0 { proposal.width } else { nil }
         let ht: float? = if proposal.height >= 0.0 { proposal.height } else { nil }
         let m = metrics.control(native, props, ui.Proposal(width: w, height: ht))
         return NativeSize(width: m.size.width, height: m.size.height)
+    }
+
+    /// Returns the size in points of the image asset [name] from its file
+    /// in [assetsFolder], at the first density found, or zero when it has
+    /// none.
+    fn assetSize(name: string) -> ui.Size {
+        for (suffix, density) in [("", 1.0), ("@2x", 2.0), ("@3x", 3.0)] {
+            for ext in ["png", "jpg", "jpeg", "webp", "heic"] {
+                let path = "{assetsFolder}/images/{name}{suffix}.{ext}"
+                if !fs.exists(path) {
+                    continue
+                }
+                let data = (try? fs.readBytes(path)) ?? Bytes()
+                if let px = layout.imagePixelSize(data) {
+                    return ui.Size(width: px.width / density, height: px.height / density)
+                }
+            }
+        }
+        return ui.Size(width: 0, height: 0)
     }
 
     /// Returns the answer of [metrics] to [r] about [text].
@@ -833,6 +905,29 @@ fn color(c: PatchColor) -> string {
         return if c.a == 1.0 { "semantic({c.semantic})" } else { "semantic({c.semantic})@{number(c.a)}" }
     }
     return "rgba({number(c.r)},{number(c.g)},{number(c.b)},{number(c.a)})"
+}
+
+/// The names of the gradient kinds, by number.
+let gradientKinds = ["linear", "radial", "angular"]
+
+/// Returns the gradient payload [r] read last in its printed form: its kind,
+/// its geometry, then each stop's colour and location, such as
+/// `linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;semantic(4)@1)`.
+fn gradient(r: PatchReader) -> string {
+    let kind = int(vxui_reader_gradient_kind(r))
+    var parts: [string] = []
+    for i in 0..4 {
+        parts.push(number(vxui_reader_gradient_geometry(r, i)))
+    }
+    var out = "{gradientKinds[kind]}({parts.join(",")}"
+    for i in 0..vxui_reader_gradient_count(r) {
+        let light = vxui_reader_gradient_color(r, i)
+        let dark = vxui_reader_gradient_dark_color(r, i)
+        let same = light.r == dark.r && light.g == dark.g && light.b == dark.b && light.a == dark.a && light.semantic == dark.semantic
+        let c = if same { color(light) } else { "dynamic({color(light)},{color(dark)})" }
+        out += ";{c}@{number(vxui_reader_gradient_location(r, i))}"
+    }
+    return out + ")"
 }
 
 /// Returns the encoded spans [data] in their printed form: the UTF-8 range of

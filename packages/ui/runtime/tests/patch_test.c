@@ -318,6 +318,44 @@ static void test_tables(void) {
     CHECK(strcmp(vxui_command_name(VXUI_COMMAND_blur), "blur") == 0);
 }
 
+// Checks gradients through the writer, decoder and reader, and that a
+// malformed one is refused.
+static void test_gradient(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_color red = {1, 0, 0, 1, 0}, blue = {0, 0, 1, 1, 0}, label = {0, 0, 0, 0.5f, VXUI_COLOR_label};
+    vxui_set_gradient(b, 4, VXUI_PROP_background, 1, 2, 0.5f, 0.25f, 0, 40);
+    vxui_gradient_stop(b, 0, 0, red, red);
+    vxui_gradient_stop(b, 1, 1, label, blue);
+    CHECK(vxui_value_fits(VXUI_VALUE_color, VXUI_VALUE_gradient) && !vxui_value_fits(VXUI_VALUE_gradient, VXUI_VALUE_color));
+    vxui_decoder d;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    vxui_decoded r;
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_gradient && r.size == 16 + 24 + 96 && r.as.gradient.kind == 1 && r.as.gradient.count == 2);
+    CHECK(r.as.gradient.geometry[0] == 0.5f && r.as.gradient.geometry[1] == 0.25f && r.as.gradient.geometry[3] == 40);
+    float at;
+    vxui_color light, dark;
+    vxui_gradient_stop_at(&r.as.gradient, 1, &at, &light, &dark);
+    CHECK(at == 1 && light.semantic == VXUI_COLOR_label && light.a == 0.5f && dark.b == 1);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+
+    vxui_reader *x = vxui_reader_new(vxui_buffer_data(b), vxui_buffer_size(b));
+    CHECK(vxui_reader_next(x) == VXUI_DECODE_RECORD);
+    CHECK(vxui_reader_gradient_kind(x) == 1 && vxui_reader_gradient_count(x) == 2);
+    CHECK(vxui_reader_gradient_geometry(x, 3) == 40 && vxui_reader_gradient_geometry(x, 4) == 0);
+    CHECK(vxui_reader_gradient_location(x, 1) == 1 && vxui_reader_gradient_color(x, 0).r == 1);
+    CHECK(vxui_reader_gradient_dark_color(x, 1).b == 1 && vxui_reader_gradient_color(x, 2).a == 0);
+    vxui_reader_free(x);
+
+    // A stop count that disagrees with the payload's size is refused.
+    uint8_t *data = (uint8_t *)vxui_buffer_data(b);
+    uint32_t three = 3;
+    memcpy(data + sizeof(vxui_buffer_header) + 16 + 4, &three, 4);
+    CHECK(vxui_decoder_init(&d, data, (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_ERROR);
+    vxui_buffer_free(b);
+}
+
 // Checks dynamic colours and commands through the writer, decoder and reader.
 static void test_dynamic_color_and_command(void) {
     vxui_buffer *b = vxui_buffer_new();
@@ -534,6 +572,7 @@ int main(void) {
     RUN(test_reader);
     RUN(test_tables);
     RUN(test_dynamic_color_and_command);
+    RUN(test_gradient);
     RUN(test_vector);
     RUN(test_insets_and_scroll_command);
     RUN(test_spans);

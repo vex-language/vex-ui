@@ -136,6 +136,14 @@ Padding proposes its proposal less the insets, and answers the child's size plus
 
 `.offset(x:y:)` moves a view after it has been placed, without changing its size or anyone else's frame; positive `x` points towards the trailing edge, positive `y` down. `.backgroundContent { }` and `.overlay { }` (U-505) are proposed exactly the size of the view they decorate and don't change it.
 
+### Transforms
+
+`.scaleEffect`, `.rotationEffect` and `.rotation3DEffect` (U-540) change how a view is drawn, never its layout: the view keeps the frame layout gave it, its neighbours keep their places, and nothing is measured or placed again when a transform changes, so animating one sends only the changed property. Touches follow the transformed shape: a tap lands where the view is drawn, which both platforms' hit testing does through the native transform. Each transform turns around an anchor, a `UnitPoint` (`.center` by default), mirrored in right-to-left layouts like every leading-based position. A transform folds into the native view below it like the other paint modifiers; one stacked on another gets a container of its own, so they apply from the innermost out.
+
+Three modifiers do change layout, as layouts that then draw their child transformed. `.scaledToFit(alignment:)` lays its child out at its ideal size and has it drawn scaled, keeping its aspect ratio, to the largest size that fits in the offer, and answers that size; `.scaledToFill(alignment:)` scales it to the smallest size that covers the offer and answers the offer, which the child overflows (clip it to keep it inside). `.quarterTurns(n)` turns its child by quarter turns clockwise and changes layout: with an odd number the width and height swap, both those it offers its child and those it answers, so a turned 30 by 10 view takes 10 by 30 in a row and its neighbours move to make room. Both give their child a native view of its own, which only they transform; the renderer sends its scale or rotation after the layout pass that works it out.
+
+The properties are `scale` (x and y), `rotation` (degrees clockwise), `tilt` (degrees around the horizontal and vertical axes: the vertical turn, left edge nearer, then the horizontal one, top edge away), `perspective` (the eye's distance in points, 1000 by default) and `anchor`, printed headless as `anchor=0x0 perspective=400 rotation=30 scale=2x2 tilt=20x-10`. iOS sets the layer's `anchorPoint` and one `CATransform3D`, keeping the frame through the bounds and centre; Android sets `scaleX`/`Y`, `rotation`, `rotationX`/`Y`, `cameraDistance` and the pivot, which follows the frame, and draws a view's shadow through the same matrix. Neither allocates for a change.
+
 ## 3. Text and native control sizes
 
 Layout never guesses a size it can't compute in Vex. It asks the platform layer through one interface, which each backend implements (U-213 headless, U-303 iOS, U-403 Android):
@@ -343,11 +351,16 @@ Modifiers, all methods of `extension View` returning `View`:
 | `flex` | `grow: float = 1` |
 | `layoutPriority` | `priority: int` |
 | `offset` | `x: float = 0`, `y: float = 0` |
+| `scaleEffect` | `scale: float = 1` (positional), `x: float = 1`, `y: float = 1`, `anchor: UnitPoint = .center`; draws scale × x by scale × y |
+| `rotationEffect` | `degrees: float`, `anchor: UnitPoint = .center` |
+| `rotation3DEffect` | `x: float = 0`, `y: float = 0` (degrees), `anchor: UnitPoint = .center`, `perspective: float = 1000` |
+| `scaledToFit`, `scaledToFill` | `alignment: Alignment = .center` |
+| `quarterTurns` | `turns: int` |
 | `ignoresSafeArea` | `edges: Set<Edge> = [.top, .leading, .bottom, .trailing]` |
 | `ignoresKeyboard` | none |
 | `layoutDirection` | `direction: LayoutDirection` |
 
-Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs, with `let` fields and stored by value: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`. For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
+Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs, with `let` fields and stored by value: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`, and `UnitPoint` (`x`, `y` as fractions from the top-leading corner, with presets `topLeading` through `bottomTrailing` named as `Alignment`'s cases). For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
 
 `GridColumns` is an enum rather than two `Grid` forms because the column rule is data an app computes, from a `SizeReader` for example. `frame` and `frameLimits` are separate because a fixed length and a range fight when given together. In use:
 
@@ -367,6 +380,36 @@ Stack(alignment: .bottomTrailing) {
     Badge(count).offset(x: 4, y: 4)
 }
 ```
+
+## Parity
+
+Every layout capability the leading cross-platform framework offers, compared by what an app can do rather than by name. Everything here is computed in the core, so nothing depends on a platform. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason.
+
+| Capability | Status | Notes |
+|---|---|---|
+| Rows and columns: spacing, cross alignment, baselines | have | `Row`, `Column` |
+| Space between, around and evenly; packing at the start, centre or end | have | `Spacer`s |
+| Children sharing the free space by weight | have | `flex`, `layoutPriority` |
+| Children stretched to the tallest or widest sibling | missing U-568 | a stretch alignment, measured from the siblings' sizes |
+| A stack whose axis is data, keeping its children's state when it flips | missing U-568 | |
+| Reversed order | have | reverse the children |
+| Overlapping children, aligned or pinned to edges | have | `Stack`, `paddingEdges`, `offset` |
+| A stack showing one child and keeping the others alive | missing U-568 | the others kept in the tree and hidden |
+| Wrapping children onto new lines (tags, chips) | missing U-566 | `Wrap`: spacing, line spacing, alignment of lines and within them |
+| Columns of different widths, cells spanning columns (tables) | missing U-567 | |
+| Fixed, minimum and maximum sizes; filling the offered space | have | `frame`, `frameLimits`, `fill` |
+| Ignoring the offered size (ideal size) | have | `fixedSize` |
+| Aspect ratio | have | |
+| A fraction of the parent's size | have | `SizeReader` |
+| Scaling a child to fit or to fill | have | `scaledToFit(alignment:)`, `scaledToFill(alignment:)` |
+| Scaling only down, stretching, or matching one side | deferred, not for 1.0 | left out of U-540's approved API; the same layout with another scale rule |
+| Transforms (scale, rotation, rotation in depth, anchor) | have | a transform never changes layout: the view keeps the frame layout gave it, neighbours don't move, and hit testing follows the transformed shape. Quarter-turn rotation and fitting are the layouts that do change sizes |
+| Rotating layout by quarter turns | have | `quarterTurns(n)` |
+| Padding, directional insets, right-to-left | have | |
+| Safe areas and the keyboard | have | |
+| Reading the offered size | have | `SizeReader` |
+| Custom layouts | have | the `Layout` interface |
+| Views placed relative to another view (popovers, tooltips) | planned U-604 | sheets and popovers |
 
 ## Breaking changes
 

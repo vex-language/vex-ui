@@ -1,52 +1,473 @@
+import "vex:os"
 import "../core"
 import "../layout"
+import "../reactive"
 import "../render"
 
-/// A view that shows an image: an asset bundled with the app, by [name], or
-/// one loaded from the network, made with [Image.url].
+/// How a resizable image is drawn in the size it takes.
+pub enum ImageMode {
+    /// The largest size with the image's aspect ratio inside the offer; the
+    /// image takes that size, so layout hugs what is drawn.
+    fit
+    /// The smallest size with the image's aspect ratio covering the offer,
+    /// which it overflows (clip it to keep it inside).
+    fill
+    /// The whole offer, the image's aspect ratio ignored.
+    stretch
+    /// The offer's width, with the image's aspect ratio.
+    fitWidth
+    /// The offer's height, with the image's aspect ratio.
+    fitHeight
+    /// The image's own size, in the middle of the offer.
+    original
+    /// As [fit], but never larger than the image's own size.
+    scaleDown
+}
+
+/// How the colour of [Image.colorBlend] meets an image's pixels.
 ///
-/// An asset takes its own size. An image from the network takes the size it
-/// is offered, since its own isn't known before it loads; give it one with
-/// [View.frame].
-pub struct Image: core.Primitive, core.Located, render.NativePrimitive {
-    /// The name of the asset shown.
+/// Every mode but [sourceAtop] also colours the image's transparent pixels;
+/// clip the image or use [sourceAtop] to keep the colour inside its shape.
+@nonExhaustive
+pub enum BlendMode {
+    /// The colour times the pixel, which darkens.
+    multiply
+    /// The inverse of the inverses multiplied, which lightens.
+    screen
+    /// [multiply] on dark pixels and [screen] on light ones.
+    overlay
+    /// The darker of the colour and the pixel.
+    darken
+    /// The lighter of the colour and the pixel.
+    lighten
+    /// The colour where the image is opaque, over its pixels by the colour's
+    /// alpha.
+    sourceAtop
+}
+
+/// How an image's pixels are sampled when it is drawn at another size.
+@nonExhaustive
+pub enum Interpolation {
+    /// The nearest pixel, so edges stay sharp, as pixel art wants.
+    none
+    /// Smoothed between neighbouring pixels, the default.
+    low
+    /// Smoothed, from smaller copies when the image is drawn much smaller.
+    high
+}
+
+/// A view that shows an image: an asset bundled with the app, by [name],
+/// one decoded from bytes, made with [Image.bytes], or one loaded from the
+/// network, made with [Image.url].
+///
+/// An image takes its own size, in points: an asset's pixel size over the
+/// screen density it was made for, and the pixel size of bytes over their
+/// scale. With [Image.resizable], [Image.tiled] or [Image.capInsets] it
+/// takes the size it is offered instead. An image from the network takes
+/// the size it is offered, since its own isn't known before it loads; give
+/// it one with [View.frame].
+///
+/// Animated GIF and WebP images play, unless the person asked for reduced
+/// motion; see [Image.animated].
+pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.Spoken, render.Handler {
+    /// The name of the asset shown: its path under `assets/images/` without
+    /// the extension or density suffix.
     pub name: string
+    /// What the image shows, read by assistive technologies; nil for an
+    /// image that is only decoration, which they skip.
+    pub label: string? = nil
     /// The address of the image loaded, for [Image.url].
     address: string? = nil
-    /// Where the image was created, or nil for [Image.url].
+    /// The encoded image shown, for [Image.bytes].
+    internal data: Bytes? = nil
+    /// The path of the image file shown, for [Image.file].
+    path: string? = nil
+    /// How the image appears once it is decoded.
+    transition: ImageTransition = .none
+    /// Called when the image is drawn, with nil, or fails.
+    internal onLoad: fn(ImagePhase?)? = nil
+    /// The pixels per point of [data].
+    scale = 1.0
+    /// How a resizable image is drawn in the size it takes, or nil for one
+    /// that isn't resizable.
+    mode: ImageMode? = nil
+    /// Where the drawn image sits in the size it takes.
+    alignment: layout.Alignment = .center
+    /// The axes the image repeats along, or nil when it is drawn once.
+    tile: layout.Axes? = nil
+    /// The edges kept at their size while the middle stretches.
+    caps: layout.EdgeInsets? = nil
+    /// Whether the image is drawn as a shape in the foreground colour.
+    tinted = false
+    /// The colour blended over the image, or nil for none.
+    blend: render.Color? = nil
+    /// How [blend] meets the image's pixels.
+    blending: BlendMode = .multiply
+    /// How the image's pixels are sampled.
+    sampling: Interpolation = .low
+    /// Whether the image is mirrored in right-to-left layouts.
+    flips = false
+    /// Whether an animated image plays, or nil to follow the setting for
+    /// reduced motion.
+    plays: bool? = nil
+    /// Where the image was created, or nil for [Image.url] and [Image.bytes].
     internal origin: SourceLocation? = #callerLocation
 
     /// Returns an image loaded from [url].
     pub static fn url(url: string) -> Image => Image(name: "", address: url, origin: nil)
 
+    /// Returns an image decoded from [data], such as a photo the app holds:
+    /// PNG, JPEG, WebP, HEIC or GIF, at [scale] pixels per point.
+    ///
+    /// Data that can't be decoded shows nothing and takes no size; in a
+    /// [placeholder] it gives the failed phase, [ImageError.decode].
+    pub static fn bytes(data: Bytes, scale: float = 1, label: string? = nil) -> Image =>
+        Image(name: "", label: label, data: data, scale: scale, origin: nil)
+
+    /// Returns an image decoded from the file at [path] off the main thread,
+    /// at [scale] pixels per point.
+    ///
+    /// [path] is absolute, such as a path under the app's documents or
+    /// caches folder; a relative path is taken from the process's working
+    /// directory, which apps don't control, so don't use one. The image
+    /// takes the size it is offered until the file is decoded, then its own
+    /// size. A missing file or one that isn't an image shows nothing, or the
+    /// failed phase in a [placeholder].
+    pub static fn file(path: string, scale: float = 1, label: string? = nil) -> Image =>
+        Image(name: "", label: label, path: path, scale: scale, origin: nil)
+
+    /// Returns this image showing the view [content] gives in its place
+    /// while it loads and if it fails, for each [ImagePhase].
+    ///
+    /// It returns a view, not an image, so the image's own modifiers, such
+    /// as [resizable] and [loadTransition], go before it:
+    /// `Image.file(path).resizable().placeholder { phase in ... }`.
+    pub fn placeholder(content: fn(ImagePhase) -> core.View) -> core.View => ImagePlaceholder(image: self, content: content)
+
+    /// Returns this image appearing by [transition] once it is decoded.
+    pub fn loadTransition(transition: ImageTransition) -> Image => self.copy(transition: transition)
+
+    /// Returns this image taking the size it is offered, drawn in it by
+    /// [mode] and placed by [alignment] where it doesn't cover it or
+    /// overflows it.
+    ///
+    /// With [ImageMode.fit] and [ImageMode.scaleDown] it takes the size it
+    /// draws, so layout hugs it; with the other modes it takes the whole
+    /// offer. On an axis offered nothing it takes its own length there.
+    pub fn resizable(mode: ImageMode = .fit, alignment: layout.Alignment = .center) -> Image => self.copy(mode: mode, alignment: alignment)
+
+    /// Returns this image taking the size it is offered and repeating at its
+    /// own size along [axes] to fill it, from the top leading corner.
+    ///
+    /// A tiled image draws at its own size, so it takes no mode, alignment
+    /// or cap insets.
+    pub fn tiled(axes: layout.Axes = .both) -> Image => self.copy(tile: axes)
+
+    /// Returns this image taking the size it is offered, its edges by
+    /// [insets] kept at their size while its middle stretches to fill it, as
+    /// for the background of a bubble or a button.
+    ///
+    /// It stretches, so the only mode it takes is [ImageMode.stretch], and
+    /// no alignment.
+    pub fn capInsets(insets: layout.EdgeInsets) -> Image => self.copy(caps: insets)
+
+    /// Returns this image drawn as a shape in the foreground colour,
+    /// ignoring its own colours, as icons are.
+    ///
+    /// This is how a one-colour icon takes the foreground colour; it needs
+    /// no [colorBlend].
+    pub fn template(on: bool = true) -> Image => self.copy(tinted: on)
+
+    /// Returns this image with [color] blended over its pixels by [mode].
+    pub fn colorBlend(color: render.Color, mode: BlendMode = .multiply) -> Image => self.copy(blend: color, blending: mode)
+
+    /// Returns this image sampled by [quality] when drawn at another size.
+    pub fn interpolation(quality: Interpolation) -> Image => self.copy(sampling: quality)
+
+    /// Returns this image mirrored when the layout direction is right to
+    /// left, as arrows and other images that point along a line are.
+    pub fn flipsForRightToLeft(on: bool = true) -> Image => self.copy(flips: on)
+
+    /// Returns this image playing its animation when [on], or showing its
+    /// first frame.
+    ///
+    /// Without it an animated image plays unless the person asked for
+    /// reduced motion; `animated(true)` plays even then.
+    pub fn animated(on: bool) -> Image => self.copy(plays: on)
+
     get nativeKind -> render.NativeKind => .image
+
+    get spokenText -> string => label ?? ""
+
+    fn events() -> int => if path != nil || data != nil { render.event(.imageLoad) } else { 0 }
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let s = imageState(element)
+        if event.phase == render.Phase.ended.rawValue {
+            s.pixels = layout.Size(width: event.dx, height: event.dy)
+            if let f = onLoad {
+                f(nil)
+            }
+        } else {
+            s.pixels = nil
+            if let f = onLoad {
+                f(.failed(error: loadError(int(event.serial), path ?? "")))
+            }
+        }
+        if path != nil && s.pixels != s.laidOut {
+            reactive.invalidate(element)
+        }
+    }
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
         if let address {
             props[.url] = .stringValue(address)
+            return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
+        }
+        var own = layout.Size(width: 0, height: 0)
+        if path != nil, let element = leaf.element {
+            let s = imageState(element)
+            s.laidOut = s.pixels
+            guard let px = s.pixels, scale > 0.0 else {
+                return ImageLayout(own: own, mode: mode, takesOffer: true, known: false)
+            }
+            own = layout.Size(width: px.width / scale, height: px.height / scale)
+        } else if let data {
+            if let px = layout.imagePixelSize(data), scale > 0.0 {
+                own = layout.Size(width: px.width / scale, height: px.height / scale)
+            }
         } else if name != "" {
             props[.asset] = .stringValue(name)
+            own = leaf.measurer.control(.image, props, layout.Proposal()).size
         }
-        return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
+        if let problem = misuse(own) {
+            if os.isDebug {
+                panic(problem)
+            }
+            core.report(Error(problem), .body(view: "Image"))
+        }
+        return ImageLayout(own: own, mode: mode, takesOffer: mode != nil || tile != nil || caps != nil)
+    }
+
+    /// Returns what is wrong with the options of this image, whose own size
+    /// is [own], or nil when they make sense together.
+    fn misuse(own: layout.Size) -> string? {
+        let site = if let origin { " at {origin}" } else { "" }
+        let what = if name != "" { "Image(\"{name}\"){site}" } else { "an image{site}" }
+        if scale <= 0.0 {
+            return "{what} has a scale of {scale}; it must be more than 0"
+        }
+        if tile != nil && mode != nil {
+            return "{what} is both tiled and resizable; a tiled image repeats at its own size, so drop resizable"
+        }
+        if tile != nil && caps != nil {
+            return "{what} is both tiled and given cap insets; use one"
+        }
+        if caps != nil && mode != nil && mode != .stretch {
+            return "{what} has cap insets and resizable(mode: .{mode ?? .fit}); cap insets stretch the middle, so use .stretch or no mode"
+        }
+        if alignment != .center && (mode == nil || mode == .stretch || tile != nil || caps != nil) {
+            return "{what} has an alignment it can't use: only an image resizable with a mode that keeps its aspect ratio sits somewhere in its frame"
+        }
+        if tinted && blend != nil {
+            return "{what} is both a template and colour-blended; both colour it, so use one"
+        }
+        if let caps, own.width > 0.0, caps.horizontal >= own.width || caps.vertical >= own.height {
+            return "{what} has cap insets of {caps.leading},{caps.top},{caps.trailing},{caps.bottom} that leave no middle in its {own.width}x{own.height} points"
+        }
+        return nil
     }
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
-        var name0 = ""
-        var address0: string? = nil
-        if let old, let o = old as? Image {
-            name0 = o.name
-            address0 = o.address
-        }
+        let o = if let old { old as? Image } else { nil }
+        let id = leaf.id
+        let out = leaf.out
         var resized = false
-        if name0 != name {
-            render.vxui_set_string(leaf.out, leaf.id, .asset, name)
+        if (o?.name ?? "") != name {
+            render.vxui_set_string(out, id, .asset, name)
             resized = true
         }
-        if address0 != address {
-            render.vxui_set_string(leaf.out, leaf.id, .url, address ?? "")
+        if o?.address != address {
+            render.vxui_set_string(out, id, .url, address ?? "")
             resized = true
+        }
+        if o?.path != path {
+            render.vxui_set_string(out, id, .file, path ?? "")
+            if let element = leaf.element {
+                let s = imageState(element)
+                s.path = path ?? ""
+                s.pixels = nil
+            }
+            resized = true
+        } else if path != nil, let element = leaf.element, imageState(element).pixels != imageState(element).laidOut {
+            resized = true
+        }
+        if (o?.transition ?? .none) != transition {
+            render.vxui_set_enum(out, id, .loadTransition, if transition == .fade { render.LoadTransitionCase.fade.rawValue } else { render.LoadTransitionCase.none.rawValue })
+        }
+        if (o?.scale ?? 1.0) != scale {
+            render.vxui_set_float(out, id, .imageScale, scale)
+            resized = true
+        }
+        // Bytes held by both compare by identity first, so unchanged data
+        // costs nothing to check.
+        if o?.data != data {
+            render.vxui_set_bytes(out, id, .imageData, data ?? Bytes())
+            resized = true
+        }
+        let drawn = modeCase(mode)
+        if modeCase(o?.mode) != drawn {
+            render.vxui_set_enum(out, id, .contentMode, drawn)
+        }
+        if (o?.mode != nil) != (mode != nil) {
+            render.vxui_set_bool(out, id, .resizable, mode != nil)
+        }
+        if o?.mode != mode || o?.tile != tile || o?.caps != caps {
+            resized = true
+        }
+        if (o?.alignment ?? .center) != alignment {
+            render.vxui_set_enum(out, id, .imageAlignment, alignmentCase(alignment))
+        }
+        if o?.tile != tile {
+            render.vxui_set_enum(out, id, .tile, tileCase(tile))
+        }
+        if o?.caps != caps {
+            let c = caps ?? layout.EdgeInsets()
+            render.vxui_set_insets(out, id, .capInsets, c.top, c.leading, c.bottom, c.trailing)
+        }
+        if (o?.tinted ?? false) != tinted {
+            render.vxui_set_bool(out, id, .template, tinted)
+        }
+        // The foreground colour, which only a template image draws in.
+        let color = leaf.style.color
+        if (leaf.sentStyle ?? render.Style()).color != color {
+            render.setColor(out, id, .color, color ?? render.Color.primary)
+        }
+        if o?.blend != blend {
+            render.setColor(out, id, .blendColor, blend ?? render.Color.clear)
+        }
+        if (o?.blending ?? .multiply) != blending {
+            render.vxui_set_enum(out, id, .blendMode, blendCase(blending))
+        }
+        if (o?.sampling ?? .low) != sampling {
+            render.vxui_set_enum(out, id, .interpolation, samplingCase(sampling))
+        }
+        if (o?.flips ?? false) != flips {
+            render.vxui_set_bool(out, id, .flipsForRightToLeft, flips)
+        }
+        if o?.plays != plays {
+            render.vxui_set_enum(out, id, .animation, playsCase(plays))
+        }
+        if (o?.label ?? "") != (label ?? "") {
+            render.vxui_set_string(out, id, .accessibilityLabel, label ?? "")
         }
         return resized
+    }
+}
+
+/// Returns the contentMode case for [mode], fit for none.
+fn modeCase(mode: ImageMode?) -> int => match mode ?? .fit {
+    fit => render.ContentModeCase.fit.rawValue
+    fill => render.ContentModeCase.fill.rawValue
+    stretch => render.ContentModeCase.stretch.rawValue
+    fitWidth => render.ContentModeCase.fitWidth.rawValue
+    fitHeight => render.ContentModeCase.fitHeight.rawValue
+    original => render.ContentModeCase.original.rawValue
+    scaleDown => render.ContentModeCase.scaleDown.rawValue
+}
+
+/// Returns the imageAlignment case for [a].
+fn alignmentCase(a: layout.Alignment) -> int => match a {
+    topLeading => render.ImageAlignmentCase.topLeading.rawValue
+    top => render.ImageAlignmentCase.top.rawValue
+    topTrailing => render.ImageAlignmentCase.topTrailing.rawValue
+    leading => render.ImageAlignmentCase.leading.rawValue
+    center => render.ImageAlignmentCase.center.rawValue
+    trailing => render.ImageAlignmentCase.trailing.rawValue
+    bottomLeading => render.ImageAlignmentCase.bottomLeading.rawValue
+    bottom => render.ImageAlignmentCase.bottom.rawValue
+    bottomTrailing => render.ImageAlignmentCase.bottomTrailing.rawValue
+}
+
+/// Returns the tile case for [axes], none for nil.
+fn tileCase(axes: layout.Axes?) -> int {
+    guard let a = axes else {
+        return render.TileCase.none.rawValue
+    }
+    return match a {
+        horizontal => render.TileCase.horizontal.rawValue
+        vertical => render.TileCase.vertical.rawValue
+        both => render.TileCase.both.rawValue
+    }
+}
+
+/// Returns the blendMode case for [mode].
+fn blendCase(mode: BlendMode) -> int => match mode {
+    multiply => render.BlendModeCase.multiply.rawValue
+    screen => render.BlendModeCase.screen.rawValue
+    overlay => render.BlendModeCase.overlay.rawValue
+    darken => render.BlendModeCase.darken.rawValue
+    lighten => render.BlendModeCase.lighten.rawValue
+    sourceAtop => render.BlendModeCase.sourceAtop.rawValue
+}
+
+/// Returns the interpolation case for [quality].
+fn samplingCase(quality: Interpolation) -> int => match quality {
+    none => render.InterpolationCase.none.rawValue
+    low => render.InterpolationCase.low.rawValue
+    high => render.InterpolationCase.high.rawValue
+}
+
+/// Returns the animation case for [plays], automatic for nil.
+fn playsCase(plays: bool?) -> int {
+    guard let on = plays else {
+        return render.AnimationCase.automatic.rawValue
+    }
+    return if on { render.AnimationCase.on.rawValue } else { render.AnimationCase.off.rawValue }
+}
+
+/// The layout of an image from an asset or bytes: its own size, or the size
+/// it is offered, as [Image.resizable] describes.
+struct ImageLayout: layout.NodeLayout {
+    /// The image's own size, in points.
+    own: layout.Size
+    /// How a resizable image meets the offer, or nil when it isn't one.
+    mode: ImageMode?
+    /// Whether the image takes the size it is offered.
+    takesOffer = false
+    /// Whether [own] is known; an image whose file isn't decoded yet takes
+    /// the size offered.
+    known = true
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        if !known {
+            return layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+        }
+        if !takesOffer && mode == nil {
+            return layout.Measured(size: own)
+        }
+        let w = proposal.width ?? own.width
+        let h = proposal.height ?? own.height
+        guard mode == .fit || mode == .scaleDown else {
+            return layout.Measured(size: layout.Size(width: w, height: h))
+        }
+        if own.width <= 0.0 || own.height <= 0.0 {
+            return layout.Measured(size: layout.Size(width: 0, height: 0))
+        }
+        var scale = if w / own.width < h / own.height { w / own.width } else { h / own.height }
+        if mode == .scaleDown && scale > 1.0 {
+            scale = 1.0
+        }
+        return layout.Measured(size: layout.Size(width: own.width * scale, height: own.height * scale))
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+
+    fn sameAs(other: layout.NodeLayout) -> bool {
+        guard let o = other as? ImageLayout else {
+            return false
+        }
+        return o.own == own && o.mode == mode && o.takesOffer == takesOffer && o.known == known
     }
 }

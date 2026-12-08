@@ -61,8 +61,6 @@ pub struct Router: Store {
         tab.value = place.tab
         tasks.value = place.tasks
     }
-
-    operator ==(other: Router) -> bool => self === other
 }
 
 pub struct App: View {

@@ -4,14 +4,17 @@ An app built with Vex UI: views written in Vex, drawn with UIKit on iOS and Andr
 
 ## Getting started
 
-You need the Vex toolchain with Vex UI, and for iOS a Mac with Xcode 26 or later and an iOS simulator.
+You need the Vex SDK with Vex UI, and for iOS a Mac with Xcode 26 or later and an iOS simulator. `vex doctor` says what is missing.
 
 ```sh
+git init                 # vex new leaves that to you
 vex test                 # the view tests, on the headless backend
+vex devices              # simulators, emulators and phones to run on
 vex run                  # build, install and run on a simulator or phone
+vex logs                 # the app's log, without building it again
 ```
 
-Until the `vex run` and `vex build` app commands exist, build and run the iOS app with Xcode (below).
+`vex run` picks the only running device; name another with `--device <id or name>`. In a run, `r` reloads the code, `R` restarts the app and `q` quits.
 
 Run and debug from VS Code: pick a device in the status bar, press F5. The Debug, Profile and Release configurations are in `.vscode/launch.json`.
 
@@ -52,7 +55,7 @@ xcrun simctl install <simulator> build/ios/Build/Products/Debug-iphonesimulator/
 xcrun simctl launch <simulator> <bundle id>
 ```
 
-The Runner target's "Build Vex" phase compiles the Vex code into a library for the SDK and architectures Xcode is building, and Xcode links it. It finds the toolchain through `ios/Vex/Generated.xcconfig`, which is written for this machine and never committed. If it is missing, the build stops with "run vex build ios once, or set VEX_ROOT"; any `vex` app command writes it again.
+The Runner target's "Build Vex" phase compiles the Vex code into a library for the SDK and architectures Xcode is building, and Xcode links it. It finds the toolchain through `ios/Vex/Generated.xcconfig`, which is written for this machine and never committed. If it is missing, the build stops with "run vex build --config-only once, or set VEX_ROOT"; `vex build --config-only`, or any `vex run`, writes it again.
 
 Signing, the team, capabilities, entitlements and schemes are set in Xcode like in any other iOS app.
 
@@ -60,7 +63,7 @@ Signing, the team, capabilities, entitlements and schemes are set in Xcode like 
 
 `android/` is the app's Gradle project. Build it with `./gradlew assembleDebug` in `android/`, or open the folder in Android Studio and press Run; the debug APK is `build/android/app/outputs/apk/debug/app-debug.apk`. The `org.vexlang.ui` plugin, which `app/build.gradle.kts` applies, compiles the Vex code into `libapp.so` for each processor and adds Vex UI's host activity, which `MainActivity` subclasses.
 
-The plugin finds the toolchain and Vex UI through `android/vex.properties`, which is written for this machine and never committed, like `local.properties` and the Gradle wrapper scripts; any `vex` app command writes them again. Building for Android needs the Android SDK with its NDK and JDK 17 or later.
+The plugin finds the toolchain and Vex UI through `android/vex.properties`, which is written for this machine and never committed, like `local.properties` and the Gradle wrapper scripts; `vex build --config-only` writes them again. Building for Android needs the Android SDK with its NDK and JDK 17 or later.
 
 An `Image("Name")` reads the image set `Name` in `ios/Runner/Assets.xcassets` on iOS and the drawable `name` (lowercased) in `android/app/src/main/res/drawable-*` on Android, such as the template's `VexMark`.
 
@@ -73,7 +76,7 @@ An `Image("Name")` reads the image set `Name` in `ios/Runner/Assets.xcassets` on
 | Version and build number | `version = "1.0.0+1"` in `package.toml`: the store version, then the build number after `+`. Both platforms read it; to set either yourself, write it in `ios/Runner/Info.plist` in place of `$(MARKETING_VERSION)` or `$(CURRENT_PROJECT_VERSION)`, or as `versionName` or `versionCode` in `android/app/build.gradle.kts` |
 | Icon | iOS: `ios/Runner/Assets.xcassets/AppIcon.appiconset`, one opaque 1024 by 1024 image. Android: the `mipmap-*` folders in `android/app/src/main/res`, with the adaptive icon's background, foreground and monochrome layers. The source image is `assets/icon.png` |
 | Launch screen | iOS: `ios/Runner/Base.lproj/LaunchScreen.storyboard`. Android: the theme in `res/values/themes.xml` |
-| Minimum OS | Set by the SDK; to raise it, add `ios = "26.0"` or `android-min = 31` to an `[app]` table in `package.toml`, or assign `IPHONEOS_DEPLOYMENT_TARGET` after the includes in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `minSdk` in `android/app/build.gradle.kts`. A value below the SDK's minimum is an error |
+| Minimum OS | Set by the SDK; to raise it, add `ios = "26.0"` or `android-min = 31` to the `[app]` table in `package.toml`, or assign `IPHONEOS_DEPLOYMENT_TARGET` after the includes in `ios/Vex/Debug.xcconfig` and `Release.xcconfig`, or `minSdk` in `android/app/build.gradle.kts`. A value below the SDK's minimum is an error |
 
 ## Upgrading Vex UI
 

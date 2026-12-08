@@ -1,0 +1,167 @@
+/// An app project: finding it, writing its generated files and handing
+/// commands to the built-in `vex`.
+import "../run"
+import "vex:fs"
+import "vex:json"
+import "vex:os"
+import "vex:process"
+
+/// The template version this framework's native projects are at.
+pub const templateVersion = 1
+
+/// Returns the vex command that runs built-ins: `$VEX`, which `vex` sets,
+/// or `vex` on `PATH`.
+pub fn vex() -> string => os.env("VEX") ?? "vex"
+
+/// Returns the folder of package:ui this extension comes with.
+pub fn uiPackage() -> string? => os.env("VEX_UI_PACKAGE")
+
+/// Returns the app project [args] name: the nearest folder with a
+/// `package.toml` at or above the first argument naming a file or folder,
+/// or else at or above the current folder.
+pub fn appFolder(args: [string]) -> string? {
+    for a in args {
+        if a == "--" {
+            break
+        }
+        if !a.startsWith("-") && fs.exists(a) {
+            return run.projectOf(run.absolute(a))
+        }
+    }
+    return run.projectOf(run.absolute("."))
+}
+
+/// Runs the built-in `vex` with [args], with this program's terminal, and
+/// returns its exit status.
+pub async fn builtin(args: [string]) -> int {
+    var all = [vex()]
+    for a in args {
+        all.push(a)
+    }
+    let p = try process.start(all) catch e {
+        os.stderr.writeln("error: can't run {vex()}: {e}")
+        return 1
+    }
+    let status = await p.wait()
+    if let sig = status.signal {
+        return 128 + sig
+    }
+    return status.code
+}
+
+/// Returns the folder of the `ui` package the app in [dir] builds with: its
+/// path dependency, or else the extension's own.
+pub fn uiFolder(dir: string) -> string? {
+    if let text = try? fs.read("{dir}/package.toml"), let ui = run.uiDependency(text) {
+        return if ui.startsWith("/") { ui } else { run.normalize("{dir}/{ui}") }
+    }
+    return uiPackage()
+}
+
+/// Returns the Android SDK folder: `ANDROID_HOME`, `ANDROID_SDK_ROOT` or
+/// the default one, or nil when none exists.
+pub fn androidSdkFolder() -> string? {
+    for name in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let dir = os.env(name), dir != "", fs.isDir(dir) {
+            return dir
+        }
+    }
+    let home = os.env("HOME") ?? ""
+    let dir = if os.target == .macos { "{home}/Library/Android/sdk" } else { "{home}/Android/Sdk" }
+    return if fs.isDir(dir) { dir } else { nil }
+}
+
+/// Returns whether the dotted version [a] is newer than [b].
+pub fn isNewer(a: string, b: string) -> bool {
+    let x = a.split(".").map(fn(p) => int.parse(p) ?? -1)
+    let y = b.split(".").map(fn(p) => int.parse(p) ?? -1)
+    for i in 0..x.len {
+        if i >= y.len {
+            return true
+        }
+        if x[i] != y[i] {
+            return x[i] > y[i]
+        }
+    }
+    return false
+}
+
+/// Returns the newest of the dotted versions [names], or nil.
+pub fn newestVersion(names: [string]) -> string? {
+    var best: string? = nil
+    for n in names {
+        if let b = best, !isNewer(n, b) {
+            continue
+        }
+        best = n
+    }
+    return best
+}
+
+/// Writes the app's machine-specific files that are never committed:
+/// `ios/Vex` for a simulator build, and `android/vex.properties`,
+/// `android/local.properties` and the Gradle wrapper.
+pub async fn configure(dir: string) throws {
+    if fs.exists("{dir}/ios/Vex/Debug.xcconfig") {
+        let committed = try fs.read("{dir}/ios/Vex/Debug.xcconfig") catch { "" }
+        let env = if let link = run.xcconfigValue(committed, "VEX_LINK") { ["VEX_LINK": link] } else { [:] }
+        let arch = (try await process.output(["uname", "-m"])).stdout.trim()
+        let r = try await process.output([vex(), "build", "--xcode", dir, "--platform", "iphonesimulator", "--archs", arch,
+            "--configuration", "Debug"], dir: "{dir}/ios", env: env)
+        if !r.success {
+            throw Error("writing ios/Vex failed:\n{(r.stderr + r.stdout).trim()}")
+        }
+    }
+    if fs.isDir("{dir}/android") {
+        try await configureAndroid(dir)
+    }
+}
+
+/// Writes `android/vex.properties` from the version and API levels vex
+/// resolves, `android/local.properties` and the Gradle wrapper.
+async fn configureAndroid(dir: string) throws {
+    guard let ui = uiFolder(dir) else {
+        throw Error("can't tell where package:ui is: VEX_UI_PACKAGE isn't set")
+    }
+    let r = try await process.output([vex(), "build", "--print-app-info", "--json", dir])
+    if !r.success {
+        throw Error("vex build --print-app-info failed:\n{r.stderr.trim()}")
+    }
+    let info = try json.parse(r.stdout)
+    let text = fn(key: string) -> string {
+        guard let v = info.get(key) else {
+            return ""
+        }
+        return v.asString ?? "{v.asInt ?? 0}"
+    }
+    let sdk = androidSdkFolder()
+    var ndk = ""
+    if let s = sdk, let names = try? fs.list("{s}/ndk") {
+        ndk = newestVersion(names) ?? ""
+    }
+    let root = os.env("VEX_SDK") ?? ""
+    try fs.write("{dir}/android/vex.properties", """
+        # Written by vex for this machine; never edit or commit it.
+        vex.sdk={root}
+        vex.ui={ui}
+        version.name={text("versionName")}
+        version.code={text("buildNumber")}
+        sdk.min={text("androidMin")}
+        sdk.target={text("androidTarget")}
+        sdk.compile={text("androidCompile")}
+        ndk.version={ndk}
+
+        """)
+    if let s = sdk {
+        try fs.write("{dir}/android/local.properties", "# Written for this machine; never commit it.\nsdk.dir={s}\n")
+    }
+    let wrapper = "{ui}/platform/android/wrapper"
+    if fs.exists("{wrapper}/gradlew") {
+        try fs.makeDir("{dir}/android/gradle/wrapper") catch {}
+        let cp = try await process.output(["cp", "{wrapper}/gradlew", "{wrapper}/gradlew.bat", "{dir}/android/"])
+        let jar = try await process.output(["cp", "{wrapper}/gradle/wrapper/gradle-wrapper.jar", "{dir}/android/gradle/wrapper/"])
+        if !cp.success || !jar.success {
+            throw Error("copying the Gradle wrapper failed: {(cp.stderr + jar.stderr).trim()}")
+        }
+    }
+}

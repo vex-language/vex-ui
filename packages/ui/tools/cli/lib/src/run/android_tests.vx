@@ -146,7 +146,7 @@ async fn testOnAndroid(s: Session, opts: TestOptions, d: devices.Device, project
         throw Error("{d.name} isn't running: {d.reason ?? d.state}")
     }
     guard let ui = os.env("VEX_UI_PACKAGE") else {
-        throw Error("VEX_UI_PACKAGE isn't set: run the tests through the vex-ui command")
+        throw Error("VEX_UI_PACKAGE isn't set: run the tests through vex test --device")
     }
     guard let sdk = androidSdk() else {
         throw Error("no Android SDK: set ANDROID_HOME")
@@ -288,12 +288,6 @@ struct AndroidTests {
         let copied = try await process.output(["cp", "-R", "{ui}/templates/app/android", host])
         if !copied.success {
             throw Error("copying the app template's android/ failed: {copied.stderr.trim()}")
-        }
-        let kotlin = "{host}/app/src/main/kotlin"
-        let pkg = id.replace(".", "/")
-        let moved = try await process.output(["sh", "-c", "mkdir -p \"$0/$1\" && mv \"$0/\{\{id\}\}/MainActivity.kt\" \"$0/$1/\" && rmdir \"$0/\{\{id\}\}\"", kotlin, pkg])
-        if !moved.success {
-            throw Error("writing the host's activity failed: {moved.stderr.trim()}")
         }
         let res = "{project}/android/app/src/main/res"
         if fs.exists(res) {

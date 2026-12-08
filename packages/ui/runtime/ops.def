@@ -110,6 +110,8 @@ VXUI_VALUE(vector, 10, 0x20000)
 VXUI_VALUE(insets, 11, 0x20000)
 // A 32-bit count of strings, a 32-bit byte count, then that many bytes holding each string as UTF-8 and a NUL.
 VXUI_VALUE(strings, 12, 0x20000)
+// A gradient, taken by background, fill and a label's color wherever a color is: a 32-bit kind (0 linear, 1 radial, 2 angular), a 32-bit stop count, four 32-bit floats (linear: start x and y, end x and y as fractions of the frame from its top-left corner; radial: centre x and y, start and end radius in points or dp, a negative end radius reaching half the shorter side; angular: centre x and y, start and end angle in degrees clockwise from the right), mirrored in right-to-left layouts, then each stop: its 32-bit float location from 0 to 1, its light and dark colours as color payloads without their padding, and 4 bytes of padding.
+VXUI_VALUE(gradient, 13, 0x20000)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
@@ -297,12 +299,52 @@ VXUI_PROP(showsTitle, 71, bool, PICKER, 1, "false", 0x20000)
 VXUI_PROP(flush, 72, bool, BUTTON, 1, "false", 0x20000)
 // Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
 VXUI_PROP(content, 73, bool, BUTTON, 0, "false", 0x20000)
+// How an image is drawn in its frame, of the contentMode cases.
+VXUI_PROP(contentMode, 74, enum, IMAGE, 0, "fit", 0x20000)
+// Whether an image takes the size it is offered rather than its own.
+VXUI_PROP(resizable, 75, bool, IMAGE, 1, "false", 0x20000)
+// Whether an image is drawn as a shape in the foreground colour, ignoring its own colours.
+VXUI_PROP(template, 76, bool, IMAGE, 0, "false", 0x20000)
+// The encoded bytes of an image (PNG, JPEG, WebP or HEIC), decoded off the main thread at the size it is drawn; empty for none.
+VXUI_PROP(imageData, 77, bytes, IMAGE, 1, "", 0x20000)
+// Where an image sits in its frame when it doesn't cover it or overflows it, of the imageAlignment cases; leading and trailing follow the layout direction.
+VXUI_PROP(imageAlignment, 78, enum, IMAGE, 0, "center", 0x20000)
+// The axes an image repeats along at its own size, filling its frame from the top leading corner, of the tile cases.
+VXUI_PROP(tile, 79, enum, IMAGE, 0, "none", 0x20000)
+// The edges of an image, in points, kept at their size while the middle stretches to fill the frame; zero for none.
+VXUI_PROP(capInsets, 80, insets, IMAGE, 0, "0,0,0,0", 0x20000)
+// The colour blended over an image by blendMode, clear for none.
+VXUI_PROP(blendColor, 81, color, IMAGE, 0, "clear", 0x20000)
+// How blendColor meets an image's pixels, of the blendMode cases.
+VXUI_PROP(blendMode, 82, enum, IMAGE, 0, "multiply", 0x20000)
+// How an image's pixels are sampled when it is drawn at another size, of the interpolation cases.
+VXUI_PROP(interpolation, 83, enum, IMAGE, 0, "low", 0x20000)
+// Whether an image is drawn mirrored when the layout direction is right to left.
+VXUI_PROP(flipsForRightToLeft, 84, bool, IMAGE, 0, "false", 0x20000)
+// Whether an animated image plays, of the animation cases.
+VXUI_PROP(animation, 85, enum, IMAGE, 0, "automatic", 0x20000)
+// The pixels per point of an image from bytes.
+VXUI_PROP(imageScale, 86, float, IMAGE, 1, "1", 0x20000)
+// The path of an image file shown, decoded off the main thread at the size it is drawn; "" for none.
+VXUI_PROP(file, 87, string, IMAGE, 1, "", 0x20000)
+// How an image from a file or the network appears once decoded, of the loadTransition cases; none under reduced motion.
+VXUI_PROP(loadTransition, 88, enum, IMAGE, 0, "none", 0x20000)
+// How much the view is drawn larger, x then y, around its anchor; layout and its frame are unchanged.
+VXUI_PROP(scale, 89, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "1x1", 0x20000)
+// How far the view is turned around its anchor, in degrees clockwise.
+VXUI_PROP(rotation, 90, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0", 0x20000)
+// How far the view is tilted in depth through its anchor, in degrees, x then y: the turn around its horizontal axis, top edge away, applied after the turn around its vertical axis, left edge nearer.
+VXUI_PROP(tilt, 91, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0x0", 0x20000)
+// How far the eye is from the view for tilt, in points or dp.
+VXUI_PROP(perspective, 92, float, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "1000", 0x20000)
+// The point the view scales and turns around, x then y, as fractions of its frame from its top-left corner, mirrored in right-to-left layouts.
+VXUI_PROP(anchor, 93, vector, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | TEXT_EDITOR | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | PICKER | DATE_PICKER | MENU_BUTTON, 0, "0.5x0.5", 0x20000)
 // The look of a list, of the listStyle cases.
-VXUI_PROP(listStyle, 74, enum, LIST, 0, "automatic", 0x20000)
+VXUI_PROP(listStyle, 94, enum, LIST, 0, "automatic", 0x20000)
 // The number of columns a list lays its cells out in, each an equal share of its width; 1 for rows.
-VXUI_PROP(columns, 75, int, LIST, 0, "1", 0x20000)
+VXUI_PROP(columns, 95, int, LIST, 0, "1", 0x20000)
 // The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
-VXUI_PROP(rowHeight, 76, float, LIST_CELL, 0, "0", 0x20000)
+VXUI_PROP(rowHeight, 96, float, LIST_CELL, 0, "0", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -332,6 +374,8 @@ VXUI_EVENT(valueChange, 12, TOGGLE | SLIDER | STEPPER | PICKER | DATE_PICKER, 0x
 VXUI_EVENT(scrollEnd, 13, SCROLL | LIST, 0x20000)
 // An entry of the view's menu was chosen; serial is its index among the encoded entries.
 VXUI_EVENT(menuSelect, 14, CONTAINER | LABEL | BUTTON | IMAGE | SHAPE | MENU_BUTTON, 0x20000)
+// An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
+VXUI_EVENT(imageLoad, 15, IMAGE, 0x20000)
 
 // A continuous event started.
 VXUI_PHASE(began, 1, 0x10000)
@@ -526,6 +570,74 @@ VXUI_CASE(dateComponents, date, 0, 0x20000)
 VXUI_CASE(dateComponents, time, 1, 0x20000)
 // The day and the time of day.
 VXUI_CASE(dateComponents, dateAndTime, 2, 0x20000)
+// The largest size with the image's aspect ratio inside the frame, centred.
+VXUI_CASE(contentMode, fit, 0, 0x20000)
+// The smallest size with the image's aspect ratio covering the frame, centred.
+VXUI_CASE(contentMode, fill, 1, 0x20000)
+// The whole frame, the image's aspect ratio ignored.
+VXUI_CASE(contentMode, stretch, 2, 0x20000)
+// The frame's width, with the image's aspect ratio, placed by imageAlignment.
+VXUI_CASE(contentMode, fitWidth, 3, 0x20000)
+// The frame's height, with the image's aspect ratio, placed by imageAlignment.
+VXUI_CASE(contentMode, fitHeight, 4, 0x20000)
+// The image's own size, placed by imageAlignment.
+VXUI_CASE(contentMode, original, 5, 0x20000)
+// As fit, but never larger than the image's own size.
+VXUI_CASE(contentMode, scaleDown, 6, 0x20000)
+// At the top leading corner.
+VXUI_CASE(imageAlignment, topLeading, 0, 0x20000)
+// At the top, centred across.
+VXUI_CASE(imageAlignment, top, 1, 0x20000)
+// At the top trailing corner.
+VXUI_CASE(imageAlignment, topTrailing, 2, 0x20000)
+// At the leading edge, centred down.
+VXUI_CASE(imageAlignment, leading, 3, 0x20000)
+// In the centre.
+VXUI_CASE(imageAlignment, center, 4, 0x20000)
+// At the trailing edge, centred down.
+VXUI_CASE(imageAlignment, trailing, 5, 0x20000)
+// At the bottom leading corner.
+VXUI_CASE(imageAlignment, bottomLeading, 6, 0x20000)
+// At the bottom, centred across.
+VXUI_CASE(imageAlignment, bottom, 7, 0x20000)
+// At the bottom trailing corner.
+VXUI_CASE(imageAlignment, bottomTrailing, 8, 0x20000)
+// Drawn once.
+VXUI_CASE(tile, none, 0, 0x20000)
+// Repeated across.
+VXUI_CASE(tile, horizontal, 1, 0x20000)
+// Repeated down.
+VXUI_CASE(tile, vertical, 2, 0x20000)
+// Repeated across and down.
+VXUI_CASE(tile, both, 3, 0x20000)
+// The colour times the pixel; transparent pixels take the colour.
+VXUI_CASE(blendMode, multiply, 0, 0x20000)
+// The inverse of the inverses multiplied, which lightens.
+VXUI_CASE(blendMode, screen, 1, 0x20000)
+// Multiply or screen by the pixel's lightness.
+VXUI_CASE(blendMode, overlay, 2, 0x20000)
+// The darker of the colour and the pixel.
+VXUI_CASE(blendMode, darken, 3, 0x20000)
+// The lighter of the colour and the pixel.
+VXUI_CASE(blendMode, lighten, 4, 0x20000)
+// The colour where the image is opaque, over its pixels by the colour's alpha.
+VXUI_CASE(blendMode, sourceAtop, 5, 0x20000)
+// Smoothed between neighbouring pixels.
+VXUI_CASE(interpolation, low, 0, 0x20000)
+// The nearest pixel, for pixel art.
+VXUI_CASE(interpolation, none, 1, 0x20000)
+// Smoothed, with mipmaps when drawn much smaller.
+VXUI_CASE(interpolation, high, 2, 0x20000)
+// Plays unless the person asked for reduced motion.
+VXUI_CASE(animation, automatic, 0, 0x20000)
+// Plays.
+VXUI_CASE(animation, on, 1, 0x20000)
+// Shows the first frame.
+VXUI_CASE(animation, off, 2, 0x20000)
+// Shown at once.
+VXUI_CASE(loadTransition, none, 0, 0x20000)
+// Faded in over a quarter of a second.
+VXUI_CASE(loadTransition, fade, 1, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

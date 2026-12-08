@@ -87,7 +87,11 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
 @property(nonatomic, strong) UIEditMenuInteraction *menu;
 @end
 
-@implementation VXUILabel
+@implementation VXUILabel {
+    // The size the gradient of the text was last drawn at.
+    CGSize _patternSize;
+}
+
 - (NSDictionary<NSNumber *, NSValue *> *)links {
     return self.linkRanges ?: @{};
 }
@@ -104,6 +108,12 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
 - (void)refresh {
     NSString *text = self.plain ?: @"";
     UIColor *color = self.plainColor ?: [UIColor labelColor];
+    CGSize size = self.bounds.size;
+    _patternSize = size;
+    if (self.gradient != nil && size.width > 0 && size.height > 0) {
+        bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+        color = [UIColor colorWithPatternImage:[self.gradient imageOfSize:size traits:self.traitCollection rtl:rtl]];
+    }
     UIFont *font = self.plainFont ?: [UIFont systemFontOfSize:16];
     if (self.spans.length == 0) {
         self.linkRanges = nil;
@@ -149,6 +159,8 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    // A gradient is drawn again for a new size.
+    if (self.gradient != nil && !CGSizeEqualToSize(_patternSize, self.bounds.size)) [self refresh];
     UIAccessibilityElement *whole = self.accessibilityElements.firstObject;
     if (whole != nil) whole.accessibilityFrameInContainerSpace = self.bounds;
 }
@@ -162,11 +174,19 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
     self = [super initWithFrame:frame];
     // Trailing alignment flips with the layout direction.
     [self registerForTraitChanges:@[ UITraitLayoutDirection.class ] withAction:@selector(directionChanged)];
+    [self registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class ]
+                       withAction:@selector(appearanceChanged)];
     return self;
 }
 
 - (void)directionChanged {
     self.textAlignment = [self drawnAlignment];
+    if (self.gradient != nil) [self refresh];
+}
+
+// Draws a gradient again in the new appearance's colours.
+- (void)appearanceChanged {
+    if (self.gradient != nil) [self refresh];
 }
 
 // Returns the text laid out as the label draws it, with its top left corner.

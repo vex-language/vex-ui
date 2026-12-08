@@ -1,0 +1,67 @@
+import "vex:fs"
+
+/// Returns the bytes of [parts] in order: each a string of ASCII or a list
+/// of byte values.
+fn joined(parts: [Bytes]) -> Bytes {
+    let out = Bytes()
+    for p in parts {
+        out.append(p)
+    }
+    return out
+}
+
+test "a PNG's size is in its header" {
+    let png = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802000000f0caea34") ?? Bytes()
+    expect(imagePixelSize(png) == Size(width: 4, height: 2))
+}
+
+test "a JPEG's size is in its frame header, turned by its orientation" {
+    let frame = Bytes([0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x30, 0x00, 0x40, 0x03])
+    let jfif = Bytes([0xff, 0xe0, 0x00, 0x04, 0x00, 0x00])
+    expect(imagePixelSize(joined([Bytes([0xff, 0xd8]), jfif, frame])) == Size(width: 64, height: 48))
+    // An EXIF block, big-endian, with one entry: orientation 6.
+    let tiff = joined([
+        "MM".toBytes(), Bytes([0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01]),
+        Bytes([0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00]),
+    ])
+    let exif = joined([Bytes([0xff, 0xe1, 0x00, 8 + tiff.len]), "Exif".toBytes(), Bytes([0, 0]), tiff])
+    expect(imagePixelSize(joined([Bytes([0xff, 0xd8]), exif, frame])) == Size(width: 48, height: 64))
+}
+
+test "a WebP's size is in its first chunk" {
+    let riff = fn(chunk: Bytes) -> Bytes => joined(["RIFF".toBytes(), Bytes(count: 4), "WEBP".toBytes(), chunk])
+    let extended = riff(joined(["VP8X".toBytes(), Bytes(count: 8), Bytes([99, 0, 0, 49, 0, 0])]))
+    expect(imagePixelSize(extended) == Size(width: 100, height: 50))
+    // 99 | 49 << 14, little-endian.
+    let lossless = riff(joined(["VP8L".toBytes(), Bytes(count: 4), Bytes([0x2f, 0x63, 0x40, 0x0c, 0x00]), Bytes(count: 5)]))
+    expect(imagePixelSize(lossless) == Size(width: 100, height: 50))
+    let lossy = riff(joined(["VP8 ".toBytes(), Bytes(count: 7), Bytes([0x9d, 0x01, 0x2a, 100, 0, 50, 0])]))
+    expect(imagePixelSize(lossy) == Size(width: 100, height: 50))
+}
+
+test "a HEIC's size is its largest image extent, turned by its rotation" {
+    let box = fn(kind: string, body: Bytes) -> Bytes => joined([Bytes([0, 0, 0, 8 + body.len]), kind.toBytes(), body])
+    let extent = fn(w: int, h: int) -> Bytes => box("ispe", Bytes([0, 0, 0, 0, 0, 0, 0, w, 0, 0, 0, h]))
+    let ftyp = box("ftyp", "heic".toBytes())
+    let plain = joined([ftyp, box("meta", joined([Bytes(count: 4), box("iprp", box("ipco", joined([extent(16, 8), extent(64, 48)])))]))])
+    expect(imagePixelSize(plain) == Size(width: 64, height: 48))
+    let turned = joined([ftyp, box("meta", joined([Bytes(count: 4), box("iprp", box("ipco", joined([extent(64, 48), box("irot", Bytes([1]))])))]))])
+    expect(imagePixelSize(turned) == Size(width: 48, height: 64))
+}
+
+test "files written by the platform's encoders read their sizes" {
+    for name in ["logo.png", "photo.jpg", "card.heic"] {
+        let root = if fs.exists("test/assets") { "test/assets" } else { "packages/ui/test/assets" }
+        let data = (try? fs.readBytes("{root}/images/{name}")) ?? Bytes()
+        expect(imagePixelSize(data) == Size(width: 64, height: 48), name)
+    }
+}
+
+test "a GIF's size is in its screen descriptor" {
+    expect(imagePixelSize(joined(["GIF89a".toBytes(), Bytes([0x40, 0x01, 0xf0, 0x00])])) == Size(width: 320, height: 240))
+}
+
+test "data in no known format has no size" {
+    expect(imagePixelSize(Bytes()) == nil)
+    expect(imagePixelSize("BM".toBytes()) == nil)
+}

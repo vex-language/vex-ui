@@ -389,7 +389,7 @@ test "a list's offset follows its scrolling" {
 }
 
 /// Returns whether [a] and [b] differ by rounding to pixels at most.
-fn near(a: float, b: float) -> bool => a - b < 1.5 && b - a < 1.5
+fn samePlace(a: float, b: float) -> bool => a - b < 1.5 && b - a < 1.5
 
 test "the platform's list places a row taller than it by each anchor" {
     let position = ScrollPosition()
@@ -403,7 +403,7 @@ test "the platform's list places a row taller than it by each anchor" {
     }
     // The row is taller than the list by twice the way to its middle.
     let half = offsets[1] - offsets[0]
-    expect(half > 200.0 && near(offsets[2] - offsets[1], half), "{offsets}")
+    expect(half > 200.0 && samePlace(offsets[2] - offsets[1], half), "{offsets}")
     position.scrollToEdge(.top, animated: false)
     t.pump()
     t.pump()
@@ -411,7 +411,7 @@ test "the platform's list places a row taller than it by each anchor" {
     position.scrollToEdge(.bottom, animated: false)
     t.pump()
     t.pump()
-    expect(near(position.offset.y, offsets[2]), "{position.offset.y} {offsets}")
+    expect(samePlace(position.offset.y, offsets[2]), "{position.offset.y} {offsets}")
 }
 
 test "a list sends scroll events only while its offset is read" {

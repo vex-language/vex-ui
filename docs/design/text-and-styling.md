@@ -237,6 +237,49 @@ Column { ... }.background(Color.dynamic(light: .hex(0xFFF7ED), dark: .hex(0x4314
 
 Colours are values; they read nothing. Primitives that send a semantic colour resolve it through the theme's palette first ([U-504](#u-504-theme)).
 
+## U-539 Gradients
+
+### API
+
+A gradient is a `Color`, so everything that takes a fill takes one without a gradient modifier of its own:
+
+```swift
+pub extension Color {
+    /// Returns a gradient through [colors] along the line from [start] to
+    /// [end], evenly spaced unless [stops] gives each colour's place.
+    static fn linearGradient(colors: [Color], stops: [float] = [], start: UnitPoint = .top, end: UnitPoint = .bottom) -> Color
+    /// Returns a gradient through [colors] in circles around [center], from
+    /// [startRadius] to [endRadius] points; no [endRadius] reaches half the
+    /// shorter side of what it fills.
+    static fn radialGradient(colors: [Color], stops: [float] = [], center: UnitPoint = .center, startRadius: float = 0, endRadius: float? = nil) -> Color
+    /// Returns a gradient through [colors] swept around [center], from
+    /// [startAngle] to [endAngle] degrees clockwise from the trailing side.
+    static fn angularGradient(colors: [Color], stops: [float] = [], center: UnitPoint = .center, startAngle: float = 0, endAngle: float = 360) -> Color
+}
+```
+
+```swift
+Column { ... }.background(Color.linearGradient(colors: [.accent, .hex(0x7C3AED)], start: .topLeading, end: .bottomTrailing))
+Text("Sale").foregroundColor(Color.angularGradient(colors: [.error, .warning, .error]))
+Shape(.circle, fill: Color.radialGradient(colors: [.white, .clear], endRadius: 40))
+```
+
+- Stops run from 0 to 1; without stops the colours are evenly spaced. Stops that go back, or a stop count other than the colours', stop debug builds; release builds keep the stops going forward, or space the colours evenly. Past its ends a gradient keeps its end colours.
+- `background`, `foregroundColor` on text and shapes, and `Shape.fill` draw it. Where only one colour can apply (a border, a shadow, a tint, a stroke, an image's blend colour, the foreground colour of icons and controls, which their carets and separators take), debug builds stop with a message naming the modifier, and release builds use its first colour. `opacity` fades each of its colours, and semantic and dynamic colours in it resolve as anywhere else.
+- A `Color` stays a value of a few numbers: the gradient lives in a table of the gradients made, each once, and the colour holds its number and its first colour, as a dynamic colour holds its dark side.
+- A gradient background is drawn behind its view's children, so it folds into a container only, and any other view gets a container for it. A background that changes from a colour to a gradient moves to a container then.
+
+### Platforms
+
+- **`gradient`** (new value kind), taken wherever a colour is: a kind, a stop count and four numbers of geometry, then each stop's location and light and dark colours, as `ops.def` lays out.
+- **iOS**: a background is a `CAGradientLayer` at the bottom of the container's sublayers, sized with its bounds; a shape fill is a `CAGradientLayer` masked to the outline with the stroke drawn over it; text takes a pattern colour of the gradient drawn at the label's size, made again when the size or appearance changes. Radial start radii and angular sweeps map onto the layer's locations, and a sweep that goes back, or a mirrored one, is drawn forward with its stops reversed.
+- **Android**: one `LinearGradient`, `RadialGradient` or `SweepGradient` shader on the fill paint of the background or shape drawable, or on the label's text paint, built again when the bounds, direction or appearance change.
+- Neither builds anything per frame: shaders, layers and patterns are made when a size or appearance changes.
+
+### Headless
+
+`background=linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1)`: the kind, the four numbers, then each stop's colour and location, with `dynamic(...)` for a stop that differs in dark mode.
+
 ## U-504 Theme
 
 ### API
@@ -489,6 +532,109 @@ Hidden: a shape is decoration. A shape that means something is given a label wit
 ### Environment
 
 Reads the foreground colour, for its default fill, and the theme's palette for semantic colours.
+
+## Parity
+
+Every capability the leading cross-platform framework offers for text, fonts, colours, themes, visual modifiers and shapes, compared by what an app can do rather than by name. A look that only belongs to that framework's own design language is not a gap when the platform's own look is drawn instead. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+### Text
+
+| Capability | Status | Notes |
+|---|---|---|
+| Plain text, mixed-style runs, tappable runs | have | `Text`, `Text.spans`, `Span.link`, `Span.onTap` |
+| Line limit, no wrapping | have | `lineLimit`; one line plus `fixedSize` for unwrapped text |
+| Ellipsis at head, middle or tail | have | `truncation` |
+| Clipping with no ellipsis; fading at the edge | missing U-535 | `NSLineBreakMode.byClipping`, `ellipsize = null`; fade on one line only (a gradient mask layer, `setHorizontalFadingEdgeEnabled`) |
+| Leading, centre, trailing alignment | have | flips in right-to-left |
+| Justified alignment | missing U-535 | `NSTextAlignment.justified`, `setJustificationMode` |
+| Text direction per text | have | `layoutDirection` |
+| Locale per text (glyph choice for Han characters) | missing U-535 | `languageIdentifier` attribute, `setTextLocale` |
+| Width of the longest line instead of the whole width | missing U-535 | measured in the core from line widths both platforms report |
+| Shrinking to fit a width | missing U-535 | `adjustsFontSizeToFitWidth` with a minimum scale; `setAutoSizeTextTypeUniformWithConfiguration` |
+| Line limit, alignment and truncation for a subtree | missing U-535 | environment values, as font and colour already are |
+| Scaling with the user's text size, or not at all | have | `Font.textStyle`, `relativeTo: nil` |
+| A limit on how far text scales | missing U-537 | clamped in the core before the size is sent; `maximumPointSize` on iOS |
+| Selecting and copying one text | have | `selectable` |
+| One selection across several texts | infeasible | each platform's selection lives inside one native text view |
+| Selection colour | have | follows `tint` |
+| Inline views in text (icons, images) | missing U-538 | `NSTextAttachment`; a sized `ReplacementSpan` with the view drawn in place on Android |
+| Accessibility label for a text | planned U-810 | |
+
+### Text style
+
+| Capability | Status | Notes |
+|---|---|---|
+| Size, weight, italic, design, system family | have | `Font` |
+| Fonts bundled with the app | planned U-501 | the open subtask |
+| Fallback families | have | the platform's font cascade |
+| Colour | have | `foregroundColor`, per span |
+| Background colour of a run | missing U-536 | `backgroundColor` attribute, `BackgroundColorSpan` |
+| Letter spacing | missing U-536 | `kern`, `setLetterSpacing` / `LetterSpacingSpan` |
+| Word spacing | infeasible | neither `UILabel` nor `TextView` has a word spacing setting |
+| Line height | missing U-536 | `NSParagraphStyle` minimum and maximum line height, `setLineHeight` / `LineHeightSpan.Standard` |
+| Underline, strikethrough | have | `Span.underline`, `Span.strikethrough` |
+| Overline | infeasible | neither attributed strings nor Android spans draw one |
+| Decoration colour, style (double, dotted, dashed, wavy) and thickness | infeasible | `UnderlineSpan` and `StrikethroughSpan` have no colour, style or thickness; an iOS-only option would split the API |
+| Text shadow | missing U-536 | `NSShadow`, `setShadowLayer` |
+| Font features (tabular and monospaced digits, small caps, ligatures) | missing U-536 | font descriptor feature settings, `setFontFeatureSettings` |
+| Variable font axes | missing U-536 | descriptor variation axes, `setFontVariationSettings` |
+| Gradient text | have | a gradient `foregroundColor`: a pattern colour of the gradient drawn at the label's size on iOS, a `Shader` on the text paint on Android |
+| Stroked text | missing U-536 | left out of U-539; a text style: `NSStrokeWidthAttributeName`, a stroke style on the text paint |
+| Baseline alignment in rows | have | `firstBaseline`, `lastBaseline` |
+
+### Colour
+
+| Capability | Status | Notes |
+|---|---|---|
+| RGB and alpha, hex, opacity | have | `Color`, `hex`, `opacity` |
+| Semantic colours, light and dark, high contrast | have | |
+| HSL and HSV, mixing two colours, luminance and contrast ratio | missing U-545 | pure Vex |
+| Linear, radial and angular gradients, with stops | have | one fill type, `Color`, made a gradient by `Color.linearGradient`, `radialGradient` and `angularGradient`, taken by `background`, `foregroundColor` and shape fills; no separate gradient modifiers. `CAGradientLayer` (axial, radial, conic); `LinearGradient`, `RadialGradient`, `SweepGradient` shaders |
+| Repeated or mirrored gradients past their ends | deferred, not for 1.0 | `CAGradientLayer` only clamps, so iOS would repeat the stops itself; Android has `REPEAT` and `MIRROR` tile modes |
+| Gradients transformed (rotated, skewed) in their own space | not a gap | a linear gradient's start and end points give any direction; the view's own transforms cover the rest |
+| A palette generated from one seed colour | not a gap | the other framework's own design language; the theme takes any colours |
+
+### Theme
+
+| Capability | Status | Notes |
+|---|---|---|
+| App-wide colours, fonts, radii, spacing, nested per subtree | have | `Theme`, `.theme` |
+| App-specific theme values | have | an `EnvironmentKey` |
+| Per-control themes (button, toggle and field looks app-wide) | have | `.style(...)` and `.tint(...)` on any subtree |
+| Forcing light or dark for the app or a subtree | missing U-544 | `overrideUserInterfaceStyle`; on Android the backend resolves dynamic colours with the forced scheme and sets the subtree's configuration `uiMode` |
+| Animated theme changes | planned U-905 | colour animation |
+
+### Visual modifiers
+
+| Capability | Status | Notes |
+|---|---|---|
+| Background colour, background and overlay views | have | |
+| Border, uniform | have | |
+| Per-side borders; dashed and dotted borders | missing U-541 | sublayers or `CAShapeLayer.lineDashPattern`; `LayerDrawable` insets, `GradientDrawable.setStroke(width, color, dash, gap)` |
+| Shadow | have | Android draws elevation only, as documented above |
+| Several shadows on one view | infeasible | Android has one elevation per view |
+| Opacity, hidden, disabled, tint | have | |
+| Clipping to rectangle, rounded rectangle, circle, capsule | have | `clipShape` |
+| Clipping to any path | missing U-542 | `CAShapeLayer` mask; `clipPath` in the container's `dispatchDraw` (Android outlines clip paths only from API 33) |
+| Transforms: scale, rotation, rotation in 3D with perspective, anchor point | have | `scaleEffect`, `rotationEffect`, `rotation3DEffect`; layout is unchanged and hit testing follows the transformed shape. `CATransform3D` and `anchorPoint`; `scaleX`/`Y`, `rotation`, `rotationX`/`Y`, `cameraDistance`, `pivotX`/`Y` |
+| Skew and 2D matrices | deferred, not for 1.0 | Android views take only scale, rotation, rotation about x and y, and translation, so skew needs the matrix applied when the parent draws the view |
+| Fitting a view to its frame by scaling | have | `scaledToFit`: a transform from measured and offered sizes |
+| Quarter-turn rotation that rotates layout | have | `quarterTurns`: the layout swaps axes, then a transform |
+| Colour filters and blend modes on any view | infeasible | iOS has no public filter on a `CALayer` |
+| Blurring a view's own content | infeasible | no public layer blur on iOS; `RenderEffect` on Android only |
+| Blurring what is behind a view | missing U-543 | `UIVisualEffectView`; Android 12 and later `RenderEffect` over a captured backdrop, a translucent fill before |
+
+### Shapes
+
+| Capability | Status | Notes |
+|---|---|---|
+| Rectangle, rounded rectangle, circle, capsule; fill and stroke | have | `Shape`, `Outline` |
+| Ellipse filling the frame | missing U-541 | `Outline.ellipse` |
+| Different radius per corner | missing U-541 | a path on iOS (`maskedCorners` takes one radius); `setCornerRadii` on Android |
+| Continuous (smooth) corners | missing U-541 | `cornerCurve = .continuous`; the same curve as a path on Android |
+| Paths: lines, arcs, curves, polygons; stroke caps, joins, dashes | missing U-542 | `CAShapeLayer` with a `CGPath`; `android.graphics.Path` drawn by the host view |
+| Gradient fills | have | a gradient `Shape.fill`: a `CAGradientLayer` masked to the outline under the stroke; a shader on the fill paint |
+| A free drawing canvas | planned | after 1.0, with the language's graphics roadmap |
 
 ## Language features used
 

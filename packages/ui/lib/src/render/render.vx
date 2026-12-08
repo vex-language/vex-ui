@@ -486,12 +486,33 @@ internal struct Renderer {
             if !lists.isEmpty {
                 layOutLists()
             }
+            sendLaidOut()
             sendScrollMetrics()
             if layout.sizesPending.isEmpty {
                 return
             }
             rebuildSized()
         }
+    }
+
+    /// Appends the scale and rotation of each native view whose fitting or
+    /// turning layout changed how it is drawn.
+    fn sendLaidOut() {
+        for node in layout.transformsPending {
+            let id = node.nativeId
+            if id != 0 && vxui_id_live(ids, id) {
+                let t = node.laidOut
+                let was = node.sentLaidOut
+                if t.scaleX != was.scaleX || t.scaleY != was.scaleY {
+                    vxui_set_vector(buffer, id, .scale, t.scaleX, t.scaleY)
+                }
+                if t.turns != was.turns {
+                    vxui_set_float(buffer, id, .rotation, float(t.turns) * 90.0)
+                }
+                node.sentLaidOut = t
+            }
+        }
+        layout.transformsPending.clear()
     }
 
     /// Turns [ops] into patch records and updates the layout tree to match.
@@ -669,9 +690,14 @@ internal struct Renderer {
             if e.host != 0 {
                 paint(e, p, id: e.host, old: old)
                 syncEvents(e)
-            } else if let t = foldTarget(e), t.host != 0 {
-                paint(e, p, id: t.host, old: old)
-                syncEvents(t)
+            } else if let t = foldTarget(e) {
+                if t.host != 0 {
+                    paint(e, p, id: t.host, old: old)
+                    syncEvents(t)
+                }
+            } else if e.placement == .placed {
+                // It changed to something the native view below can't take.
+                promote(e)
             }
         } else if let node = e.node, let l = layoutOf(e.view), !l.sameAs(node.layout) {
             node.update(l)

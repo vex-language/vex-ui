@@ -219,6 +219,32 @@ test "upper-casing keeps the cursor" {
 
 The tester's names are U-217's to settle. The contract tests (U-108) check the backend side: no events while applying, late events for destroyed ids, events only while switched on. On the simulator and emulator, the integration runner drives real touches and keyboards, so the native path to `vxui_send_event` is covered there.
 
+## Parity
+
+Every gesture and event capability the leading cross-platform framework offers, compared by what an app can do rather than by name. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+| Capability | Status | Notes |
+|---|---|---|
+| Tap | have | `onTap`, control actions |
+| The platform's press feedback on views with a tap action | missing U-910 | a highlight on iOS; a `RippleDrawable` foreground on Android. Respects Reduce Motion and never fires for a touch that starts a scroll |
+| Tap location | planned U-902 | the `tap` event carries it; handlers don't receive it yet |
+| Double tap, long press, drag, swipe, pinch, rotate, velocity | planned U-902 | |
+| Gesture conflicts with scrolling and system gestures | planned U-903 | |
+| Secondary click | have | opens `contextMenu` on both platforms |
+| Raw touches: down, move, up, cancel, with location, pressure and kind | missing U-911 | `touchesBegan` and the rest on the host view; `onTouchEvent` |
+| Letting touches pass through a view | missing U-912 | `isUserInteractionEnabled = false`; the host's `dispatchTouchEvent` returns false |
+| Blocking touches without dimming | have | `disabled` |
+| Taps on the empty parts of a container | have | a native container takes touches in all its bounds |
+| Custom gesture recognisers and arbitration | infeasible | the platform arbitrates, by design (Gesture arbitration above) |
+| Drag and drop inside the app and between apps | missing U-913 | `UIDragInteraction`, `UIDropInteraction`; `View.startDragAndDrop`, `OnDragListener` |
+| Swipe to dismiss, reordering | planned U-523 | in lists; other views with U-907 |
+| Pointer hover, cursors, hardware keyboard shortcuts | planned | after 1.0, with pointer and keyboard input on tablets |
+| Force touch | infeasible | no current iPhone has a pressure screen |
+| Appear, disappear, tasks, app phases, value changes | have | `onAppear`, `onDisappear`, `task`, `onPhaseChange`, `onChange` |
+| Memory warnings | planned U-806 | |
+| Back button and predictive back | planned U-607 | |
+| Haptics | planned U-802 | |
+
 ## Language features used
 
 - Plain `fn` callbacks kept by C, taking an `extern struct` and an optional string, for the sink.

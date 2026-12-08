@@ -160,7 +160,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ -z \"${VEX_ROOT:-}\" ]; then\n  echo \"error: ios/Vex/Generated.xcconfig is missing: run vex build ios once, or set VEX_ROOT\" >&2\n  exit 1\nfi\nexec \"$VEX_ROOT/bin/vex\" build --xcode\n";
+			shellScript = "if [ -z \"${VEX_ROOT:-}\" ]; then\n  echo \"error: ios/Vex/Generated.xcconfig is missing: run vex build --config-only once, or set VEX_ROOT\" >&2\n  exit 1\nfi\nexec \"$VEX_ROOT/bin/vex\" build --xcode\n";
 		};
 		5A1E00000000000000000405 /* Set Version */ = {
 			isa = PBXShellScriptBuildPhase;

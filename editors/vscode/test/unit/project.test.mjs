@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { appIdError, appNameError, hasAppTable, isAppProject, resolveCli, resolveCreateApp, uiDependencyPath } from "../../out/project.js";
+import { appIdError, appNameError, hasAppTable, isAppProject, resolveCli, uiDependencyPath } from "../../out/project.js";
 
 function tempProject(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vexui-"));
@@ -34,22 +34,12 @@ test("knows app projects", () => {
   assert.equal(isAppProject(tempProject({ "package.toml": "[package]\n", "lib/main.vx": "" })), false);
 });
 
-test("resolves the tools from the setting or the ui dependency", () => {
-  const ui = tempProject({ "tools/vex-ui": "#!/bin/sh\n", "tools/create-app.sh": "#!/bin/sh\n" });
-  const app = tempProject({ "package.toml": `[app]\n[dependencies]\nui = { path = "${ui}" }\n` });
-  assert.deepEqual(resolveCli(app, ""), { command: path.join(ui, "tools", "vex-ui"), args: [] });
+test("runs the app commands with vex unless a setting names another program", () => {
+  const app = tempProject({ "package.toml": "[app]\n" });
+  assert.deepEqual(resolveCli(app, ""), { command: "vex", args: [] });
+  assert.deepEqual(resolveCli(app, "", "/sdk/bin/vex"), { command: "/sdk/bin/vex", args: [] });
   assert.deepEqual(resolveCli(app, "vex ui"), { command: "vex", args: ["ui"] });
-  assert.deepEqual(resolveCli(app, "bin/vex-ui"), { command: path.join(app, "bin", "vex-ui"), args: [] });
-  assert.equal(resolveCli(tempProject({ "package.toml": "[app]\n" }), ""), undefined);
-  assert.equal(resolveCreateApp(app, ""), path.join(ui, "tools", "create-app.sh"));
-  assert.equal(resolveCreateApp(app, "/x/create-app.sh"), "/x/create-app.sh");
-});
-
-test("finds create-app.sh at the repository root beside packages/ui", () => {
-  const repo = tempProject({ "tools/create-app.sh": "#!/bin/sh\n", "packages/ui/package.toml": "" });
-  const app = tempProject({ "package.toml": `[app]\n[dependencies]\nui = { path = "${path.join(repo, "packages", "ui")}" }\n` });
-  assert.equal(fs.realpathSync(resolveCreateApp(app, "")), fs.realpathSync(path.join(repo, "tools", "create-app.sh")));
-  assert.equal(resolveCreateApp(repo, ""), path.join(repo, "tools", "create-app.sh"));
+  assert.deepEqual(resolveCli(app, "bin/vex"), { command: path.join(app, "bin", "vex"), args: [] });
 });
 
 test("checks app names and ids", () => {

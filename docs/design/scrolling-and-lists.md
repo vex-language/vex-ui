@@ -258,6 +258,17 @@ On the headless backend, beside the view tests above:
 
 On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `VexListView`'s batch only after the core call returns, and that no cell callback reaches the core while the guard is set.
 
+### Measured on Android
+
+On a 120 Hz phone with release builds and 10,000 rows, both apps fling 5 × 40 times:
+
+| | Vex | comparison app |
+|---|---|---|
+| presents late by 1.5 intervals or more (SurfaceFlinger) | 4 of 12,041 | 84 of 11,900 |
+| frames over deadline (gfxinfo) and over 8.33 ms (the app's own timings) | 20 of 12,175 | 3 of 12,021 |
+
+At 60 Hz, 6 of 6,217 presents are late, against 2 of 6,229. At 120 Hz SurfaceFlinger marks about 97% of the list's frames as buffer stuffing: each frame is queued one frame ahead and waits for a buffer, so its gfx timing includes that wait (render thread p50 13.6 ms, against 2.3 ms at 60 Hz) and input reaches the screen one frame later. The platform's own `ListView` shows the same stuffing on this phone. P2's gate stays at 0 frames over budget, and the Android box of U-521 stays open until it is met.
+
 ### Accessibility
 
 The list is a collection (Android `CollectionInfo` with row and column counts, iOS the collection view's own). Each cell is one accessibility element combining its row's texts, unless the row holds controls, which stay separate elements. Rows report their position ("3 of 40") on Android; headers are headers.
@@ -452,6 +463,51 @@ Properties: `selectionMode` (enum: none, single, multiple), `editing` (bool) on 
 ### Accessibility
 
 Selected rows are announced as selected (iOS `UIAccessibilityTraitSelected`, Android `isSelected` with the collection item's selection state). Edit-mode controls are labelled by each platform ("Delete Groceries", "Reorder Groceries").
+
+## Parity
+
+Every capability the leading cross-platform framework offers for scroll views, grids, dividers, safe areas and size reading, compared by what an app can do rather than by name. Lists are audited with U-521. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+### Scroll view
+
+| Capability | Status | Notes |
+|---|---|---|
+| Vertical, horizontal, both axes; indicators | have | |
+| The platform's bounce, fling and edge effects | have | |
+| Scrolling to an item or an edge; reading the offset | have | `ScrollPosition` |
+| Scrolling to an offset | missing U-562 | `setContentOffset`, `smoothScrollTo` |
+| Turning scrolling off | missing U-562 | `isScrollEnabled`; the host stops intercepting touches |
+| Content kept at the end as it grows (chat) | missing U-562 | the offset from the end kept on content size changes, on both |
+| Scroll phases: dragging, decelerating, idle | missing U-562 | the `scroll` event's phases already exist |
+| Keeping the offset across rebuilds and tab switches | missing U-562 | stored by element path, as state transplant does |
+| Content drawn outside the bounds | missing U-562 | `clipsToBounds = false`, `setClipChildren(false)` |
+| Paging, and snapping to children | missing U-561 | `isPagingEnabled` and `targetContentOffset`; Android's scroll views don't page, so the host ends a fling with `smoothScrollTo` at the snap point |
+| Pinch zoom and pan of the content | missing U-563 | `UIScrollView` zoom scales; a `ScaleGestureDetector` and a matrix in the host on Android |
+| Headers pinned while scrolling | missing U-564 | the header's frame moved with the offset, in the host |
+| Collapsing bars | planned U-602 | navigation bars |
+| Mixing lists, grids and pinned headers in one scroll | planned U-521, U-522 | lists with sections |
+| Pull to refresh | missing U-565 | `UIRefreshControl`; the refresh view U-524 builds for lists on Android |
+| Dismissing the keyboard while scrolling | have | |
+| Indicators always shown | infeasible | iOS has no setting; only a brief flash |
+| A sheet that scrolls and drags | planned U-604 | |
+
+### Grid
+
+| Capability | Status | Notes |
+|---|---|---|
+| Fixed and adaptive columns, spacing, alignment | have | |
+| Cell aspect ratio | have | `aspectRatio` on the cell |
+| Columns of different widths (fixed, flexible, fitting content), cells spanning columns | missing U-567 | layout in the core |
+| Hundreds of cells, recycled | planned U-521 | `List.columns` |
+
+### Divider, safe area, size
+
+| Capability | Status | Notes |
+|---|---|---|
+| Hairline divider on either axis; insets | have | `padding` for insets |
+| Divider colour and thickness | missing U-568 | |
+| Safe area insets kept or ignored per edge; keyboard overlap | have | |
+| Reading the offered size | have | `SizeReader` |
 
 ## Language features used
 

@@ -1,0 +1,256 @@
+import "package:ui"
+import "package:ui/testing"
+import "../src/core"
+
+/// The counts of some items, shared by the rows that show them.
+struct ItemStore: Store {
+    pub let counts: [Cell<int>]
+    pub let tick: Cell<int> = Cell(0)
+    pub let log: Log = Log()
+
+    fn fields() -> [AnySource] => [tick, for c in counts c]
+
+    static fn of(n: int) -> ItemStore => ItemStore(counts: [for _ in 0..n Cell(0)])
+}
+
+/// A row with the fields an app's rows have.
+struct ItemRow: View, Pure {
+    id: int
+    title: string
+    filter: Filter
+    items: ItemStore
+
+    fn body() -> View {
+        items.log.add("row {id}")
+        return Text("{id} {title} {items.counts[id].value}")
+    }
+}
+
+let shownFilter = Filter(text: "", done: false, page: 1, size: 20)
+
+/// Rows built again by each tick, with [title] in each.
+struct ItemList: View {
+    items: ItemStore
+    title: ReadCell<string>
+
+    fn body() -> View {
+        items.log.add("list")
+        let _ = items.tick.value
+        return Column {
+            for i in 0..items.counts.len {
+                ItemRow(id: i, title: title.value, filter: shownFilter.copy(page: 1), items: items)
+            }
+        }
+    }
+}
+
+test "a pure view with equal fields is skipped" {
+    let s = ItemStore.of(3)
+    let title = Cell("a")
+    let h = mount(ItemList(items: s, title: title))
+    s.log.take()
+    s.tick.value += 1
+    h.pump()
+    expect(s.log.take() == ["list": 1])
+    title.value = "b"
+    h.pump()
+    expect(s.log.take() == ["list": 1, "row 0": 1, "row 1": 1, "row 2": 1])
+    expect(h.printout().contains("2 b 0"))
+}
+
+test "a skipped pure view updates when a value it reads changes" {
+    let s = ItemStore.of(3)
+    let h = mount(ItemList(items: s, title: Cell("a")))
+    s.log.take()
+    s.counts[1].value = 4
+    h.pump()
+    expect(s.log.take() == ["row 1": 1])
+    // In the frame that skips it, and again after it.
+    s.tick.value += 1
+    s.counts[1].value = 5
+    h.pump()
+    expect(s.log.take() == ["list": 1, "row 1": 1])
+    expect(h.printout().contains("1 a 5"))
+    s.counts[1].value = 6
+    h.pump()
+    expect(s.log.take() == ["row 1": 1])
+    expect(h.printout().contains("1 a 6"))
+}
+
+test "another store or another cell makes a pure view unequal" {
+    let a = ItemStore.of(1)
+    let b = ItemStore.of(1)
+    b.counts[0].value = 9
+    let which = Cell(false)
+    let h = mount(Watched { ItemRow(id: 0, title: "t", filter: shownFilter, items: if which.value { b } else { a }) })
+    which.value = true
+    h.pump()
+    expect(h.printout().contains("0 t 9"))
+    b.counts[0].value = 10
+    h.pump()
+    expect(h.printout().contains("0 t 10"))
+}
+
+/// Shows what [build] returns.
+struct Watched: View {
+    build: fn() -> View
+
+    fn body() -> View => build()
+}
+
+/// A pure view given a function.
+struct Act: View, Pure {
+    log: ItemStore
+    action: fn()
+
+    fn body() -> View {
+        log.log.add("act")
+        return Text("act").onTap { action() }
+    }
+}
+
+test "a closure made in the parent's body makes a pure view unequal" {
+    let s = ItemStore.of(1)
+    let kept = fn() { s.tick.value += 1 }
+    let h = mount(Watched {
+        let n = s.tick.value
+        return Column {
+            Act(log: s, action: kept)
+            Act(log: s) { s.tick.value = n }
+        }
+    })
+    s.log.take()
+    s.tick.value += 1
+    h.pump()
+    expect(s.log.take() == ["act": 1])
+}
+
+/// A pure view with a state of its own, which it leaves out of its `==`.
+struct Expander: View, Pure {
+    id: int
+    on: Binding<bool>
+    log: ItemStore
+    taps: State<int> = State(0)
+
+    pub operator ==(other: Expander) -> bool => id == other.id && on == other.on
+
+    fn body() -> View {
+        log.log.add("expander")
+        return Button("{id} {on.value} {taps.value}") { taps.value += 1 }
+    }
+}
+
+test "a skipped pure view keeps its state" {
+    let s = ItemStore.of(1)
+    let on = State(false)
+    let id = State(0)
+    let t = ViewTester(Watched {
+        let _ = s.tick.value
+        return Expander(id: id.value, on: on, log: s)
+    })
+    t.tap(t.find(type: "Button"))
+    t.pump()
+    s.log.take()
+    s.tick.value += 1
+    t.pump()
+    expect(s.log.take() == [:])
+    t.tap(t.find(type: "Button"))
+    t.pump()
+    expect(t.find(text: "0 false 2").exists)
+    on.value = true
+    t.pump()
+    expect(t.find(text: "0 true 2").exists)
+    id.value = 1
+    t.pump()
+    expect(t.find(text: "1 true 2").exists)
+}
+
+/// A pure view that reads the environment and shows themed colours.
+struct Themed: View, Pure {
+    id: int
+
+    fn body() -> View => Text("{id} {Environment.current().colorScheme} {Environment.current().theme.spacing.small}").background(.surface)
+}
+
+/// [Themed] rows below a theme and a font that change.
+fn themed(theme: ReadCell<Theme>, size: ReadCell<float>) -> View => Watched {
+    Column {
+        Themed(id: 0)
+        Watched { Themed(id: 1) }
+    }
+        .font(Font(size: size.value))
+        .theme(theme.value)
+}
+
+test "theme, font and colour scheme changes reach skipped pure views" {
+    let brand = Theme(colors: Palette(surface: .accent))
+    let theme = Cell(Theme())
+    let size = Cell(17.0)
+    let t = ViewTester(themed(theme, size))
+    theme.value = brand
+    t.pump()
+    let branded = t.printout()
+    size.value = 31.0
+    t.pump()
+    let sized = t.printout()
+    expect(branded != sized)
+    expect(ViewTester(themed(Cell(brand), Cell(17.0))).printout() == branded)
+    expect(ViewTester(themed(Cell(brand), Cell(31.0))).printout() == sized)
+
+    let h = mount(themed(Cell(Theme()), Cell(17.0)))
+    h.colorScheme = .dark
+    h.reportEnvironment()
+    h.pump()
+    expect(h.printout().contains("0 ColorScheme.dark 8") && h.printout().contains("1 ColorScheme.dark 8"), h.printout())
+}
+
+test "keyed pure rows move without running" {
+    let s = ItemStore.of(4)
+    let order = Cell([0, 1, 2, 3])
+    let h = mount(Watched { Column {
+        ForEach(order.value, id: fn(i) => i) { i in ItemRow(id: i, title: "k", filter: shownFilter, items: s) }
+    } })
+    s.log.take()
+    order.value = [3, 1, 0, 2]
+    h.pump()
+    expect(s.log.take() == [:])
+    let fresh = mount(Column {
+        for i in order.value {
+            ItemRow(id: i, title: "k", filter: shownFilter, items: s)
+        }
+    })
+    let moved = h.printout()
+    expect(withoutIds(moved) == withoutIds(fresh.printout()), moved)
+}
+
+/// Returns the texts and frames of the rows in [printout].
+fn withoutIds(printout: string) -> [string] => [for line in printout.split("\n") line.split("\"")[1..].join("\"")]
+
+/// A row of one field, in a tree without text.
+struct BareRow: View, Pure {
+    id: int
+
+    fn body() -> View => EmptyView()
+}
+
+test "skipping a pure view allocates only the view" {
+    var counts: [int] = []
+    for n in [100, 400] {
+        let tick = Cell(0)
+        let r = core.Reconciler()
+        r.mountRoot(Watched {
+            let _ = tick.value
+            return Column {
+                for i in 0..n {
+                    BareRow(id: i)
+                }
+            }
+        })
+        counts.push(allocations {
+            r.dropOps()
+            tick.value += 1
+            r.rebuildDirty()
+        })
+    }
+    expect(counts[1] - counts[0] == 300, "{counts}")
+}

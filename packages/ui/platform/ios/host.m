@@ -801,9 +801,42 @@ static const char *test_read_back(void) {
     return read_back;
 }
 
+// Runs the main run loop until the image reads and decodes started have
+// landed, layout starting the decodes of views that need one, for at most
+// [seconds].
+static bool test_wait_images(double seconds) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    for (;;) {
+        [controller.view layoutIfNeeded];
+        if (vxui_ios_images_pending() == 0) return true;
+        if ([deadline timeIntervalSinceNow] <= 0) return false;
+        [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+}
+
+// Returns the ARGB colour the window draws at [x], [y], from a snapshot of
+// the views as the screen shows them.
+static int64_t test_pixel(double x, double y) {
+    UIView *v = controller.view;
+    [v layoutIfNeeded];
+    uint8_t rgba[4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef g = CGBitmapContextCreate(rgba, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    // UIKit draws with y growing downwards.
+    CGContextTranslateCTM(g, 0, 1);
+    CGContextScaleCTM(g, 1, -1);
+    UIGraphicsPushContext(g);
+    [v drawViewHierarchyInRect:CGRectMake(-x, -y, v.bounds.size.width, v.bounds.size.height) afterScreenUpdates:YES];
+    UIGraphicsPopContext();
+    CGContextRelease(g);
+    CGColorSpaceRelease(space);
+    return ((int64_t)rgba[3] << 24) | ((int64_t)rgba[0] << 16) | ((int64_t)rgba[1] << 8) | rgba[2];
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
-    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls};
+    test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
+    test_wait_images, test_pixel};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

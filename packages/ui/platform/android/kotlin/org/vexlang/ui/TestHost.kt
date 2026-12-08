@@ -181,6 +181,20 @@ internal object TestHost {
         return Dump.tree(root!!, activity!!.safeArea()).toByteArray(Charsets.UTF_8)
     }
 
+    // Returns the ARGB colour the window draws at [x], [y] dp.
+    fun pixel(x: Double, y: Double): Int {
+        settle()
+        val r = root!!
+        val d = r.resources.displayMetrics.density
+        val px = (x * d).toInt().coerceIn(0, r.width - 1)
+        val py = (y * d).toInt().coerceIn(0, r.height - 1)
+        val bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.translate(-px.toFloat(), -py.toFloat())
+        r.draw(canvas)
+        return bitmap.getPixel(0, 0)
+    }
+
     // Lets lists bind while [block] runs.
     private inline fun withLists(block: () -> Unit) {
         holdsLists = false

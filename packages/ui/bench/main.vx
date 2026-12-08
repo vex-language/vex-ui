@@ -6,6 +6,7 @@ import "../lib/src/core"
 import "../lib/src/layout" as lay
 import "../lib/src/reactive"
 import "../lib/src/render"
+import "package:ui/state"
 import "package:ui/testing"
 import "vex:json"
 import "vex:os"
@@ -51,6 +52,56 @@ struct BenchList: core.View {
 
     fn body() -> core.View => lay.Column(alignment: .leading) {
         core.ForEach(items.value, id: fn(i) => i) { i in BenchRow(id: i, count: counts[i], tick: tick) }
+    }
+}
+
+/// A [BenchRow] skipped when its fields are unchanged.
+struct PureRow: core.View, Pure {
+    id: int
+    count: Cell<int>
+    tick: Cell<int>
+
+    fn body() -> core.View => BenchText("row {id} {count.value} {tick.value}")
+}
+
+/// A keyed list of [PureRow]s in a column.
+struct PureList: core.View {
+    items: reactive.Binding<[int]>
+
+    fn body() -> core.View => lay.Column(alignment: .leading) {
+        core.ForEach(items.value, id: fn(i) => i) { i in PureRow(id: i, count: cells[i], tick: cellTick) }
+    }
+}
+
+/// The counts of the [PureRow]s, by row id.
+var cells: [Cell<int>] = []
+
+/// The shared value every [PureRow] reads.
+let cellTick = Cell(0)
+
+/// How a [CounterScreen] reads its count.
+enum CounterRead {
+    body
+    watch
+    live
+}
+
+/// A screen of ten labels, one of which shows [count].
+struct CounterScreen: core.View {
+    count: Cell<int>
+    read: CounterRead
+
+    fn body() -> core.View => lay.Column {
+        if read == .body {
+            BenchText("Count: {count.value}")
+        } else if read == .watch {
+            Watch { BenchText("Count: {count.value}") }
+        } else {
+            Live { BenchText("Count: {count.value}") }
+        }
+        for _ in 0..9 {
+            BenchText("label")
+        }
     }
 }
 
@@ -278,20 +329,29 @@ fn changes(n: int, rng: random.Random) -> [Change] => [
     }),
 ]
 
-/// A mounted [BenchList] whose frames run whole, through the null backend,
+/// The scenarios of [PureList].
+fn pureChanges(n: int) -> [Change] => [
+    Change(name: "pure rows, nothing changed", apply: fn(r) { items.value = items.value }),
+    Change(name: "pure rows, one row's state", apply: fn(r) {
+        items.value = items.value
+        cells[(r * 7919) % n].value += 1
+    }),
+]
+
+/// A mounted tree whose frames run whole, through the null backend,
 /// or, when [diffOnly], through the reconciler alone.
 struct Mounted {
     diffOnly: bool
     rc: core.Reconciler = core.Reconciler()
 
-    /// Mounts a [BenchList] of the current [items].
-    static fn mount(diffOnly: bool) -> Mounted {
+    /// Mounts [root].
+    static fn mount(diffOnly: bool, root: core.View) -> Mounted {
         let m = Mounted(diffOnly: diffOnly)
         if diffOnly {
-            m.rc.mountRoot(BenchList(items: items, tick: tick))
+            m.rc.mountRoot(root)
             m.rc.ops = []
         } else {
-            core.app(BenchList(items: items, tick: tick))
+            core.app(root)
             attachNull()
         }
         return m
@@ -315,14 +375,34 @@ struct Mounted {
     }
 }
 /// Returns the samples of [runs] runs of [change] on a list of [n] rows.
-fn measureChange(change: Change, n: int, runs: int, diffOnly: bool) -> Samples {
-    reset(n)
-    let m = Mounted.mount(diffOnly)
+fn measureChange(change: Change, n: int, runs: int, diffOnly: bool, root: core.View? = nil) -> Samples {
+    if root == nil {
+        reset(n)
+    }
+    let m = Mounted.mount(diffOnly, root ?? BenchList(items: items, tick: tick))
     let samples = Samples()
     for r in 0..runs + 1 {
         change.apply(r)
         // The first run warms the text cache and the allocator.
         samples.run(warmup: r == 0) { m.frame() }
+    }
+    m.unmount()
+    return samples
+}
+
+/// Returns the samples of [runs] runs of 1,000 taps that each add one to
+/// the count of a [CounterScreen], with a frame after each.
+fn measureTaps(read: CounterRead, runs: int) -> Samples {
+    let count = Cell(0)
+    let m = Mounted.mount(false, CounterScreen(count: count, read: read))
+    let samples = Samples()
+    for r in 0..runs + 1 {
+        samples.run(warmup: r == 0) {
+            for _ in 0..1000 {
+                count.value += 1
+                m.frame()
+            }
+        }
     }
     m.unmount()
     return samples
@@ -363,7 +443,7 @@ fn measureInsert(n: int, k: int, spread: bool, runs: int, diffOnly: bool) -> Sam
     } else {
         after = [...before[0..n / 2], ...[for i in 0..k n + i], ...before[n / 2..n]]
     }
-    let m = Mounted.mount(diffOnly)
+    let m = Mounted.mount(diffOnly, BenchList(items: items, tick: tick))
     let samples = Samples()
     for r in 0..runs + 1 {
         items.value = after
@@ -473,11 +553,26 @@ fn main() {
                 report("{c.name}, reconcile only", n, measureChange(c, n, runs, diffOnly: true))
             }
         }
+        for c in pureChanges(n) {
+            if want(c.name) {
+                for diffOnly in [false, true] {
+                    reset(n)
+                    cells = [for _ in 0..n Cell(0)]
+                    report(if diffOnly { "{c.name}, reconcile only" } else { c.name }, n, measureChange(c, n, runs, diffOnly, PureList(items: items)))
+                }
+            }
+        }
         if want("layout") {
             report("layout, first pass", n, measureLayout(n, runs, kind: "first"))
             report("layout, width changed", n, measureLayout(n, runs, kind: "width"))
             report("layout, one label changed", n, measureLayout(n, runs, kind: "one"))
         }
+    }
+    if want("counter tap") {
+        heading("\n== 1000 counter taps, a frame after each, on a screen of 10 labels")
+        report("counter tap, read in body", 1000, measureTaps(.body, 31))
+        report("counter tap, Watch", 1000, measureTaps(.watch, 31))
+        report("counter tap, Live", 1000, measureTaps(.live, 31))
     }
     if want5000(only) {
         let n = 5000
