@@ -310,7 +310,7 @@ Section titles are headers, so screen-reader users can move between sections. Ro
 
 ## U-553 Field decorations
 
-Status: proposed (2026-12-08), for approval with its PR.
+Status: approved (2026-12-08), with #192.
 
 ### API
 
@@ -346,15 +346,43 @@ TextField.secure("Password", text: password).revealButton(isRevealed: showPasswo
 - **Order.** Before the text: the icon, then the text. After it: the text, the icon, the clear button, then the reveal button. Each slot holds one of each; an icon that acts, such as a microphone, is a `Button` placed beside the field in a `Row`.
 - **Clearing is an edit by the user**: it writes the binding through the filter and the length limit, as typing does.
 - **Revealing** writes `isRevealed`, so the app can also show or hide the text from elsewhere. The field stays the same element, so the focus, the caret and the selection stay. A shown password is still one: correction and capitalisation stay off, autofill still offers a password, and Android's input type is the visible-password variation, so the keyboard learns nothing. The button shows an open eye while the text is hidden. On a field that isn't secure the button does nothing.
-- **Helper, error and counter text** stay composed under the field, as Validation patterns show; a counter reads the binding's `graphemeCount`.
+- **Text editors** take `leadingIcon` and `trailingIcon` too, beside their first line, with every line kept clear of them; text and buttons beside an editor's lines have no place on either platform.
+
+### Helper, error and counter
+
+```swift
+pub extension View {
+    /// Returns this text input with [text] under it while it has no error.
+    fn helperText(text: string) -> View
+    /// Returns this text input in its error state while [text] is a message,
+    /// shown under it in place of the helper and announced; nil or "" for none.
+    fn errorText(text: string?) -> View
+    /// Returns this text input holding at most [max] characters, with a
+    /// counter such as `12/40` under its trailing end.
+    fn counter(max: int) -> View
+}
+```
+
+```swift
+TextField("Name", text: name)
+    .helperText("Shown on your profile")
+    .errorText(nameError())
+    .counter(max: 40)
+```
+
+- **One line under the input**: the error, or else the helper, at its leading end and the counter at its trailing end; footnote size on iOS and caption size on Android, in the secondary colour or the error colour, inset to line up with the field's text (8 points, 12 dp). They work on `TextField`, its secure form and `TextEditor`, in any order; set one after another, they make one line.
+- **The error state** is the `errorText` property of the input: on iOS a border in the error colour, the error as the accessibility hint and an announcement when it appears or changes; on Android the outline in the error colour, the error and content-invalid state in the accessibility node, and the error spoken as the field's live-region state (an announcement on API 29).
+- **`counter(max:)`** is the length limit with its count shown; the count is the characters the user sees.
+- **A floating label is not built in**: it animates the placeholder into a label above the text, the other framework's own design language; neither UIKit nor Android's framework `EditText` has one (Android's lives in an AndroidX library). The placeholder, a form section's title or a `Text` above the field labels it the native way.
 
 ### Platforms
 
 | Property | Kinds | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|---|
-| `leadingIcon`, `trailingIcon` | textField | string | yes | `""` | a symbol in `leftView` or `rightView`, `secondaryLabel`, at the field's font | the shared set's drawable, drawn by the field in its padding |
+| `leadingIcon`, `trailingIcon` | textField, textEditor | string | yes | `""` | a symbol in `leftView` or `rightView`, `secondaryLabel`, at the field's font; beside an editor's first line with `textContainerInset` keeping its lines clear | the shared set's drawable, drawn by the field in its padding |
 | `leadingText`, `trailingText` | textField | string | yes | `""` | a `UILabel` in `leftView` or `rightView` | drawn by the field in its padding |
 | `clearButton` | textField | bool | no | false | `clearButtonMode` `whileEditing` | an `close` icon drawn while focused and holding text; its room is always kept |
+| `errorText` | textField, textEditor | string | no | `""` | an error-coloured border, `accessibilityHint`, an announcement | an error-coloured outline, `AccessibilityNodeInfo.setError` and `setContentInvalid`, a live region's state |
 | `revealButton` | textField | bool | yes | false | a `UIButton` with `eye` or `eye.slash` in `rightView` | `visibility` or `visibility_off` drawn by the field |
 
 `revealText` (new event, textField) is the reveal button's tap. Secure entry is switched with the `secure` property; on iOS a field being edited inserts its text again after the switch, since a field turned secure would clear it on the next key, and puts the caret back. Items are 6 points apart, with 8 points of inset in a bordered field on iOS and the look's 12 dp on Android.
@@ -369,7 +397,7 @@ The clear and reveal buttons are buttons on iOS ("Show password", "Hide password
 
 ## U-554 Input filters
 
-Status: proposed (2026-12-08), for approval with its PR.
+Status: approved (2026-12-08), with #192.
 
 ### API
 
@@ -403,7 +431,8 @@ TextField("Tag", text: tag).inputFilter(InputFilter(keep: fn(old: string, typed:
 
 - **In the core, on the length limit's path.** Each committed edit runs the filter once, from the text kept before to the text typed, then the length limit cuts it, then the binding is written; the field shows the result with the event model's cursor rule, so the cursor lands after the last character kept. An environment modifier like `maxLength`, so a form can set one for every field; the nearest wins.
 - **Composition is left alone.** While an input method composes text (marked text on iOS, a composing span on Android), the binding receives it unfiltered and the field keeps it, so kana before conversion and a Hangul syllable being built are never cut or rewritten. The filter runs once when the composition is committed, from the text kept before it began. Android's composition ends that leave the text as it was are reported for this ([Android layer](android.md), Text input).
-- **Masks** drop what doesn't fit a slot and write fixed characters only before a character typed, so deleting the last digit never leaves a stray `-` behind. Formatting by locale (grouping a number, a phone number per country) is the app's own filter.
+- **Masks** keep what fits from pasted or typed text, in order: characters a slot doesn't take are skipped and those past the last slot dropped, so `"+1 (555) 123-4567 ext. 89"` in `"(###) ###-####"` keeps `"(155) 512-3456"`. Fixed characters are written only before a character typed, so deleting the last digit never leaves a stray `-` behind. The caret stays after the character typed, with the separators the mask adds or moves after it, by the event model's cursor rule. Formatting by locale (grouping a number, a phone number per country) is the app's own filter.
+- **Equality.** `digits` is one constant, and masks of the same pattern are equal, so a view that builds `.mask(...)` each time its body runs changes nothing below it; a custom filter is equal to itself, its function compared by identity.
 - **Cost.** A filter that changes nothing returns the text it got, so a keystroke allocates no more than without it; a mask builds the text once per commit.
 
 ### Headless
@@ -437,9 +466,10 @@ Every capability the leading cross-platform framework offers for text input, foc
 | Alignment of the text in a field | missing U-555 | `textAlignment`, `gravity` |
 | A selection binding; selecting all on focus | missing U-555 | the `selectionChange` event exists; `selectedTextRange`, `setSelection` |
 | Leading icon, trailing text or icon, clear button | have | `leadingIcon`, `leadingText`, `trailingText`, `trailingIcon`, `clearButton`: `leftView`, `rightView`, `clearButtonMode`; drawn by the Android field in its padding |
-| Helper, error and counter text under a field | have | composed, as in Validation patterns; a counter reads `graphemeCount` |
+| Helper, error and counter text under a field | have | `helperText`, `errorText`, `counter(max:)`; the error state and its announcement on both platforms |
+| A floating label | infeasible | the other framework's design language; neither platform's own field has one (Android's is AndroidX) |
 | Prefix and suffix that show only while the field is focused or holds text | have | composed: set `leadingText` from the focus binding and the text |
-| Icons and buttons beside a text editor | have | composed: a `Row` with the editor, since neither platform's editor has them |
+| Icons beside a text editor | have | `TextEditor.leadingIcon`, `trailingIcon` |
 | Several lines growing with the text | have | `TextEditor` with `frameLimits` |
 | Caret colour | have | `tint` |
 | Caret width and height | missing U-555 | a `UITextField` subclass overriding `caretRect(for:)`; `setTextCursorDrawable` |
