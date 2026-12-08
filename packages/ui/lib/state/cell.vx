@@ -28,6 +28,8 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
     // low 32, which keeps a cell within 64 bytes.
     stamp: int = 0
     more: reactive.Readers? = nil
+    /// Where the cell was created, which debug messages about it name.
+    @debugOnly internal origin: SourceLocation = #callerLocation
 
     init {
         if os.isDebug {
@@ -41,8 +43,10 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
     }
 
     set value(v: T) {
-        if os.isDebug, let problem = reactive.writeProblem() {
-            panic("a {self.runtimeType.name} {problem}")
+        if os.isDebug {
+            if let problem = reactive.writeProblem() {
+                panic("a {self.runtimeType.name} (created at {origin}) {problem}")
+            }
         }
         if v == held {
             return

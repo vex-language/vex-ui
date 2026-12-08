@@ -63,8 +63,7 @@ step create
 "$root/tools/install-extension.sh" "$sdk" >/dev/null
 (cd "$out" && "$vex" new --app template_check --id com.example.templatecheck >/dev/null)
 (cd "$app" && "$vex" build --config-only >/dev/null) || failed="$failed config-only"
-# vex new leaves git init to the user, as the app's README says.
-git -C "$app" init -q
+[ -d "$app/.git" ] || { echo "template-check: vex new didn't make a git repository" >&2; failed="$failed git-init"; }
 
 cd "$app"
 step format

@@ -7,7 +7,6 @@ An app built with Vex UI: views written in Vex, drawn with UIKit on iOS and Andr
 You need the Vex SDK with Vex UI, and for iOS a Mac with Xcode 26 or later and an iOS simulator. `vex doctor` says what is missing.
 
 ```sh
-git init                 # vex new leaves that to you
 vex test                 # the view tests, on the headless backend
 vex devices              # simulators, emulators and phones to run on
 vex run                  # build, install and run on a simulator or phone

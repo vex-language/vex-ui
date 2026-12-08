@@ -56,12 +56,8 @@ private fun Properties.required(key: String, file: File): String =
 private fun Properties.number(key: String, file: File): Int =
     required(key, file).toIntOrNull() ?: throw GradleException("$key in $file isn't a number: run vex build --config-only again")
 
-// The vex target of each Android ABI the plugin builds.
-private val targets = linkedMapOf(
-    "arm64-v8a" to "android-arm64",
-    "armeabi-v7a" to "android-armv7",
-    "x86_64" to "android-x64",
-)
+// The Android ABIs the plugin builds.
+private val targets = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
 // Builds an app's Vex code into libapp.so for each ABI, adds package:ui's
 // Kotlin host to the app, and offers the app's version and API levels as
@@ -84,7 +80,7 @@ class VexPlugin : Plugin<Project> {
             val app = project.rootDir.parentFile
             val injected = (project.findProperty("android.injected.build.abi") as String?)
                 ?.split(',')?.map { it.trim() }?.filter { it in targets }.orEmpty()
-            val abis = injected.ifEmpty { targets.keys.toList() }
+            val abis = injected.ifEmpty { targets }
             val host = File(vex.ui, "platform/android/kotlin").path
 
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
@@ -100,7 +96,7 @@ class VexPlugin : Plugin<Project> {
                     this.app.set(app.path)
                     this.abis.set(abis)
                     this.minSdk.set(minSdk)
-                    debug.set(variant.buildType?.contains("debug", ignoreCase = true) == true)
+                    buildType.set(variant.buildType ?: "release")
                     prebuilt.set(vex.libs ?: "")
                 }
                 variant.sources.jniLibs?.addGeneratedSourceDirectory(task, VexBuildTask::outputDir)
@@ -122,9 +118,9 @@ class VexPlugin : Plugin<Project> {
     }
 }
 
-// Builds libapp.so for each ABI with vex, which decides what is out of
-// date, so the task always runs; a library is copied into the output only
-// when it changed.
+// Builds libapp.so for each ABI with one vex build, which decides what is
+// out of date and rewrites only the libraries that changed, so the task
+// always runs.
 abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input
     abstract val vex: Property<String>
@@ -138,8 +134,9 @@ abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations
     @get:Input
     abstract val minSdk: Property<Int>
 
+    // The variant's build type; a name containing "debug" is a debug build.
     @get:Input
-    abstract val debug: Property<Boolean>
+    abstract val buildType: Property<String>
 
     // The folder of libraries built already, or "" to build them.
     @get:Input
@@ -155,21 +152,23 @@ abstract class VexBuildTask @Inject constructor(private val exec: ExecOperations
     @TaskAction
     fun build() {
         val out = outputDir.get().asFile
-        for (abi in abis.get()) {
-            val work = File(temporaryDir, abi).apply { mkdirs() }
-            var built = File(work, "libapp.so")
-            if (prebuilt.get().isNotEmpty()) {
-                built = File(prebuilt.get(), "$abi/libapp.so")
-                if (!built.exists()) throw GradleException("$built is missing")
-            } else {
-                val args = mutableListOf("build", "--target", targets.getValue(abi), "--shared", "--min-os", minSdk.get().toString())
-                if (debug.get()) args += "--debug"
-                args += listOf("-o", built.path, app.get())
-                exec.exec {
-                    executable = vex.get()
-                    args(args)
-                }
+        if (prebuilt.get().isEmpty()) {
+            exec.exec {
+                executable = vex.get()
+                args(
+                    "build", "--gradle", app.get(),
+                    "-o", out.path,
+                    "--abis", abis.get().joinToString(","),
+                    "--min-os", minSdk.get().toString(),
+                    "--build-type", buildType.get(),
+                    "--lib-name", "app",
+                )
             }
+            return
+        }
+        for (abi in abis.get()) {
+            val built = File(prebuilt.get(), "$abi/libapp.so")
+            if (!built.exists()) throw GradleException("$built is missing")
             val dest = File(out, "$abi/libapp.so")
             if (!dest.exists() || !dest.readBytes().contentEquals(built.readBytes())) {
                 dest.parentFile.mkdirs()
