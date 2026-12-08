@@ -39,6 +39,9 @@ internal class GradientSource(b: ByteBuffer, at: Int) {
                 reversed = !reversed
             }
         }
+        // A negative end radius, in pixels from here, reaches half the
+        // shorter side.
+        if (kind == 1) g[3] = if (g[3] < 0) minOf(w, h) / 2 else g[3] * density
         // A shader takes at least two colours.
         val n = maxOf(count, 2)
         val argb = IntArray(n)
@@ -59,7 +62,7 @@ internal class GradientSource(b: ByteBuffer, at: Int) {
         val cx = x + g[0] * w
         val cy = y + g[1] * h
         return when (kind) {
-            1 -> RadialGradient(cx, cy, maxOf(g[3] * density, 0.01f), argb, at, Shader.TileMode.CLAMP)
+            1 -> RadialGradient(cx, cy, maxOf(g[3], 0.01f), argb, at, Shader.TileMode.CLAMP)
             2 -> SweepGradient(cx, cy, argb, at).also { s ->
                 s.setLocalMatrix(Matrix().also { it.setRotate(g[2], cx, cy) })
             }

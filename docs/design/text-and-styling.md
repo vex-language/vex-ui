@@ -249,10 +249,11 @@ pub extension Color {
     /// [end], evenly spaced unless [stops] gives each colour's place.
     static fn linearGradient(colors: [Color], stops: [float] = [], start: UnitPoint = .top, end: UnitPoint = .bottom) -> Color
     /// Returns a gradient through [colors] in circles around [center], from
-    /// [startRadius] to [endRadius] points.
-    static fn radialGradient(colors: [Color], stops: [float] = [], center: UnitPoint = .center, startRadius: float = 0, endRadius: float = 100) -> Color
+    /// [startRadius] to [endRadius] points; no [endRadius] reaches half the
+    /// shorter side of what it fills.
+    static fn radialGradient(colors: [Color], stops: [float] = [], center: UnitPoint = .center, startRadius: float = 0, endRadius: float? = nil) -> Color
     /// Returns a gradient through [colors] swept around [center], from
-    /// [startAngle] to [endAngle] in degrees clockwise from the trailing side.
+    /// [startAngle] to [endAngle] degrees clockwise from the trailing side.
     static fn angularGradient(colors: [Color], stops: [float] = [], center: UnitPoint = .center, startAngle: float = 0, endAngle: float = 360) -> Color
 }
 ```
@@ -263,8 +264,8 @@ Text("Sale").foregroundColor(Color.angularGradient(colors: [.error, .warning, .e
 Shape(.circle, fill: Color.radialGradient(colors: [.white, .clear], endRadius: 40))
 ```
 
-- Stops run from 0 to 1 and only go forward; without stops the colours are evenly spaced. Past its ends a gradient keeps its end colours.
-- `background`, `foregroundColor` on text and shapes, and `Shape.fill` draw it; every other colour, such as a border, a shadow, a tint or an icon's colour, takes its first colour. `opacity` fades each of its colours, and semantic and dynamic colours in it resolve as anywhere else.
+- Stops run from 0 to 1; without stops the colours are evenly spaced. Stops that go back, or a stop count other than the colours', stop debug builds; release builds keep the stops going forward, or space the colours evenly. Past its ends a gradient keeps its end colours.
+- `background`, `foregroundColor` on text and shapes, and `Shape.fill` draw it. Where only one colour can apply (a border, a shadow, a tint, a stroke, an image's blend colour, the foreground colour of icons and controls, which their carets and separators take), debug builds stop with a message naming the modifier, and release builds use its first colour. `opacity` fades each of its colours, and semantic and dynamic colours in it resolve as anywhere else.
 - A `Color` stays a value of a few numbers: the gradient lives in a table of the gradients made, each once, and the colour holds its number and its first colour, as a dynamic colour holds its dark side.
 - A gradient background is drawn behind its view's children, so it folds into a container only, and any other view gets a container for it. A background that changes from a colour to a gradient moves to a container then.
 
@@ -589,7 +590,7 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | Semantic colours, light and dark, high contrast | have | |
 | HSL and HSV, mixing two colours, luminance and contrast ratio | missing U-545 | pure Vex |
 | Linear, radial and angular gradients, with stops | have | one fill type, `Color`, made a gradient by `Color.linearGradient`, `radialGradient` and `angularGradient`, taken by `background`, `foregroundColor` and shape fills; no separate gradient modifiers. `CAGradientLayer` (axial, radial, conic); `LinearGradient`, `RadialGradient`, `SweepGradient` shaders |
-| Repeated or mirrored gradients past their ends | infeasible | `CAGradientLayer` only clamps; Android's `REPEAT` and `MIRROR` tile modes have no iOS counterpart short of drawing the gradient by hand |
+| Repeated or mirrored gradients past their ends | deferred, not for 1.0 | `CAGradientLayer` only clamps, so iOS would repeat the stops itself; Android has `REPEAT` and `MIRROR` tile modes |
 | Gradients transformed (rotated, skewed) in their own space | not a gap | a linear gradient's start and end points give any direction; the view's own transforms cover the rest |
 | A palette generated from one seed colour | not a gap | the other framework's own design language; the theme takes any colours |
 
@@ -616,7 +617,7 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | Clipping to rectangle, rounded rectangle, circle, capsule | have | `clipShape` |
 | Clipping to any path | missing U-542 | `CAShapeLayer` mask; `clipPath` in the container's `dispatchDraw` (Android outlines clip paths only from API 33) |
 | Transforms: scale, rotation, rotation in 3D with perspective, anchor point | have | `scaleEffect`, `rotationEffect`, `rotation3DEffect`; layout is unchanged and hit testing follows the transformed shape. `CATransform3D` and `anchorPoint`; `scaleX`/`Y`, `rotation`, `rotationX`/`Y`, `cameraDistance`, `pivotX`/`Y` |
-| Any 4x4 matrix, skew | infeasible | Android views take only scale, rotation, rotation about x and y, and translation; skew and arbitrary matrices need drawing by hand |
+| Skew and 2D matrices | deferred, not for 1.0 | Android views take only scale, rotation, rotation about x and y, and translation, so skew needs the matrix applied when the parent draws the view |
 | Fitting a view to its frame by scaling | have | `scaledToFit`: a transform from measured and offered sizes |
 | Quarter-turn rotation that rotates layout | have | `quarterTurns`: the layout swaps axes, then a transform |
 | Colour filters and blend modes on any view | infeasible | iOS has no public filter on a `CALayer` |

@@ -800,6 +800,16 @@ static void test_gradients(void) {
     // The radius runs from 10 to 20 points: the end point is 20 points out,
     // and the stops start halfway.
     CHECK(same(fill.endPoint.x, 1) && same(fill.locations[0].doubleValue, 0.5) && same(fill.locations[1].doubleValue, 1));
+    // With no end radius it reaches half the shorter side.
+    vxui_set_gradient(buf, 2, VXUI_PROP_fill, 1, 2, 0.5f, 0.5f, 0, -1);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, blue);
+    vxui_commit(buf);
+    CHECK(same(fill.endPoint.x, 1) && same(fill.endPoint.y, 1) && same(fill.locations[0].doubleValue, 0));
+    vxui_set_gradient(buf, 2, VXUI_PROP_fill, 1, 2, 0.5f, 0.5f, 10, 20);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, (vxui_color){0, 0, 0, 1, VXUI_COLOR_label});
+    vxui_commit(buf);
 
     UILabel *l = (UILabel *)vxui_ios_view(3);
     [l layoutIfNeeded];

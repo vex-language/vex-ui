@@ -89,6 +89,8 @@
     NSMutableArray *colors = [NSMutableArray arrayWithCapacity:n];
     NSMutableArray<NSNumber *> *locations = [NSMutableArray arrayWithCapacity:n];
     double w = MAX(size.width, 1), h = MAX(size.height, 1);
+    // A negative end radius reaches half the shorter side.
+    if (_kind == 1 && g[3] < 0) g[3] = MIN(size.width, size.height) / 2;
     for (uint32_t i = 0; i < n; i++) {
         double l = at[i];
         if (_kind == 1) {

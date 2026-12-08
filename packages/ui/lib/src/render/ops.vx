@@ -53,7 +53,7 @@ internal extern enum ValueKind: uint8 {
     insetsValue = 11
     /// A 32-bit count of strings, a 32-bit byte count, then that many bytes holding each string as UTF-8 and a NUL.
     stringsValue = 12
-    /// A gradient, taken by background, fill and a label's color wherever a color is: a 32-bit kind (0 linear, 1 radial, 2 angular), a 32-bit stop count, four 32-bit floats (linear: start x and y, end x and y as fractions of the frame from its top-left corner; radial: centre x and y, start and end radius in points or dp; angular: centre x and y, start and end angle in degrees clockwise from the right), mirrored in right-to-left layouts, then each stop: its 32-bit float location from 0 to 1, its light and dark colours as color payloads without their padding, and 4 bytes of padding.
+    /// A gradient, taken by background, fill and a label's color wherever a color is: a 32-bit kind (0 linear, 1 radial, 2 angular), a 32-bit stop count, four 32-bit floats (linear: start x and y, end x and y as fractions of the frame from its top-left corner; radial: centre x and y, start and end radius in points or dp, a negative end radius reaching half the shorter side; angular: centre x and y, start and end angle in degrees clockwise from the right), mirrored in right-to-left layouts, then each stop: its 32-bit float location from 0 to 1, its light and dark colours as color payloads without their padding, and 4 bytes of padding.
     gradientValue = 13
 }
 

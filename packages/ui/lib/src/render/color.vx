@@ -1,3 +1,4 @@
+import "vex:os"
 import "../layout"
 
 /// A colour: fixed components in the sRGB colour space, or a semantic colour
@@ -111,32 +112,42 @@ pub struct Color: Hashable {
 
     /// Returns a gradient through [colors] in circles around [center], from
     /// [startRadius] to [endRadius] points, evenly spaced unless [stops]
-    /// gives each colour's place from 0 to 1. Past [endRadius] it keeps its
-    /// last colour.
-    pub static fn radialGradient(colors: [Color], stops: [float] = [], center: layout.UnitPoint = .center, startRadius: float = 0, endRadius: float = 100) -> Color =>
-        made(1, colors: colors, stops: stops, geometry: [center.x, center.y, startRadius, endRadius])
+    /// gives each colour's place from 0 to 1; no [endRadius] reaches half
+    /// the shorter side of what it fills. Past the end it keeps its last
+    /// colour.
+    pub static fn radialGradient(colors: [Color], stops: [float] = [], center: layout.UnitPoint = .center, startRadius: float = 0, endRadius: float? = nil) -> Color =>
+        made(1, colors: colors, stops: stops, geometry: [center.x, center.y, startRadius, endRadius ?? -1.0])
 
     /// Returns a gradient through [colors] swept around [center], from
-    /// [startAngle] to [endAngle] in degrees clockwise from the trailing
-    /// side, evenly spaced unless [stops] gives each colour's place from 0
-    /// to 1. Outside the sweep it keeps its end colours.
+    /// [startAngle] to [endAngle] degrees clockwise from the trailing side,
+    /// evenly spaced unless [stops] gives each colour's place from 0 to 1.
+    /// Outside the sweep it keeps its end colours.
     pub static fn angularGradient(colors: [Color], stops: [float] = [], center: layout.UnitPoint = .center, startAngle: float = 0, endAngle: float = 360) -> Color =>
         made(2, colors: colors, stops: stops, geometry: [center.x, center.y, startAngle, endAngle])
 
     /// Returns the gradient of [kind] through [colors] at [stops], or evenly
     /// spaced when [stops] is empty, with [geometry] as the patch record
     /// carries it.
+    ///
+    /// Debug builds stop at stops that don't match the colours or go back;
+    /// release builds space such colours evenly, or keep the stops going
+    /// forward.
     static fn made(kind: int, colors: [Color], stops: [float], geometry: [float]) -> Color {
         assert(!colors.isEmpty, "a gradient needs at least one colour")
-        assert(stops.isEmpty || stops.len == colors.len, "a gradient needs one stop per colour")
+        let matched = stops.isEmpty || stops.len == colors.len
+        if os.isDebug && !matched {
+            panic("a gradient has {colors.len} colours and {stops.len} stops; give one stop per colour, or none")
+        }
         var plain: [Color] = []
         var at: [float] = []
         var last = 0.0
         for i, c in colors {
             plain.push(c.copy(gradientId: 0))
             let even = if colors.len == 1 { 0.0 } else { float(i) / float(colors.len - 1) }
-            let s = if stops.isEmpty { even } else { stops[i] }
-            // Stops only go forward, kept within 0 and 1.
+            let s = if stops.isEmpty || !matched { even } else { stops[i] }
+            if os.isDebug && s < last {
+                panic("a gradient's stops go back, from {last} to {s}; give them in order")
+            }
             last = if s < last { last } else if s > 1.0 { 1.0 } else { s }
             at.push(last)
         }
@@ -229,9 +240,27 @@ internal fn setFill(out: PatchBuffer, id: int, prop: Prop, c: Color) {
     }
 }
 
+/// Returns the modifier that sets the colour property [prop], which takes
+/// one colour, for the message that a gradient can't be it.
+fn modifierOf(prop: Prop) -> string => match prop {
+    borderColor => "border"
+    shadowColor => "shadow"
+    tint => "tint"
+    strokeColor => "stroke"
+    blendColor => "colorBlend"
+    color => "foregroundColor"
+    _ => "a colour of {prop}"
+}
+
 /// Appends to [out] a set of the colour property [prop] of [id] to [c], as a
-/// dynamic colour when it is one; a gradient's first colour.
+/// dynamic colour when it is one.
+///
+/// The property takes one colour: debug builds stop at a gradient, naming
+/// the modifier that set it, and release builds use its first colour.
 internal fn setColor(out: PatchBuffer, id: int, prop: Prop, c: Color) {
+    if os.isDebug && c.isGradient {
+        panic("a gradient can't be the colour of .{modifierOf(prop)}, which takes one colour; use a plain colour")
+    }
     if let d = c.dark {
         vxui_set_dynamic_color(out, id, prop, patchColor(c), patchColor(d))
     } else {

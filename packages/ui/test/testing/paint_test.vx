@@ -17,13 +17,30 @@ test "paint: a background takes a gradient, on a container drawn behind the view
     expect(l[1].startsWith("    label (Text) \"a\" ") && l[1].contains(" 0,0 "), l[1])
 }
 
-test "paint: a gradient spaces its colours evenly unless given stops, which only go forward" {
+test "paint: a gradient spaces its colours evenly unless given stops" {
     let even = Color.linearGradient(colors: [ruby, .white, navy], start: .leading, end: .trailing)
     let t = ViewTester(Text("a").background(even))
     expect(lines(t)[0].contains(" background=linear(0,0.5,1,0.5;rgba(1,0,0,1)@0;rgba(1,1,1,1)@0.5;rgba(0,0,1,1)@1) "), lines(t)[0])
-    let placed = Color.linearGradient(colors: [ruby, .white, navy], stops: [0.25, 0.125, 1.5])
+    let placed = Color.linearGradient(colors: [ruby, .white, navy], stops: [0.25, 0.25, 1.5])
     let u = ViewTester(Text("a").background(placed))
     expect(lines(u)[0].contains(";rgba(1,0,0,1)@0.25;rgba(1,1,1,1)@0.25;rgba(0,0,1,1)@1) "), lines(u)[0])
+}
+
+@debugOnly
+@expectFatal("a gradient's stops go back, from 0.5 to 0.25")
+test "paint: stops that go back stop debug builds" {
+    let _ = Color.linearGradient(colors: [ruby, navy], stops: [0.5, 0.25])
+}
+
+@debugOnly
+@expectFatal("a gradient has 2 colours and 3 stops")
+test "paint: a stop count that differs from the colours stops debug builds" {
+    let _ = Color.linearGradient(colors: [ruby, navy], stops: [0, 0.5, 1])
+}
+
+test "paint: a radial gradient without an end radius reaches half the shorter side" {
+    let t = ViewTester(Shape(.circle, fill: Color.radialGradient(colors: [ruby, navy])).frame(width: 8, height: 8))
+    expect(lines(t)[0].contains(" fill=radial(0.5,0.5,0,-1;"), lines(t)[0])
 }
 
 test "paint: radial and angular gradients carry their geometry" {
@@ -44,22 +61,38 @@ test "paint: semantic and dynamic colours of a gradient go through the theme" {
     expect(lines(t)[0].contains(want), lines(t)[0])
 }
 
-test "paint: text and shapes draw a gradient foreground colour; other views its first colour" {
+test "paint: text and shapes draw a gradient foreground colour" {
     let t = ViewTester(Column {
         Text("a")
         Shape(.capsule).frame(width: 8, height: 4)
-        Icon(.add)
     }.foregroundColor(sunrise))
     let l = lines(t)
     expect(l[0].contains(" color=linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) "), l[0])
     expect(l[1].contains(" fill=linear(0.5,0,0.5,1;"), l[1])
-    expect(l[2].contains(" color=rgba(1,0,0,1) "), l[2])
 }
 
-test "paint: colours that can't be gradients take the first colour" {
-    let t = ViewTester(Text("a").border(sunrise, width: 2).shadow(color: sunrise))
-    let l = lines(t)[0]
-    expect(l.contains(" borderColor=rgba(1,0,0,1) ") && l.contains(" shadowColor=rgba(1,0,0,1) "), l)
+@debugOnly
+@expectFatal("a gradient can't be the colour of .foregroundColor")
+test "paint: a gradient foreground colour on an icon stops debug builds" {
+    let _ = ViewTester(Icon(.add).foregroundColor(sunrise))
+}
+
+@debugOnly
+@expectFatal("a gradient can't be the colour of .border")
+test "paint: a gradient border stops debug builds" {
+    let _ = ViewTester(Text("a").border(sunrise, width: 2))
+}
+
+@debugOnly
+@expectFatal("a gradient can't be the colour of .shadow")
+test "paint: a gradient shadow stops debug builds" {
+    let _ = ViewTester(Text("a").shadow(color: sunrise))
+}
+
+@debugOnly
+@expectFatal("a gradient can't be the colour of .tint")
+test "paint: a gradient tint stops debug builds" {
+    let _ = ViewTester(Toggle("a", isOn: State(false)).tint(sunrise))
 }
 
 test "paint: a gradient's opacity fades each of its colours" {
@@ -146,15 +179,15 @@ test "paint: a view scaled to fit is laid out at its ideal size and drawn smalle
     expect(w > 20 && h * s < 40, size)
 }
 
-test "paint: scaleDown never grows a view" {
-    let t = ViewTester(Text("a").scaledToFit(mode: .scaleDown).frame(width: 300, height: 300))
+test "paint: a view scaled to fill covers the size offered" {
+    let t = ViewTester(Shape(.rectangle).frame(width: 10, height: 10).scaledToFill().frame(width: 20, height: 40))
     let l = lines(t)
-    expect(!l[0].contains("scale="), l[0])
+    expect(l[0].startsWith("  container (LaidOutContent) scale=4x4 ") && l[0].endsWith(" 10x10"), "{l}")
 }
 
-test "paint: a stretched view scales on each axis to fill" {
-    let t = ViewTester(Shape(.rectangle).frame(width: 10, height: 10).scaledToFit(mode: .stretch).frame(width: 20, height: 40))
-    expect(lines(t)[0].startsWith("  container (LaidOutContent) scale=2x4 "), lines(t)[0])
+test "paint: scaleEffect takes its scale first, times each axis" {
+    let t = ViewTester(Text("a").scaleEffect(2, x: 1.5))
+    expect(lines(t)[0].contains(" scale=3x2 "), lines(t)[0])
 }
 
 test "paint: a quarter turn swaps the size offered and taken" {

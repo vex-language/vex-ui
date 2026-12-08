@@ -140,7 +140,7 @@ Padding proposes its proposal less the insets, and answers the child's size plus
 
 `.scaleEffect`, `.rotationEffect` and `.rotation3DEffect` (U-540) change how a view is drawn, never its layout: the view keeps the frame layout gave it, its neighbours keep their places, and nothing is measured or placed again when a transform changes, so animating one sends only the changed property. Touches follow the transformed shape: a tap lands where the view is drawn, which both platforms' hit testing does through the native transform. Each transform turns around an anchor, a `UnitPoint` (`.center` by default), mirrored in right-to-left layouts like every leading-based position. A transform folds into the native view below it like the other paint modifiers; one stacked on another gets a container of its own, so they apply from the innermost out.
 
-Two modifiers do change sizes, as layouts that then draw their child transformed. `.scaledToFit(mode:alignment:)` lays its child out at its ideal size and has it drawn scaled into the size it is offered, by the same seven modes as an image (`fit`, `fill`, `stretch`, `fitWidth`, `fitHeight`, `original`, `scaleDown`): it answers the scaled size for `fit`, `fitWidth`, `fitHeight` and `scaleDown`, and the offer, where it is given, for `fill`, `stretch` and `original`, whose child may overflow it (clip it to keep it inside). `.quarterTurns(n)` turns its child by quarter turns clockwise with its layout: an odd number swaps the width and height it is offered and answers. Both give their child a native view of its own, which only they transform; the renderer sends its scale or rotation after the layout pass that works it out.
+Three modifiers do change layout, as layouts that then draw their child transformed. `.scaledToFit(alignment:)` lays its child out at its ideal size and has it drawn scaled, keeping its aspect ratio, to the largest size that fits in the offer, and answers that size; `.scaledToFill(alignment:)` scales it to the smallest size that covers the offer and answers the offer, which the child overflows (clip it to keep it inside). `.quarterTurns(n)` turns its child by quarter turns clockwise and changes layout: with an odd number the width and height swap, both those it offers its child and those it answers, so a turned 30 by 10 view takes 10 by 30 in a row and its neighbours move to make room. Both give their child a native view of its own, which only they transform; the renderer sends its scale or rotation after the layout pass that works it out.
 
 The properties are `scale` (x and y), `rotation` (degrees clockwise), `tilt` (degrees around the horizontal and vertical axes: the vertical turn, left edge nearer, then the horizontal one, top edge away), `perspective` (the eye's distance in points, 1000 by default) and `anchor`, printed headless as `anchor=0x0 perspective=400 rotation=30 scale=2x2 tilt=20x-10`. iOS sets the layer's `anchorPoint` and one `CATransform3D`, keeping the frame through the bounds and centre; Android sets `scaleX`/`Y`, `rotation`, `rotationX`/`Y`, `cameraDistance` and the pivot, which follows the frame, and draws a view's shadow through the same matrix. Neither allocates for a change.
 
@@ -351,10 +351,10 @@ Modifiers, all methods of `extension View` returning `View`:
 | `flex` | `grow: float = 1` |
 | `layoutPriority` | `priority: int` |
 | `offset` | `x: float = 0`, `y: float = 0` |
-| `scaleEffect` | `scale: float = 1`, `x: float = 1`, `y: float = 1`, `anchor: UnitPoint = .center` |
+| `scaleEffect` | `scale: float = 1` (positional), `x: float = 1`, `y: float = 1`, `anchor: UnitPoint = .center`; draws scale × x by scale × y |
 | `rotationEffect` | `degrees: float`, `anchor: UnitPoint = .center` |
-| `rotation3DEffect` | `x: float = 0`, `y: float = 0`, `anchor: UnitPoint = .center`, `perspective: float = 1000` |
-| `scaledToFit` | `mode: ImageMode = .fit`, `alignment: Alignment = .center` |
+| `rotation3DEffect` | `x: float = 0`, `y: float = 0` (degrees), `anchor: UnitPoint = .center`, `perspective: float = 1000` |
+| `scaledToFit`, `scaledToFill` | `alignment: Alignment = .center` |
 | `quarterTurns` | `turns: int` |
 | `ignoresSafeArea` | `edges: Set<Edge> = [.top, .leading, .bottom, .trailing]` |
 | `ignoresKeyboard` | none |
@@ -401,7 +401,8 @@ Every layout capability the leading cross-platform framework offers, compared by
 | Ignoring the offered size (ideal size) | have | `fixedSize` |
 | Aspect ratio | have | |
 | A fraction of the parent's size | have | `SizeReader` |
-| Scaling a child down to fit, or to fill, stretch or match one side | have | `scaledToFit(mode:alignment:)`, all seven image modes |
+| Scaling a child to fit or to fill | have | `scaledToFit(alignment:)`, `scaledToFill(alignment:)` |
+| Scaling only down, stretching, or matching one side | deferred, not for 1.0 | left out of U-540's approved API; the same layout with another scale rule |
 | Transforms (scale, rotation, rotation in depth, anchor) | have | a transform never changes layout: the view keeps the frame layout gave it, neighbours don't move, and hit testing follows the transformed shape. Quarter-turn rotation and fitting are the layouts that do change sizes |
 | Rotating layout by quarter turns | have | `quarterTurns(n)` |
 | Padding, directional insets, right-to-left | have | |
