@@ -3,11 +3,22 @@ package org.vexlang.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlendMode
+import android.graphics.BlendModeColorFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +34,7 @@ import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import kotlin.math.ceil
 
 // A backend view, which holds its full native id and what the backend
 // keeps for it.
@@ -375,9 +387,9 @@ internal fun restyleButton(v: View) {
     if (v is VexContentButton) v.restyle() else if (v is VexButton) buttonBackground(v)
 }
 
-// An image drawn in its frame by its content mode: an asset, bytes decoded
-// off the main thread at the drawn size, or a shared icon drawn in its
-// font's size and its foreground colour.
+// An image drawn in its frame by its content mode, alignment, tiles or cap
+// insets: an asset, bytes decoded off the main thread at the drawn size, or
+// a shared icon drawn in its font's size and its foreground colour.
 internal class VexImage(context: Context) : ImageView(context), VexView, VexFont {
     override var vexId = 0
     override val state = ViewState()
@@ -392,22 +404,69 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var mode = ContentModeCase.FIT
     var resizable = false
     var templated = false
+    var alignment = ImageAlignmentCase.CENTER
+    var tile = TileCase.NONE
+    // Top, leading, bottom and trailing, in dp.
+    val caps = DoubleArray(4)
+    var blendMode = BlendModeCase.MULTIPLY
+    var interpolation = InterpolationCase.LOW
+    var flips = false
+    var animation = AnimationCase.AUTOMATIC
+    var imageScale = 1.0
     var data: ByteArray? = null
+    // The image's own size in dp, whatever size it was decoded at.
+    private var naturalW = 0.0
+    private var naturalH = 0.0
     private var generation = 0
     private var decodedSide = 0
+    private val drawMatrix = Matrix()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val src = Rect()
+    private val dst = RectF()
+
+    init {
+        scaleType = ScaleType.MATRIX
+    }
+
+    private val hasCaps get() = caps.any { it > 0 }
 
     // Shows the icon named [symbol] in the colour set, or the label colour.
     fun refreshSymbol() {
         if (symbol.isNotEmpty()) {
+            scaleType = ScaleType.FIT_CENTER
             val id = iconId(context, symbol)
             if (id != 0) setImageResource(id) else setImageDrawable(null)
         }
         refreshTint()
     }
 
-    // Tints an icon or a template image with the foreground colour.
+    // Colours an icon with the foreground colour by its tint, and an image
+    // as a template or by its blend colour with a colour filter.
     fun refreshTint() {
-        imageTintList = if (symbol.isNotEmpty() || templated) ColorStateList.valueOf(inkOf(this)) else null
+        if (symbol.isNotEmpty()) {
+            imageTintList = ColorStateList.valueOf(inkOf(this))
+            return
+        }
+        imageTintList = null
+        val blend = state.colorOrNull(ColorSlot.BLEND)?.takeIf { !it.isClear }
+        val filter = when {
+            templated -> BlendModeColorFilter(inkOf(this), BlendMode.SRC_IN)
+            blend != null -> BlendModeColorFilter(blend.resolve(), blendOf(blendMode))
+            else -> null
+        }
+        colorFilter = filter
+        paint.colorFilter = filter
+        invalidate()
+    }
+
+    // Shows the asset [name], or nothing for "".
+    fun showAsset(name: String) {
+        val res = drawableId(context, name)
+        if (res != 0) setImageResource(res) else setImageDrawable(null)
+        val d = resources.displayMetrics.density
+        naturalW = (drawable?.intrinsicWidth ?: 0).coerceAtLeast(0) / d.toDouble()
+        naturalH = (drawable?.intrinsicHeight ?: 0).coerceAtLeast(0) / d.toDouble()
+        relayout()
     }
 
     // Takes new bytes to show, dropping any decode still running.
@@ -415,44 +474,211 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
         data = bytes
         generation++
         decodedSide = 0
-        if (bytes == null) setImageDrawable(null) else decode()
+        if (bytes == null) {
+            naturalW = 0.0
+            naturalH = 0.0
+            setImageDrawable(null)
+        } else {
+            decode()
+        }
+    }
+
+    // Decodes the bytes again for options that change the size they are
+    // drawn at.
+    fun redecode() {
+        decodedSide = 0
+        decode()
+        relayout()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         decode()
+        relayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        (drawable as? AnimatedImageDrawable)?.stop()
+        super.onDetachedFromWindow()
+    }
+
+    // Plays an animated image unless its animation case, or animations
+    // turned off in the system's settings, say not to.
+    fun refreshAnimation() {
+        val a = drawable as? AnimatedImageDrawable ?: return
+        val plays = isAttachedToWindow && when (animation) {
+            AnimationCase.ON -> true
+            AnimationCase.OFF -> false
+            else -> android.animation.ValueAnimator.areAnimatorsEnabled()
+        }
+        if (plays) a.start() else a.stop()
     }
 
     // Decodes the bytes on a background thread at the pixel size they are
-    // drawn at, once per data unless the frame grows past that size.
+    // drawn at, once per data unless the frame grows past that size; tiles
+    // and cap insets draw at the image's own size.
     private fun decode() {
         val bytes = data ?: return
         val w = width
         val h = height
-        val side = maxOf(w, h)
+        val full = tile != TileCase.NONE || hasCaps
+        val side = if (full) Int.MAX_VALUE else maxOf(w, h)
         if (side <= 0 || side <= decodedSide) return
         decodedSide = side
         val gen = generation
-        val fill = mode == ContentModeCase.FILL
+        val m = if (resizable) mode else ContentModeCase.STRETCH
+        val scale = if (imageScale > 0) imageScale else 1.0
+        val density = resources.displayMetrics.density.toDouble()
         imageDecoder.execute {
+            var nw = 0.0
+            var nh = 0.0
             val drawable = try {
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { d, info, _ ->
-                    val iw = info.size.width.toDouble()
-                    val ih = info.size.height.toDouble()
-                    val s = if (fill) maxOf(w / iw, h / ih) else minOf(w / iw, h / ih)
-                    if (s < 1) d.setTargetSize(maxOf(1, Math.ceil(iw * s).toInt()), maxOf(1, Math.ceil(ih * s).toInt()))
+                    nw = info.size.width / scale
+                    nh = info.size.height / scale
+                    if (full) {
+                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    } else {
+                        val r = drawnRect(w.toDouble(), h.toDouble(), nw * density, nh * density, m, ImageAlignmentCase.CENTER, false)
+                        val s = maxOf(r.width() / info.size.width, r.height() / info.size.height)
+                        if (s < 1) d.setTargetSize(maxOf(1, ceil(info.size.width * s).toInt()), maxOf(1, ceil(info.size.height * s).toInt()))
+                    }
                 }
             } catch (e: java.io.IOException) {
                 null
             }
             post {
                 if (gen == generation) {
+                    naturalW = if (drawable != null) nw else 0.0
+                    naturalH = if (drawable != null) nh else 0.0
                     setImageDrawable(drawable)
                     refreshTint()
+                    refreshAnimation()
+                    relayout()
                 }
             }
         }
     }
+
+    // Sets the matrix that draws the image in its drawn rect, mirrored in
+    // right-to-left layouts when it flips.
+    fun relayout() {
+        if (symbol.isNotEmpty()) return
+        val d = drawable
+        val w = width.toDouble()
+        val h = height.toDouble()
+        val density = resources.displayMetrics.density.toDouble()
+        drawMatrix.reset()
+        if (d != null && d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+            val nw = if (naturalW > 0) naturalW * density else d.intrinsicWidth.toDouble()
+            val nh = if (naturalH > 0) naturalH * density else d.intrinsicHeight.toDouble()
+            val m = if (resizable) mode else ContentModeCase.STRETCH
+            val r = drawnRect(w, h, nw, nh, m, alignment, layoutDirection == LAYOUT_DIRECTION_RTL)
+            drawMatrix.setScale(r.width() / d.intrinsicWidth, r.height() / d.intrinsicHeight)
+            drawMatrix.postTranslate(r.left, r.top)
+        }
+        if (flips && layoutDirection == LAYOUT_DIRECTION_RTL) drawMatrix.postScale(-1f, 1f, (w / 2).toFloat(), 0f)
+        imageMatrix = drawMatrix
+        val bitmap = (d as? BitmapDrawable)?.bitmap
+        val filtered = interpolation != InterpolationCase.NONE
+        (d as? BitmapDrawable)?.isFilterBitmap = filtered
+        paint.isFilterBitmap = filtered
+        if (interpolation == InterpolationCase.HIGH && bitmap != null && bitmap.config != Bitmap.Config.HARDWARE) bitmap.setHasMipMap(true)
+        paint.shader = if (tile != TileCase.NONE && bitmap != null) {
+            val shader = BitmapShader(
+                bitmap,
+                if (tile == TileCase.VERTICAL) Shader.TileMode.CLAMP else Shader.TileMode.REPEAT,
+                if (tile == TileCase.HORIZONTAL) Shader.TileMode.CLAMP else Shader.TileMode.REPEAT,
+            )
+            val m = Matrix()
+            m.setScale((naturalW * density / bitmap.width).toFloat(), (naturalH * density / bitmap.height).toFloat())
+            shader.setLocalMatrix(m)
+            shader
+        } else {
+            null
+        }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap
+        if (symbol.isNotEmpty() || bitmap == null || (tile == TileCase.NONE && !hasCaps)) {
+            super.onDraw(canvas)
+            return
+        }
+        val save = canvas.save()
+        if (flips && layoutDirection == LAYOUT_DIRECTION_RTL) canvas.scale(-1f, 1f, width / 2f, 0f)
+        if (tile != TileCase.NONE) {
+            val density = resources.displayMetrics.density
+            val tw = if (tile == TileCase.VERTICAL) minOf(width.toFloat(), (naturalW * density).toFloat()) else width.toFloat()
+            val th = if (tile == TileCase.HORIZONTAL) minOf(height.toFloat(), (naturalH * density).toFloat()) else height.toFloat()
+            canvas.drawRect(0f, 0f, tw, th, paint)
+        } else {
+            drawSlices(canvas, bitmap)
+        }
+        canvas.restoreToCount(save)
+    }
+
+    // Draws [bitmap] in nine slices: corners at their size, edges stretched
+    // along their length and the middle across the rest.
+    private fun drawSlices(canvas: Canvas, bitmap: Bitmap) {
+        val density = resources.displayMetrics.density
+        val px = bitmap.width / naturalW.coerceAtLeast(1e-9)
+        val py = bitmap.height / naturalH.coerceAtLeast(1e-9)
+        val sx = intArrayOf(0, (caps[1] * px).toInt(), bitmap.width - (caps[3] * px).toInt(), bitmap.width)
+        val sy = intArrayOf(0, (caps[0] * py).toInt(), bitmap.height - (caps[2] * py).toInt(), bitmap.height)
+        val dx = floatArrayOf(0f, (caps[1] * density).toFloat(), width - (caps[3] * density).toFloat(), width.toFloat())
+        val dy = floatArrayOf(0f, (caps[0] * density).toFloat(), height - (caps[2] * density).toFloat(), height.toFloat())
+        val shader = paint.shader
+        paint.shader = null
+        for (row in 0 until 3) for (col in 0 until 3) {
+            src.set(sx[col], sy[row], sx[col + 1], sy[row + 1])
+            dst.set(dx[col], dy[row], dx[col + 1], dy[row + 1])
+            if (src.width() > 0 && src.height() > 0 && dst.width() > 0 && dst.height() > 0) canvas.drawBitmap(bitmap, src, dst, paint)
+        }
+        paint.shader = shader
+    }
+}
+
+// Returns the drawn rect, in pixels, of an image of [nw] by [nh] pixels in
+// a [w] by [h] frame by the contentMode case [mode] and the imageAlignment
+// case [align], [rtl] putting leading on the right.
+internal fun drawnRect(w: Double, h: Double, nw: Double, nh: Double, mode: Int, align: Int, rtl: Boolean): RectF {
+    if (nw <= 0 || nh <= 0) return RectF(0f, 0f, w.toFloat(), h.toFloat())
+    var sx = w / nw
+    var sy = h / nh
+    when (mode) {
+        ContentModeCase.FILL -> { sx = maxOf(sx, sy); sy = sx }
+        ContentModeCase.STRETCH -> {}
+        ContentModeCase.FIT_WIDTH -> sy = sx
+        ContentModeCase.FIT_HEIGHT -> sx = sy
+        ContentModeCase.ORIGINAL -> { sx = 1.0; sy = 1.0 }
+        ContentModeCase.SCALE_DOWN -> { sx = minOf(1.0, minOf(sx, sy)); sy = sx }
+        else -> { sx = minOf(sx, sy); sy = sx }
+    }
+    val dw = nw * sx
+    val dh = nh * sy
+    var col = align % 3
+    val row = align / 3
+    if (rtl) col = 2 - col
+    val x = (w - dw) * col / 2
+    val y = (h - dh) * row / 2
+    return RectF(x.toFloat(), y.toFloat(), (x + dw).toFloat(), (y + dh).toFloat())
+}
+
+// Returns the blend mode for the blendMode case [m].
+internal fun blendOf(m: Int): BlendMode = when (m) {
+    BlendModeCase.SCREEN -> BlendMode.SCREEN
+    BlendModeCase.OVERLAY -> BlendMode.OVERLAY
+    BlendModeCase.DARKEN -> BlendMode.DARKEN
+    BlendModeCase.LIGHTEN -> BlendMode.LIGHTEN
+    BlendModeCase.SOURCE_ATOP -> BlendMode.SRC_ATOP
+    else -> BlendMode.MULTIPLY
 }
 
 // The threads that decode images from bytes.

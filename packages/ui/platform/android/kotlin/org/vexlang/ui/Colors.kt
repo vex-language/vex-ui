@@ -16,6 +16,9 @@ internal class ColorSource {
     // Whether the colour depends on light and dark.
     val varies get() = dynamic || lightSemantic != 0
 
+    // Whether the colour is clear, which an image's blend colour is for none.
+    val isClear get() = !dynamic && lightSemantic == 0 && light[3] == 0f
+
     // Reads the color or dynamicColor payload at [at] of the record of
     // value kind [value].
     fun read(b: ByteBuffer, at: Int, value: Int) {
@@ -82,7 +85,8 @@ internal object ColorSlot {
     const val TINT = 4
     const val FILL = 5
     const val STROKE = 6
-    const val COUNT = 7
+    const val BLEND = 7
+    const val COUNT = 8
 
     // Returns the slot of the colour property [prop], or -1.
     fun of(prop: Int): Int = when (prop) {
@@ -93,11 +97,12 @@ internal object ColorSlot {
         Prop.TINT -> TINT
         Prop.FILL -> FILL
         Prop.STROKE_COLOR -> STROKE
+        Prop.BLEND_COLOR -> BLEND
         else -> -1
     }
 
     // The property of each slot.
-    val props = intArrayOf(Prop.BACKGROUND, Prop.COLOR, Prop.BORDER_COLOR, Prop.SHADOW_COLOR, Prop.TINT, Prop.FILL, Prop.STROKE_COLOR)
+    val props = intArrayOf(Prop.BACKGROUND, Prop.COLOR, Prop.BORDER_COLOR, Prop.SHADOW_COLOR, Prop.TINT, Prop.FILL, Prop.STROKE_COLOR, Prop.BLEND_COLOR)
 }
 
 // Returns [v] in its printed form: with no decimal point when it is whole,

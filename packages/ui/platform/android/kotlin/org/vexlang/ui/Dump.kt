@@ -134,6 +134,15 @@ internal object Dump {
             Prop.CONTENT_MODE -> case(prop, (v as VexImage).mode)
             Prop.RESIZABLE -> bool((v as VexImage).resizable)
             Prop.TEMPLATE -> bool((v as VexImage).templated)
+            Prop.IMAGE_ALIGNMENT -> case(prop, (v as VexImage).alignment)
+            Prop.TILE -> case(prop, (v as VexImage).tile)
+            Prop.CAP_INSETS -> (v as VexImage).caps.joinToString(",") { number(it) }
+            Prop.BLEND_COLOR -> color(v, ColorSlot.BLEND)
+            Prop.BLEND_MODE -> case(prop, (v as VexImage).blendMode)
+            Prop.INTERPOLATION -> case(prop, (v as VexImage).interpolation)
+            Prop.FLIPS_FOR_RIGHT_TO_LEFT -> bool((v as VexImage).flips)
+            Prop.ANIMATION -> case(prop, (v as VexImage).animation)
+            Prop.IMAGE_SCALE -> number((v as VexImage).imageScale)
             Prop.FONT_SIZE -> number((v as? VexFont)?.fontSize ?: 0.0)
             Prop.FONT_WEIGHT -> "${(v as? VexFont)?.fontWeight ?: 0}"
             Prop.FONT_DESIGN -> "${(v as? VexFont)?.fontDesign ?: 0}"
