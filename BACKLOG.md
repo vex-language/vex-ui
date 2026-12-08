@@ -260,8 +260,8 @@ Controls ([parity](docs/design/controls.md#parity)):
 - [ ] **U-552** A preview above iOS context menus (S)
 
 Input ([parity](docs/design/input.md#parity)):
-- [ ] **U-553** Field decorations: leading icon, trailing text or icon, clear button, showing the password on demand (M)
-- [ ] **U-554** Filtering and formatting as the user types (digits only, phone and card masks), in the core before the binding is written (`.inputFilter`). Filters only committed text, never marked (composing) text; tested with an IME (M)
+- [x] **U-553** Field decorations: leading icon, trailing text or icon, clear button, showing the password on demand (M)
+- [x] **U-554** Filtering and formatting as the user types (digits only, phone and card masks), in the core before the binding is written (`.inputFilter`). Filters only committed text, never marked (composing) text; tested with an IME (M)
 - [ ] **U-555** Field options: read-only, text alignment, a selection binding and selecting all on focus, caret width and height, signed-number and ASCII keyboards, more return-key labels, suggestions off, smart punctuation (M)
 - [ ] **U-556** Focus: dismissing the keyboard on a tap outside the field, a custom tab-key order (S)
 - [ ] **U-557** Asking the platform to save entered credentials (S)

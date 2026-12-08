@@ -447,6 +447,18 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return number(((VXUIListCell *)v).rowHeight);
     case VXUI_PROP_secure:
         return ((UITextField *)v).secureTextEntry ? @"true" : @"false";
+    case VXUI_PROP_leadingIcon:
+        return quoted(((VXUITextField *)v).leadingIcon ?: @"");
+    case VXUI_PROP_leadingText:
+        return quoted(((VXUITextField *)v).leadingText ?: @"");
+    case VXUI_PROP_trailingText:
+        return quoted(((VXUITextField *)v).trailingText ?: @"");
+    case VXUI_PROP_trailingIcon:
+        return quoted(((VXUITextField *)v).trailingIcon ?: @"");
+    case VXUI_PROP_clearButton:
+        return ((UITextField *)v).clearButtonMode == UITextFieldViewModeNever ? @"false" : @"true";
+    case VXUI_PROP_revealButton:
+        return ((VXUITextField *)v).revealer != nil ? @"true" : @"false";
     case VXUI_PROP_contentSize: {
         CGSize c = ((UIScrollView *)v).contentSize;
         return [NSString stringWithFormat:@"%@x%@", number(c.width), number(c.height)];

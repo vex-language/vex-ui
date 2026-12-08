@@ -391,6 +391,28 @@ internal struct FixedMetrics: Measurer {
         }
     }
 
+    /// Returns the width a text field's icons, texts and reveal button in
+    /// [props] add beside its text in [font], each with a gap of 6.
+    fn fieldDecorations(props: [render.Prop: render.PlatformValue], font: Font) -> float {
+        let icon = font.size * 1.25 + 6
+        var width = 0.0
+        if props[.leadingIcon] != nil {
+            width += icon
+        }
+        if props[.trailingIcon] != nil {
+            width += icon
+        }
+        if props[.revealButton] != nil {
+            width += icon
+        }
+        for p in [render.Prop.leadingText, render.Prop.trailingText] {
+            if let v = props[p] {
+                width += text(TextRequest(text: stringOf(v), font: font)).size.width + 6
+            }
+        }
+        return width
+    }
+
     /// Returns the fixed size of a control of [kind] described by [props].
     internal fn control(kind: render.NativeKind, props: [render.Prop: render.PlatformValue], proposal: Proposal) -> Measured {
         let font = fontOf(props)
@@ -429,7 +451,7 @@ internal struct FixedMetrics: Measurer {
                 let hint = text(TextRequest(text: stringOf(props[.placeholder]), font: font)).size
                 // A borderless field is its text alone.
                 let inset = if caseOf(props[.fieldStyle]) == render.FieldStyleCase.borderless.rawValue { 0.0 } else { 16.0 }
-                let width = proposal.width ?? math.max(line.width, hint.width) + inset
+                let width = proposal.width ?? math.max(line.width, hint.width) + inset + fieldDecorations(props, font: font)
                 return Measured(size: Size(width: width, height: line.height + inset))
             }
             textEditor => {

@@ -3,6 +3,8 @@ package org.vexlang.ui
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 
 // The Kotlin half of the test host, which runs view tests in place of the
@@ -148,6 +150,38 @@ internal object TestHost {
         val f = Backend.view(id) as? VexField ?: return false
         if (id == 0 || f.multiLine) return false
         f.submitted()
+        return true
+    }
+
+    // Taps the clear button, for [button] 1, or the reveal button, for 2,
+    // of the live field [id], when it shows.
+    fun fieldButton(id: Int, button: Int): Boolean {
+        val f = Backend.view(id) as? VexField ?: return false
+        if (id == 0 || !f.shows(button)) return false
+        f.press(button)
+        return true
+    }
+
+    // Marks [text] at the end of the live input [id] as composed text, in
+    // place of the text marked before, through its input connection as an
+    // input method does; or commits the marked text when [commit].
+    fun compose(id: Int, text: String, commit: Boolean): Boolean {
+        val f = Backend.view(id) as? VexField ?: return false
+        if (id == 0) return false
+        val open = BaseInputConnection.getComposingSpanStart(f.text) >= 0
+        if (commit && !open) return false
+        if (!f.isFocused) f.requestFocus()
+        val ic = f.onCreateInputConnection(EditorInfo()) ?: return false
+        if (commit) {
+            ic.finishComposingText()
+            return true
+        }
+        if (!open) {
+            VexField.preparing = true
+            f.setSelection(f.text.length)
+            VexField.preparing = false
+        }
+        ic.setComposingText(text, 1)
         return true
     }
 

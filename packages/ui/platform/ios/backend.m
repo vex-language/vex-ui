@@ -812,11 +812,118 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
 }
 
 - (void)setSecure:(BOOL)secure {
+    bool changed = self.secureTextEntry != secure;
+    UITextRange *caret = self.selectedTextRange;
+    NSInteger start = caret ? [self offsetFromPosition:self.beginningOfDocument toPosition:caret.start] : 0;
+    NSInteger end = caret ? [self offsetFromPosition:self.beginningOfDocument toPosition:caret.end] : 0;
     self.secureTextEntry = secure;
     bool off = secure || self.askedCorrection == UITextAutocorrectionTypeNo;
     self.autocorrectionType = secure ? UITextAutocorrectionTypeNo : self.askedCorrection;
     self.spellCheckingType = off ? UITextSpellCheckingTypeNo : UITextSpellCheckingTypeDefault;
     self.autocapitalizationType = secure ? UITextAutocapitalizationTypeNone : self.askedCapitalization;
+    if (changed && self.isFirstResponder) {
+        // A field turned secure while edited would clear its text on the
+        // next key; inserting the text again keeps it, and the caret.
+        NSString *t = self.text ?: @"";
+        self.text = @"";
+        [self insertText:t];
+        UITextPosition *a = [self positionFromPosition:self.beginningOfDocument offset:start];
+        UITextPosition *b = [self positionFromPosition:self.beginningOfDocument offset:end];
+        if (a != nil && b != nil) self.selectedTextRange = [self textRangeFromPosition:a toPosition:b];
+    }
+    if (_revealer != nil) [self showRevealer];
+}
+
+// Shows on the reveal button the eye that says what a tap does.
+- (void)showRevealer {
+    NSString *name = self.secureTextEntry ? @"eye" : @"eye.slash";
+    UIImageSymbolConfiguration *c = [UIImageSymbolConfiguration configurationWithFont:self.font];
+    [_revealer setImage:[UIImage systemImageNamed:name withConfiguration:c] forState:UIControlStateNormal];
+    _revealer.accessibilityLabel = self.secureTextEntry ? @"Show password" : @"Hide password";
+}
+
+- (void)revealTapped {
+    vxui_ios_send_reveal(self);
+}
+
+// Returns a row of [icon], [text] and [button] in that order, the ones
+// present, sized to fit, with [lead] points before them and [trail] after;
+// nil when none is.
+- (UIView *)accessoryWithIcon:(NSString *)icon
+                         text:(NSString *)text
+                         iconFirst:(BOOL)iconFirst
+                       button:(UIButton *)button
+                         lead:(CGFloat)lead
+                        trail:(CGFloat)trail {
+    NSMutableArray<UIView *> *items = [NSMutableArray array];
+    UIColor *ink = [UIColor secondaryLabelColor];
+    UIImageView *image = nil;
+    if (icon.length > 0) {
+        UIImageSymbolConfiguration *c = [UIImageSymbolConfiguration configurationWithFont:self.font];
+        image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon withConfiguration:c]];
+        image.tintColor = ink;
+        image.contentMode = UIViewContentModeCenter;
+    }
+    UILabel *label = nil;
+    if (text.length > 0) {
+        label = [UILabel new];
+        label.text = text;
+        label.font = self.font;
+        label.textColor = ink;
+    }
+    if (iconFirst) {
+        if (image) [items addObject:image];
+        if (label) [items addObject:label];
+    } else {
+        if (label) [items addObject:label];
+        if (image) [items addObject:image];
+    }
+    if (button) [items addObject:button];
+    if (items.count == 0) return nil;
+    UIView *row = [UIView new];
+    row.isAccessibilityElement = NO;
+    CGFloat x = lead, height = 0;
+    for (UIView *item in items) {
+        CGSize size = [item sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+        item.frame = CGRectMake(x, 0, ceil(size.width), ceil(size.height));
+        x += ceil(size.width) + 6;
+        height = fmax(height, ceil(size.height));
+        [row addSubview:item];
+    }
+    for (UIView *item in items) item.center = CGPointMake(item.center.x, height / 2);
+    row.frame = CGRectMake(0, 0, x - 6 + trail, height);
+    // Decorations other than the button let touches through to the field.
+    image.userInteractionEnabled = NO;
+    label.userInteractionEnabled = NO;
+    return row;
+}
+
+- (void)decorate {
+    CGFloat pad = self.borderStyle == UITextBorderStyleNone ? 0 : 8;
+    UIView *left = [self accessoryWithIcon:self.leadingIcon text:self.leadingText iconFirst:YES button:nil lead:pad trail:6];
+    if (self.revealButton && _revealer == nil) {
+        _revealer = [UIButton buttonWithType:UIButtonTypeSystem];
+        _revealer.tintColor = [UIColor secondaryLabelColor];
+        [_revealer addTarget:self action:@selector(revealTapped) forControlEvents:UIControlEventPrimaryActionTriggered];
+        [self showRevealer];
+    } else if (!self.revealButton) {
+        _revealer = nil;
+    }
+    UIView *right = [self accessoryWithIcon:self.trailingIcon
+                                       text:self.trailingText
+                                  iconFirst:NO
+                                     button:_revealer
+                                       lead:6
+                                      trail:pad];
+    self.leftView = left;
+    self.leftViewMode = left ? UITextFieldViewModeAlways : UITextFieldViewModeNever;
+    self.rightView = right;
+    self.rightViewMode = right ? UITextFieldViewModeAlways : UITextFieldViewModeNever;
+}
+
+- (BOOL)hasDecorations {
+    return self.leadingIcon.length > 0 || self.leadingText.length > 0 || self.trailingText.length > 0 ||
+           self.trailingIcon.length > 0 || self.revealButton;
 }
 
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
@@ -1682,10 +1789,33 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         VXUITextField *f = (VXUITextField *)v;
         f.look = r->as.e;
         f.borderStyle = r->as.e == VXUI_CASE_fieldStyle_borderless ? UITextBorderStyleNone : UITextBorderStyleRoundedRect;
+        if ([f hasDecorations]) [f decorate];
         break;
     }
     case VXUI_PROP_secure:
         [(VXUITextField *)v setSecure:r->as.b];
+        break;
+    case VXUI_PROP_leadingIcon:
+    case VXUI_PROP_leadingText:
+    case VXUI_PROP_trailingText:
+    case VXUI_PROP_trailingIcon: {
+        VXUITextField *f = (VXUITextField *)v;
+        NSString *value = string_of(r);
+        if (r->arg == VXUI_PROP_leadingIcon) f.leadingIcon = value;
+        else if (r->arg == VXUI_PROP_leadingText) f.leadingText = value;
+        else if (r->arg == VXUI_PROP_trailingText) f.trailingText = value;
+        else f.trailingIcon = value;
+        [f decorate];
+        break;
+    }
+    case VXUI_PROP_revealButton: {
+        VXUITextField *f = (VXUITextField *)v;
+        f.revealButton = r->as.b;
+        [f decorate];
+        break;
+    }
+    case VXUI_PROP_clearButton:
+        ((UITextField *)v).clearButtonMode = r->as.b ? UITextFieldViewModeWhileEditing : UITextFieldViewModeNever;
         break;
     case VXUI_PROP_fontSize:
     case VXUI_PROP_fontWeight:
@@ -1723,6 +1853,7 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             ((UITextView *)v).font = font;
         } else {
             ((UITextField *)v).font = font;
+            if (kind == VXUI_KIND_textField && [(VXUITextField *)v hasDecorations]) [(VXUITextField *)v decorate];
         }
         break;
     }

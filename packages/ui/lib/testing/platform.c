@@ -76,6 +76,19 @@ bool vxui_test_host_submit(int64_t id) {
     return host->submit((uint32_t)id);
 }
 
+// Taps the clear button of the text field [id], or its reveal button for
+// [button] 2; returns false when it shows no such button.
+bool vxui_test_host_field_button(int64_t id, int64_t button) {
+    return host->field_button((uint32_t)id, button);
+}
+
+// Marks the [len] bytes of [text] at the end of the text input [id] as
+// composed text, or commits the marked text when [commit]; returns false
+// when it takes no text or has none to commit.
+bool vxui_test_host_compose(int64_t id, const char *text, int64_t len, bool commit) {
+    return host->compose((uint32_t)id, text, (size_t)len, commit);
+}
+
 // Reports the keyboard overlapping the window by [height], or hidden for 0.
 void vxui_test_host_show_keyboard(double height) {
     host->show_keyboard(height);

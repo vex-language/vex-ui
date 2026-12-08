@@ -26,6 +26,11 @@ pub struct NativeNode {
     textSerial = 0
     /// The text a label or text input shows, unquoted.
     internal plainText = ""
+    /// The text an input method composes at the end of a text input's
+    /// text, while [composing].
+    internal marked = ""
+    /// Whether an input method composes text in this text input.
+    internal composing = false
     /// The encoded spans of a label, from its spans property.
     internal spanBytes = Bytes()
     /// The labels of a picker's options, from its options property.
@@ -128,6 +133,24 @@ pub struct NativeNode {
             }
             props["value"] = number(v)
         }
+    }
+
+    /// Shows [text] at the end as the text an input method composes, in
+    /// place of what it composed before, as one edit by the user; returns
+    /// the UTF-8 offset where the composed text starts.
+    fn mark(text: string) -> int {
+        let base = if composing { plainText.substring(0, plainText.len - marked.len) } else { plainText }
+        composing = true
+        marked = text
+        edit(base + text)
+        return base.toBytes().len
+    }
+
+    /// Commits the text an input method composes, as one edit by the user.
+    fn unmark() {
+        composing = false
+        marked = ""
+        edit(plainText)
     }
 
     /// Replaces the text with [text], with the cursor at its end, as one
@@ -427,6 +450,70 @@ pub struct HeadlessBackend: TestBackend {
             send(NativeEvent(id: id, kind: render.EventKind.submit.rawValue), text: n.plainText)
         } else if focused === n {
             moveFocus(nil, notify: true)
+        }
+    }
+
+    /// Taps the clear button of the text field [id], which empties it as an
+    /// edit by the user, or its reveal button when [reveal], and reports it
+    /// through the same event path a platform backend uses.
+    ///
+    /// Stops the program, naming the view, when it shows no such button: a
+    /// clear button shows only while its field is focused and holds text.
+    pub fn tapFieldButton(id: int, reveal: bool) {
+        let n = existing(id, op: "tapFieldButton")
+        if reveal {
+            if n.props["revealButton"] != "true" || !n.events.contains("revealText") {
+                panic("{title(n)} has no reveal button")
+            }
+            send(NativeEvent(id: id, kind: render.EventKind.revealText.rawValue), text: nil)
+            return
+        }
+        if n.props["clearButton"] != "true" || focused !== n || n.plainText == "" {
+            panic("{title(n)} shows no clear button")
+        }
+        n.edit("")
+        send(NativeEvent(id: id, kind: render.EventKind.textChange.rawValue, serial: n.serial), text: "")
+    }
+
+    /// Shows [text] at the end of the text input [into] as text an input
+    /// method composes, in place of what it composed before, and reports it
+    /// as a platform does: the text with the composing flag, then the
+    /// composition with its range. An input without the focus takes it
+    /// first.
+    ///
+    /// Stops the program, naming the view, when it isn't a text input taking
+    /// edits.
+    pub fn compose(text: string, into: int) {
+        let n = existing(into, op: "compose")
+        if !n.isTextInput || !n.events.contains("textChange") {
+            panic("{title(n)} takes no text")
+        }
+        moveFocus(n, notify: true)
+        let began = !n.composing
+        let start = n.mark(text)
+        let end = n.plainText.toBytes().len
+        send(NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, flags: 1, start: end, end: end, serial: n.serial), text: n.plainText)
+        if n.events.contains("composition") {
+            let phase = if began { render.Phase.began } else { render.Phase.changed }
+            send(NativeEvent(id: into, kind: render.EventKind.composition.rawValue, phase: phase.rawValue, start: start, end: end, serial: n.serial), text: nil)
+        }
+    }
+
+    /// Commits the text the input method of the text input [id] composes,
+    /// and reports it as a platform does: the text, then the composition's
+    /// end.
+    ///
+    /// Stops the program, naming the view, when nothing is composed in it.
+    pub fn commitComposition(id: int) {
+        let n = existing(id, op: "commitComposition")
+        if !n.composing {
+            panic("{title(n)} composes no text")
+        }
+        n.unmark()
+        let end = n.plainText.toBytes().len
+        send(NativeEvent(id: id, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial), text: n.plainText)
+        if n.events.contains("composition") {
+            send(NativeEvent(id: id, kind: render.EventKind.composition.rawValue, phase: render.Phase.ended.rawValue, serial: n.serial), text: nil)
         }
     }
 

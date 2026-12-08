@@ -309,6 +309,18 @@ internal extern enum Prop: uint16 {
     titleDisplay = 101
     /// Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
     barHidden = 102
+    /// The icon a text field shows before its text, by its platform name; empty for none.
+    leadingIcon = 103
+    /// The text a text field shows before its text, such as a currency sign; empty for none.
+    leadingText = 104
+    /// The text a text field shows after its text, such as a unit; empty for none.
+    trailingText = 105
+    /// The icon a text field shows after its text, by its platform name; empty for none.
+    trailingIcon = 106
+    /// Whether a text field shows a button that clears its text while it is focused and holds text; the clearing is reported as an edit.
+    clearButton = 107
+    /// Whether a text field shows a button at its trailing end that asks, with the revealText event, for its text to be shown or hidden; it shows an open eye while secure is on.
+    revealButton = 108
 }
 
 /// A kind of event a backend sends.
@@ -347,6 +359,8 @@ internal extern enum EventKind: uint16 {
     pop = 16
     /// A back gesture started on a stack and is about to show the screen below the top one; value is that screen's depth, 0 for the bottom one.
     reveal = 17
+    /// The reveal button of a text field was tapped.
+    revealText = 18
 }
 
 /// The phase of a continuous event.

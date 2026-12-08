@@ -1624,6 +1624,117 @@ static void test_spans_and_links(void) {
     detach();
 }
 
+static void test_field_decorations(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_string(buf, 1, VXUI_PROP_leadingIcon, "magnifyingglass");
+    vxui_set_string(buf, 1, VXUI_PROP_trailingText, "kg");
+    vxui_set_bool(buf, 1, VXUI_PROP_clearButton, true);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "12");
+    vxui_set_event(buf, 1, VXUI_EVENT_textChange, true);
+    vxui_create(buf, 2, VXUI_KIND_textField);
+    vxui_set_bool(buf, 2, VXUI_PROP_secure, true);
+    vxui_set_bool(buf, 2, VXUI_PROP_revealButton, true);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "hunter2");
+    vxui_set_event(buf, 2, VXUI_EVENT_revealText, true);
+    vxui_set_event(buf, 2, VXUI_EVENT_textChange, true);
+    for (uint32_t i = 1; i <= 2; i++) {
+        vxui_insert(buf, i, 0, 0);
+        vxui_set_frame(buf, i, 0, 50 * i, 300, 36);
+    }
+    vxui_commit(buf);
+
+    VXUITextField *f = (VXUITextField *)vxui_ios_view(1);
+    CHECK(f.leftView != nil && f.leftViewMode == UITextFieldViewModeAlways);
+    CHECK(f.rightView != nil && f.rightViewMode == UITextFieldViewModeAlways);
+    CHECK(f.clearButtonMode == UITextFieldViewModeWhileEditing);
+    CHECK([f.rightView.subviews.firstObject isKindOfClass:[UILabel class]]);
+    CHECK([((UILabel *)f.rightView.subviews.firstObject).text isEqualToString:@"kg"]);
+    // The text starts after the icon.
+    CHECK([f textRectForBounds:f.bounds].origin.x >= CGRectGetMaxX(f.leftView.frame));
+
+    // The clear button shows only while the field is edited and holds text.
+    CHECK(!vxui_ios_field_button(f, 1));
+    [f becomeFirstResponder];
+    received_count = 0;
+    CHECK(vxui_ios_field_button(f, 1));
+    CHECK([f.text isEqualToString:@""] && received_count == 1 && received[0].kind == VXUI_EVENT_textChange);
+    CHECK([received_text[0] isEqualToString:@""]);
+    CHECK(!vxui_ios_field_button(f, 1));
+
+    // The reveal button asks for the text to be shown; the core answers by
+    // turning secure entry off, which keeps the text and the caret.
+    VXUITextField *p = (VXUITextField *)vxui_ios_view(2);
+    CHECK(p.revealer != nil && p.secureTextEntry);
+    [p becomeFirstResponder];
+    UITextPosition *at = [p positionFromPosition:p.beginningOfDocument offset:3];
+    p.selectedTextRange = [p textRangeFromPosition:at toPosition:at];
+    received_count = 0;
+    CHECK(vxui_ios_field_button(p, 2));
+    CHECK(received_count == 1 && received[0].id == 2 && received[0].kind == VXUI_EVENT_revealText);
+    received_count = 0;
+    vxui_set_bool(buf, 2, VXUI_PROP_secure, false);
+    vxui_commit(buf);
+    CHECK(!p.secureTextEntry && [p.text isEqualToString:@"hunter2"] && received_count == 0);
+    CHECK([p offsetFromPosition:p.beginningOfDocument toPosition:p.selectedTextRange.start] == 3);
+    vxui_set_bool(buf, 2, VXUI_PROP_secure, true);
+    vxui_commit(buf);
+    CHECK(p.secureTextEntry && [p.text isEqualToString:@"hunter2"] && received_count == 0);
+    CHECK([p offsetFromPosition:p.beginningOfDocument toPosition:p.selectedTextRange.start] == 3);
+    NSString *want = @"  textField \"\" clearButton=true leadingIcon=\"magnifyingglass\" selection=0..0 "
+                     @"trailingText=\"kg\" on=textChange 0,50 300x36\n"
+                     @"  textField \"•••••••\" focused=true revealButton=true secure=true "
+                     @"on=revealText,textChange 0,100 300x36";
+    NSString *t = tree();
+    CHECK([t isEqualToString:want]);
+    if (![t isEqualToString:want]) fprintf(stderr, "%s\n", t.UTF8String);
+    vxui_set_bool(buf, 2, VXUI_PROP_revealButton, false);
+    vxui_set_string(buf, 1, VXUI_PROP_leadingIcon, "");
+    vxui_set_string(buf, 1, VXUI_PROP_trailingText, "");
+    vxui_commit(buf);
+    CHECK(p.revealer == nil && p.rightView == nil && f.leftView == nil && f.rightView == nil);
+    [p resignFirstResponder];
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
+static void test_marked_text_events(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    vxui_create(buf, 1, VXUI_KIND_textField);
+    vxui_set_event(buf, 1, VXUI_EVENT_textChange, true);
+    vxui_set_event(buf, 1, VXUI_EVENT_composition, true);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 50, 300, 36);
+    vxui_commit(buf);
+    UITextField *f = (UITextField *)vxui_ios_view(1);
+    received_count = 0;
+    // Hangul built letter by letter: marked text, flagged as composing.
+    CHECK(vxui_ios_compose(f, @"ㄱ", false));
+    CHECK(vxui_ios_compose(f, @"가", false));
+    CHECK(f.markedTextRange != nil && [f.text isEqualToString:@"가"]);
+    CHECK(received_count == 4);
+    CHECK(received[0].kind == VXUI_EVENT_textChange && (received[0].flags & VXUI_EVENT_COMPOSING));
+    CHECK(received[1].kind == VXUI_EVENT_composition && received[1].phase == VXUI_PHASE_began);
+    CHECK(received[2].kind == VXUI_EVENT_textChange && (received[2].flags & VXUI_EVENT_COMPOSING));
+    CHECK([received_text[2] isEqualToString:@"가"]);
+    CHECK(received[3].kind == VXUI_EVENT_composition && received[3].phase == VXUI_PHASE_changed);
+    CHECK(received[3].start == 0 && received[3].end == 3);
+    // Committing reports the text unflagged, then the composition's end.
+    received_count = 0;
+    CHECK(vxui_ios_compose(f, @"", true));
+    CHECK(f.markedTextRange == nil && [f.text isEqualToString:@"가"]);
+    CHECK(received_count == 2);
+    CHECK(received[0].kind == VXUI_EVENT_textChange && !(received[0].flags & VXUI_EVENT_COMPOSING));
+    CHECK(received[1].kind == VXUI_EVENT_composition && received[1].phase == VXUI_PHASE_ended);
+    CHECK(!vxui_ios_compose(f, @"", true));
+    [f resignFirstResponder];
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_input_settings(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_textField);
@@ -2530,6 +2641,8 @@ static void run(void) {
     RUN(test_accessibility);
     RUN(test_button_radius);
     RUN(test_input_settings);
+    RUN(test_field_decorations);
+    RUN(test_marked_text_events);
     RUN(test_text_editor);
     RUN(test_focus_commands);
     RUN(test_input_targets);

@@ -1,0 +1,215 @@
+import "package:ui"
+
+/// Returns the name of [icon] on the platform the tests run on.
+fn iconName(icon: IconName) -> string => if Environment.current().platform == .android { icon.android } else { icon.ios }
+
+/// A secure field with a reveal button, and its state.
+struct Revealing: View {
+    password: Binding<string>
+    shown: Binding<bool>
+
+    fn body() -> View => TextField.secure("Password", text: password).revealButton(isRevealed: shown)
+}
+
+test "a field shows icons and texts around its text" {
+    let price = State("")
+    let t = ViewTester(Column {
+        TextField("Search", text: price).leadingIcon(.search).trailingIcon(.close)
+        TextField("Price", text: price).leadingText("$").trailingText("USD")
+    })
+    let l = lines(t)
+    expect(props(l[0]).startsWith("leadingIcon=\"{iconName(.search)}\" placeholder=\"Search\" trailingIcon=\"{iconName(.close)}\" "), l[0])
+    expect(props(l[1]).startsWith("leadingText=\"$\" placeholder=\"Price\" trailingText=\"USD\" "), l[1])
+}
+
+test "a field offered no width makes room for its decorations" {
+    let a = State("")
+    let t = ViewTester(Row {
+        TextField("Kilos", text: a)
+        TextField("Kilos", text: a).trailingText("kg").leadingIcon(.search)
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    // "Kilos" at 8 a character and 16 for the box, then a 20-point icon
+    // and "kg", each with a gap of 6.
+    expect(l[0].endsWith(" 56x36") && l[1].endsWith(" 104x36"), t.printout())
+}
+
+test "a changed decoration sends only itself" {
+    let unit = State("kg")
+    let a = State("")
+    let t = ViewTester(UnitField(unit: unit, text: a), backend: HeadlessBackend())
+    let id = topId(t)
+    unit.value = "lb"
+    t.pump()
+    expect(recordsOf(t, id: id).filter { !it.startsWith("frame") } == ["set {id} trailingText \"lb\""], "{t.backend.lastFrame}")
+    unit.value = ""
+    t.pump()
+    expect(recordsOf(t, id: id).filter { !it.startsWith("frame") } == ["set {id} trailingText \"\""], "{t.backend.lastFrame}")
+}
+
+/// A field whose trailing text follows [unit].
+struct UnitField: View {
+    unit: Binding<string>
+    text: Binding<string>
+
+    fn body() -> View => TextField("Weight", text: text).trailingText(unit.value)
+}
+
+test "the clear button empties a focused field as an edit" {
+    let query = State("cats")
+    let t = ViewTester(TextField("Search", text: query).clearButton())
+    let f = t.find(label: "Search")
+    expect(lines(t)[0].contains(" clearButton=true "), lines(t)[0])
+    t.focus(f)
+    t.clearText(f)
+    expect(query.value == "" && t.text(of: f) == "", t.printout())
+}
+
+test "the reveal button shows and hides a password, keeping the caret" {
+    let password = State("")
+    let shown = State(false)
+    let t = ViewTester(Revealing(password: password, shown: shown))
+    let f = t.find(label: "Password")
+    t.enterText("hunter2", into: f)
+    var l = lines(t)[0]
+    expect(l.contains(" revealButton=true ") && l.contains(" secure=true ") && l.contains(" on=composition,focus,revealText,selectionChange,textChange "), l)
+    t.toggleReveal(f)
+    expect(shown.value == true)
+    l = lines(t)[0]
+    // Shown, the text is still a password, neither corrected nor capitalised.
+    expect(l.contains("\"hunter2\"") && l.contains(" secure=false ") && l.contains(" autocorrection=false ") && l.contains(" capitalization=none "), l)
+    expect(l.contains(" selection=7..7 "), l)
+    t.toggleReveal(f)
+    expect(shown.value == false && !t.printout().contains("hunter2"), t.printout())
+}
+
+test "revealing a password sends only the secure switch and the settings" {
+    let password = State("abc")
+    let shown = State(false)
+    let t = ViewTester(Revealing(password: password, shown: shown), backend: HeadlessBackend())
+    let id = topId(t)
+    shown.value = true
+    t.pump()
+    expect(recordsOf(t, id: id) == ["set {id} secure false", "set {id} capitalization none", "set {id} autocorrection false"], "{t.backend.lastFrame}")
+}
+
+test "a reveal button on a field that isn't secure shows nothing" {
+    let a = State("")
+    let t = ViewTester(TextField("Name", text: a).revealButton(isRevealed: State(false)))
+    expect(!lines(t)[0].contains("revealButton") && !lines(t)[0].contains("revealText"), lines(t)[0])
+}
+
+test "a digits filter keeps the digits of each edit" {
+    let code = State("")
+    let t = ViewTester(TextField("Code", text: code).inputFilter(.digits))
+    let f = t.find(label: "Code")
+    t.enterText("12a3-4", into: f)
+    expect(code.value == "1234" && t.text(of: f) == "1234", t.printout())
+    t.typeText("x5", into: f)
+    expect(code.value == "12345" && t.text(of: f) == "12345")
+}
+
+test "a phone mask formats what is typed and drops the rest" {
+    let phone = State("")
+    let t = ViewTester(TextField("Phone", text: phone).keyboard(.phone).inputFilter(.mask("(###) ###-####")))
+    let f = t.find(label: "Phone")
+    t.typeText("5", into: f)
+    expect(phone.value == "(5", phone.value)
+    t.typeText("551234567", into: f)
+    expect(phone.value == "(555) 123-4567", phone.value)
+    t.typeText("8", into: f)
+    expect(phone.value == "(555) 123-4567", "a full mask takes nothing more")
+    t.enterText("555 1x2", into: f)
+    expect(phone.value == "(555) 12", phone.value)
+    // Deleting the last digit leaves no fixed character behind it.
+    t.enterText("(555) 1", into: f)
+    expect(phone.value == "(555) 1", phone.value)
+    t.enterText("(555) ", into: f)
+    expect(phone.value == "(555", phone.value)
+}
+
+test "a card mask groups digits and keeps the cursor after the last one" {
+    let card = State("")
+    let t = ViewTester(TextField("Card", text: card).inputFilter(.mask("#### #### #### ####")), backend: HeadlessBackend())
+    let id = topId(t)
+    t.enterText("42424242", into: t.find(label: "Card"))
+    expect(card.value == "4242 4242")
+    expect(recordsOf(t, id: id) == ["set {id} textSerial 1", "set {id} text \"4242 4242\"", "set {id} selection 9..9"], "{t.backend.lastFrame}")
+}
+
+test "a custom filter sees the text before the edit" {
+    let name = State("ab")
+    var seen: [string] = []
+    let upper = InputFilter(keep: fn(old: string, typed: string) -> string {
+        seen.push(old)
+        return typed.upper()
+    })
+    let t = ViewTester(TextField("Name", text: name).inputFilter(upper))
+    t.typeText("c", into: t.find(label: "Name"))
+    t.typeText("d", into: t.find(label: "Name"))
+    expect(name.value == "ABCD" && seen == ["ab", "ABC"], "{name.value} {seen}")
+}
+
+test "a filter runs before the length limit" {
+    let code = State("")
+    let t = ViewTester(TextField("Code", text: code).maxLength(4).inputFilter(.digits))
+    t.enterText("1a2b3c4d5", into: t.find(label: "Code"))
+    expect(code.value == "1234", code.value)
+}
+
+test "a filter leaves composed text alone until it is committed" {
+    let name = State("")
+    var runs = 0
+    let latin = InputFilter(keep: fn(old: string, typed: string) -> string {
+        runs += 1
+        return typed.replace("!", with: "")
+    })
+    let t = ViewTester(TextField("Name", text: name).inputFilter(latin))
+    let f = t.find(label: "Name")
+    t.enterText("a!", into: f)
+    expect(name.value == "a" && runs == 1)
+    // Korean: a syllable built from its letters while it composes.
+    t.compose("\u{3131}", into: f)
+    t.compose("\u{AC00}", into: f)
+    t.compose("\u{AC01}!", into: f)
+    expect(runs == 1, "the filter never sees marked text")
+    expect(name.value == "a\u{AC01}!" && t.text(of: f) == "a\u{AC01}!", t.printout())
+    t.commitComposition(f)
+    expect(runs == 2, "{runs}")
+    expect(name.value == "a\u{AC01}" && t.text(of: f) == "a\u{AC01}", t.printout())
+}
+
+test "a mask waits for Japanese kana to be converted" {
+    let code = State("")
+    let t = ViewTester(TextField("Code", text: code).inputFilter(.digits))
+    let f = t.find(label: "Code")
+    t.compose("\u{304B}", into: f)
+    t.compose("\u{304B}\u{3093}", into: f)
+    expect(t.text(of: f) == "\u{304B}\u{3093}", t.printout())
+    t.commitComposition(f)
+    expect(code.value == "" && t.text(of: f) == "", t.printout())
+}
+
+test "the filter of a text editor runs on each commit" {
+    let notes = State("")
+    let t = ViewTester(TextEditor("Notes", text: notes).inputFilter(.mask("**-**")))
+    t.enterText("abcd", into: t.find(label: "Notes"))
+    expect(notes.value == "ab-cd", notes.value)
+}
+
+test "a keystroke through a filter allocates the same bounded amount each time" {
+    // Measured in debug builds: 30, the same however long the text grows,
+    // since the filter returns digits as they are. The bound leaves about
+    // 15%.
+    let code = State("")
+    let t = ViewTester(TextField("Code", text: code).inputFilter(.digits), backend: HeadlessBackend())
+    let id = topId(t)
+    var typed = "1"
+    let key = fn() {
+        typed += "1"
+        t.backend.enterText(typed, into: id)
+    }
+    let first = allocations(t, change: key)
+    expect(first <= 35, "{first}")
+    expect(allocations(t, change: key) == first)
+}

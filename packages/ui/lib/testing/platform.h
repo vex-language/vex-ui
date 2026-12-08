@@ -75,6 +75,16 @@ typedef struct {
     // below the top one, then completes it when [completes] and abandons it
     // otherwise; returns false when no stack can go back.
     bool (*swipe_back)(bool completes);
+    // Taps the clear button of the live text field [id], for [button] 1, or
+    // its reveal button, for 2, as the platform delivers a tap on it;
+    // returns false when it shows no such button.
+    bool (*field_button)(uint32_t id, int64_t button);
+    // Marks the [len] bytes of UTF-8 [text] at the end of the live text
+    // input [id] as text an input method composes, in place of the text it
+    // marked before, focusing the input first; or, when [commit], commits
+    // the marked text as an input method does. Returns false when it isn't
+    // a text input taking edits, or has no marked text to commit.
+    bool (*compose)(uint32_t id, const char *text, size_t len, bool commit);
 } vxui_test_host;
 
 // Makes [host] the one package:ui/testing drives.

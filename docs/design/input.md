@@ -308,6 +308,108 @@ A form prints as its primitives: `scroll (ScrollView)`, the sections' containers
 
 Section titles are headers, so screen-reader users can move between sections. Rows are read in order; each control keeps its own role and label.
 
+## U-553 Field decorations
+
+Status: proposed (2026-12-08), for approval with its PR.
+
+### API
+
+```swift
+pub struct TextField {
+    // ... as today ...
+
+    /// Returns this field with [icon] before its text.
+    pub fn leadingIcon(icon: IconName) -> TextField
+    /// Returns this field with [text] before its text, such as a currency sign.
+    pub fn leadingText(text: string) -> TextField
+    /// Returns this field with [text] after its text, such as a unit.
+    pub fn trailingText(text: string) -> TextField
+    /// Returns this field with [icon] after its text.
+    pub fn trailingIcon(icon: IconName) -> TextField
+    /// Returns this field with a button that clears its text, shown while
+    /// the field is focused and holds text.
+    pub fn clearButton() -> TextField
+    /// Returns this secure field with a button that shows and hides its
+    /// text, writing [isRevealed].
+    pub fn revealButton(isRevealed: Binding<bool>) -> TextField
+}
+```
+
+```swift
+TextField("Search", text: query).leadingIcon(.search).clearButton()
+TextField("Weight", text: weight).keyboard(.decimal).trailingText("kg")
+TextField("Amount", text: amount).leadingText("$").inputFilter(.digits)
+TextField.secure("Password", text: password).revealButton(isRevealed: showPassword)
+```
+
+- **Methods, not modifiers**, since only a single-line field has them ([views and styling](views.md), Rules). An editor's text runs over many lines, where neither platform puts icons beside it.
+- **Order.** Before the text: the icon, then the text. After it: the text, the icon, the clear button, then the reveal button. Each slot holds one of each; an icon that acts, such as a microphone, is a `Button` placed beside the field in a `Row`.
+- **Clearing is an edit by the user**: it writes the binding through the filter and the length limit, as typing does.
+- **Revealing** writes `isRevealed`, so the app can also show or hide the text from elsewhere. The field stays the same element, so the focus, the caret and the selection stay. A shown password is still one: correction and capitalisation stay off, autofill still offers a password, and Android's input type is the visible-password variation, so the keyboard learns nothing. The button shows an open eye while the text is hidden. On a field that isn't secure the button does nothing.
+- **Helper, error and counter text** stay composed under the field, as Validation patterns show; a counter reads the binding's `graphemeCount`.
+
+### Platforms
+
+| Property | Kinds | Value | Layout | Default | iOS | Android |
+|---|---|---|---|---|---|---|
+| `leadingIcon`, `trailingIcon` | textField | string | yes | `""` | a symbol in `leftView` or `rightView`, `secondaryLabel`, at the field's font | the shared set's drawable, drawn by the field in its padding |
+| `leadingText`, `trailingText` | textField | string | yes | `""` | a `UILabel` in `leftView` or `rightView` | drawn by the field in its padding |
+| `clearButton` | textField | bool | no | false | `clearButtonMode` `whileEditing` | an `close` icon drawn while focused and holding text; its room is always kept |
+| `revealButton` | textField | bool | yes | false | a `UIButton` with `eye` or `eye.slash` in `rightView` | `visibility` or `visibility_off` drawn by the field |
+
+`revealText` (new event, textField) is the reveal button's tap. Secure entry is switched with the `secure` property; on iOS a field being edited inserts its text again after the switch, since a field turned secure would clear it on the next key, and puts the caret back. Items are 6 points apart, with 8 points of inset in a bordered field on iOS and the look's 12 dp on Android.
+
+### Headless
+
+`textField (TextField) "" clearButton=true leadingIcon="magnifyingglass" placeholder="Search" trailingText="kg" on=... 0,411 390x36`, icons by the iOS name. A field offered no width adds 1.25 times its font size and a gap of 6 for each icon and the reveal button, and each text's width and a gap. `tester.clearText(finder)` taps the clear button, which only shows while the field is focused and holds text; `tester.toggleReveal(finder)` taps the reveal button.
+
+### Accessibility
+
+The clear and reveal buttons are buttons on iOS ("Show password", "Hide password"); on Android, where the field draws them, they are its accessibility actions. Decoration icons and texts are not read: the placeholder or label says what the field holds.
+
+## U-554 Input filters
+
+Status: proposed (2026-12-08), for approval with its PR.
+
+### API
+
+```swift
+/// A rule for the text a text input keeps from each edit the user commits.
+pub struct InputFilter: Equatable {
+    /// Returns the text kept when the user changes the first text to the second.
+    pub let keep: fn(string, string) -> string
+
+    /// Keeps only the digits 0 to 9.
+    pub static let digits: InputFilter
+    /// Returns a rule that formats what is typed by [pattern]: `#` takes a
+    /// digit, `*` any character, and every other character is written by
+    /// the rule once the next one is typed.
+    pub static fn mask(pattern: string) -> InputFilter
+}
+
+pub extension View {
+    /// Returns this view with its text inputs keeping, from each edit the
+    /// user commits, the text [filter] returns.
+    fn inputFilter(filter: InputFilter) -> View
+}
+```
+
+```swift
+TextField("Phone", text: phone).keyboard(.phone).inputFilter(.mask("(###) ###-####"))
+TextField("Card", text: card).keyboard(.number).inputFilter(.mask("#### #### #### ####"))
+TextField("Code", text: code).inputFilter(.digits).maxLength(6)
+TextField("Tag", text: tag).inputFilter(InputFilter(keep: fn(old: string, typed: string) => typed.lower()))
+```
+
+- **In the core, on the length limit's path.** Each committed edit runs the filter once, from the text kept before to the text typed, then the length limit cuts it, then the binding is written; the field shows the result with the event model's cursor rule, so the cursor lands after the last character kept. An environment modifier like `maxLength`, so a form can set one for every field; the nearest wins.
+- **Composition is left alone.** While an input method composes text (marked text on iOS, a composing span on Android), the binding receives it unfiltered and the field keeps it, so kana before conversion and a Hangul syllable being built are never cut or rewritten. The filter runs once when the composition is committed, from the text kept before it began. Android's composition ends that leave the text as it was are reported for this ([Android layer](android.md), Text input).
+- **Masks** drop what doesn't fit a slot and write fixed characters only before a character typed, so deleting the last digit never leaves a stray `-` behind. Formatting by locale (grouping a number, a phone number per country) is the app's own filter.
+- **Cost.** A filter that changes nothing returns the text it got, so a keystroke allocates no more than without it; a mask builds the text once per commit.
+
+### Headless
+
+A filter prints nothing; the binding and the field show the kept text. `tester.compose(text, into:)` marks text at the end of an input as an input method composes it, and `tester.commitComposition(finder)` commits it, on headless and through the platforms' own marked-text paths.
+
 ## Parity
 
 Every capability the leading cross-platform framework offers for text input, focus and forms, compared by what an app can do rather than by name. A look that only belongs to that framework's own design language is not a gap when the platform's own look is drawn instead. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
@@ -327,15 +429,17 @@ Every capability the leading cross-platform framework offers for text input, foc
 | Autofill content types | have | `ContentType` |
 | Asking the platform to save the entered password | missing U-557 | saved on iOS when the fields leave the screen; `AutofillManager.commit()` on Android |
 | Secure entry | have | `TextField.secure` |
-| Showing the password on demand | missing U-553 | toggling `isSecureTextEntry`, keeping the caret; switching the transformation method |
+| Showing the password on demand | have | `revealButton(isRevealed:)`: `isSecureTextEntry` switched with the caret kept; the visible-password input type |
 | A different obscuring character | infeasible | iOS's secure field draws its own dots |
 | Length limit | have | `maxLength`, in the core |
-| Filtering and formatting as the user types (digits only, phone and card masks) | missing U-554 | `.inputFilter`, on the core's `maxLength` path: a function from old and new text to the text kept, before the binding is written. It filters only committed text and leaves marked (composing) text alone, tested with an IME |
+| Filtering and formatting as the user types (digits only, phone and card masks) | have | `.inputFilter`: `InputFilter.digits`, `.mask(pattern)` or a function from old and new text, on the `maxLength` path; only committed text is filtered, tested with marked text on headless, iOS and Android |
 | Read-only, selectable text in a field | missing U-555 | `shouldChangeCharactersIn` returning false; a null key listener |
 | Alignment of the text in a field | missing U-555 | `textAlignment`, `gravity` |
 | A selection binding; selecting all on focus | missing U-555 | the `selectionChange` event exists; `selectedTextRange`, `setSelection` |
-| Leading icon, trailing text or icon, clear button | missing U-553 | `leftView`, `rightView`, `clearButtonMode`; relative compound drawables and a clear button of the host's own |
-| Helper, error and counter text under a field | have | composed, as in Validation patterns |
+| Leading icon, trailing text or icon, clear button | have | `leadingIcon`, `leadingText`, `trailingText`, `trailingIcon`, `clearButton`: `leftView`, `rightView`, `clearButtonMode`; drawn by the Android field in its padding |
+| Helper, error and counter text under a field | have | composed, as in Validation patterns; a counter reads `graphemeCount` |
+| Prefix and suffix that show only while the field is focused or holds text | have | composed: set `leadingText` from the focus binding and the text |
+| Icons and buttons beside a text editor | have | composed: a `Row` with the editor, since neither platform's editor has them |
 | Several lines growing with the text | have | `TextEditor` with `frameLimits` |
 | Caret colour | have | `tint` |
 | Caret width and height | missing U-555 | a `UITextField` subclass overriding `caretRect(for:)`; `setTextCursorDrawable` |

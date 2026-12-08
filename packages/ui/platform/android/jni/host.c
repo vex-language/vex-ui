@@ -546,5 +546,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     vxui_android_calls.test_pixel = method(env, "testPixel", "(DD)I");
     vxui_android_calls.test_back = method(env, "testBack", "()Z");
     vxui_android_calls.test_swipe_back = method(env, "testSwipeBack", "(Z)Z");
+    vxui_android_calls.test_field_button = method(env, "testFieldButton", "(II)Z");
+    vxui_android_calls.test_compose = method(env, "testCompose", "(I[BZ)Z");
     return JNI_VERSION_1_6;
 }

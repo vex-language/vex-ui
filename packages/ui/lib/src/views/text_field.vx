@@ -14,7 +14,9 @@ import "../render"
 ///
 /// The keyboard and text entry are set with environment modifiers such as
 /// [core.View.keyboard] and [core.View.submitLabel], and the field's look
-/// with [core.View.style]: `.bordered` or `.borderless`.
+/// with [core.View.style]: `.bordered` or `.borderless`. Icons, text and
+/// buttons inside the field around its text are set with methods such as
+/// [leadingIcon] and [clearButton].
 pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted, render.Styled {
     /// The text shown, dimmed, while the field is empty.
     pub placeholder: string
@@ -30,6 +32,21 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
     settings = InputSettings()
     /// The return key action read for this view.
     submit: (async fn() throws)? = nil
+    /// The icon shown before the text.
+    leading: IconName? = nil
+    /// The text shown before the text.
+    before = ""
+    /// The text shown after the text.
+    after = ""
+    /// The icon shown after the text.
+    trailing: IconName? = nil
+    /// Whether a button clears the text.
+    clears = false
+    /// Whether the text of a secure field is shown, set by its reveal
+    /// button; nil for no button.
+    reveal: reactive.Binding<bool>? = nil
+    /// The value of [reveal] read for this view.
+    revealed = false
 
     /// Returns a field that hides what is typed, showing [placeholder]
     /// while empty.
@@ -40,10 +57,47 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
     pub static fn secure(placeholder: string, text: reactive.Binding<string>) -> TextField =>
         TextField(placeholder: placeholder, text: text, origin: nil, hidesText: true)
 
+    /// Returns this field with [icon] before its text, such as a
+    /// magnifying glass in a search field.
+    pub fn leadingIcon(icon: IconName) -> TextField => self.copy(leading: icon)
+
+    /// Returns this field with [text] before its text, such as a currency
+    /// sign; it follows a leading icon.
+    pub fn leadingText(text: string) -> TextField => self.copy(before: text)
+
+    /// Returns this field with [text] after its text, such as a unit.
+    pub fn trailingText(text: string) -> TextField => self.copy(after: text)
+
+    /// Returns this field with [icon] after its text; it follows trailing
+    /// text.
+    pub fn trailingIcon(icon: IconName) -> TextField => self.copy(trailing: icon)
+
+    /// Returns this field with a button that clears its text, shown while
+    /// the field is focused and holds text.
+    ///
+    /// Clearing is an edit by the user: it writes the binding and runs any
+    /// filter.
+    pub fn clearButton() -> TextField => self.copy(clears: true)
+
+    /// Returns this secure field with a button at its trailing end that
+    /// shows and hides its text, writing [isRevealed], which shows the text
+    /// while it holds true; the caret stays where it was.
+    ///
+    /// The shown text is still a password: it is neither corrected nor
+    /// capitalised, and the platform doesn't learn it. On a field that isn't
+    /// secure the button does nothing.
+    pub fn revealButton(isRevealed: reactive.Binding<bool>) -> TextField => self.copy(reveal: isRevealed)
+
+    /// Whether the field hides its text now.
+    get hides -> bool => hidesText && !revealed
+
     fn read() {
         value = text.value
         settings = readInput(secure: hidesText)
         submit = readSubmit()
+        if hidesText, let r = reveal {
+            revealed = r.value
+        }
     }
 
     get nativeKind -> render.NativeKind => .textField
@@ -65,6 +119,21 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
         if leaf.style.look != 0 {
             props[.fieldStyle] = .intValue(leaf.style.look)
         }
+        if let i = leading {
+            props[.leadingIcon] = .stringValue(i.platformName)
+        }
+        if before != "" {
+            props[.leadingText] = .stringValue(before)
+        }
+        if after != "" {
+            props[.trailingText] = .stringValue(after)
+        }
+        if let i = trailing {
+            props[.trailingIcon] = .stringValue(i.platformName)
+        }
+        if showsReveal {
+            props[.revealButton] = .boolValue(true)
+        }
         render.addFont(props, leaf)
         return layout.ControlLayout(kind: .textField, props: props, measurer: leaf.measurer)
     }
@@ -83,30 +152,58 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
             render.vxui_set_enum(out, id, .fieldStyle, look)
             resized = true
         }
-        let was = if let old { (old as? TextField)?.hidesText ?? false } else { false }
+        let o = if let old { old as? TextField } else { nil }
         // Sent before the text, which a secure field never shows plainly.
-        if was != hidesText {
-            render.vxui_set_bool(out, id, .secure, hidesText)
+        if shown.secure != hides {
+            render.vxui_set_bool(out, id, .secure, hides)
+            shown.secure = hides
         }
-        let hint = if let old { (old as? TextField)?.placeholder ?? "" } else { "" }
+        if (o?.showsReveal ?? false) != showsReveal {
+            render.vxui_set_bool(out, id, .revealButton, showsReveal)
+            resized = true
+        }
+        if (o?.clears ?? false) != clears {
+            render.vxui_set_bool(out, id, .clearButton, clears)
+        }
+        if patchDecoration(leaf, prop: .leadingIcon, was: o?.leading?.platformName ?? "", next: leading?.platformName ?? "") {
+            resized = true
+        }
+        if patchDecoration(leaf, prop: .leadingText, was: o?.before ?? "", next: before) {
+            resized = true
+        }
+        if patchDecoration(leaf, prop: .trailingText, was: o?.after ?? "", next: after) {
+            resized = true
+        }
+        if patchDecoration(leaf, prop: .trailingIcon, was: o?.trailing?.platformName ?? "", next: trailing?.platformName ?? "") {
+            resized = true
+        }
+        let hint = o?.placeholder ?? ""
         if hint != placeholder {
             render.vxui_set_string(out, id, .placeholder, placeholder)
             resized = true
         }
         // A secure field leaves correction and capitalisation to the
-        // platform, which turns them off.
-        patchInput(leaf, shown, next: if hidesText { settings.copy(capitalization: 0, autocorrection: true) } else { settings })
+        // platform, which turns them off; a revealed one turns them off.
+        let next = if hides { settings.copy(capitalization: 0, autocorrection: true) } else if hidesText { settings.copy(capitalization: render.CapitalizationCase.none.rawValue, autocorrection: false) } else { settings }
+        patchInput(leaf, shown, next: next)
         if patchText(leaf, shown, value: value, first: old == nil) {
             resized = true
         }
         return resized
     }
 
+    /// Whether the field shows a reveal button.
+    get showsReveal -> bool => hidesText && reveal != nil
+
     fn events() -> int {
+        var on = render.event(.textChange) | render.event(.selectionChange) | render.event(.composition)
         if settings.submits {
-            return render.event(.textChange) | render.event(.selectionChange) | render.event(.composition) | render.event(.submit)
+            on = on | render.event(.submit)
         }
-        return render.event(.textChange) | render.event(.selectionChange) | render.event(.composition)
+        if showsReveal {
+            on = on | render.event(.revealText)
+        }
+        return on
     }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
@@ -116,8 +213,24 @@ pub struct TextField: core.Primitive, core.Located, core.Reading, render.NativeP
             }
             return
         }
-        handleEdit(event, text: text, element: element, binding: self.text, limit: settings.maxLength)
+        if event.kind == render.EventKind.revealText.rawValue {
+            if let r = reveal {
+                r.value = !revealed
+            }
+            return
+        }
+        handleEdit(event, text: text, element: element, binding: self.text, settings: settings)
     }
+}
+
+/// Appends to [Leaf.out] [next] as the decoration [prop] when it differs
+/// from [was]; returns whether it did.
+fn patchDecoration(leaf: render.Leaf, prop: render.Prop, was: string, next: string) -> bool {
+    if was == next {
+        return false
+    }
+    render.vxui_set_string(leaf.out, leaf.id, prop, next)
+    return true
 }
 
 /// Appends to [Leaf.out] the input settings in [next] that differ from those
@@ -172,20 +285,26 @@ fn patchText(leaf: render.Leaf, shown: FieldState, value: string, first: bool) -
         shown.end = cursor
     }
     shown.text = value
+    shown.kept = value
     return true
 }
 
 /// Takes [event] of a text input's native view, with [text] when it
-/// carries one, writing [binding] with the edited text cut to [limit]
-/// characters, or uncut for -1; [element] is the input's.
-fn handleEdit(event: render.NativeEvent, text: string?, element: core.Element, binding: reactive.Binding<string>, limit: int) {
+/// carries one, writing [binding] with the edited text kept by [settings]'
+/// filter and cut to its length limit; [element] is the input's.
+///
+/// Text an input method composes reaches the binding as it is; the filter
+/// and the cut wait for the composition to end.
+fn handleEdit(event: render.NativeEvent, text: string?, element: core.Element, binding: reactive.Binding<string>, settings: InputSettings) {
     let shown = fieldState(element)
     if event.kind == render.EventKind.composition.rawValue {
+        let was = shown.composing
         shown.composing = event.phase == render.Phase.began.rawValue || event.phase == render.Phase.changed.rawValue
-        if !shown.composing {
-            // The cut waited for the composition to end.
-            if limit >= 0 && shown.text.graphemeCount > limit {
-                binding.value = cut(shown.text, limit: limit)
+        // A commit reported as an edit was kept already.
+        if was && !shown.composing {
+            let kept = keep(shown, settings: settings)
+            if kept != binding.value {
+                binding.value = kept
             }
             reactive.invalidate(element)
         }
@@ -199,11 +318,26 @@ fn handleEdit(event: render.NativeEvent, text: string?, element: core.Element, b
     shown.text = text ?? ""
     shown.serial = event.serial
     shown.composing = (event.flags & composingFlag) != 0
-    let over = !shown.composing && limit >= 0 && shown.text.graphemeCount > limit
-    binding.value = if over { cut(shown.text, limit: limit) } else { shown.text }
+    binding.value = if shown.composing { shown.text } else { keep(shown, settings: settings) }
     if binding.value != shown.text {
         reactive.invalidate(element)
     }
+}
+
+/// Returns the committed text [shown] holds as [settings] keep it: through
+/// the filter, from the text kept before, then cut to the length limit;
+/// remembers it as the text kept.
+fn keep(shown: FieldState, settings: InputSettings) -> string {
+    var t = shown.text
+    if let f = settings.filter, t != shown.kept {
+        t = f.apply(shown.kept, typed: t)
+    }
+    let limit = settings.maxLength
+    if limit >= 0 && t.graphemeCount > limit {
+        t = cut(t, limit: limit)
+    }
+    shown.kept = t
+    return t
 }
 
 /// Returns the first [limit] characters of [text], as the user sees them.
@@ -222,6 +356,10 @@ struct FieldState: core.NativeState {
     sentSerial = 0
     /// Whether the field's input method holds uncommitted text.
     composing = false
+    /// The committed text last kept, which a filter changes from.
+    kept = ""
+    /// Whether the field was last sent as hiding its text.
+    secure = false
     /// The input settings sent to the field.
     settings = InputSettings()
     /// The text an editor was last measured with.

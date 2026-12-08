@@ -86,6 +86,7 @@ typedef struct {
     const char *text;
     size_t len;
     bool out;
+    bool commit;
 } text_input;
 
 static void enter_text_main(void *arg) {
@@ -99,8 +100,31 @@ static void enter_text_main(void *arg) {
     (*env)->DeleteLocalRef(env, bytes);
 }
 
+static void compose_main(void *arg) {
+    text_input *c = arg;
+    JNIEnv *env = vxui_android_env;
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)c->len);
+    if (bytes == NULL) vxui_android_stop("out of memory for a test's text");
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)c->len, (const jbyte *)c->text);
+    c->out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_compose, (jint)c->id, bytes,
+                                             (jboolean)c->commit);
+    vxui_android_check("Native.testCompose");
+    (*env)->DeleteLocalRef(env, bytes);
+}
+
+static bool test_compose(uint32_t id, const char *text, size_t len, bool commit) {
+    text_input c = {id, text, len, false, commit};
+    vxui_android_on_main(compose_main, &c);
+    vxui_android_deliver_events();
+    return c.out;
+}
+
+static bool test_field_button(uint32_t id, int64_t button) {
+    return on_view(vxui_android_calls.test_field_button, "Native.testFieldButton", id, button);
+}
+
 static bool test_enter_text(uint32_t id, const char *text, size_t len) {
-    text_input c = {id, text, len, false};
+    text_input c = {id, text, len, false, false};
     vxui_android_on_main(enter_text_main, &c);
     vxui_android_deliver_events();
     return c.out;
@@ -285,7 +309,7 @@ static bool test_swipe_back(bool completes) {
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
     test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
-    test_wait_images, test_pixel,    test_back,       test_swipe_back};
+    test_wait_images, test_pixel, test_back, test_swipe_back, test_field_button, test_compose};
 
 static int argc_;
 static char **argv_;
