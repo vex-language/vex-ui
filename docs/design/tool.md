@@ -65,7 +65,7 @@ vex new --app todo                       # the same, with id com.example.todo
 vex run [--device <id or name>] [--target ios|android] [--release] [--machine] [program]
 ```
 
-- Builds the app, installs it on the device, launches it, streams its logs and keeps a hot reload session open (U-1004, U-1005). Keys in the terminal: `r` hot reload, `R` hot restart, `q` stop the app and quit.
+- Builds the app, installs it on the device, launches it, streams its logs and keeps a hot reload session open (U-1004, U-1005). Keys in the terminal: `r` hot reload, `R` hot restart, `q` stop the app and quit. On Android the app runs and its logs stream, but hot reload and restart aren't built yet: `r` and `R` say so and the app runs on ([devices and run](devices-cli.md), Android).
 - `--device` takes an id or a name from `vex devices`; a name may be a unique prefix, matched without case. A simulator or emulator that is off is booted first.
 - Without `--device`: the only running device; else, in a terminal, a numbered choice of them; else an error listing them. `--target ios` or `--target android` narrows the choice to one platform.
 - An app's `vex run` is a debug build by default, unlike a program's, because hot reload and symbols are the point of the loop; `--release` builds it optimised and without reload.
@@ -347,7 +347,7 @@ No absolute path and no link line is ever committed, so the project builds on an
 4. Xcode's "Build Vex" phase runs `vex build --xcode`, which compiles the app and its packages, `package:ui` included, to C and to a static library, with the C runtime of `package:ui` from its `[c]` section and the iOS layer from `[c.ios]`. Xcode then compiles `main.m`, links the library, copies the assets and signs.
 5. `vex run` installs and launches the app with `simctl install` and `simctl launch` on a simulator, and with `devicectl` on a phone; `vex build` copies the outputs to `build/<target>/`.
 
-On Android the extension writes `android/vex.properties` with `vex build --gradle` and runs the pinned Gradle wrapper on `android/`; the plugin calls `"$VEX" build --target android-arm64 --shared` (and `android-armv7`, `android-x64`), and Gradle compiles the Kotlin host from `package:ui`, packages and signs. `vex run` installs with `adb install -r` and launches with `adb shell am start`.
+On Android the extension writes `android/vex.properties` with `vex build --gradle` and runs the pinned Gradle wrapper on `android/`; the plugin calls `"$VEX" build --target android-arm64 --shared` (and `android-armv7`, `android-x64`), and Gradle compiles the Kotlin host from `package:ui`, packages and signs. `vex run` builds only the device's ABI (`-Pandroid.injected.build.abi`), installs with `adb install -r` and launches with `adb shell am start`.
 
 The same projects build without `vex` once `Generated.xcconfig` or `vex.properties` exists: opening `ios/Runner.xcodeproj` in Xcode and pressing Run, or `./gradlew assembleDebug` in `android/`, runs the same phases.
 

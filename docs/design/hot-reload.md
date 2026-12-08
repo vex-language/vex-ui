@@ -208,7 +208,7 @@ On the `run` command's stdin, one JSON object per line, as reserved in [devices 
 | `launched` | adds `reload`: `state` (reload keeps state; simulator debug runs), `code` (reload swaps code without state, U-1017 before U-1018), `restart` (reload requests restart), `none` (release and profile runs, where both are refused) |
 | `reloading` | `id`; `kind`, `reload` or `restart`, what was asked |
 | `diagnostic` | `id`; `severity` (`error`, `warning`); `message`; `file` (absolute), `line`, `column`: a compile error of a reload, which unlike `error` doesn't end the run |
-| `reloadFailed` | `id`; `reason`: `compile` (with `errors`, the count), `load` (with `message`), `busy` (with `message`); the old app runs on |
+| `reloadFailed` | `id`; `reason`: `compile` (with `errors`, the count), `load` (with `message`), `busy` (with `message`), `unsupported` (with `message`, on devices without reload yet, such as Android); the old app runs on |
 | `reloaded` | `id`; `kind`: what was done, `reload` or `restart`; `fallback`: the reason when a reload became a restart or a full rebuild (`ios/Runner.xcodeproj changed`, `main changed`, `the program uses isolates`, `20 reloads in one process`); `kept`, the states carried, and `reset`, those started again with `view`, `field` and `reason` (reloads only); `ms`, the steps and `total`, from the request to the first frame committed |
 
 - **Timing.** `total` runs from the moment the CLI read the command to the first frame the new code committed, which the host reports on the console with the frame's commit time. The editor adds the time from the save to the command: the 100 ms wait for further saves, then a few milliseconds.

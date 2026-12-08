@@ -85,6 +85,9 @@ pub struct Ending {
 /// Why a run ends when its simulator shuts down.
 pub const deviceShutDown = "device shut down"
 
+/// Why a run ends when its Android device is unplugged or goes offline.
+pub const deviceGone = "device disconnected"
+
 /// Why a run ends when Simulator.app quits, which can leave the simulator
 /// and the app running unseen.
 pub const simulatorClosed = "simulator closed"

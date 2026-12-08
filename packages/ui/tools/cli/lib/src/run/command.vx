@@ -94,7 +94,7 @@ async fn start(s: Session, opts: Options) throws {
     if d.platform == "headless" {
         try await runHeadless(s, opts, program)
     } else if d.platform == "android" {
-        throw Error("Android apps can't run until the Android layer is built (Phase 4)")
+        try await runAndroid(s, opts, d, program)
     } else if d.kind == "simulator" {
         try await runSimulator(s, opts, d, program)
     } else {

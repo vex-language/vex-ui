@@ -1,0 +1,43 @@
+test "the APK and application id come from Gradle's output metadata" {
+    let text = """
+        \{
+          "version": 3,
+          "artifactType": \{ "type": "APK", "kind": "Directory" \},
+          "applicationId": "com.example.notes",
+          "variantName": "release",
+          "elements": [
+            \{ "type": "SINGLE", "outputFile": "app-release-unsigned.apk" \}
+          ]
+        \}
+        """
+    let out = parseApkOutput(text)
+    expect(out?.file == "app-release-unsigned.apk")
+    expect(out?.appId == "com.example.notes")
+    expect(parseApkOutput("\{\"elements\":[]\}") == nil)
+    expect(parseApkOutput("not json") == nil)
+}
+
+test "profile and release build the release APK" {
+    expect(gradleTask("debug") == "assembleDebug")
+    expect(gradleTask("profile") == "assembleRelease")
+    expect(gradleTask("release") == "assembleRelease")
+}
+
+test "the launch activity is the last line resolve-activity prints" {
+    let text = "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\ncom.example.notes/.MainActivity\n"
+    expect(parseLaunchActivity(text) == "com.example.notes/.MainActivity")
+    expect(parseLaunchActivity("No activity found\n") == nil)
+}
+
+test "logcat lines become the app's output" {
+    let out = parseLogcatLine("I/notes: hello from vex", "notes")
+    expect(out?.stream == "stdout")
+    expect(out?.text == "hello from vex")
+    let err = parseLogcatLine("E/notes: panic: index out of range", "notes")
+    expect(err?.stream == "stderr")
+    expect(err?.text == "panic: index out of range")
+    let crash = parseLogcatLine("E/AndroidRuntime: FATAL EXCEPTION: main", "notes")
+    expect(crash?.stream == "stderr")
+    expect(crash?.text == "AndroidRuntime: FATAL EXCEPTION: main")
+    expect(parseLogcatLine("--------- beginning of main", "notes") == nil)
+}
