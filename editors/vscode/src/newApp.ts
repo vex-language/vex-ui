@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import type { CliCommand } from "./cli";
 import { appIdError, appNameError } from "./project";
 
-/** Asks for a folder, name and id, creates the app with `vex new --app`, runs `git init` in it and opens it. */
+/** Asks for a folder, name and id, creates the app with `vex new --app`, which makes it a git repository, and opens it. */
 export async function newApp(cli: CliCommand, log: vscode.LogOutputChannel): Promise<void> {
 
   const parent = await vscode.window.showOpenDialog({
@@ -41,10 +41,7 @@ export async function newApp(cli: CliCommand, log: vscode.LogOutputChannel): Pro
     async () => {
       const result = await exec(cli.command, args, parent[0].fsPath);
       if (result.output) log.info(result.output);
-      if (result.error) return result.error;
-      const git = await exec("git", ["init"], dir);
-      if (git.error) log.warn(`git init failed: ${git.error}`);
-      return undefined;
+      return result.error;
     },
   );
   if (created !== undefined) {

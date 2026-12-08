@@ -15,7 +15,7 @@ Every command is a `vex` command (vex-ui PR #11): the framework has no tool of i
 
 V-515 lets an extension add commands, templates and doctor checks, but built-in commands can't be replaced. `run`, `build`, `test` and `clean` are built-ins, and an app needs its own version of each.
 
-**An extension claims projects by a table of `package.toml`, and built-in commands hand those projects to it.** The manifest's `[project]` names the table, `app`, and the built-in commands it takes over: `run`, `build`, `test` and `clean`. When one of those runs on a project whose `package.toml` has `[app]` or any `[app.<name>]`, `vex` hands the whole command line, unparsed, to the extension's executable. A project without `[app]` uses the built-ins, whatever folders it has: `ios/` and `android/` mark nothing. A module for an existing native app ([add to app](add-to-app.md)) is claimed the same way by `[module]` once V-929 widens the manifest to `tables = ["app", "module"]`; only `[app]` is built. With `[app]` and no extension claiming it, the command fails and says to install the Vex UI SDK; it never builds the app as a program. Built-ins can't be replaced anywhere else, and `vex build` with `--xcode`, `--xcode-info-plist`, `--xcode-embed`, `--print-app-info`, `--shared` or `--archive` always runs the built-in, even in an app project, since the Xcode and Gradle build phases call it. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set hands nothing on: claimed built-ins run as built-ins, and extension commands, `vex-<cmd>` programs on `PATH` and extension doctor checks don't run, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
+**An extension claims projects by a table of `package.toml`, and built-in commands hand those projects to it.** The manifest's `[project]` lists the tables it claims, `tables = ["app"]`, and the built-in commands it takes over: `run`, `build`, `test` and `clean`. When one of those runs on a project whose `package.toml` has `[app]` or any `[app.<name>]`, `vex` hands the whole command line, unparsed, to the extension's executable. A project without `[app]` uses the built-ins, whatever folders it has: `ios/` and `android/` mark nothing. A module for an existing native app ([add to app](add-to-app.md)) will be claimed the same way by adding `"module"` to `tables`; only `[app]` is built. With `[app]` and no extension claiming it, the command fails and says to install the Vex UI SDK; it never builds the app as a program. Built-ins can't be replaced anywhere else, and `vex build` with `--xcode`, `--xcode-info-plist`, `--xcode-embed`, `--gradle`, `--print-app-info`, `--shared` or `--archive` always runs the built-in, even in an app project, since the Xcode and Gradle build phases call it. `vex` sets `VEX_EXTENSION=ui` in the child's environment, and a `vex` started with it set hands nothing on: claimed built-ins run as built-ins, and extension commands, `vex-<cmd>` programs on `PATH` and extension doctor checks don't run, so the framework calls `"$VEX" build ...` to compile without looping back to itself.
 
 The result: `vex run` in an app folder runs the app on a phone, in a program folder runs the program, and the user never has to know which kind of project picks which spelling.
 
@@ -51,7 +51,7 @@ vex new --template app todo --id com.acme.todo
 vex new --app todo                       # the same, with id com.example.todo
 ```
 
-**One verb, `vex new`, with `--app` as the shorthand for `--template app`.** `--app` sits beside the existing `--lib`, so the three kinds of project read alike: `vex new todo`, `vex new --lib charts`, `vex new --app todo`. `--id` sets the app id; its default is `com.example.<name>`, and `vex` checks every value against the parameter's `pattern`, letters, digits and underscores in two or more dot-separated parts. Every other value has a default the user changes in `package.toml`. `vex new` writes the files and nothing else: the template's README starts with `git init`, and the first build writes the generated files.
+**One verb, `vex new`, with `--app` as the shorthand for `--template app`.** `--app` sits beside the existing `--lib`, so the three kinds of project read alike: `vex new todo`, `vex new --lib charts`, `vex new --app todo`. `--id` sets the app id; its default is `com.example.<name>`, and `vex` checks every value against the parameter's `pattern`, letters, digits and underscores in two or more dot-separated parts. Every other value has a default the user changes in `package.toml`. `vex new` writes the files and makes the folder a git repository, with no commit; the first build writes the generated files.
 
 | Option | Why not chosen |
 |---|---|
@@ -163,7 +163,7 @@ name = "logs"
 summary = "Stream an app's logs from a device"
 
 [project]
-table = "app"                 # package.toml's [app] or [app.<name>] claims the project
+tables = ["app"]              # package.toml's [app] or [app.<name>] claims the project
 commands = ["run", "build", "test", "clean"]
 
 [[template]]
@@ -249,7 +249,7 @@ todo/
   .editorconfig
 ```
 
-Sources live under `lib/` and tests under `test/`, vex-lang's source and test roots. Modules grow as folders under `lib/`, as in any Vex project; everything under `assets/` is bundled with the app. `vex new` doesn't run `git init`; the README's first step does, and the first commit is the user's.
+Sources live under `lib/` and tests under `test/`, vex-lang's source and test roots. Modules grow as folders under `lib/`, as in any Vex project; everything under `assets/` is bundled with the app. `vex new` runs `git init` (`--no-git` turns it off); the first commit is the user's.
 
 An app project is marked by the `[app]` table of its `package.toml`; its `ios/` and `android/` folders say which platforms it builds for.
 
@@ -405,5 +405,4 @@ What has to be installed:
 
 V-515 shipped everything this design asked of it (vex-lang #329), with the `[app]` claim in place of marker folders. Still missing:
 
-- **`vex build --gradle` (confirmed, not yet built).** Writes `android/vex.properties` with the version and API levels; until it lands, the extension writes it from `vex build --print-app-info --json`.
-- **A step after `vex new`.** A template can't run anything once copied, so `git init` is the README's first step and the generated files wait for the first build. A `[[template]]` hook run as `<exec> new-done <dir>` would let creating an app do both, as the template's design wants.
+- **A step after `vex new`.** A template can't run anything once copied, so the generated files wait for the first build. A `[[template]]` hook run as `<exec> new-done <dir>` would let creating an app write them.
