@@ -505,11 +505,11 @@ test "a scroll view sends its snap offsets again when its content changes" {
     expect(l.contains(" snapOffsets=0,60,90 "), l)
 }
 
-/// [Cards] snapping as [snap] holds.
+/// [Cards] snapping as [snap] holds, 390 wide on every screen.
 struct SwitchedCards: View {
     snap: State<ScrollSnap>
 
-    fn body() -> View => Cards(snap: snap.value)
+    fn body() -> View => Cards(snap: snap.value).frame(width: 390)
 }
 
 test "paging and snapping reach the platform on every backend" {
