@@ -35,6 +35,7 @@ typedef struct {
     jmethodID test_read_back;  // ()[B
     jmethodID test_opened_urls; // ()[B
     jmethodID test_images_pending; // ()I
+    jmethodID test_pixel;          // (DD)I
 } vxui_android_methods;
 
 extern vxui_android_methods vxui_android_calls;

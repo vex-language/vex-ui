@@ -108,7 +108,7 @@ internal object Dump {
     // colour [shown] when the view shows another than the source resolves to.
     private fun color(v: View, slot: Int, shown: Int? = null): String {
         val src = (v as VexView).state.colorOrNull(slot) ?: return "?"
-        if (shown != null && shown != src.resolve()) return rgba(shown)
+        if (shown != null && src.gradient == null && shown != src.resolve()) return rgba(shown)
         return src.print()
     }
 
@@ -176,6 +176,11 @@ internal object Dump {
             Prop.SHADOW_COLOR -> color(v, ColorSlot.SHADOW)
             Prop.SHADOW_RADIUS -> number(s.shadowRadius)
             Prop.SHADOW_OFFSET -> "${number(s.shadowX)}x${number(s.shadowY)}"
+            Prop.SCALE -> "${number(s.scaleX)}x${number(s.scaleY)}"
+            Prop.ROTATION -> number(s.rotation)
+            Prop.TILT -> "${number(s.tiltX)}x${number(s.tiltY)}"
+            Prop.PERSPECTIVE -> number(s.perspective)
+            Prop.ANCHOR -> "${number(s.anchorX)}x${number(s.anchorY)}"
             Prop.ALPHA -> if (v.alpha == s.alpha.toFloat()) number(s.alpha) else number(v.alpha.toDouble())
             Prop.TINT -> color(v, ColorSlot.TINT)
             Prop.OUTLINE -> case(prop, (v as VexShape).outline)

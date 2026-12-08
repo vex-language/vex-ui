@@ -190,9 +190,25 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
 @end
 
 @implementation VXUIPaint
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _scaleX = 1;
+        _scaleY = 1;
+        _perspective = 1000;
+        _anchor = CGPointMake(0.5, 0.5);
+    }
+    return self;
+}
 @end
 
-@implementation VXUIShapeView
+@implementation VXUIShapeView {
+    // The gradient fill, masked to the outline, and the stroke drawn over
+    // it; made for the first gradient fill.
+    CAGradientLayer *_gradientLayer;
+    CAShapeLayer *_strokeLayer;
+}
+
 + (Class)layerClass {
     return [CAShapeLayer class];
 }
@@ -243,9 +259,38 @@ static UIButtonConfiguration *button_configuration(UIButtonConfiguration *c, UIF
     }
     UITraitCollection *t = self.traitCollection;
     layer.path = path.CGPath;
-    layer.fillColor = [self.fill resolvedColorWithTraitCollection:t].CGColor;
-    layer.strokeColor = [self.strokeColor resolvedColorWithTraitCollection:t].CGColor;
-    layer.lineWidth = w;
+    CGColorRef stroke = [self.strokeColor resolvedColorWithTraitCollection:t].CGColor;
+    if (self.fillGradient == nil) {
+        [_gradientLayer removeFromSuperlayer];
+        [_strokeLayer removeFromSuperlayer];
+        _gradientLayer = nil;
+        _strokeLayer = nil;
+        layer.fillColor = [self.fill resolvedColorWithTraitCollection:t].CGColor;
+        layer.strokeColor = stroke;
+        layer.lineWidth = w;
+        return;
+    }
+    if (_gradientLayer == nil) {
+        _gradientLayer = [CAGradientLayer layer];
+        _gradientLayer.mask = [CAShapeLayer layer];
+        _strokeLayer = [CAShapeLayer layer];
+        _strokeLayer.fillColor = nil;
+        [layer addSublayer:_gradientLayer];
+        [layer addSublayer:_strokeLayer];
+    }
+    layer.fillColor = nil;
+    layer.strokeColor = nil;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _gradientLayer.frame = self.bounds;
+    ((CAShapeLayer *)_gradientLayer.mask).path = path.CGPath;
+    _strokeLayer.frame = self.bounds;
+    _strokeLayer.path = path.CGPath;
+    _strokeLayer.strokeColor = stroke;
+    _strokeLayer.lineWidth = w;
+    [CATransaction commit];
+    bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    [self.fillGradient applyTo:_gradientLayer size:self.bounds.size traits:t rtl:rtl];
 }
 @end
 
@@ -1010,13 +1055,16 @@ VXUIPaint *vxui_ios_paint(UIView *v) {
     return objc_getAssociatedObject(v, &paintKey);
 }
 
-// Resolves the border and shadow colours of [v] for its appearance; a
+// Resolves the border, shadow and gradient colours of [v] for its
+// appearance, and mirrors its gradient and anchor for its direction; a
 // layer's colours don't follow it.
 static void resolve_layer_colors(UIView *v) {
     VXUIPaint *p = vxui_ios_paint(v);
     UITraitCollection *t = v.traitCollection;
     v.layer.borderColor = [p.borderColor resolvedColorWithTraitCollection:t].CGColor;
     v.layer.shadowColor = [p.shadowColor resolvedColorWithTraitCollection:t].CGColor;
+    vxui_ios_layout_paint(v);
+    if (p.anchor.x != 0.5) vxui_ios_apply_transform(v);
 }
 
 // Returns the paint state of [v], made on first use, which also resolves
@@ -1026,7 +1074,9 @@ static VXUIPaint *paint_of(UIView *v) {
     if (p == nil) {
         p = [VXUIPaint new];
         objc_setAssociatedObject(v, &paintKey, p, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [v registerForTraitChanges:@[ UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class ]
+        [v registerForTraitChanges:@[
+            UITraitUserInterfaceStyle.class, UITraitAccessibilityContrast.class, UITraitLayoutDirection.class
+        ]
                        withHandler:^(UIView *view, UITraitCollection *previous) {
                            (void)previous;
                            resolve_layer_colors(view);
@@ -1251,9 +1301,16 @@ UIColor *vxui_ios_dynamic_color(vxui_color light, vxui_color dark) {
     return with_source(u, light, dark);
 }
 
-// Returns the colour of the colour or dynamic colour record [r].
+// Returns the gradient of the gradient record [r], or nil for a colour.
+static VXUIGradient *gradient_of(const vxui_decoded *r) {
+    return r->value == VXUI_VALUE_gradient ? [[VXUIGradient alloc] initWithRecord:&r->as.gradient] : nil;
+}
+
+// Returns the colour of the colour or dynamic colour record [r]; a
+// gradient's first colour.
 static UIColor *color_of(const vxui_decoded *r) {
     if (r->value == VXUI_VALUE_dynamicColor) return vxui_ios_dynamic_color(r->as.dynamic.light, r->as.dynamic.dark);
+    if (r->value == VXUI_VALUE_gradient) return [gradient_of(r) firstColor];
     return vxui_ios_color(r->as.color);
 }
 
@@ -1383,9 +1440,12 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         }
         break;
     }
-    case VXUI_PROP_background:
-        v.backgroundColor = color_of(r);
+    case VXUI_PROP_background: {
+        VXUIGradient *g = gradient_of(r);
+        if (g != nil || vxui_ios_paint(v).background != nil) vxui_ios_set_background_gradient(v, paint_of(v), g);
+        if (g == nil) v.backgroundColor = color_of(r);
         break;
+    }
     case VXUI_PROP_blendColor: {
         VXUIImageView *i = (VXUIImageView *)v;
         bool clear = r->value == VXUI_VALUE_color && r->as.color.a == 0 && r->as.color.semantic == 0;
@@ -1433,6 +1493,7 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         if (kind == VXUI_KIND_label) {
             VXUILabel *l = (VXUILabel *)v;
             l.plainColor = c;
+            l.gradient = gradient_of(r);
             [l refresh];
         } else if (kind == VXUI_KIND_button) {
             VXUIButton *b = (VXUIButton *)v;
@@ -1658,6 +1719,28 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_alpha:
         v.alpha = r->as.f;
         break;
+    case VXUI_PROP_scale:
+    case VXUI_PROP_rotation:
+    case VXUI_PROP_tilt:
+    case VXUI_PROP_perspective:
+    case VXUI_PROP_anchor: {
+        VXUIPaint *p = paint_of(v);
+        if (r->arg == VXUI_PROP_scale) {
+            p.scaleX = r->as.vector.x;
+            p.scaleY = r->as.vector.y;
+        } else if (r->arg == VXUI_PROP_rotation) {
+            p.rotation = r->as.f;
+        } else if (r->arg == VXUI_PROP_tilt) {
+            p.rotationX = r->as.vector.x;
+            p.rotationY = r->as.vector.y;
+        } else if (r->arg == VXUI_PROP_perspective) {
+            p.perspective = r->as.f;
+        } else {
+            p.anchor = CGPointMake(r->as.vector.x, r->as.vector.y);
+        }
+        vxui_ios_apply_transform(v);
+        break;
+    }
     case VXUI_PROP_tint:
         v.tintColor = color_of(r);
         break;
@@ -1669,7 +1752,10 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         VXUIShapeView *shape = (VXUIShapeView *)v;
         if (r->arg == VXUI_PROP_outline) shape.outline = r->as.e;
         else if (r->arg == VXUI_PROP_outlineRadius) shape.outlineRadius = r->as.f;
-        else if (r->arg == VXUI_PROP_fill) shape.fill = color_of(r);
+        else if (r->arg == VXUI_PROP_fill) {
+            shape.fill = color_of(r);
+            shape.fillGradient = gradient_of(r);
+        }
         else if (r->arg == VXUI_PROP_strokeColor) shape.strokeColor = color_of(r);
         else shape.strokeWidth = r->as.f;
         [shape redraw];
@@ -1874,6 +1960,7 @@ static void frame_now(UIView *v, vxui_rect f) {
     v.bounds = b;
     CGPoint a = v.layer.anchorPoint;
     v.center = CGPointMake(f.x + f.width * a.x, f.y + f.height * a.y);
+    vxui_ios_layout_paint(v);
     if (vxui_ios_paint(v).clipOutline != VXUI_CASE_clipOutline_none) {
         clip(v);
     } else {

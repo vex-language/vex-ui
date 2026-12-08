@@ -231,10 +231,29 @@ static bool test_wait_images(double seconds) {
     }
 }
 
+typedef struct {
+    double x, y;
+    int64_t out;
+} pixel_call;
+
+static void pixel_main(void *arg) {
+    pixel_call *c = arg;
+    JNIEnv *env = vxui_android_env;
+    c->out = (uint32_t)(*env)->CallStaticIntMethod(env, vxui_android_native, vxui_android_calls.test_pixel, (jdouble)c->x,
+                                                   (jdouble)c->y);
+    vxui_android_check("Native.testPixel");
+}
+
+static int64_t test_pixel(double x, double y) {
+    pixel_call c = {x, y, 0};
+    vxui_android_on_main(pixel_main, &c);
+    return c.out;
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
     test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
-    test_wait_images};
+    test_wait_images, test_pixel};
 
 static int argc_;
 static char **argv_;

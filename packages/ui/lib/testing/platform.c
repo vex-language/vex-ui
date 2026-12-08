@@ -103,6 +103,11 @@ bool vxui_test_host_wait_images(double seconds) {
     return host->wait_images(seconds);
 }
 
+// Returns the ARGB colour drawn at the window point [x], [y].
+int64_t vxui_test_host_pixel(double x, double y) {
+    return host->pixel(x, y);
+}
+
 const char *vxui_test_host_opened_urls(void) {
     return host->opened_urls();
 }

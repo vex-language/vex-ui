@@ -30,10 +30,11 @@ The result: `vex run` in an app folder runs the app on a phone, in a program fol
 | Command | Kind | Reaches the framework through |
 |---|---|---|
 | `vex new --template app <name>`, `vex new --app <name>` | built-in, template from the extension | V-515 templates; `--app` is a **V-515 change** |
-| `vex run` | built-in, handed on in app projects | claimed project table (**V-515 change**) |
-| `vex build` | built-in, handed on in app projects | claimed project table |
-| `vex test` | built-in, handed on in app projects | claimed project table |
-| `vex clean` | built-in, handed on in app projects | claimed project table |
+| `vex new --module <name>` | built-in, template from the extension | V-515 template flag ([add to app](add-to-app.md)) |
+| `vex run` | built-in, handed on in app and module projects; `--attach` is the extension's | claimed project table (**V-515 change**; `[module]` by V-929) |
+| `vex build` | built-in, handed on in app and module projects; `--format package\|xcframework\|aar` is the extension's | claimed project table |
+| `vex test` | built-in, handed on in app and module projects | claimed project table |
+| `vex clean` | built-in, handed on in app and module projects | claimed project table |
 | `vex doctor` | built-in, with the extension's checks | V-515 doctor checks |
 | `vex devices` | extension command | V-515 commands |
 | `vex logs` | extension command | V-515 commands |

@@ -24,6 +24,7 @@ flags = ["-Wall", "-Wextra", "-Werror", "-Werror=deprecated-declarations",
 | `measure.m` | U-303 | `measure_text` and `measure_control`, with sizing instances |
 | `dump.m` | U-309 | The native tree read back from the views, in the headless printed form |
 | `events.m` | U-305 | Target-actions, gesture recognisers and the text field delegate, into `vxui_send_event` |
+| `paint.m` | U-539, U-540 | Gradients as layers and pattern colours, and transforms as layer transforms |
 | `host.m` | U-301, U-306 | `vxui_ios_main`, the app and scene delegates, the root view controller, the run loop, the environment |
 | `tests/` | U-302, U-303 | The backend's simulator tests, built by `tools/ios-check.sh` |
 

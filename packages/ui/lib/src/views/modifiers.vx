@@ -3,25 +3,28 @@ import "../layout"
 import "../reactive"
 import "../render"
 
-/// A view painted over a background colour, on its own native view when it
-/// can, or on a container of its own.
+/// A view painted over a background colour or gradient, on its own native
+/// view when it can, or on a container of its own.
 struct Background: core.Primitive, core.Parent, render.Paint {
     /// The view painted.
     content: core.View
-    /// The colour behind it.
+    /// The colour or gradient behind it.
     color: render.Color
 
     fn childViews() -> [core.View] => [content]
 
     fn soleChild() -> core.View? => core.plainChild(content)
 
-    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+    /// Returns whether a native view of [kind] can show the background: any
+    /// for a colour, and only a container for a gradient, which is drawn
+    /// behind its children.
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => !color.isGradient || kind == .container
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
         if let old, let o = old as? Background, o.color == color {
             return
         }
-        render.setColor(out, id, .background, colors.resolve(color))
+        render.setFill(out, id, .background, colors.resolve(color))
     }
 }
 
@@ -186,8 +189,9 @@ pub extension core.View {
     /// sets another.
     fn font(font: layout.Font) -> core.View => reactive.EnvironmentSetter(content: self, key: reactive.fontKey, value: font)
 
-    /// Returns this view with its text in [color], unless a nearer modifier
-    /// sets another.
+    /// Returns this view with its text and shapes in [color], unless a nearer
+    /// modifier sets another; text and shapes draw a gradient, other views
+    /// its first colour.
     fn foregroundColor(color: render.Color) -> core.View =>
         reactive.EnvironmentSetter<render.Color?>(content: self, key: reactive.foregroundColorKey, value: color)
 
@@ -198,7 +202,8 @@ pub extension core.View {
         layout: layout.DirectionLayout(direction: direction)
     )
 
-    /// Returns this view over [color], which fills exactly the view's frame.
+    /// Returns this view over [color], a colour or gradient, which fills
+    /// exactly the view's frame.
     fn background(color: render.Color) -> core.View => Background(content: self, color: color)
 
     /// Returns this view over [content], which is proposed exactly this
