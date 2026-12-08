@@ -20,31 +20,31 @@ pub interface ReadCell<T> {
 /// A cell is a [Binding], so it drives a control directly. Two cells are `==`
 /// only when they are the same cell.
 pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySource {
-    /// The value the cell starts with.
-    pub let initial: T
-    let held: Held<T>
+    pub(init) held: T
     pub private(set) version: int = 0
     readers: reactive.Readers = reactive.Readers()
     /// Where the cell was created, which messages about it name.
     internal origin: SourceLocation = #callerLocation
 
     init {
-        held = Held(value: initial)
+        if os.isDebug {
+            held = freeze(held)
+        }
     }
 
     get value -> T {
         readers.record()
-        return held.value
+        return held
     }
 
     set value(v: T) {
         if os.isDebug, let problem = reactive.writeProblem() {
             panic("a {self.runtimeType.name} (created at {origin}) {problem}")
         }
-        if v == held.value {
+        if v == held {
             return
         }
-        held.value = v
+        held = if os.isDebug { freeze(v) } else { v }
         version += 1
         readers.invalidate()
     }
@@ -54,7 +54,7 @@ pub struct Cell<T: Equatable>: reactive.Binding<T>, ReadCell<T>, sources.AnySour
 
     pub operator ==(other: Cell<T>) -> bool => self === other
 
-    fn toString() -> string => "Cell({held.value})"
+    fn toString() -> string => "Cell({held})"
 }
 
 /// The current value of a tracked value.
