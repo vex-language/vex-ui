@@ -341,6 +341,12 @@ static UICollectionViewLayout *list_layout(uint32_t look, NSInteger columns, UIC
     _toTop = NO;
 }
 
+- (void)scrollViewWillEndDragging:(UIScrollView *)s
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)target {
+    vxui_ios_snap_target(s, velocity, target);
+}
+
 - (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)decelerate {
     (void)s;
     if (!decelerate) [self rest];
@@ -348,7 +354,28 @@ static UICollectionViewLayout *list_layout(uint32_t look, NSInteger columns, UIC
 
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
     (void)s;
+    if ([self settleSnap]) return;
     [self rest];
+}
+
+// Moves a list that snaps to rows onto the nearest one, when rows bound on
+// the way took heights other than their estimates and moved it; returns
+// whether an animated move began, which reports the rest at its end.
+- (BOOL)settleSnap {
+    if (self.snap < VXUI_CASE_scrollSnap_start) return NO;
+    for (int turn = 0; turn < 4; turn++) {
+        [self layoutIfNeeded];
+        CGFloat top = self.adjustedContentInset.top;
+        CGFloat at = self.contentOffset.y + top;
+        CGFloat y = vxui_ios_snap_pick(vxui_ios_list_snap_offsets(self, at), at, at, 0) - top;
+        if (fabs(y - self.contentOffset.y) < 0.5) return NO;
+        if (vxui_ios_scroll_animations()) {
+            [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:YES];
+            return YES;
+        }
+        [self setContentOffset:CGPointMake(self.contentOffset.x, y) animated:NO];
+    }
+    return NO;
 }
 
 - (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)s {
@@ -658,6 +685,8 @@ void vxui_ios_release_lists(void) {
 }
 
 NSArray<UIView *> *vxui_ios_children(UIView *v) {
+    NSArray<UIView *> *screens = vxui_ios_stack_screens(v);
+    if (screens != nil) return screens;
     if ([v isKindOfClass:[VXUIListCell class]]) return ((VXUIListCell *)v).contentView.subviews;
     if (![v isKindOfClass:[VXUIListView class]]) return v.subviews;
     VXUIListView *l = (VXUIListView *)v;
@@ -671,4 +700,21 @@ NSArray<UIView *> *vxui_ios_children(UIView *v) {
 
 UIView *vxui_ios_content(UIView *v) {
     return [v isKindOfClass:[VXUIListCell class]] ? ((VXUIListCell *)v).contentView : v;
+}
+
+NSArray<NSNumber *> *vxui_ios_list_snap_offsets(VXUIListView *list, CGFloat near) {
+    UIEdgeInsets i = list.adjustedContentInset;
+    CGFloat visible = list.bounds.size.height - i.top - i.bottom;
+    CGFloat most = fmax(0, list.contentSize.height - visible);
+    CGRect around = CGRectMake(0, near - visible, list.bounds.size.width, visible * 3);
+    NSMutableArray<NSNumber *> *offsets = [NSMutableArray arrayWithObjects:@0.0, @(most), nil];
+    for (UICollectionViewLayoutAttributes *a in [list.collectionViewLayout layoutAttributesForElementsInRect:around]) {
+        if (a.representedElementCategory != UICollectionElementCategoryCell) continue;
+        CGRect f = a.frame;
+        CGFloat y = list.snap == VXUI_CASE_scrollSnap_center ? CGRectGetMidY(f) - visible / 2
+                    : list.snap == VXUI_CASE_scrollSnap_end  ? CGRectGetMaxY(f) - visible
+                                                             : f.origin.y;
+        [offsets addObject:@(fmin(fmax(y, 0), most))];
+    }
+    return [offsets sortedArrayUsingSelector:@selector(compare:)];
 }

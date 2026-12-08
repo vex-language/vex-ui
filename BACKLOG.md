@@ -270,12 +270,12 @@ Input ([parity](docs/design/input.md#parity)):
 - [ ] **U-560** Form rows with a leading icon, title, subtitle, trailing value and disclosure mark; section headers and footers made of views (M)
 
 Scrolling and layout ([scrolling](docs/design/scrolling-and-lists.md#parity), [layout](docs/design/layout.md#parity)):
-- [ ] **U-561** Paging and snapping to children in scroll views (L)
-- [ ] **U-562** Scroll view options: scrolling to an offset, turning scrolling off, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
+- [x] **U-561** Paging and snapping to children in scroll views (L)
+- [ ] **U-562** Scroll view options: scrolling to an offset, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
 - [ ] **U-563** Pinch zoom and pan of a scroll view's content (L)
 - [ ] **U-564** Headers pinned while a scroll view scrolls (M)
 - [ ] **U-565** Pull to refresh on scroll views, sharing U-524's refresh view (S)
-- [ ] **U-566** `Wrap`: children flowing onto new lines, with spacing and alignment (M)
+- [x] **U-566** `Wrap`: children flowing onto new lines, with spacing and alignment (M)
 - [ ] **U-567** Grid columns of different widths (fixed, flexible, fitting content) and cells spanning columns (M)
 - [ ] **U-568** Layout extras: children stretched to the tallest sibling, a stack whose axis is data, a stack showing one child and keeping the others alive, divider colour and thickness (M)
 
@@ -298,7 +298,7 @@ Parts of the tasks above that U-312 and U-1014 need first, done on headless and 
 Goal: multi-screen apps that behave natively on each platform. (was V-600) The design is [navigation](docs/design/navigation.md), which orders the tasks into nine build slices.
 
 - [x] **U-601** Design doc: navigation model, back stack ownership, state kept per screen, deep links, state restoration ([design](docs/design/navigation.md)) (M)
-- [ ] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
+- [~] **U-602** Navigation stack: push, pop, replace, titles, bar items (`UINavigationController`, Android back stack) ([design](docs/design/navigation.md)) (XL)
 - [ ] **U-603** Tabs with badges, each tab keeping its own stack ([design](docs/design/navigation.md)) (L)
 - [ ] **U-604** Sheets with detents, full-screen covers, dismissal callbacks ([design](docs/design/navigation.md)) (L)
 - [ ] **U-605** Alerts, confirmation dialogs and toasts ([design](docs/design/navigation.md)) (M)

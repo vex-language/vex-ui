@@ -107,6 +107,18 @@ extern struct NativeSize {
     height: float64
 }
 
+/// The size and safe area of a screen-like view, or of the container it is
+/// in, as a backend gives them.
+internal extern struct NativeScreenGeometry {
+    internal width: float64
+    internal height: float64
+    /// The safe area insets, from the physical edges.
+    internal safeTop: float64
+    internal safeLeft: float64
+    internal safeBottom: float64
+    internal safeRight: float64
+}
+
 /// The size and baselines of a text a backend measured.
 extern struct NativeTextMetrics {
     width: float64
@@ -344,3 +356,10 @@ extern fn vxui_measure_text(r: NativeTextRequest, text: string, len: int, spans:
 internal extern fn vxui_backend_name() -> string
 /// Measures a control of [kind] described by a patch buffer of [len] bytes at [props] holding set records with id 0.
 extern fn vxui_measure_control(kind: NativeKind, props: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize
+/// Returns the geometry the backend will give a screen-like view of [kind]
+/// described by a patch buffer of [len] bytes at [props] holding set
+/// records with id 0, inside [container].
+internal extern fn vxui_measure_screen(kind: NativeKind, props: Pointer<uint8>, len: int, container: NativeScreenGeometry) -> NativeScreenGeometry
+/// Registers the closure that receives the geometry a backend reports for a
+/// screen-like view, releasing the one it replaces.
+internal extern fn vxui_set_screen_handler(handler: fn(int, NativeScreenGeometry))

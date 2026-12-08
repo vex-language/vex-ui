@@ -282,20 +282,39 @@ typedef struct {
     vxui_event e;
     char *text;
     size_t len;
+    // A screen's geometry in place of an event, for vxui_screen_changed.
+    bool screen;
+    vxui_screen_geometry g;
 } queued_event;
 
 static queued_event *queued;
 static size_t queued_count, queued_capacity;
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void queue_event(const vxui_event *e, const char *text, size_t len) {
-    pthread_mutex_lock(&queue_lock);
+// Returns a new slot at the end of the queue, with [queue_lock] held.
+static queued_event *queue_slot(void) {
     if (queued_count == queued_capacity) {
         queued_capacity = queued_capacity == 0 ? 8 : queued_capacity * 2;
         queued = realloc(queued, queued_capacity * sizeof *queued);
         if (queued == NULL) vxui_android_stop("out of memory for events");
     }
     queued_event *q = &queued[queued_count++];
+    memset(q, 0, sizeof *q);
+    return q;
+}
+
+static void queue_screen(uint32_t id, const vxui_screen_geometry *g) {
+    pthread_mutex_lock(&queue_lock);
+    queued_event *q = queue_slot();
+    q->e.id = id;
+    q->screen = true;
+    q->g = *g;
+    pthread_mutex_unlock(&queue_lock);
+}
+
+static void queue_event(const vxui_event *e, const char *text, size_t len) {
+    pthread_mutex_lock(&queue_lock);
+    queued_event *q = queue_slot();
     q->e = *e;
     q->len = len;
     q->text = NULL;
@@ -320,7 +339,11 @@ void vxui_android_deliver_events(void) {
         queued_event q = queued[0];
         memmove(queued, queued + 1, --queued_count * sizeof *queued);
         pthread_mutex_unlock(&queue_lock);
-        core->send_event(&q.e, q.text, q.len);
+        if (q.screen) {
+            vxui_screen_changed(q.e.id, &q.g);
+        } else {
+            core->send_event(&q.e, q.text, q.len);
+        }
         free(q.text);
     }
 }
@@ -355,6 +378,25 @@ static jint native_event(JNIEnv *env, jclass cls, jint id, jint kind, jint phase
     core->send_event(&e, text, text_length >= 0 ? (size_t)text_length : 0);
     pump();
     return vxui_android_end();
+}
+
+// Reports the geometry a screen gave itself in its layout, unless it is a
+// screen's first report, or one after its size or bar changed, that equals
+// what measure_screen answered for it, which the core already lays it out
+// with; returns whether it reported.
+static jboolean native_screen_changed(JNIEnv *env, jclass cls, jint id, jboolean fresh, jboolean hidden, jdouble width,
+                                      jdouble height, jdouble top, jdouble left, jdouble bottom, jdouble right) {
+    (void)env;
+    (void)cls;
+    vxui_screen_geometry g = {width, height, top, left, bottom, right};
+    if (fresh && vxui_android_measured(hidden, &g)) return JNI_FALSE;
+    if (testing) {
+        queue_screen((uint32_t)id, &g);
+        return JNI_TRUE;
+    }
+    vxui_screen_changed((uint32_t)id, &g);
+    pump();
+    return JNI_TRUE;
 }
 
 // Grows the scratch buffer to at least [size] bytes before Kotlin writes
@@ -477,6 +519,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         {"listCellType", "(III)I", (void *)native_list_cell_type},
         {"listBind", "(IIIID)D", (void *)native_list_bind},
         {"listUnbind", "(II)V", (void *)native_list_unbind},
+        {"screenChanged", "(IZZDDDDDD)Z", (void *)native_screen_changed},
     };
     if ((*env)->RegisterNatives(env, vxui_android_native, methods, sizeof methods / sizeof methods[0]) != 0) {
         vxui_android_stop("registering the methods of org.vexlang.ui.Native failed");
@@ -501,6 +544,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     vxui_android_calls.test_opened_urls = method(env, "testOpenedUrls", "()[B");
     vxui_android_calls.test_images_pending = method(env, "testImagesPending", "()I");
     vxui_android_calls.test_pixel = method(env, "testPixel", "(DD)I");
+    vxui_android_calls.test_back = method(env, "testBack", "()Z");
+    vxui_android_calls.test_swipe_back = method(env, "testSwipeBack", "(Z)Z");
     vxui_android_calls.test_field_button = method(env, "testFieldButton", "(II)Z");
     vxui_android_calls.test_compose = method(env, "testCompose", "(I[BZ)Z");
     return JNI_VERSION_1_6;

@@ -115,35 +115,51 @@ internal struct IgnoresKeyboardLayout: ForwardLayout {}
 
 extension LayoutEngine {
     /// Returns the frame of a node whose layout is [r], placed at [origin]
-    /// with [size] in window coordinates, grown to the window's edges where
-    /// it reaches, and tells [r] how far it now reaches past the safe
-    /// region.
-    fn reach(r: Reaching, origin: Point, size: Size, direction: LayoutDirection, scale: float) -> Rect {
+    /// with [size] in window coordinates, grown to the edges of its region
+    /// where it reaches, and tells [r] how far it now reaches past the
+    /// region's safe area.
+    ///
+    /// The region is [region], the nearest node above with a safe area of
+    /// its own, such as a screen, or the window when it is nil.
+    fn reach(r: Reaching, origin: Point, size: Size, direction: LayoutDirection, scale: float, region: LayoutNode?) -> Rect {
         let mask = r.reachMask(direction)
-        let safe = if let w = root.layout as? WindowLayout { w.physical(self.direction) } else { EdgeInsets() }
+        var safe = EdgeInsets()
+        var area = Rect.make(x: 0, y: 0, width: self.size.width, height: self.size.height)
+        if let n = region, let s = n.layout as? SafeRegion {
+            safe = s.physicalInsets()
+            area = Rect(origin: n.windowOrigin, size: n.size)
+        } else if let w = root.layout as? WindowLayout {
+            safe = w.physical(self.direction)
+        }
+        let areaTop = area.origin.y
+        let areaLeft = area.origin.x
+        let areaBottom = areaTop + area.size.height
+        let areaRight = areaLeft + area.size.width
         // A boundary met within half a pixel is touched.
         let slack = 0.5 / scale
         var top = origin.y
         var left = origin.x
         var bottom = origin.y + size.height
         var right = origin.x + size.width
-        let safeBottom = self.size.height - safe.bottom
-        let safeRight = self.size.width - safe.trailing
-        if (mask & reachTop) != 0 && top <= safe.top + slack {
-            top = math.min(top, 0.0)
+        let safeTop = areaTop + safe.top
+        let safeLeft = areaLeft + safe.leading
+        let safeBottom = areaBottom - safe.bottom
+        let safeRight = areaRight - safe.trailing
+        if (mask & reachTop) != 0 && top <= safeTop + slack {
+            top = math.min(top, areaTop)
         }
-        if (mask & reachLeft) != 0 && left <= safe.leading + slack {
-            left = math.min(left, 0.0)
+        if (mask & reachLeft) != 0 && left <= safeLeft + slack {
+            left = math.min(left, areaLeft)
         }
         if (mask & reachBottom) != 0 && bottom >= safeBottom - slack {
-            bottom = math.max(bottom, self.size.height)
+            bottom = math.max(bottom, areaBottom)
         }
         if (mask & reachRight) != 0 && right >= safeRight - slack {
-            right = math.max(right, self.size.width)
+            right = math.max(right, areaRight)
         }
         r.reached(EdgeInsets(
-            top: math.max(safe.top - top, 0.0),
-            leading: math.max(safe.leading - left, 0.0),
+            top: math.max(safeTop - top, 0.0),
+            leading: math.max(safeLeft - left, 0.0),
             bottom: math.max(bottom - safeBottom, 0.0),
             trailing: math.max(right - safeRight, 0.0)
         ), direction: direction)

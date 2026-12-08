@@ -15,6 +15,8 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 // The activity that runs the app's Vex program and shows its views; an
 // app's MainActivity subclasses it and adds nothing.
@@ -57,6 +59,10 @@ open class VexActivity : Activity() {
     // and height catch up with only at layout.
     private var width = 0
     private var height = 0
+    // The callback that takes system back on API 33 and later while a stack
+    // can pop, and whether it is registered.
+    private var backCallback: Any? = null
+    private var backRegistered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,8 +147,32 @@ open class VexActivity : Activity() {
     // An activity Android recreates still calls this after the new one took
     // the window, so only the owner detaches.
     override fun onDestroy() {
+        backChanged(false)
         attachment.release(this)
         super.onDestroy()
+    }
+
+    // Pops the stack in front before API 33, when system back comes here;
+    // with nothing to pop, the platform does its default.
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (attached && Navigation.back()) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    // Registers the back callback while a stack on screen can pop, so system
+    // back does the platform's default otherwise, as it does before API 33
+    // through [onBackPressed].
+    private fun backChanged(can: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || can == backRegistered) return
+        val callback = (backCallback ?: OnBackInvokedCallback { Navigation.back() }.also { backCallback = it }) as OnBackInvokedCallback
+        if (can) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        } else {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+        }
+        backRegistered = can
     }
 
     // Attaches the backend to this activity's root, detaching the activity
@@ -151,6 +181,7 @@ open class VexActivity : Activity() {
     private fun attach() {
         attachment.take(this)
         Backend.attachRoot(this, root)
+        Navigation.onCanGoBack = { backChanged(it) }
         reported = null
         writeEnvironment()
         Backend.apply(Native.attach())
@@ -274,6 +305,10 @@ open class VexActivity : Activity() {
         s.putDouble(40, safe.bottom / d.toDouble())
         s.putDouble(48, safe.right / d.toDouble())
         s.putDouble(56, if (testing) TestHost.keyboard else keyboardHeight())
+        Navigation.windowWidth = width / d.toDouble()
+        Navigation.windowHeight = height / d.toDouble()
+        for (k in 0 until 4) Navigation.safe[k] = s.getDouble(24 + 8 * k)
+        Navigation.keyboard = s.getDouble(56)
         s.putDouble(64, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, metrics) / (16.0 * d))
         s.put(72, (if (isNight(c)) 1 else 0).toByte())
         s.put(73, (if (highContrast()) 1 else 0).toByte())

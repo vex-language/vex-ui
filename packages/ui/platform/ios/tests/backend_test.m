@@ -76,6 +76,7 @@ static const vxui_entry runtime_core = {
     .list_cell_type = fake_cell_type,
     .list_bind = fake_bind,
     .list_unbind = fake_unbind,
+    .screen_changed = vxui_screen_changed,
 };
 
 const vxui_entry *vxui_ios_core(void) {
@@ -1957,6 +1958,15 @@ static void test_scroll_view(void) {
     vxui_commit(buf);
     CHECK(same(vxui_ios_rest_offset(s).y, 680) && received_count == 0);
     CHECK([tree() containsString:@" offset=0,680 "]);
+    // With dragging off, the app can still scroll it.
+    vxui_set_bool(buf, 1, VXUI_PROP_scrollEnabled, false);
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 100, 0);
+    vxui_commit(buf);
+    CHECK(!s.scrollEnabled && same(vxui_ios_rest_offset(s).y, 100) && [tree() containsString:@" scrollEnabled=false "]);
+    vxui_set_bool(buf, 1, VXUI_PROP_scrollEnabled, true);
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 0, 680, 0);
+    vxui_commit(buf);
+    CHECK(s.scrollEnabled && same(vxui_ios_rest_offset(s).y, 680));
 
     // With its scroll event off, scrolling reports only where it rests.
     received_count = 0;
@@ -2138,6 +2148,118 @@ static void scroll_to(VXUIListView *l, int item, uint8_t flags) {
     vxui_ios_settle_lists();
 }
 
+// Sends [n] snap offsets in points to the scroll view [id].
+static void set_snap_offsets(uint32_t id, const double *points, int n) {
+    int32_t raw[16];
+    for (int k = 0; k < n; k++) raw[k] = (int32_t)lround(points[k] * 256);
+    vxui_set_bytes(buf, id, VXUI_PROP_snapOffsets, (const uint8_t *)raw, n * 4);
+}
+
+// Returns where a drag of [s] ending at [velocity], which would leave the
+// content at the rest offset [natural], comes to rest.
+static CGPoint snapped(UIScrollView *s, CGPoint velocity, CGPoint natural) {
+    UIEdgeInsets i = s.adjustedContentInset;
+    CGPoint target = CGPointMake(natural.x - i.left, natural.y - i.top);
+    [s.delegate scrollViewWillEndDragging:s withVelocity:velocity targetContentOffset:&target];
+    return CGPointMake(target.x + i.left, target.y + i.top);
+}
+
+static void test_scroll_snap(void) {
+    attach();
+    vxui_ios_set_scroll_animations(false);
+    vxui_create(buf, 1, VXUI_KIND_scroll);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 200);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollAxes, VXUI_CASE_scrollAxes_horizontal);
+    vxui_set_vector(buf, 1, VXUI_PROP_contentSize, 1000, 200);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_start);
+    double offsets[] = {0, 100, 250, 700};
+    set_snap_offsets(1, offsets, 4);
+    vxui_commit(buf);
+    UIScrollView *s = (UIScrollView *)vxui_ios_view(1);
+    CHECK(!s.pagingEnabled);
+    CHECK([tree() containsString:@" scrollSnap=start snapOffsets=0,100,250,700 "]);
+    // A slow release rests at the nearest offset to where it would stop.
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 250));
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(160, 0)).x, 100));
+    // A fling goes on to the next offset rather than back.
+    CHECK(same(snapped(s, CGPointMake(1, 0), CGPointMake(30, 0)).x, 100));
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 250, 0, 0);
+    vxui_commit(buf);
+    CHECK(same(snapped(s, CGPointMake(-1, 0), CGPointMake(240, 0)).x, 100));
+    // A long fling rests at the offset nearest its natural end.
+    CHECK(same(snapped(s, CGPointMake(3, 0), CGPointMake(650, 0)).x, 700));
+
+    // Paging is the platform's own, a page the view's width.
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_paging);
+    vxui_commit(buf);
+    CHECK(s.pagingEnabled && [tree() containsString:@" scrollSnap=paging "]);
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 230));
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_none);
+    vxui_commit(buf);
+    CHECK(!s.pagingEnabled && same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 230));
+
+    // A vertical scroll view snaps along its height, inside its insets.
+    vxui_create(buf, 2, VXUI_KIND_scroll);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_frame(buf, 2, 0, 0, 300, 400);
+    vxui_set_vector(buf, 2, VXUI_PROP_contentSize, 300, 2000);
+    vxui_set_insets(buf, 2, VXUI_PROP_contentInset, 50, 0, 30, 0);
+    vxui_set_enum(buf, 2, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_center);
+    double rows[] = {0, 300, 600};
+    set_snap_offsets(2, rows, 3);
+    vxui_commit(buf);
+    UIScrollView *v = (UIScrollView *)vxui_ios_view(2);
+    CHECK(same(snapped(v, CGPointZero, CGPointMake(0, 420)).y, 300));
+    detach();
+}
+
+static void test_list_snap(void) {
+    attach();
+    vxui_ios_set_scroll_animations(false);
+    fake_next = 100;
+    fake_labels = [NSMutableDictionary dictionary];
+    fake_reentries = 0;
+    fake_tall = -1;
+    bind_buf = vxui_buffer_new();
+    vxui_create(buf, 1, VXUI_KIND_list);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 400);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_paging);
+    vxui_list_change load[] = {{VXUI_LIST_SECTIONS, 0, 1, 0}, {VXUI_LIST_COUNT, 0, 100, 0}};
+    list_update(1, load, 2);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    VXUIListView *l = (VXUIListView *)vxui_ios_view(1);
+    CHECK(l.pagingEnabled && [tree() containsString:@" scrollSnap=paging "]);
+    for (uint32_t c = VXUI_CASE_scrollSnap_start; c <= VXUI_CASE_scrollSnap_end; c++) {
+        vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, c);
+        vxui_commit(buf);
+        CHECK(!l.pagingEnabled);
+        CGFloat y = snapped(l, CGPointZero, CGPointMake(0, 1013)).y;
+        [l setContentOffset:CGPointMake(0, y) animated:NO];
+        // Rows bound on the way may differ from their estimates; the end of
+        // the deceleration lines a row up again.
+        [l.delegate scrollViewDidEndDecelerating:l];
+        [l layoutIfNeeded];
+        y = l.contentOffset.y;
+        // Some row's start, centre or end lines up with the visible area's.
+        bool lined = false;
+        for (UICollectionViewCell *cell in l.visibleCells) {
+            CGRect f = cell.frame;
+            CGFloat edge = c == VXUI_CASE_scrollSnap_start ? f.origin.y - y
+                           : c == VXUI_CASE_scrollSnap_center ? CGRectGetMidY(f) - y - 200
+                                                               : CGRectGetMaxY(f) - y - 400;
+            if (fabs(edge) < 0.5) lined = true;
+        }
+        CHECK(lined && fabs(y - 1013) < 200);
+    }
+    // The content's ends stay reachable.
+    CHECK(same(snapped(l, CGPointMake(0, -2), CGPointMake(0, -40)).y, 0));
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_list_scroll(void) {
     attach();
     vxui_set_event_sink(sink, NULL);
@@ -2207,6 +2329,288 @@ static void test_list_scroll(void) {
     detach();
 }
 
+// Returns the navigation controller of the stack [id].
+static UINavigationController *nav_of(uint32_t id) {
+    UIView *v = vxui_ios_view(id).subviews.firstObject;
+    return [v.nextResponder isKindOfClass:[UINavigationController class]] ? (UINavigationController *)v.nextResponder
+                                                                          : nil;
+}
+
+// Runs the main run loop for [seconds].
+static void spin(double seconds) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+// Runs the main run loop until the transition of [n] ends.
+static void settle(UINavigationController *n) {
+    for (int i = 0; i < 300 && n.transitionCoordinator != nil; i++) spin(0.01);
+    spin(0.05);
+}
+
+// The screen geometries the core was told of, and the last one.
+static int screen_reports;
+static uint32_t screen_reported_id;
+static vxui_screen_geometry screen_reported;
+
+static void screen_handler(void *ctx, int64_t id, vxui_screen_geometry g) {
+    (void)ctx;
+    screen_reports++;
+    screen_reported_id = (uint32_t)id;
+    screen_reported = g;
+}
+
+// Adds the stack 1 to the window at its bounds, with its pop and reveal
+// events on and the screen 2 titled "Tasks" holding the label 3.
+static void add_stack(void) {
+    CGSize s = root.bounds.size;
+    vxui_create(buf, 1, VXUI_KIND_navStack);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, s.width, s.height);
+    vxui_set_event(buf, 1, VXUI_EVENT_pop, true);
+    vxui_set_event(buf, 1, VXUI_EVENT_reveal, true);
+    vxui_command_none(buf, 1, VXUI_COMMAND_skipAnimation);
+    vxui_create(buf, 2, VXUI_KIND_screen);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_set_string(buf, 2, VXUI_PROP_title, "Tasks");
+    vxui_create(buf, 3, VXUI_KIND_label);
+    vxui_insert(buf, 3, 2, 0);
+    vxui_set_string(buf, 3, VXUI_PROP_text, "Home");
+    vxui_set_frame(buf, 3, 16, 200, 100, 20);
+    vxui_commit(buf);
+}
+
+// Pushes the screen [id] titled [title], shown inline.
+static void push(uint32_t id, const char *title) {
+    vxui_create(buf, id, VXUI_KIND_screen);
+    vxui_insert(buf, id, 1, 0);
+    vxui_set_string(buf, id, VXUI_PROP_title, title);
+    vxui_set_enum(buf, id, VXUI_PROP_titleDisplay, VXUI_CASE_titleDisplay_inline);
+    vxui_commit(buf);
+}
+
+static void test_stack(void) {
+    attach();
+    vxui_ios_set_stack_animations(false);
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    add_stack();
+    UINavigationController *n = nav_of(1);
+    CGSize s = root.bounds.size;
+    CHECK(n != nil && n.parentViewController == (UIViewController *)root.nextResponder);
+    CHECK(n.viewControllers.count == 1 && [n.topViewController.navigationItem.title isEqualToString:@"Tasks"]);
+    CHECK(n.topViewController.view == vxui_ios_view(2) && n.navigationBar.prefersLargeTitles);
+    CHECK(n.topViewController.navigationItem.largeTitleDisplayMode == UINavigationItemLargeTitleDisplayModeAlways);
+    NSString *size = [NSString stringWithFormat:@"0,0 %gx%g", s.width, s.height];
+    NSString *want = [NSString stringWithFormat:@"  navStack on=pop,reveal %@\n    screen title=\"Tasks\" %@\n"
+                                                @"      label \"Home\" 16,200 100x20",
+                                                size, size];
+    CHECK([tree() isEqualToString:want]);
+
+    // A push shows the new screen over the covered one, which reads back
+    // still.
+    push(4, "Detail");
+    CHECK(n.viewControllers.count == 2 && n.topViewController.view == vxui_ios_view(4));
+    CHECK(n.topViewController.navigationItem.largeTitleDisplayMode == UINavigationItemLargeTitleDisplayModeNever);
+    want = [want stringByAppendingFormat:@"\n    screen title=\"Detail\" titleDisplay=inline %@", size];
+    CHECK([tree() isEqualToString:want]);
+    CHECK(received_count == 0);
+
+    // A pop the core makes sends nothing.
+    vxui_destroy(buf, 4);
+    vxui_commit(buf);
+    CHECK(n.viewControllers.count == 1 && vxui_ios_view(4) == nil && received_count == 0);
+
+    // A pop UIKit makes reveals the screen below, then sends pop with the
+    // screens left above the bottom one; the core's destroy that follows
+    // changes nothing.
+    push(id_of(4, 1), "Detail");
+    push(5, "More");
+    CHECK(n.viewControllers.count == 3);
+    CHECK(vxui_ios_back());
+    CHECK(received_count == 2 && received[0].id == 1 && received[0].kind == VXUI_EVENT_reveal && received[0].value == 1);
+    CHECK(received[1].id == 1 && received[1].kind == VXUI_EVENT_pop && received[1].value == 1);
+    CHECK(n.viewControllers.count == 2);
+    vxui_destroy(buf, 5);
+    vxui_commit(buf);
+    CHECK(n.viewControllers.count == 2 && received_count == 2);
+
+    // A path that refuses the pop moves the popped screen back.
+    CHECK(vxui_ios_back());
+    CHECK(received_count == 4 && received[2].kind == VXUI_EVENT_reveal && received[3].kind == VXUI_EVENT_pop &&
+          received[3].value == 0);
+    CHECK(n.viewControllers.count == 1);
+    vxui_move(buf, id_of(4, 1), 1, 0);
+    vxui_commit(buf);
+    CHECK(n.viewControllers.count == 2 && n.topViewController.view == vxui_ios_view(id_of(4, 1)));
+    CHECK([tree() containsString:@"screen title=\"Detail\""]);
+
+    // A hidden bar hides when its screen is the top one.
+    vxui_set_bool(buf, id_of(4, 1), VXUI_PROP_barHidden, true);
+    vxui_commit(buf);
+    CHECK(n.navigationBarHidden && [tree() containsString:@" barHidden=true "]);
+    vxui_destroy(buf, id_of(4, 1));
+    vxui_commit(buf);
+    CHECK(!n.navigationBarHidden && n.viewControllers.count == 1);
+    CHECK(!vxui_ios_back() && received_count == 4);
+
+    // Destroying the stack takes its controller out of the window's.
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    CHECK(n.parentViewController == nil && n.view.superview == nil && n.viewControllers.count == 0);
+    vxui_set_event_sink(NULL, NULL);
+    vxui_ios_set_stack_animations(true);
+    detach();
+}
+
+static void test_stack_animation(void) {
+    attach();
+    add_stack();
+    UINavigationController *n = nav_of(1);
+    // The first frame's stack shows at once; a push then animates from the
+    // frame that sent it.
+    CHECK(n.transitionCoordinator == nil && n.viewControllers.count == 1);
+    push(4, "Detail");
+    CHECK(n.transitionCoordinator != nil && n.viewControllers.count == 2);
+    // A pop sent while the push runs waits for it.
+    vxui_destroy(buf, 4);
+    vxui_commit(buf);
+    CHECK(n.viewControllers.count == 2);
+    settle(n);
+    settle(n);
+    CHECK(n.viewControllers.count == 1);
+    // With skipAnimation, a push shows at once.
+    vxui_create(buf, 5, VXUI_KIND_screen);
+    vxui_insert(buf, 5, 1, 0);
+    vxui_command_none(buf, 1, VXUI_COMMAND_skipAnimation);
+    vxui_commit(buf);
+    CHECK(n.transitionCoordinator == nil && n.viewControllers.count == 2);
+    detach();
+}
+
+static void test_swipe_back(void) {
+    attach();
+    vxui_ios_set_stack_animations(false);
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    add_stack();
+    push(4, "Detail");
+    UINavigationController *n = nav_of(1);
+    // An abandoned swipe reveals the screen below and pops nothing.
+    CHECK(vxui_ios_swipe_back(false));
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_reveal && received[0].value == 0);
+    CHECK(n.viewControllers.count == 2 && n.topViewController.view == vxui_ios_view(4));
+    CGSize s = root.bounds.size;
+    CHECK(same_rect(vxui_ios_view(4).frame, CGRectMake(0, 0, s.width, s.height)));
+    // A completed one reveals it, then pops.
+    CHECK(vxui_ios_swipe_back(true));
+    CHECK(received_count == 3 && received[1].kind == VXUI_EVENT_reveal && received[2].kind == VXUI_EVENT_pop &&
+          received[2].value == 0);
+    CHECK(n.viewControllers.count == 1);
+    vxui_set_event_sink(NULL, NULL);
+    vxui_ios_set_stack_animations(true);
+    detach();
+}
+
+// Returns the geometry measure_screen gives a screen with the title
+// [title], titleDisplay [display] and bar hidden when [hidden] inside
+// [container].
+static vxui_screen_geometry measure_screen(const char *title, uint32_t display, bool hidden,
+                                           vxui_screen_geometry container) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_set_string(b, 0, VXUI_PROP_title, title);
+    vxui_set_enum(b, 0, VXUI_PROP_titleDisplay, display);
+    if (hidden) vxui_set_bool(b, 0, VXUI_PROP_barHidden, true);
+    vxui_screen_geometry g = vxui_measure_screen(VXUI_KIND_screen, vxui_buffer_data(b), vxui_buffer_size(b), container);
+    vxui_buffer_free(b);
+    return g;
+}
+
+static void test_screen_geometry(void) {
+    attach();
+    vxui_ios_set_stack_animations(false);
+    vxui_set_screen_handler(screen_handler, NULL);
+    screen_reports = 0;
+    CGSize s = root.bounds.size;
+    UIEdgeInsets i = root.safeAreaInsets;
+    vxui_screen_geometry c = {s.width, s.height, i.top, i.left, i.bottom, i.right};
+    vxui_screen_geometry large = measure_screen("Tasks", VXUI_CASE_titleDisplay_large, false, c);
+    vxui_screen_geometry inline_ = measure_screen("Detail", VXUI_CASE_titleDisplay_inline, false, c);
+    vxui_screen_geometry hidden = measure_screen("Bare", VXUI_CASE_titleDisplay_inline, true, c);
+    CHECK(large.width == s.width && large.height == s.height && large.safe_bottom == i.bottom);
+    CHECK(inline_.safe_top > i.top + 30 && large.safe_top > inline_.safe_top + 30 && hidden.safe_top == i.top);
+    printf("bars on %s: inline %g, large %g\n", UIDevice.currentDevice.systemVersion.UTF8String,
+           inline_.safe_top - i.top, large.safe_top - i.top);
+    // The screens get what was measured, so no report follows.
+    add_stack();
+    UINavigationController *n = nav_of(1);
+    [root layoutIfNeeded];
+    spin(0.1);
+    CHECK(same(n.topViewController.view.safeAreaInsets.top, large.safe_top));
+    push(4, "Detail");
+    [root layoutIfNeeded];
+    spin(0.1);
+    CHECK(same(n.topViewController.view.safeAreaInsets.top, inline_.safe_top));
+    vxui_set_bool(buf, 4, VXUI_PROP_barHidden, true);
+    vxui_commit(buf);
+    [root layoutIfNeeded];
+    spin(0.1);
+    CHECK(same(n.topViewController.view.safeAreaInsets.top, hidden.safe_top));
+    CHECK(screen_reports == 0);
+    vxui_set_screen_handler(NULL, NULL);
+    vxui_ios_set_stack_animations(true);
+    detach();
+}
+
+// A large title over a scroll view that fills its screen, inset by the
+// screen's top inset as the core insets it, collapses as the content
+// scrolls without changing the geometry the core was told.
+static void test_large_title(void) {
+    attach();
+    vxui_ios_set_stack_animations(false);
+    vxui_set_screen_handler(screen_handler, NULL);
+    screen_reports = 0;
+    CGSize s = root.bounds.size;
+    UIEdgeInsets i = root.safeAreaInsets;
+    vxui_screen_geometry c = {s.width, s.height, i.top, i.left, i.bottom, i.right};
+    vxui_screen_geometry large = measure_screen("Tasks", VXUI_CASE_titleDisplay_large, false, c);
+    vxui_create(buf, 1, VXUI_KIND_navStack);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, s.width, s.height);
+    vxui_create(buf, 2, VXUI_KIND_screen);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_set_string(buf, 2, VXUI_PROP_title, "Tasks");
+    vxui_create(buf, 3, VXUI_KIND_scroll);
+    vxui_insert(buf, 3, 2, 0);
+    vxui_set_frame(buf, 3, 0, 0, s.width, s.height);
+    vxui_set_vector(buf, 3, VXUI_PROP_contentSize, s.width, 3000);
+    vxui_set_insets(buf, 3, VXUI_PROP_contentInset, large.safe_top, 0, large.safe_bottom, 0);
+    vxui_commit(buf);
+    UINavigationController *n = nav_of(1);
+    UIScrollView *scroll = (UIScrollView *)vxui_ios_view(3);
+    spin(0.3);
+    double expanded = n.navigationBar.frame.size.height;
+    printf("large title: bar %g at rest, screen top %g\n", expanded, n.topViewController.view.safeAreaInsets.top);
+    CHECK([n.topViewController contentScrollViewForEdge:NSDirectionalRectEdgeTop] == scroll);
+    CHECK(same(i.top + expanded, large.safe_top));
+    double top = scroll.contentOffset.y;
+    int changes = 0;
+    double last = n.topViewController.view.safeAreaInsets.top;
+    for (int k = 10; k <= 120; k += 10) {
+        scroll.contentOffset = CGPointMake(0, top + k);
+        spin(0.02);
+        double now = n.topViewController.view.safeAreaInsets.top;
+        if (!same(now, last)) changes++;
+        last = now;
+    }
+    printf("large title: bar %g scrolled, screen top changed %d times, %d reports\n", n.navigationBar.frame.size.height,
+           changes, screen_reports);
+    CHECK(n.navigationBar.frame.size.height < expanded - 30);
+    CHECK(screen_reports == 0);
+    vxui_set_screen_handler(NULL, NULL);
+    vxui_ios_set_stack_animations(true);
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -2246,8 +2650,15 @@ static void run(void) {
     RUN(test_scroll_view);
     RUN(test_list);
     RUN(test_list_scroll);
+    RUN(test_scroll_snap);
+    RUN(test_list_snap);
     RUN(test_gradients);
     RUN(test_transforms);
+    RUN(test_stack);
+    RUN(test_stack_animation);
+    RUN(test_swipe_back);
+    RUN(test_screen_geometry);
+    RUN(test_large_title);
     exit(finish());
 }
 
@@ -2266,9 +2677,12 @@ static void run(void) {
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
     root = vc.view;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // A run loop block rather than the main queue's, so the main queue's
+    // work, such as UIKit's transitions, runs while a test spins the loop.
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
         run();
     });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 @end
 

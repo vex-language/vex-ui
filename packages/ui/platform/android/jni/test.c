@@ -275,10 +275,41 @@ static int64_t test_pixel(double x, double y) {
     return c.out;
 }
 
+static void back_main(void *arg) {
+    bool *out = arg;
+    JNIEnv *env = vxui_android_env;
+    *out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_back);
+    vxui_android_check("Native.testBack");
+}
+
+// Goes back as system back does, then delivers the events it sent.
+static bool test_back(void) {
+    bool out = false;
+    vxui_android_on_main(back_main, &out);
+    vxui_android_deliver_events();
+    return out;
+}
+
+static void swipe_back_main(void *arg) {
+    bool *io = arg;
+    JNIEnv *env = vxui_android_env;
+    *io = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_swipe_back, (jboolean)*io);
+    vxui_android_check("Native.testSwipeBack");
+}
+
+// Starts a back gesture, completed when [completes], then delivers the
+// events it sent.
+static bool test_swipe_back(bool completes) {
+    bool io = completes;
+    vxui_android_on_main(swipe_back_main, &io);
+    vxui_android_deliver_events();
+    return io;
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
     test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
-    test_wait_images, test_pixel, test_field_button, test_compose};
+    test_wait_images, test_pixel, test_back, test_swipe_back, test_field_button, test_compose};
 
 static int argc_;
 static char **argv_;

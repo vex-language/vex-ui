@@ -13,6 +13,9 @@
 #define STOP_ON_UNKNOWN 0
 #endif
 
+@implementation VXUIScrollView
+@end
+
 @implementation VXUIContainerView
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1100,7 +1103,8 @@ static UIView *live(const vxui_decoded *r, uint32_t id) {
 static bool takes_children(uint32_t id) {
     uint16_t kind = vxui_ios_kind(id);
     if (kind == VXUI_KIND_button) return ((VXUIButton *)vxui_ios_view(id)).content;
-    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_listCell;
+    return kind == VXUI_KIND_container || kind == VXUI_KIND_scroll || kind == VXUI_KIND_listCell ||
+           kind == VXUI_KIND_navStack || kind == VXUI_KIND_screen;
 }
 
 bool vxui_ios_in_target(UIView *v, CGPoint p) {
@@ -1293,7 +1297,7 @@ UIView *vxui_ios_make(uint16_t kind) {
         return f;
     }
     case VXUI_KIND_scroll: {
-        UIScrollView *s = [UIScrollView new];
+        UIScrollView *s = [VXUIScrollView new];
         s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
         s.alwaysBounceVertical = YES;
         vxui_ios_watch_scroll(s);
@@ -1303,6 +1307,10 @@ UIView *vxui_ios_make(uint16_t kind) {
         return [VXUIListView new];
     case VXUI_KIND_listCell:
         return [VXUIListCell new];
+    case VXUI_KIND_navStack:
+        return vxui_ios_make_stack();
+    case VXUI_KIND_screen:
+        return vxui_ios_make_screen();
     case VXUI_KIND_debugBadge:
         return [VXUIDebugBadge new];
     case VXUI_KIND_shape:
@@ -1516,6 +1524,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         vxui_ios_set_menu(v, kind, r->as.bytes.data, (int64_t)r->as.bytes.len);
         return;
     }
+    if (kind == VXUI_KIND_screen &&
+        (r->arg == VXUI_PROP_title || r->arg == VXUI_PROP_titleDisplay || r->arg == VXUI_PROP_barHidden)) {
+        vxui_ios_set_screen(v, r);
+        return;
+    }
     // A menu's button is a button in all else.
     if (kind == VXUI_KIND_menuButton) kind = VXUI_KIND_button;
     switch (r->arg) {
@@ -1554,6 +1567,24 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_listStyle:
         ((VXUIListView *)v).look = r->as.e;
         break;
+    case VXUI_PROP_scrollSnap:
+        ((UIScrollView *)v).pagingEnabled = r->as.e == VXUI_CASE_scrollSnap_paging;
+        if (kind == VXUI_KIND_list) {
+            ((VXUIListView *)v).snap = r->as.e;
+        } else {
+            ((VXUIScrollView *)v).snap = r->as.e;
+        }
+        break;
+    case VXUI_PROP_snapOffsets: {
+        NSMutableArray<NSNumber *> *offsets = [NSMutableArray arrayWithCapacity:r->as.bytes.len / 4];
+        for (size_t k = 0; k + 4 <= r->as.bytes.len; k += 4) {
+            int32_t o;
+            memcpy(&o, r->as.bytes.data + k, 4);
+            [offsets addObject:@(o / 256.0)];
+        }
+        ((VXUIScrollView *)v).snapOffsets = offsets;
+        break;
+    }
     case VXUI_PROP_columns:
         ((VXUIListView *)v).columns = r->as.i > 0 ? (NSInteger)r->as.i : 1;
         break;
@@ -1599,6 +1630,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         s.directionalLockEnabled = r->as.e == VXUI_CASE_scrollAxes_both;
         break;
     }
+    case VXUI_PROP_scrollEnabled:
+        ((UIScrollView *)v).scrollEnabled = r->as.b;
+        break;
     case VXUI_PROP_showsIndicators:
         ((UIScrollView *)v).showsVerticalScrollIndicator = r->as.b;
         ((UIScrollView *)v).showsHorizontalScrollIndicator = r->as.b;
@@ -2034,6 +2068,7 @@ static void forget(UIView *v) {
         if (slot_of(id) != NULL && views[id & VXUI_ID_INDEX] == child) forget(child);
     }
     uint32_t i = (uint32_t)v.tag & VXUI_ID_INDEX;
+    if (slots[i].kind == VXUI_KIND_navStack || slots[i].kind == VXUI_KIND_screen) vxui_ios_forget_navigation(v);
     slots[i] = (slot){0};
     views[i] = [NSNull null];
 }
@@ -2071,6 +2106,14 @@ static void place(const vxui_decoded *r) {
     UIView *child = live(r, r->id);
     UIView *parent = live(r, r->arg);
     if (!takes_children(r->arg)) fail(r, "the parent's kind takes no children");
+    if ((vxui_ios_kind(r->arg) == VXUI_KIND_navStack) != (vxui_ios_kind(r->id) == VXUI_KIND_screen)) {
+        fail(r, "a stack holds screens, and screens go only in a stack");
+    }
+    if (vxui_ios_kind(r->arg) == VXUI_KIND_navStack) {
+        UIView *anchor = r->as.anchor != 0 ? live(r, r->as.anchor) : nil;
+        if (!vxui_ios_place_screen(parent, child, anchor, r->op == VXUI_OP_move)) fail(r, "the screen can't go there");
+        return;
+    }
     parent = vxui_ios_content(parent);
     if (r->op == VXUI_OP_insert && child.superview != nil) fail(r, "the view already has a parent");
     if (r->op == VXUI_OP_move && child.superview != parent) fail(r, "the view isn't a child of the parent");
@@ -2082,6 +2125,7 @@ static void place(const vxui_decoded *r) {
         [parent insertSubview:child belowSubview:anchor];
     }
     update_shadow_path(parent);
+    if (vxui_ios_kind(r->arg) == VXUI_KIND_screen) vxui_ios_screen_content_changed(parent);
 }
 
 static void set(const vxui_decoded *r) {
@@ -2165,6 +2209,12 @@ static void command(const vxui_decoded *r) {
         }
         return;
     }
+    if (r->arg == VXUI_COMMAND_skipAnimation) {
+        UIView *v = live(r, r->id);
+        if (vxui_ios_kind(r->id) != VXUI_KIND_navStack) fail(r, "skipAnimation needs a stack");
+        vxui_ios_skip_animation(v);
+        return;
+    }
     if (r->arg == VXUI_COMMAND_scrollTo) {
         UIView *v = live(r, r->id);
         if (vxui_ios_kind(r->id) != VXUI_KIND_scroll || r->value != VXUI_VALUE_vector) fail(r, "scrollTo needs a scroll view and a vector");
@@ -2224,6 +2274,10 @@ static void apply_record(const vxui_decoded *r) {
         if (vxui_ios_kind(r->id) == VXUI_KIND_listCell) {
             for (UIView *child in [vxui_ios_children(v) copy]) [child removeFromSuperview];
             parent = nil;
+        } else if (vxui_ios_kind(r->id) == VXUI_KIND_screen) {
+            // Its stack slides it out, or UIKit already popped it.
+            vxui_ios_drop_screen(v);
+            parent = nil;
         } else {
             [v removeFromSuperview];
         }
@@ -2244,7 +2298,9 @@ static void apply_record(const vxui_decoded *r) {
             live(r, r->id);
             break;
         }
+        if (vxui_ios_kind(r->id) == VXUI_KIND_screen) fail(r, "a screen's frame comes from its stack");
         frame(live(r, r->id), r->as.rect);
+        if (vxui_ios_kind(r->id) == VXUI_KIND_navStack) vxui_ios_stack_resized(vxui_ios_view(r->id));
         break;
     case VXUI_OP_event:
         event(r);
@@ -2325,7 +2381,9 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
         [UIView performWithoutAnimation:records];
     }
     [CATransaction commit];
-    // Still applying, so the focus moves report no events of their own.
+    // Still applying, so the stacks' own changes and the focus moves report
+    // no events of their own.
+    vxui_ios_flush_stacks();
     if (focus_changes.count > 0) {
         NSArray<void (^)(void)> *changes = focus_changes;
         focus_changes = nil;
@@ -2343,6 +2401,9 @@ static void release(void *ctx) {
     (void)ctx;
     vxui_ios_release_lists();
     for (size_t i = 0; i < capacity; i++) {
+        if (slots[i].kind == VXUI_KIND_navStack || slots[i].kind == VXUI_KIND_screen) {
+            vxui_ios_forget_navigation(views[i]);
+        }
         if (slots[i].id != 0) [views[i] removeFromSuperview];
     }
     free(slots);
@@ -2354,7 +2415,7 @@ static void release(void *ctx) {
 }
 
 static const vxui_backend backend = {VXUI_ABI, "ios", NULL, apply, vxui_ios_measure_text, vxui_ios_measure_control,
-                                     request_frame, release};
+                                     request_frame, release, vxui_ios_measure_screen};
 
 const vxui_backend *vxui_ios_backend(UIView *view) {
     root = view;

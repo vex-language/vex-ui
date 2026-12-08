@@ -27,6 +27,15 @@ pub interface TestBackend {
     fn focus(id: int)
     /// Presses the return key of the text field [id].
     fn submit(id: int)
+    /// Goes back as the platform's back button or system back does, popping
+    /// the top screen of the stack in front; does nothing when no stack can
+    /// go back.
+    fn back()
+    /// Swipes back as the iOS edge swipe or Android's predictive back does
+    /// on the stack in front, through each fraction of the way across in
+    /// [progress], completing the gesture when [completes] and abandoning it
+    /// otherwise.
+    fn swipeBack(progress: [float], completes: bool)
     /// Taps the clear button of the focused text field [id], or its reveal
     /// button when [reveal], through the event path a user's tap takes.
     fn tapFieldButton(id: int, reveal: bool)

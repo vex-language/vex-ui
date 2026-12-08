@@ -82,6 +82,10 @@ internal interface NativeList {
     fun setInsets(top: Double, leading: Double, bottom: Double, trailing: Double)
     fun showIndicators(on: Boolean)
     fun setKeyboardDismiss(mode: Int)
+    // Sets whether a drag scrolls the list; scroll commands still do.
+    fun setScrollEnabled(on: Boolean)
+    // Sets where the list comes to rest when a drag ends, a scrollSnap case.
+    fun setSnap(mode: Int)
 
     // Takes the colours of the current appearance.
     fun restyle()
@@ -202,6 +206,15 @@ internal class VexListView(context: Context) :
     // Where the target or the line a first layout goes to is placed, a
     // [Place] value.
     private var targetPlace = Place.TOP
+    // The scrollSnap case, and whether the scroll under way is a fling aimed
+    // at its snap point.
+    var snap = ScrollSnapCase.NONE
+        private set
+    // Whether a drag scrolls the list.
+    var scrolls = true
+        private set
+    private var aimed = false
+    private val aimer = FlingAim(context)
     // The offset last reported, and the reports posted.
     private var reported = 0L
     private var reportPosted = false
@@ -637,6 +650,15 @@ internal class VexListView(context: Context) :
         dismiss = mode
     }
 
+    override fun setSnap(mode: Int) {
+        snap = mode
+    }
+
+    override fun setScrollEnabled(on: Boolean) {
+        scrolls = on
+        if (!on) endDrag()
+    }
+
     override fun restyle() {
         cardPaint.color = Backend.semantic(SemanticColor.GROUPED_SURFACE)
         separatorPaint.color = Backend.semantic(SemanticColor.SEPARATOR)
@@ -754,14 +776,55 @@ internal class VexListView(context: Context) :
     private fun stopScroll() {
         if (!scroller.isFinished) scroller.abortAnimation()
         target = -1
+        aimed = false
         if (stepPosted) removeCallbacks(step)
         stepPosted = false
     }
 
     private fun fling(v: Int) {
+        if (snap != ScrollSnapCase.NONE) {
+            snapFling(v)
+            return
+        }
         stopScroll()
         stepY = 0
         scroller.fling(0, 0, 0, v, 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
+        postStep()
+    }
+
+    // Flings content released at [v] so it decelerates onto the page or the
+    // line it snaps to, as a free fling would.
+    private fun snapFling(v: Int) {
+        stopScroll()
+        val current = rows.offset()
+        val fast = Math.round(SNAP_FLING_DP * density).toInt()
+        val d: Long
+        if (snap == ScrollSnapCase.PAGING) {
+            val most = rows.range() - height
+            d = Snap.page(current, v, fast, height, most) - current
+        } else {
+            val place = when (snap) {
+                ScrollSnapCase.CENTER -> Place.CENTER
+                ScrollSnapCase.END -> Place.BOTTOM
+                else -> Place.TOP
+            }
+            val direction = if (v > fast) 1 else if (v < -fast) -1 else 0
+            val line = rows.snapLine(current, current + aimer.distance(v), direction, place)
+            if (line < 0) {
+                rested()
+                return
+            }
+            target = line
+            targetPlace = place
+            d = rows.distanceTo(line, place)
+        }
+        if (d == 0L) {
+            finishTarget()
+            return
+        }
+        aimed = true
+        stepY = 0
+        scroller.fling(0, 0, 0, aimer.velocity(d.coerceIn(Int.MIN_VALUE / 2L, Int.MAX_VALUE / 2L).toInt()), 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
         postStep()
     }
 
@@ -819,6 +882,13 @@ internal class VexListView(context: Context) :
         val exact = rows.distanceTo(target, targetPlace).toInt()
         val left = scroller.finalY - scroller.currY
         if (abs(exact - left) <= 1) return
+        if (aimed) {
+            // The line's own height differs from its estimate: aims again
+            // from here.
+            stepY = 0
+            scroller.fling(0, 0, 0, aimer.velocity(exact), 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
+            return
+        }
         val passed = (AnimationUtils.currentAnimationTimeMillis() - smoothStart).toInt()
         val rest = maxOf(1, smoothMillis - passed)
         smoothStart = AnimationUtils.currentAnimationTimeMillis()
@@ -837,6 +907,7 @@ internal class VexListView(context: Context) :
     private fun finishTarget() {
         val line = target
         target = -1
+        aimed = false
         if (line >= 0) {
             if (firstOfLine(line) >= 0) scroll(rows.distanceTo(line, targetPlace).toInt()) else jump(line, targetPlace)
         }
@@ -903,8 +974,10 @@ internal class VexListView(context: Context) :
         topEdge.onRelease()
         bottomEdge.onRelease()
         if (!topEdge.isFinished || !bottomEdge.isFinished) postInvalidateOnAnimation()
-        // A fling reports its own end.
-        if (wasDragging && scroller.isFinished) rested()
+        // A fling reports its own end; a snapping list settles first.
+        if (wasDragging && scroller.isFinished) {
+            if (snap != ScrollSnapCase.NONE) snapFling(0) else rested()
+        }
     }
 
     private fun secondaryUp(e: MotionEvent) {
@@ -917,6 +990,7 @@ internal class VexListView(context: Context) :
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (!scrolls) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down(e)
@@ -941,6 +1015,7 @@ internal class VexListView(context: Context) :
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!scrolls) return false
         val action = e.actionMasked
         if (action == MotionEvent.ACTION_DOWN) down(e)
         track(e)

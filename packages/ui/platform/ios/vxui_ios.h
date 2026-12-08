@@ -13,6 +13,15 @@
 @interface VXUIContainerView : UIView
 @end
 
+// A scroll view, with where it comes to rest when a drag ends.
+@interface VXUIScrollView : UIScrollView
+// The scrollSnap case.
+@property(nonatomic) uint32_t snap;
+// The offsets it snaps to along its main axis, from the content's place at
+// rest, ascending.
+@property(nonatomic, copy) NSArray<NSNumber *> *snapOffsets;
+@end
+
 // A gradient as a record set it, kept to draw it again when the bounds or
 // the appearance change, and to read it back.
 @interface VXUIGradient : NSObject
@@ -352,6 +361,8 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 @property(nonatomic) uint32_t look;
 // The number of cells on each line; 1 for rows.
 @property(nonatomic) NSInteger columns;
+// Where it comes to rest when a drag ends, a scrollSnap case.
+@property(nonatomic) uint32_t snap;
 // The background colour set, or nil for the look's own.
 @property(nonatomic, strong) UIColor *background;
 // The item count of each section.
@@ -376,6 +387,10 @@ void vxui_ios_resize_cell(UIView *cell, double height);
 // Queues the listUpdate payload of [len] bytes at [p] for the list [list];
 // returns false when the payload is malformed.
 bool vxui_ios_list_update(UIView *list, const uint8_t *p, size_t len);
+// Returns the offsets from the content's place at rest, ascending, at which
+// the list [list] rests with a row at its snap alignment, for the rows
+// laid out around [near] and the content's two ends.
+NSArray<NSNumber *> *vxui_ios_list_snap_offsets(VXUIListView *list, CGFloat near);
 // Queues a scroll of the list [list] to the item [item] of [section],
 // placed and animated as [flags], a scrollToItem command's, say.
 void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, uint8_t flags);
@@ -410,6 +425,14 @@ void vxui_ios_scroll_to(UIScrollView *s, CGPoint offset, bool animated);
 // Turns the animation of scrollTo commands on or off, off for tests that
 // read the views back at once.
 void vxui_ios_set_scroll_animations(bool on);
+// Returns the offset among [offsets], ascending, at which content moving at
+// [velocity] from [current] comes to rest, given it would stop at
+// [natural]: the nearest to [natural], or the next one on in the direction
+// of a fling that would otherwise go back.
+CGFloat vxui_ios_snap_pick(NSArray<NSNumber *> *offsets, CGFloat current, CGFloat natural, CGFloat velocity);
+// Moves [target], where a drag of the scroll view or list [s] ending at
+// [velocity] would leave the content, to where it snaps, if it does.
+void vxui_ios_snap_target(UIScrollView *s, CGPoint velocity, CGPoint *target);
 // Makes the shared event target the delegate of the scroll view [s].
 void vxui_ios_watch_scroll(UIScrollView *s);
 // Notes that the scroll view or list [s] scrolled, for the next
@@ -575,6 +598,57 @@ int64_t vxui_ios_utf8_offset(NSString *s, NSUInteger index);
 vxui_text_metrics vxui_ios_measure_text(void *ctx, const vxui_text_request *r, const char *text, size_t len);
 // Measures a control of [kind] described by the set records at [props].
 vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *props, size_t len, vxui_size proposal);
+
+// Returns a new navStack's view, which holds its navigation controller.
+UIView *vxui_ios_make_stack(void);
+// Returns the view of a new screen, whose controller it keeps.
+UIView *vxui_ios_make_screen(void);
+// Applies the decoded set record [r] of a bar property to the screen [v].
+void vxui_ios_set_screen(UIView *v, const vxui_decoded *r);
+// Returns the title, the titleDisplay case and whether the bar is hidden,
+// as last set on the screen [v].
+NSString *vxui_ios_screen_title(UIView *v);
+uint32_t vxui_ios_screen_display(UIView *v);
+bool vxui_ios_screen_bar_hidden(UIView *v);
+// Inserts the screen [screen] into the stack [stack] before [anchor], or
+// last for nil, or moves it there when [move]; returns false when the
+// record is malformed. The stack shows its screens once the buffer is
+// applied.
+bool vxui_ios_place_screen(UIView *stack, UIView *screen, UIView *anchor, bool move);
+// Takes the screen [screen] out of its stack, when it is destroyed; UIKit
+// slides it out once the buffer is applied.
+void vxui_ios_drop_screen(UIView *screen);
+// Lets go of the controllers of the stack or screen [v], when its view is
+// destroyed or the backend released.
+void vxui_ios_forget_navigation(UIView *v);
+// Makes the next change of the stack [stack] in this buffer apply without
+// a transition.
+void vxui_ios_skip_animation(UIView *stack);
+// Fits the navigation controller and the screens of [stack] to its bounds.
+void vxui_ios_stack_resized(UIView *stack);
+// Notes that the children of the screen [screen] changed.
+void vxui_ios_screen_content_changed(UIView *screen);
+// Makes each stack changed by the buffer just applied show its screens.
+void vxui_ios_flush_stacks(void);
+// Returns the screens of the stack [v], bottom first, or nil when [v] is no
+// stack.
+NSArray<UIView *> *vxui_ios_stack_screens(UIView *v);
+// Returns the geometry a screen of [kind] described by the set records at
+// [props] gets inside [container].
+vxui_screen_geometry vxui_ios_measure_screen(void *ctx, uint16_t kind, const uint8_t *props, size_t len,
+                                             const vxui_screen_geometry *container);
+// Turns the transitions of stacks on or off, off for tests that read the
+// views back at once.
+void vxui_ios_set_stack_animations(bool on);
+// Pops the top screen of the stack in front as its back button does, as a
+// test does; returns false when no stack can go back.
+bool vxui_ios_back(void);
+// Swipes back on the stack in front through an interactive pop, as the edge
+// swipe does, completing it when [completes] and abandoning it otherwise,
+// as a test does; returns false when no stack can go back.
+bool vxui_ios_swipe_back(bool completes);
+// Sends the event [e] to the core and notes it was delivered.
+void vxui_ios_send(const vxui_event *e);
 
 // Returns the native tree read back from the views, in the headless
 // backend's printed form without view types.

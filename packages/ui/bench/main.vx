@@ -165,11 +165,22 @@ extern struct BenchSize {
     height: float64
 }
 
+/// The size and safe area of a screen, or of its container.
+extern struct BenchScreen {
+    width: float64
+    height: float64
+    safeTop: float64
+    safeLeft: float64
+    safeBottom: float64
+    safeRight: float64
+}
+
 extern fn nullAttach(
     apply: fn(Pointer<uint8>, int),
     measure: fn(BenchTextRequest, string) -> BenchTextMetrics,
     request: fn(),
     control: fn(int, Pointer<uint8>, int, BenchSize) -> BenchSize,
+    screen: fn(int, Pointer<uint8>, int, BenchScreen) -> BenchScreen,
     env: BenchEnvironment,
     locale: string,
 ) as "vxui_headless_attach"
@@ -200,6 +211,7 @@ fn attachNull() {
         },
         fn() {},
         fn(kind: int, data: Pointer<uint8>, len: int, proposal: BenchSize) -> BenchSize => BenchSize(width: 0, height: 0),
+        fn(kind: int, data: Pointer<uint8>, len: int, container: BenchScreen) -> BenchScreen => container,
         BenchEnvironment(width: 390, height: 844, scale: 1, safeTop: 47, safeBottom: 34, textScale: 1),
         "en"
     )

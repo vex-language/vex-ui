@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.OverScroller
 import android.widget.ScrollView
 import kotlin.math.abs
 
@@ -29,6 +30,20 @@ internal class VexVScroll(context: Context, val owner: VexScroll) : ScrollView(c
         owner.scrolled()
     }
 
+    // A fling aimed at where the owner snaps.
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onInterceptTouchEvent(e)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onTouchEvent(e)
+
+    override fun fling(velocityY: Int) {
+        owner.flung = true
+        super.fling(owner.aim(true, velocityY))
+    }
+
+    // Flings at [velocityY] as it is, already aimed.
+    fun flingAimed(velocityY: Int) = super.fling(velocityY)
+
     // Shows the scroll bar for a moment.
     fun flashScrollBar() {
         awakenScrollBars()
@@ -43,6 +58,20 @@ internal class VexHScroll(context: Context, val owner: VexScroll) : HorizontalSc
         super.onScrollChanged(l, t, oldl, oldt)
         owner.scrolled()
     }
+
+    // A fling aimed at where the owner snaps.
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onInterceptTouchEvent(e)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean = owner.scrolls && super.onTouchEvent(e)
+
+    override fun fling(velocityX: Int) {
+        owner.flung = true
+        super.fling(owner.aim(false, velocityX))
+    }
+
+    // Flings at [velocityX] as it is, already aimed.
+    fun flingAimed(velocityX: Int) = super.fling(velocityX)
 }
 
 // A scroll view: the platform's scroll views for its axes, a vertical one
@@ -62,6 +91,15 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
     var axes = -1
     var dismiss = KeyboardDismissCase.NEVER
     var indicators = true
+    // Whether a drag scrolls it; scroll commands still do.
+    var scrolls = true
+    // The scrollSnap case, and the snapOffsets in dp and their count.
+    var snap = ScrollSnapCase.NONE
+    var snapOffsets = DoubleArray(0)
+    // Whether the scroll view flung on the touch that just ended.
+    var flung = false
+    private val aimer = FlingAim(context)
+    private var snapPixels = LongArray(0)
     private var vertical: VexVScroll? = null
     private var horizontal: VexHScroll? = null
     // The offset last shown or reported, in dp, which keeps the exact value
@@ -270,6 +308,56 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
         Backend.apply(Native.event(vexId, kind, phase, 0, 0.0, 0.0, offsetX, offsetY, 0.0, 0, 0, 0, System.nanoTime(), -1))
     }
 
+    // Sets the snapOffsets from their encoding: 32-bit counts of 1/256 dp.
+    fun setSnapOffsets(bytes: ByteArray?) {
+        val n = (bytes?.size ?: 0) / 4
+        snapOffsets = DoubleArray(n) { k ->
+            val b = bytes!!
+            val raw = (b[4 * k].toInt() and 0xff) or ((b[4 * k + 1].toInt() and 0xff) shl 8) or
+                ((b[4 * k + 2].toInt() and 0xff) shl 16) or (b[4 * k + 3].toInt() shl 24)
+            raw / 256.0
+        }
+    }
+
+    // Whether drags along the vertical axis, else the horizontal, snap.
+    private fun snapsAlong(vertical: Boolean): Boolean = when {
+        snap == ScrollSnapCase.PAGING -> true
+        snap >= ScrollSnapCase.START -> snapOffsets.isNotEmpty() && vertical == (axes != ScrollAxesCase.HORIZONTAL)
+        else -> false
+    }
+
+    // Returns the offset in pixels along the vertical axis, else the
+    // horizontal, at which content released at [velocity] rests.
+    private fun snapTarget(vertical: Boolean, velocity: Int): Int {
+        val from = (if (vertical) pixelY() else pixelX()).toLong()
+        val viewport = if (vertical) height else width
+        val before = if (vertical) insets[0] else insets[1]
+        val after = if (vertical) insets[2] else insets[3]
+        val most = px(this, most(if (vertical) contentHeight else contentWidth, viewport, before, after)).toLong()
+        val fling = px(this, SNAP_FLING_DP)
+        if (snap == ScrollSnapCase.PAGING) return Snap.page(from, velocity, fling, viewport, most).toInt()
+        if (snapPixels.size < snapOffsets.size) snapPixels = LongArray(snapOffsets.size)
+        for (k in snapOffsets.indices) snapPixels[k] = px(this, snapOffsets[k]).toLong()
+        val natural = from + aimer.distance(velocity)
+        return Snap.pick(snapPixels, snapOffsets.size, from, natural, velocity, fling).toInt()
+    }
+
+    // Returns the velocity of a fling along the vertical axis, else the
+    // horizontal, that rests where a release at [velocity] snaps to.
+    fun aim(vertical: Boolean, velocity: Int): Int {
+        if (!snapsAlong(vertical)) return velocity
+        val from = if (vertical) pixelY() else pixelX()
+        return aimer.velocity(snapTarget(vertical, velocity) - from)
+    }
+
+    // Moves content released with no fling to where it snaps.
+    private fun settle() {
+        val v = vertical
+        val h = horizontal
+        if (v != null && snapsAlong(true)) v.flingAimed(aimer.velocity(snapTarget(true, 0) - pixelY()))
+        if (h != null && snapsAlong(false)) h.flingAimed(aimer.velocity(snapTarget(false, 0) - pixelX()))
+    }
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -278,7 +366,11 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                flung = false
+                val handled = super.dispatchTouchEvent(e)
+                if (!flung && moving && snap != ScrollSnapCase.NONE) settle()
                 if (moving) post()
+                return handled
             }
         }
         return super.dispatchTouchEvent(e)
@@ -303,5 +395,36 @@ internal class VexScroll(context: Context) : ViewGroup(context), VexView {
             scrollTo(pendingX, pendingY, pendingAnimated, now = true)
         }
         quiet = false
+    }
+}
+
+// Works out flings with the platform's own scroll physics: how far one
+// goes, and the velocity of one that goes a given distance, so a snapping
+// view decelerates onto its snap point as a free fling would.
+internal class FlingAim(context: Context) {
+    private val scroller = OverScroller(context)
+
+    // Returns how far, in pixels, a fling at [velocity] goes.
+    fun distance(velocity: Int): Int {
+        if (velocity == 0) return 0
+        scroller.fling(0, 0, 0, velocity, 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
+        val d = scroller.finalY
+        scroller.abortAnimation()
+        return d
+    }
+
+    // Returns the velocity of a fling that goes [distance] pixels, within a
+    // pixel.
+    fun velocity(distance: Int): Int {
+        if (distance == 0) return 0
+        val want = abs(distance)
+        var hi = 1000
+        while (abs(distance(hi)) < want && hi < 1 shl 24) hi *= 2
+        var lo = 0
+        while (hi - lo > 1) {
+            val mid = (lo + hi) / 2
+            if (abs(distance(mid)) < want) lo = mid else hi = mid
+        }
+        return if (distance > 0) hi else -hi
     }
 }

@@ -132,6 +132,16 @@ extern struct NativeEvent {
     time: float64
 }
 
+/// The size and safe area of a screen-like view, or of its container.
+extern struct NativeScreenGeometry {
+    width: float64
+    height: float64
+    safeTop: float64
+    safeLeft: float64
+    safeBottom: float64
+    safeRight: float64
+}
+
 /// The results of [vxui_reader_next].
 extern enum DecodeStatus: int32 {
     error = -1
@@ -141,17 +151,20 @@ extern enum DecodeStatus: int32 {
 }
 
 /// Attaches the headless backend, whose buffers, measurements and frame
-/// requests go to [apply], [measure], [request] and [control].
+/// requests go to [apply], [measure], [request], [control] and [screen].
 extern fn vxui_headless_attach(
     apply: fn(Pointer<uint8>, int),
     measure: fn(NativeTextRequest, string) -> NativeTextMetrics,
     request: fn(),
     control: fn(int, Pointer<uint8>, int, NativeSize) -> NativeSize,
+    screen: fn(int, Pointer<uint8>, int, NativeScreenGeometry) -> NativeScreenGeometry,
     env: NativeEnvironment,
     locale: string
 )
 /// Delivers [e] to the core with [len] bytes of [text], or none for nil.
 extern fn vxui_headless_send_event(e: NativeEvent, text: string?, len: int)
+/// Reports that the platform gave the screen [id] the geometry [g].
+extern fn vxui_headless_screen_changed(id: int, g: NativeScreenGeometry)
 /// Reports [env] and [locale] to the core as a changed environment.
 extern fn vxui_headless_environment_changed(env: NativeEnvironment, locale: string)
 /// Detaches the backend, which is then released; the core keeps its tree.

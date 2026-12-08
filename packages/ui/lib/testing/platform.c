@@ -121,6 +121,18 @@ int64_t vxui_test_host_pixel(double x, double y) {
     return host->pixel(x, y);
 }
 
+// Goes back as the platform's back button or system back does; returns
+// false when no stack can go back.
+bool vxui_test_host_back(void) {
+    return host->back();
+}
+
+// Swipes back, completing the gesture when [completes]; returns false when
+// no stack can go back.
+bool vxui_test_host_swipe_back(bool completes) {
+    return host->swipe_back(completes);
+}
+
 const char *vxui_test_host_opened_urls(void) {
     return host->opened_urls();
 }

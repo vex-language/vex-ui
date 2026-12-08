@@ -63,6 +63,10 @@ extension Renderer {
             droppedEvents += 1
             return
         }
+        if kind == .reveal {
+            revealed(e, depth: int(event.value))
+            return
+        }
         // The core follows the focus of every text input, which keyboard
         // avoidance scrolls to.
         let focus = kind == .focus && isTextInput(e)

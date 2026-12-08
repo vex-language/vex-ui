@@ -69,6 +69,10 @@ internal object Backend {
         }
     }
 
+    // The stacks whose screens changed in the buffer being applied, made
+    // visible once it ends.
+    private val changedStacks = ArrayList<VexStack>()
+
     // Whether lists must not bind now, as a buffer is being applied.
     val listsBusy: Boolean get() = listQueue.busy || TestHost.holdsLists
 
@@ -197,6 +201,7 @@ internal object Backend {
                     at += recordSize
                 }
                 pos += size
+                commitStacks()
             }
             // Still applying, so the focus moves report no events.
             for (i in focusChanges.indices) {
@@ -212,9 +217,23 @@ internal object Backend {
         } finally {
             focusChanges.clear()
             focusOn.clear()
+            changedStacks.clear()
             applying = was
             listQueue.leave()
         }
+        Navigation.update()
+    }
+
+    // Makes each stack the buffer changed show its new top screen, in one
+    // transition.
+    private fun commitStacks() {
+        if (changedStacks.isEmpty()) return
+        for (s in changedStacks) if (view(s.vexId) === s) s.commit()
+        changedStacks.clear()
+    }
+
+    private fun stackChanged(s: VexStack) {
+        if (!changedStacks.contains(s)) changedStacks.add(s)
     }
 
     private fun fail(b: ByteBuffer, at: Int, message: String): Nothing {
@@ -304,9 +323,14 @@ internal object Backend {
             Op.CREATE -> create(b, at, id, b.getInt(at + 12))
             Op.DESTROY -> {
                 val v = live(b, at, id)
+                val stack = v.parent as? VexStack
                 if (v is VexListCell) {
                     v.owner?.dropCell(v)
                     (v.parent as? ViewGroup)?.removeViewInLayout(v)
+                } else if (v is VexScreen && stack != null) {
+                    // The view goes once no transition shows it.
+                    stack.remove(v)
+                    stackChanged(stack)
                 } else {
                     (v.parent as? ViewGroup)?.removeView(v)
                 }
@@ -355,6 +379,12 @@ internal object Backend {
             focusOn.add(command == Command.FOCUS)
             return
         }
+        if (command == Command.SKIP_ANIMATION) {
+            val s = live(b, at, id) as? VexStack ?: fail(b, at, "skipAnimation needs a stack")
+            s.model.skip = true
+            stackChanged(s)
+            return
+        }
         if (command != Command.OPEN_URL) return unknown(b, at, "unknown command")
         if (id != 0 || value != Value.STRING) fail(b, at, "openUrl needs the window and a string")
         val url = string(b, at)
@@ -386,6 +416,8 @@ internal object Backend {
             Kind.SCROLL -> VexScroll(c)
             Kind.LIST -> VexListView(c)
             Kind.LIST_CELL -> pendingCell?.also { pendingCell = null } ?: VexListCell(c)
+            Kind.NAV_STACK -> VexStack(c)
+            Kind.SCREEN -> VexScreen(c)
             Kind.TOGGLE -> VexToggle(c)
             Kind.SLIDER -> VexSlider(c)
             Kind.STEPPER -> VexStepper(c)
@@ -431,6 +463,11 @@ internal object Backend {
         if (host != null) {
             for (c in 0 until host.childCount) forget(host.getChildAt(c))
         }
+        if (v is VexStack) {
+            for (c in 0 until v.childCount) forget(v.getChildAt(c))
+            v.release()
+            changedStacks.remove(v)
+        }
         if (v is VexScroll) v.stop()
         if (v is NativeList) {
             listQueue.forget(v)
@@ -455,6 +492,7 @@ internal object Backend {
     // a scroll view's content, or null for a kind that takes none.
     fun hostOf(v: View): VexContainer? = when (v) {
         is VexScroll -> v.content
+        is VexScreen -> v.content
         is VexContentButton -> v
         is VexContainer -> v
         else -> null
@@ -462,9 +500,24 @@ internal object Backend {
 
     private fun place(b: ByteBuffer, at: Int, op: Int, id: Int, parentId: Int, anchor: Int) {
         val child = live(b, at, id)
+        val stack = live(b, at, parentId) as? VexStack
+        if (stack != null) {
+            val screen = child as? VexScreen ?: fail(b, at, "a stack takes only screens")
+            val a = if (anchor == 0) null else live(b, at, anchor) as? VexScreen
+            if (anchor != 0 && a?.parent !== stack) fail(b, at, "the anchor isn't a child of the parent")
+            if (op == Op.INSERT) {
+                if (child.parent != null) fail(b, at, "the view already has a parent")
+                stack.insert(screen, a)
+            } else {
+                if (child.parent !== stack) fail(b, at, "the view isn't a child of the parent")
+                stack.move(screen, a)
+            }
+            stackChanged(stack)
+            return
+        }
         val parent = hostOf(live(b, at, parentId)) ?: fail(b, at, "the parent's kind takes no children")
         val kind = kindOf(parentId)
-        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON && kind != Kind.LIST_CELL) {
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON && kind != Kind.LIST_CELL && kind != Kind.SCREEN) {
             fail(b, at, "the parent's kind takes no children")
         }
         if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
@@ -482,6 +535,12 @@ internal object Backend {
     }
 
     private fun frame(v: View, x: Double, y: Double, w: Double, h: Double) {
+        if (v is VexStack) {
+            v.dpX = x
+            v.dpY = y
+            v.dpWidth = w
+            v.dpHeight = h
+        }
         val d = v.resources.displayMetrics.density
         val left = Math.round(x * d).toInt()
         val top = Math.round(y * d).toInt()
@@ -619,13 +678,19 @@ internal object Backend {
             } else {
                 (v as VexScroll).showIndicators(b.getLong(at + 16) != 0L)
             }
+            Prop.SCROLL_ENABLED -> if (v is NativeList) v.setScrollEnabled(b.getLong(at + 16) != 0L) else (v as VexScroll).scrolls = b.getLong(at + 16) != 0L
             Prop.KEYBOARD_DISMISS -> if (v is NativeList) v.setKeyboardDismiss(b.getInt(at + 16)) else (v as VexScroll).dismiss = b.getInt(at + 16)
             Prop.LIST_STYLE -> (v as NativeList).setListStyle(b.getInt(at + 16))
             Prop.COLUMNS -> (v as NativeList).setColumns(b.getLong(at + 16).toInt())
+            Prop.SCROLL_SNAP -> if (v is NativeList) v.setSnap(b.getInt(at + 16)) else (v as VexScroll).snap = b.getInt(at + 16)
+            Prop.SNAP_OFFSETS -> (v as VexScroll).setSnapOffsets(if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
             Prop.ROW_HEIGHT -> {
                 val cell = v as VexListCell
                 cell.owner?.rowHeight(cell, b.getDouble(at + 16))
             }
+            Prop.TITLE -> (v as VexScreen).showTitle(string(b, at))
+            Prop.TITLE_DISPLAY -> (v as VexScreen).titleDisplay = b.getInt(at + 16)
+            Prop.BAR_HIDDEN -> (v as VexScreen).barHidden = b.getLong(at + 16) != 0L
             Prop.ICON, Prop.ICON_ONLY, Prop.FLUSH -> {
                 val bt = v as? VexButton ?: return false
                 when (prop) {
@@ -1044,6 +1109,7 @@ internal object Backend {
             }
             if (v is VexText && v.spans != null) v.refresh()
             if (v is NativeList) v.restyle()
+            if (v is VexScreen) v.restyle()
         }
     }
 
@@ -1060,6 +1126,8 @@ internal object Backend {
             (v.parent as? ViewGroup)?.removeView(v)
         }
         applying = false
+        Navigation.release()
+        changedStacks.clear()
         views = arrayOfNulls(64)
         ids = IntArray(64)
         kinds = IntArray(64)

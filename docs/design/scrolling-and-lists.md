@@ -74,6 +74,7 @@ The `scroll` kind exists. New properties and commands:
 | `scrollAxes` | enum: vertical, horizontal, both | no | vertical | bounce and indicators per axis | a platform `ScrollView` (nested scrolling is built into `View`), a `HorizontalScrollView`, or one inside the other for both |
 | `showsIndicators` | bool | no | true | `showsVerticalScrollIndicator`, `showsHorizontalScrollIndicator` | `setVerticalScrollBarEnabled`, `setHorizontalScrollBarEnabled` |
 | `keyboardDismiss` | enum | no | never | `keyboardDismissMode` | `onDrag` and `interactive` both hide the keyboard when a drag starts, since Android has no interactive dismissal |
+| `scrollEnabled` | bool | no | true | `scrollEnabled` | the host stops taking touches, so a drag reaches the views around it |
 
 `command scrollTo` carries the offset (a `vector`) and the animated flag in the record's flags: `setContentOffset:animated:`, and `smoothScrollTo` or `scrollTo`. The `scroll` event (existing) reports the offset in `dx`, `dy`, with phases, at most once per frame. The `scrollEnd` event (new, always on for scroll views) reports the offset where a drag, a fling or an animated scroll comes to rest, which keyboard avoidance and `scrollToEdge` start from; it builds nothing unless the offset is read.
 
@@ -86,6 +87,47 @@ On iOS the frame that follows a keyboard change runs inside the keyboard's anima
 ### Accessibility
 
 Native: VoiceOver's three-finger scroll and TalkBack's scroll actions work, and moving the screen reader's focus to an element off screen scrolls it into view on both platforms.
+
+## U-561 Paging and snapping
+
+```swift
+/// Where a scroll view or a list comes to rest when a drag ends.
+@nonExhaustive
+pub enum ScrollSnap: Equatable {
+    none
+    paging
+    children(alignment: SnapAlignment)
+}
+
+/// Which part of a child a snapping scroll view lines up with the same part of its visible area.
+pub enum SnapAlignment { start, center, end }
+
+extension ScrollView {
+    pub fn snap(snap: ScrollSnap) -> ScrollView
+    pub fn scrollDisabled(disabled: bool = true) -> ScrollView
+}
+extension List {
+    pub fn snap(snap: ScrollSnap) -> List
+    pub fn scrollDisabled(disabled: bool = true) -> List
+}
+```
+
+`ScrollSnap` is `@nonExhaustive`, so more ways to come to rest can be added later; `SnapAlignment` has every alignment a child has and is exhaustive.
+
+```swift
+ScrollView(axes: .horizontal) {
+    for card in cards { CardView(card).frame(width: 300) }
+}
+.snap(.children(alignment: .center))
+```
+
+- **Paging.** A page is the viewport's size along the axis, whatever the children's sizes, as UIKit pages, and a drag moves at most one page: the next one for a fling faster than 300 points a second, else the nearest. A scroll view that scrolls both ways pages on both.
+- **Snapping to children.** A scroll view's own children are the snap targets, along the axis it stacks them on. The layout works out each child's offset at the alignment, inside the insets and kept within the content, so the content's ends stay reachable, and sends them once per layout that changes them as the `snapOffsets` property. A list snaps to its rows; the platform finds them, since most aren't laid out.
+- **No Vex work while scrolling.** Both decisions happen in the host when the finger lifts. iOS sets `targetContentOffset` in `scrollViewWillEndDragging` to the offset nearest the natural end, or the next one on for a fling that would otherwise go back. Android picks the same way, then flings with the velocity that the platform's own fling physics (`OverScroller`) carry exactly to that point, found by a short search, so the content decelerates as a free fling does; a release with no fling flings to the nearest point. A list whose target row's height differed from its estimate aims again once the row is bound.
+- **Lists snap from estimates.** A list knows the heights of the rows it has laid out and estimates the rest, so the row edges it snaps to past the bound rows are estimates; a target can shift slightly as rows are bound and their estimates corrected.
+- **Right to left.** `start` and `end` are leading and trailing, so on a horizontal axis they flip in right-to-left layouts.
+- **Turning dragging off.** `.scrollDisabled()` sends `scrollEnabled=false`: a drag no longer scrolls the view, and on Android reaches the views around it, while `ScrollPosition` still scrolls it. The test backends' `scroll`, a user's drag, leaves it where it is.
+- **Headless.** The scroll view's line shows `scrollSnap=` and `snapOffsets=` (points, ascending); a list's line shows `scrollSnap=`.
 
 ## U-519 Grids
 
@@ -476,12 +518,19 @@ Every capability the leading cross-platform framework offers for scroll views, g
 | The platform's bounce, fling and edge effects | have | |
 | Scrolling to an item or an edge; reading the offset | have | `ScrollPosition` |
 | Scrolling to an offset | missing U-562 | `setContentOffset`, `smoothScrollTo` |
-| Turning scrolling off | missing U-562 | `isScrollEnabled`; the host stops intercepting touches |
+| Turning scrolling off | have | `.scrollDisabled()`; `isScrollEnabled` on iOS; on Android the host stops taking touches |
 | Content kept at the end as it grows (chat) | missing U-562 | the offset from the end kept on content size changes, on both |
 | Scroll phases: dragging, decelerating, idle | missing U-562 | the `scroll` event's phases already exist |
 | Keeping the offset across rebuilds and tab switches | missing U-562 | stored by element path, as state transplant does |
 | Content drawn outside the bounds | missing U-562 | `clipsToBounds = false`, `setClipChildren(false)` |
-| Paging, and snapping to children | missing U-561 | `isPagingEnabled` and `targetContentOffset`; Android's scroll views don't page, so the host ends a fling with `smoothScrollTo` at the snap point |
+| Paging, page by page | have | `.snap(.paging)`; `isPagingEnabled` on iOS; on Android a fling aimed at the next page |
+| Snapping to children, with alignment (start, centre, end) | have | `.snap(.children(alignment:))`; `targetContentOffset` on iOS; on Android a fling aimed at the snap point |
+| Pages narrower than the view (a carousel showing its neighbours) | have | children narrower than the view, snapped by `.center` |
+| Paging and snapping in a list | have | `List.snap`, on its rows |
+| The current page, and a callback when it changes | have | `ScrollPosition.offset` divided by the page's size, read where needed |
+| Turning paging off without a rebuild of the content | have | `.snap(.none)` sends one property |
+| Snapping to children nested in a row inside the scroll view | infeasible as such | snap targets are the scroll view's own children, so the cards go straight in the scroll view, which stacks them itself |
+| A wheel of fixed-height items with a magnifier and 3D curve | planned | the wheel picker style covers choosing a value; a free-form wheel needs a drawn view |
 | Pinch zoom and pan of the content | missing U-563 | `UIScrollView` zoom scales; a `ScaleGestureDetector` and a matrix in the host on Android |
 | Headers pinned while scrolling | missing U-564 | the header's frame moved with the offset, in the host |
 | Collapsing bars | planned U-602 | navigation bars |

@@ -66,6 +66,15 @@ typedef struct {
     // Returns the colour drawn at the window point [x], [y], in points, as
     // ARGB, with the views drawn as the screen shows them.
     int64_t (*pixel)(double x, double y);
+    // Goes back as the platform's back button or system back does, popping
+    // the top screen of the stack in front; returns false when no stack can
+    // go back.
+    bool (*back)(void);
+    // Swipes back as the iOS edge swipe or Android's predictive back does
+    // on the stack in front: starts the gesture, which reveals the screen
+    // below the top one, then completes it when [completes] and abandons it
+    // otherwise; returns false when no stack can go back.
+    bool (*swipe_back)(bool completes);
     // Taps the clear button of the live text field [id], for [button] 1, or
     // its reveal button, for 2, as the platform delivers a tap on it;
     // returns false when it shows no such button.

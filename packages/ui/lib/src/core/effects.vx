@@ -146,6 +146,48 @@ var disappearing: [Element] = []
 /// The updates whose effects run after the commit, in tree order.
 var changes: [PendingChange] = []
 
+/// The elements of `onAppear` modifiers in screens shown again since the
+/// effects last ran, in tree order.
+var revealing: [Element] = []
+
+/// Queues the `onDisappear` modifiers in [screen], which a screen above now
+/// covers, to run after the commit, as if they were removed; they run again
+/// only after the screen shows again.
+fn queueCovered(screen: Element) {
+    for c in screen.children {
+        coverEffects(c)
+    }
+}
+
+fn coverEffects(e: Element) {
+    if e.appeared && e.view is DisappearEffect {
+        disappearing.push(e)
+        e.appeared = false
+    }
+    for c in e.children {
+        coverEffects(c)
+    }
+}
+
+/// Queues the `onAppear` modifiers in [screen], shown again after a screen
+/// above it went, to run after the commit.
+fn queueRevealed(screen: Element) {
+    for c in screen.children {
+        revealEffects(c)
+    }
+}
+
+fn revealEffects(e: Element) {
+    if e.view is AppearEffect && e.appeared {
+        revealing.push(e)
+    } else if e.view is DisappearEffect && !e.appeared {
+        e.appeared = true
+    }
+    for c in e.children {
+        revealEffects(c)
+    }
+}
+
 /// Queues [element]'s effect, if it has one, to appear after the commit.
 fn queueAppear(element: Element) {
     if element.view is Effect {
@@ -178,9 +220,11 @@ internal fn runEffects() {
     let gone = disappearing
     let changed = changes
     let came = appearing
+    let shown = revealing
     disappearing = []
     changes = []
     appearing = []
+    revealing = []
     for e in gone {
         (e.view as? Effect)?.disappear(e)
     }
@@ -193,6 +237,11 @@ internal fn runEffects() {
         // A row shown again may queue an element its mount queued too.
         if e.mounted && !e.appeared {
             e.appeared = true
+            (e.view as? Effect)?.appear(e)
+        }
+    }
+    for e in shown {
+        if e.mounted {
             (e.view as? Effect)?.appear(e)
         }
     }

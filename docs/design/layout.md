@@ -109,11 +109,12 @@ On the cross axis every child is proposed the container's own cross proposal and
 
 Baselines: `Row(alignment: .firstBaseline)` lines up the first baselines of its children; `.lastBaseline` the last. A child without text aligns its bottom edge to the baseline. A container's first baseline is that of its first child with one; padding and frames shift it with their content.
 
-### Stack, Spacer and Grid
+### Stack, Spacer, Grid and Wrap
 
 - **`Stack`** layers its children back to front, the first at the back. Every child is proposed the stack's proposal; the stack is as large as its largest child on each axis, children with `.fill` are then sized to the stack, and every child is placed by `alignment`.
 - **`Spacer`** is an empty view with `.flex()`, a minimum of `minLength` on the main axis and zero on the cross axis. Its main axis is that of the nearest enclosing `Row` or `Column`, looking through single-child modifiers. Outside a `Row` or `Column` it takes no space.
 - **`Grid`** places children in rows of `columns`: `.fixed(count)` or `.adaptive(minWidth:)`, where the count is the most columns of at least `minWidth` that fit with `spacing` between them. Columns share the width equally; each row is as tall as its tallest child, and children sit in their cell by `alignment`. With no width limit (a horizontal scroll view), a fixed grid sizes each column to its widest child and an adaptive one uses a single column, with a debug warning. Long collections use `List` (U-521), which recycles cells; `Grid` lays out every child.
+- **`Wrap`** (U-566) places children one after the other along `axis` (`.horizontal` fills rows, `.vertical` fills columns) with `spacing` between them, and starts a new run when the next child doesn't fit the length offered, with `runSpacing` between runs. Each child is offered the run's whole length and no cross limit, so a child longer than a run, such as a long tag's text, wraps inside it and sits alone on its run. The wrap is as long as its longest run and as deep as its runs; with no limit along its axis, such as in a horizontal scroll view, it lays out as one run. When given more than it asked for, such as with `fill`, `alignment` spreads each run's free space (`start`, `center`, `end`, `spaceBetween`, `spaceAround`, `spaceEvenly`), `runAlignment` spreads the free space across the runs the same way, and `crossAlignment` (`start`, `center`, `end`) places a child shorter than its run. `start` and `end` are leading and trailing, so right to left mirrors it as every layout is mirrored: rows run from the right, `end` packs them on the left, and a vertical wrap adds its columns from the right.
 
 ### Size modifiers
 
@@ -194,6 +195,8 @@ The conversion is relative to the parent, so a subtree that forces one direction
 ## 5. Safe areas, the keyboard and scrolling
 
 The environment carries the window's `safeArea: EdgeInsets` and the keyboard's overlap from the bottom (U-306, U-405). The window proposes its content the safe region, the window's size less the insets, with the bottom inset being the larger of the system inset and the keyboard's overlap. The window then places its content like a `Stack` with `.center` alignment.
+
+A screen of a `NavigationStack` is a region of its own: its size and safe area come from the platform ([navigation](navigation.md), Screen geometry), its content is laid out inside that safe area as the window's is, and views inside it that reach past the safe region, such as a background ignoring it or a scroll view, reach the screen's edges, under its bar, rather than the window's.
 
 `.ignoresSafeArea(edges:)` lets a background reach the screen edges: after placement, on each listed edge where the view's frame touches the safe region's boundary, the frame grows to the window's edge. It changes no other frame, so a full-bleed background behind a column doesn't move the column. `.ignoresKeyboard()` on the root of a window, sheet or navigation destination lays it out as if the keyboard were hidden; elsewhere it has no effect.
 
@@ -333,6 +336,7 @@ Views, in `package:ui`:
 | `Stack` | `alignment: Alignment = .center`, `children: [View]` |
 | `Spacer` | `minLength: float = 0` |
 | `Grid` | `columns: GridColumns`, `spacing: float = 0`, `rowSpacing: float? = nil` (same as `spacing` when `nil`), `alignment: Alignment = .center`, `children: [View]` |
+| `Wrap` | `axis: Axis = .horizontal`, `spacing: float = 0`, `runSpacing: float = 0`, `alignment: WrapAlignment = .start`, `runAlignment: WrapAlignment = .start`, `crossAlignment: WrapCrossAlignment = .start`, `children: [View]` |
 | `ScrollView` | `axes: Axes = .vertical`, `showsIndicators: bool = true`, `children: [View]` |
 | `SizeReader` | `content: fn(Size) -> View` |
 
@@ -360,7 +364,7 @@ Modifiers, all methods of `extension View` returning `View`:
 | `ignoresKeyboard` | none |
 | `layoutDirection` | `direction: LayoutDirection` |
 
-Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`). Structs, with `let` fields and stored by value: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`, and `UnitPoint` (`x`, `y` as fractions from the top-leading corner, with presets `topLeading` through `bottomTrailing` named as `Alignment`'s cases). For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
+Enums: `HorizontalAlignment` (`leading`, `center`, `trailing`); `VerticalAlignment` (`top`, `center`, `bottom`, `firstBaseline`, `lastBaseline`); `Alignment` (`topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`, with getters `horizontal` and `vertical`); `Axes` (`horizontal`, `vertical`, `both`); `Edge` (`top`, `leading`, `bottom`, `trailing`); `ContentMode` (`fit`, `fill`), shared with `Image` (U-526); `LayoutDirection` (`leftToRight`, `rightToLeft`); `GridColumns` (`fixed(count: int)`, `adaptive(minWidth: float)`); `Axis` (`horizontal`, `vertical`), for what runs along exactly one axis, such as a `Wrap`, where `Axes` is for what can act along both, such as a `ScrollView`; `WrapAlignment` (`start`, `center`, `end`, `spaceBetween`, `spaceAround`, `spaceEvenly`); `WrapCrossAlignment` (`start`, `center`, `end`), `@nonExhaustive` so a baseline case can be added later. Structs, with `let` fields and stored by value: `Size`, `Point`, `Rect`, `EdgeInsets`, `Proposal`, `Measured`, and `UnitPoint` (`x`, `y` as fractions from the top-leading corner, with presets `topLeading` through `bottomTrailing` named as `Alignment`'s cases). For package authors: `Layout`, `LayoutChild`, and for backends `Measurer`, `TextRequest`, `TextMetrics`.
 
 `GridColumns` is an enum rather than two `Grid` forms because the column rule is data an app computes, from a `SizeReader` for example. `frame` and `frameLimits` are separate because a fixed length and a range fight when given together. In use:
 
@@ -395,7 +399,14 @@ Every layout capability the leading cross-platform framework offers, compared by
 | Reversed order | have | reverse the children |
 | Overlapping children, aligned or pinned to edges | have | `Stack`, `paddingEdges`, `offset` |
 | A stack showing one child and keeping the others alive | missing U-568 | the others kept in the tree and hidden |
-| Wrapping children onto new lines (tags, chips) | missing U-566 | `Wrap`: spacing, line spacing, alignment of lines and within them |
+| Wrapping children onto new lines (tags, chips) | have | `Wrap`: `spacing`, `runSpacing` |
+| Wrap: alignment along a run (start, centre, end, space between, around, evenly) | have | `alignment` |
+| Wrap: alignment of the runs across the wrap | have | `runAlignment` |
+| Wrap: alignment of a child within its run | have | `crossAlignment` |
+| Wrap: rows or columns | have | `axis` |
+| Wrap: text direction | have | follows the layout direction, as every layout does |
+| Wrap: runs stacked from the bottom up | deferred, not for 1.0 | rare; rows from the top with the children reversed covers most uses |
+| Wrap: clipping its children | have | `clipShape` on the wrap |
 | Columns of different widths, cells spanning columns (tables) | missing U-567 | |
 | Fixed, minimum and maximum sizes; filling the offered space | have | `frame`, `frameLimits`, `fill` |
 | Ignoring the offered size (ideal size) | have | `fixedSize` |

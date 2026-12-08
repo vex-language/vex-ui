@@ -118,6 +118,8 @@ internal struct LayoutNode: LayoutChild {
     internal layout: NodeLayout = EmptyLayout()
     /// Whether this node has a native view, so that its descendants' frames are relative to it.
     internal hasNativeView = false
+    /// Whether the platform sets the frame of this node's native view, such as a screen's, so no frame is sent for it.
+    internal framedByBackend = false
     /// The id of this node's native view, or 0 when it has none or isn't shown by one yet.
     internal nativeId = 0
     /// The direction this node's subtree is laid out in, or `nil` to inherit its parent's; set from [layout].
@@ -343,7 +345,16 @@ internal struct LayoutNode: LayoutChild {
             if let s = r as? ScrollLayout {
                 s.engine = e
             }
-            let reached = e.reach(r, origin: given, size: givenSize, direction: dir, scale: newScale)
+            var region: LayoutNode? = nil
+            var above = parent
+            while let a = above {
+                if a.layout is SafeRegion {
+                    region = a
+                    break
+                }
+                above = a.parent
+            }
+            let reached = e.reach(r, origin: given, size: givenSize, direction: dir, scale: newScale, region: region)
             origin = reached.origin
             newSize = reached.size
         }

@@ -366,7 +366,8 @@ pub struct ViewTester {
     /// content from its place at rest, as a user's drag does, and runs the
     /// frame it asks for.
     ///
-    /// Stops the program, printing the tree, unless [finder] finds one
+    /// A scroll view or list whose dragging is turned off stays where it
+    /// is. Stops the program, printing the tree, unless [finder] finds one
     /// scroll view or list.
     pub fn scroll(finder: Finder, to: ui.Point) {
         let n = only(finder, op: "scroll")
@@ -394,6 +395,24 @@ pub struct ViewTester {
             return nil
         }
         return unquoted(t)
+    }
+
+    /// Goes back as the platform's back button or system back does, popping
+    /// the top screen of the stack in front, and runs the frame it asks for;
+    /// does nothing when no stack can go back.
+    pub fn back() {
+        backend.back()
+        backend.pump()
+    }
+
+    /// Swipes back as the iOS edge swipe or Android's predictive back does
+    /// on the stack in front, through each fraction of the way across in
+    /// [progress], and runs the frame it asks for: the screen below the top
+    /// one shows from the gesture's start, and the top one is popped when
+    /// the gesture [completes], or stays when it is abandoned.
+    pub fn swipeBack(progress: [float] = [0.3, 0.6], completes: bool = true) {
+        backend.swipeBack(progress, completes: completes)
+        backend.pump()
     }
 
     /// Returns the native tree in the headless printed form.
@@ -500,8 +519,12 @@ pub struct Finder {
         return out.filter { e in !(e.host == 0 && e.children.len == 1 && out.any { it === e.children[0] }) }
     }
 
-    /// Adds [e] and its descendants that match to [out], in tree order.
+    /// Adds [e] and its descendants that match to [out], in tree order;
+    /// covered screens are skipped, as a finger can't reach them.
     fn collect(e: core.Element, out: [core.Element]) {
+        if let n = e.native, let s = n as? core.ScreenState, s.covered {
+            return
+        }
         if accepts(e) {
             out.push(e)
         }

@@ -14,6 +14,38 @@ pub enum KeyboardDismissMode {
     interactive
 }
 
+/// Where a scroll view or a list comes to rest when a drag ends.
+@nonExhaustive
+pub enum ScrollSnap: Equatable {
+    /// Wherever the drag and the deceleration leave it.
+    none
+    /// On a whole page, moving at most one page per drag. A page is the
+    /// size of the viewport, the visible area, whatever the children's
+    /// sizes.
+    paging
+    /// With a child at [alignment] of the visible area: one of a scroll
+    /// view's children, or a list's row. The content's ends stay reachable.
+    ///
+    /// A list snaps to row edges from the heights of the rows it has laid
+    /// out and estimates for rows not yet bound, so a target can shift
+    /// slightly as estimates are corrected.
+    children(alignment: SnapAlignment)
+}
+
+/// Which part of a child a snapping scroll view lines up with the same
+/// part of its visible area.
+///
+/// Start and end are leading and trailing along a horizontal axis, so they
+/// flip in right-to-left layouts.
+pub enum SnapAlignment {
+    /// The child's leading or top edge.
+    start
+    /// The child's centre.
+    center
+    /// The child's trailing or bottom edge.
+    end
+}
+
 /// A view that scrolls its children, stacked along [axes] with no limit
 /// there, inside the space it is offered.
 ///
@@ -38,9 +70,24 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
     internal origin: SourceLocation? = #callerLocation
     /// When it hides the keyboard, set by [dismissesKeyboard].
     dismissMode: KeyboardDismissMode = .never
+    /// Where it comes to rest, set by [snap].
+    snapMode: ScrollSnap = .none
+    /// Whether dragging leaves it still, set by [scrollDisabled].
+    dragLocked = false
 
     /// Returns this scroll view hiding the keyboard as [mode] says.
     pub fn dismissesKeyboard(mode: KeyboardDismissMode) -> ScrollView => self.copy(dismissMode: mode)
+
+    /// Returns this scroll view coming to rest as [snap] says when a drag
+    /// ends; children snap along the axis they are stacked on.
+    ///
+    /// The platform pages and snaps as the drag ends, with no Vex work
+    /// while it scrolls.
+    pub fn snap(snap: ScrollSnap) -> ScrollView => self.copy(snapMode: snap)
+
+    /// Returns this scroll view not scrolling when dragged while [disabled]
+    /// holds; its [position] can still scroll it.
+    pub fn scrollDisabled(disabled: bool = true) -> ScrollView => self.copy(dragLocked: disabled)
 
     fn childViews() -> [core.View] => children
 
@@ -52,7 +99,7 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         let metrics = if let e = leaf.element { render.scrollState(e).metrics } else { layout.ScrollMetrics() }
-        return layout.ScrollLayout(axes: axes, metrics: metrics)
+        return layout.ScrollLayout(axes: axes, metrics: metrics, snap: snapCase(snapMode))
     }
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
@@ -75,7 +122,26 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
                 interactive => render.KeyboardDismissCase.interactive.rawValue
             })
         }
+        let wasSnap = snapCase(o?.snapMode ?? .none)
+        let snap = snapCase(snapMode)
+        if wasSnap != snap {
+            render.vxui_set_enum(out, id, .scrollSnap, snap)
+        }
+        if (o?.dragLocked ?? false) != dragLocked {
+            render.vxui_set_bool(out, id, .scrollEnabled, !dragLocked)
+        }
         return wasAxes != axes
+    }
+}
+
+/// Returns the case of the scrollSnap property for [snap].
+internal fn snapCase(snap: ScrollSnap) -> int => match snap {
+    none => render.ScrollSnapCase.none.rawValue
+    paging => render.ScrollSnapCase.paging.rawValue
+    children(alignment) => match alignment {
+        start => render.ScrollSnapCase.start.rawValue
+        center => render.ScrollSnapCase.center.rawValue
+        end => render.ScrollSnapCase.end.rawValue
     }
 }
 
