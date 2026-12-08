@@ -1,0 +1,104 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A text input with the line each platform shows under one: a helper or
+/// error message with a character counter at its trailing end.
+///
+/// The lines are small text: footnote size in the secondary colour on iOS,
+/// caption size on Android, both inset to line up with the input's text. An
+/// error replaces the helper, is drawn in the error colour, puts the input
+/// in its error state and is announced by screen readers when it appears.
+struct FieldSupport: core.View {
+    /// The text input, with any modifiers set on it.
+    content: core.View
+    /// The message under the input while there is no error, or "".
+    helper = ""
+    /// The error under the input, or "" for none.
+    error = ""
+    /// The most characters the input holds, or -1 for no limit.
+    limit = -1
+    /// Whether a counter of the characters held shows under the input.
+    counter = false
+
+    fn body() -> core.View {
+        let android = reactive.Environment.current().platform == .android
+        let small = if android { layout.Font.caption } else { layout.Font.footnote }
+        // Lined up with the text inside the field's look.
+        let inset = if android { 12.0 } else { 8.0 }
+        var input: core.View = reactive.EnvironmentSetter<string?>(content: content, key: errorTextKey, value: if error == "" { nil } else { error })
+        if limit >= 0 {
+            input = reactive.EnvironmentSetter<int?>(content: input, key: maxLengthKey, value: limit)
+        }
+        var rows: [core.View] = [input]
+        let message = if error != "" { error } else { helper }
+        let count: reactive.Binding<string>? = if counter { boundText(content) } else { nil }
+        if message != "" || count != nil {
+            var line: [core.View] = []
+            line.push(Text(message).font(small).foregroundColor(if error != "" { render.Color.error } else { render.Color.secondary }))
+            if let c = count {
+                line.push(layout.Spacer())
+                line.push(CharacterCount(text: c, limit: limit).font(small).foregroundColor(render.Color.secondary))
+            }
+            rows.push(layout.Row(spacing: 8, alignment: .firstBaseline) {
+                ...line
+            }
+                    .paddingEdges(leading: inset, trailing: inset))
+        }
+        return layout.Column(spacing: 4, alignment: .leading) {
+            ...rows
+        }
+    }
+}
+
+/// The count of characters a text input holds, as the user sees them, with
+/// its limit after a slash when it has one.
+struct CharacterCount: core.View {
+    text: reactive.Binding<string>
+    /// The most characters held, or -1 for no limit.
+    limit: int
+
+    fn body() -> core.View {
+        let n = text.value.graphemeCount
+        return Text(if limit >= 0 { "{n}/{limit}" } else { "{n}" })
+    }
+}
+
+/// Returns the binding of the text input [view] shows, looking through the
+/// modifiers around it, or nil when it shows none.
+fn boundText(view: core.View) -> reactive.Binding<string>? {
+    if let f = view as? TextField {
+        return f.text
+    }
+    if let e = view as? TextEditor {
+        return e.text
+    }
+    if let p = view as? core.Parent, let c = p.soleChild() {
+        return boundText(c)
+    }
+    return nil
+}
+
+/// Returns [view] as a text input with lines around it, the lines it
+/// already has kept.
+fn supported(view: core.View) -> FieldSupport => if let s = view as? FieldSupport { s } else { FieldSupport(content: view) }
+
+pub extension core.View {
+    /// Returns this text input with [text] under it, in small secondary
+    /// text, while it has no error.
+    fn helperText(text: string) -> core.View => supported(self).copy(helper: text)
+
+    /// Returns this text input in an error state while [text] is a message,
+    /// the message under it in the error colour in place of any helper
+    /// text, announced by screen readers when it appears or changes; nil or
+    /// "" for none.
+    fn errorText(text: string?) -> core.View => supported(self).copy(error: text ?? "")
+
+    /// Returns this text input holding at most [max] characters, counted as
+    /// the user sees them, with a counter such as `12/40` under its trailing
+    /// end.
+    ///
+    /// The limit works as [maxLength] does.
+    fn counter(max: int) -> core.View => supported(self).copy(limit: max, counter: true)
+}

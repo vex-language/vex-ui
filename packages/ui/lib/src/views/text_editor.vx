@@ -22,6 +22,18 @@ pub struct TextEditor: core.Primitive, core.Located, core.Reading, render.Native
     value = ""
     /// The input settings read for this view.
     settings = InputSettings()
+    /// The icon shown before the first line.
+    leading: IconName? = nil
+    /// The icon shown after the first line.
+    trailing: IconName? = nil
+
+    /// Returns this editor with [icon] before its first line, the lines
+    /// below kept clear of it.
+    pub fn leadingIcon(icon: IconName) -> TextEditor => self.copy(leading: icon)
+
+    /// Returns this editor with [icon] after its first line, the lines below
+    /// kept clear of it.
+    pub fn trailingIcon(icon: IconName) -> TextEditor => self.copy(trailing: icon)
 
     fn read() {
         value = text.value
@@ -42,6 +54,12 @@ pub struct TextEditor: core.Primitive, core.Located, core.Reading, render.Native
         if placeholder != "" {
             props[.placeholder] = .stringValue(placeholder)
         }
+        if let i = leading {
+            props[.leadingIcon] = .stringValue(i.platformName)
+        }
+        if let i = trailing {
+            props[.trailingIcon] = .stringValue(i.platformName)
+        }
         render.addFont(props, leaf)
         return EditorLayout(control: layout.ControlLayout(kind: .textEditor, props: props, measurer: leaf.measurer))
     }
@@ -53,9 +71,15 @@ pub struct TextEditor: core.Primitive, core.Located, core.Reading, render.Native
         let shown = fieldState(element)
         var resized = render.patchStyle(leaf)
         render.patchControl(leaf)
-        let hint = if let old { (old as? TextEditor)?.placeholder ?? "" } else { "" }
-        if hint != placeholder {
+        let o = if let old { old as? TextEditor } else { nil }
+        if (o?.placeholder ?? "") != placeholder {
             render.vxui_set_string(leaf.out, leaf.id, .placeholder, placeholder)
+            resized = true
+        }
+        if patchDecoration(leaf, prop: .leadingIcon, was: o?.leading?.platformName ?? "", next: leading?.platformName ?? "") {
+            resized = true
+        }
+        if patchDecoration(leaf, prop: .trailingIcon, was: o?.trailing?.platformName ?? "", next: trailing?.platformName ?? "") {
             resized = true
         }
         patchInput(leaf, shown, next: settings)

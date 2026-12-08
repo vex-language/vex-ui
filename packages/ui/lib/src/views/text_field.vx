@@ -257,6 +257,9 @@ fn patchInput(leaf: render.Leaf, shown: FieldState, next: InputSettings) {
     if was.autocorrection != next.autocorrection {
         render.vxui_set_bool(out, id, .autocorrection, next.autocorrection)
     }
+    if was.error != next.error {
+        render.vxui_set_string(out, id, .errorText, next.error)
+    }
     shown.settings = next
 }
 

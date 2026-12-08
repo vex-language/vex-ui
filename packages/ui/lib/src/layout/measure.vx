@@ -455,9 +455,11 @@ internal struct FixedMetrics: Measurer {
                 return Measured(size: Size(width: width, height: line.height + inset))
             }
             textEditor => {
-                let lines = text(TextRequest(text: stringOf(props[.text]), font: font, width: proposal.width)).size
+                let icons = fieldDecorations(props, font: font)
+                let wrap: float? = if let w = proposal.width { math.max(w - icons, 0.0) } else { nil }
+                let lines = text(TextRequest(text: stringOf(props[.text]), font: font, width: wrap)).size
                 let hint = text(TextRequest(text: stringOf(props[.placeholder]), font: font)).size
-                let width = proposal.width ?? math.max(lines.width, hint.width)
+                let width = proposal.width ?? math.max(lines.width, hint.width) + icons
                 return Measured(size: Size(width: width, height: math.max(lines.height, font.size * 1.25)))
             }
             image => {

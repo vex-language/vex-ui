@@ -108,8 +108,17 @@ pub struct InputFilter: Equatable {
     /// Returns a rule that formats what is typed by [pattern], such as
     /// `"(###) ###-####"` for a phone number or `"#### #### #### ####"` for
     /// a card: `#` takes a digit, `*` takes any character, and every other
-    /// character is written by the rule once the next one is typed. Text
-    /// that doesn't fit is dropped.
+    /// character is written by the rule once the next one is typed.
+    ///
+    /// Pasted or typed text keeps what fits, in order: characters a slot
+    /// doesn't take are skipped, and those past the last slot are dropped,
+    /// so `"+1 555 123"` in `"(###) ###"` keeps `"(155) 512"`. The caret
+    /// stays after the character typed, with the separators the rule moves
+    /// or adds placed after it; deleting the last character leaves no
+    /// separator behind.
+    ///
+    /// Two masks of the same pattern are equal, so a view that builds one
+    /// each time it runs changes nothing below it.
     pub static fn mask(pattern: string) -> InputFilter {
         var slots: [string] = []
         for c in pattern {
@@ -197,6 +206,9 @@ internal let autocorrectionKey = reactive.EnvironmentKey(true)
 internal let maxLengthKey = reactive.EnvironmentKey<int?>(nil)
 /// The rule for the text text inputs keep, or nil for none.
 internal let inputFilterKey = reactive.EnvironmentKey<InputFilter?>(nil)
+/// The error text inputs are in, set by [core.View.errorText], or nil for
+/// none.
+internal let errorTextKey = reactive.EnvironmentKey<string?>(nil)
 /// The action of the return key of single-line text inputs.
 internal let submitKey = reactive.EnvironmentKey<SubmitAction?>(nil)
 
@@ -218,6 +230,8 @@ internal struct InputSettings: Equatable {
     internal let submits = false
     /// The rule for the text kept, or nil for none.
     internal let filter: InputFilter? = nil
+    /// The error the input is in, or "" for none.
+    internal let error = ""
 }
 
 /// Returns the input settings of the view being read, as the environment
@@ -238,7 +252,8 @@ internal fn readInput(secure: bool) -> InputSettings {
         maxLength: env.value(maxLengthKey) ?? -1,
         autocorrection: env.value(autocorrectionKey),
         submits: env.value(submitKey) != nil,
-        filter: env.value(inputFilterKey)
+        filter: env.value(inputFilterKey),
+        error: env.value(errorTextKey) ?? ""
     )
 }
 
