@@ -367,13 +367,13 @@ A shadow is a `RenderNode` kept on the view, its outline the view's clip outline
 
 ## Building an app
 
-For each ABI the Gradle plugin calls:
+For each variant the Gradle plugin calls once (V-408):
 
 ```
-vex build --target android-arm64 --shared --min-os <minSdk> -o <dir>/arm64-v8a/libapp.so <app>
+vex build --gradle <app> -o <jniLibs> --abis arm64-v8a,armeabi-v7a,x86_64 --min-os <minSdk> --build-type <name> --lib-name app
 ```
 
-and `android-armv7` (`armeabi-v7a`) and `android-x64` (`x86_64`) for the others (V-400). The library holds the program, the Vex runtime, the C runtime of `package:ui` from `[c]` and the JNI half from `[c.android]`, links `liblog` and `libandroid`, and exports `JNI_OnLoad` with the entry points every shared build exports. The name is always `libapp.so`, so the host loads it by a fixed name whatever the package is called. Vex code tells Android apart with `os.target == .android`. 32-bit x86 isn't built: emulators on Intel machines run x86-64 images, and no supported phone uses it.
+which writes `<jniLibs>/<abi>/libapp.so` for each ABI asked for (`android-arm64`, `android-armv7` and `android-x64`), rewrites only what changed and removes ABIs no longer asked for. The ABIs are Android Studio's `android.injected.build.abi` when it sets them, else all three. A build type whose name contains `debug` is a debug build; release builds send standard output and error to logcat only when `[app]` has `release-logs = true`. The library holds the program, the Vex runtime, the C runtime of `package:ui` from `[c]` and the JNI half from `[c.android]`, links `liblog` and `libandroid`, and exports `JNI_OnLoad` with the entry points every shared build exports. `--lib-name app` keeps the name `libapp.so`, so the host loads it by a fixed name whatever the package is called. Vex code tells Android apart with `os.target == .android`. 32-bit x86 isn't built: emulators on Intel machines run x86-64 images, and no supported phone uses it.
 
 What V-400 has to do for this, which the language backlog holds:
 
@@ -494,7 +494,6 @@ The host knows a test library by its missing `start` entry. It then runs `vex_te
 For `../VEX/BACKLOG.md`. V-400 landed in vex-lang 2ace86f: the three targets through NDK r30, `--shared` with its soname, 16 KB pages and only the entry points and `[c]` exports, `[c.android]` and per-target sections, `os.target == .android`, the general TLS model, standard output and error to logcat, and unstripped debug builds. The template's app built with it runs on a phone (API 37, arm64). Still to come:
 
 - **TLS and cryptography on Android (V-406).** `vex:net` TLS fails and `vex:crypto` doesn't build for Android, so `https` images (U-527) wait for it.
-- **`vex build --gradle` (V-408, confirmed in tool.md, not yet built).** Writes `android/vex.properties` with the keys above, `local.properties` when missing, and the wrapper files from `package:ui`.
 - **`vex test --target android-<abi> --shared` (V-407)** with `vex_test_main`, as for iOS, for U-408.
 - **Hot reload on Android (later, U-1005).** A reloadable build for Android that keeps the JNI half in its own library and swaps `libapp.so` from the app's files folder.
 
