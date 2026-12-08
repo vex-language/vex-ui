@@ -219,8 +219,29 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     case VXUI_PROP_imageData:
         return [NSString stringWithFormat:@"bytes(%lu)", (unsigned long)((VXUIImageView *)v).data.length];
     case VXUI_PROP_contentMode:
-        return case_name(prop, v.contentMode == UIViewContentModeScaleAspectFill ? VXUI_CASE_contentMode_fill
-                                                                                : VXUI_CASE_contentMode_fit);
+        return case_name(prop, ((VXUIImageView *)v).mode);
+    case VXUI_PROP_imageAlignment:
+        return case_name(prop, ((VXUIImageView *)v).alignment);
+    case VXUI_PROP_tile:
+        return case_name(prop, ((VXUIImageView *)v).tile);
+    case VXUI_PROP_capInsets: {
+        UIEdgeInsets c = ((VXUIImageView *)v).capInsets;
+        return [NSString stringWithFormat:@"%@,%@,%@,%@", number(c.top), number(c.left), number(c.bottom), number(c.right)];
+    }
+    case VXUI_PROP_blendColor: {
+        UIColor *c = ((VXUIImageView *)v).blendColor;
+        return c != nil ? color(c) : @"rgba(0,0,0,0)";
+    }
+    case VXUI_PROP_blendMode:
+        return case_name(prop, ((VXUIImageView *)v).blendMode);
+    case VXUI_PROP_interpolation:
+        return case_name(prop, ((VXUIImageView *)v).interpolation);
+    case VXUI_PROP_flipsForRightToLeft:
+        return ((VXUIImageView *)v).flipsForRightToLeft ? @"true" : @"false";
+    case VXUI_PROP_animation:
+        return case_name(prop, ((VXUIImageView *)v).animation);
+    case VXUI_PROP_imageScale:
+        return number(((VXUIImageView *)v).imageScale);
     case VXUI_PROP_resizable:
         return ((VXUIImageView *)v).resizable ? @"true" : @"false";
     case VXUI_PROP_template:
