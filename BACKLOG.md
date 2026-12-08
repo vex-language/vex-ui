@@ -616,10 +616,11 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
-| API description of a package (`vex build --emit-api`): public declarations, `Codable` fields, typed `let` values | U-1218, U-1226 |
-| A load-time check for two Vex runtimes in one app, with per-library symbol prefixes | U-1221, U-1223 |
-| `vex build --archive --xcframework`: device and simulator slices in one XCFramework | U-1221 |
-| `vex_start` running `main` on first call in a linked `--archive` build (V-616 follow-up) | U-1221, U-1222 |
+| V-929 Several project tables per extension (`[module]` claiming projects) | U-1221, U-1223, U-1229 |
+| V-930 `vex build --emit-api`, JSON from the `vex doc` model | U-1218, U-1226 |
+| V-931 An error naming both libraries when two runtimes load | U-1221, U-1223 |
+| V-932 `vex build --archive --xcframework` | U-1221 |
+| V-933 Lazy start on the first export call on its thread | U-1221, U-1222, U-1223 |
 | Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
 | Merged (67ab7ec): `Codable` on value structs, keeping them inline | U-711, app domain types |
 | Merged (67ab7ec): identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |

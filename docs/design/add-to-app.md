@@ -34,13 +34,13 @@ fn main() {
 }
 ```
 
-- `entry<A: Codable>(name: string, build: fn(A) -> View)` and `entry(name: string, build: fn() -> View)`. Names are strings, not type names, so obfuscation (U-1215) can't break them. A duplicate name is a runtime error at start in debug and a build error once the language can list entries (For ../VEX/BACKLOG.md, item 1).
+- `entry<A: Codable>(name: string, build: fn(A) -> View)` and `entry(name: string, build: fn() -> View)`. Names are strings, not type names, so obfuscation (U-1215) can't break them. A duplicate name is a runtime error at start in debug and a build error once the language can list entries (V-930).
 - An entry's closure runs once per root, when the root mounts. Arguments are decoded with `Codable`; a host that passes the wrong shape gets a typed error from the host call, never a half-built screen.
 - A program built as an app keeps working unchanged: its entry is `main`.
 
 ## Building the dependency
 
-A *module* is a Vex project built for a host. Any app project can be built as one; `vex new --module <name>` (V-515 template flag) makes a project with only `lib/`, `test/` and a `package.toml` holding `[app]` and `[module]`, and no `ios/` or `android/` folders.
+A *module* is a Vex project built for a host. Module projects go through the framework's extension as apps do: a `[module]` table in `package.toml` claims the project, as `[app]` does (vex-lang V-929 widens V-515's claim to `[project] tables = ["app", "module"]`), so `vex build`, `vex run`, `vex test` and `vex clean` are handed to the extension. `vex new --module` (an extension template flag), the `--format package|xcframework|aar` values and `vex run --attach` are the extension's, not built-ins. Any app project can also be built as a module; `vex new --module <name>` (V-515 template flag) makes a project with only `lib/`, `test/` and a `package.toml` holding `[app]` and `[module]`, and no `ios/` or `android/` folders.
 
 ```toml
 [module]
@@ -48,7 +48,7 @@ name = "ShopVex"            # Swift module, Gradle artifact and library name
 group = "com.example"       # Maven group
 ```
 
-**Proposal (V-515 extension flags, on the claimed `build`):**
+**The extension's flags, on the claimed `build`:**
 
 ```sh
 vex build --target ios --format package [--debug | --release] [--out <dir>]
@@ -68,7 +68,7 @@ vex build --target android --format aar [--debug | --release] [--out <dir>]
 - **The Swift API ships as source** in the package, compiled by the host's own Swift compiler, so there is no Swift module stability problem across Xcode versions.
 - **Names that don't collide.** The library is `libshopvex.so` and the framework `ShopVex`, never the app template's `libapp.so` or `App.framework`, and every Objective-C class and C symbol stays under the `VX` and `vxui_` prefixes with hidden visibility, as release hardening already requires (U-1211).
 - **Platform floors.** The module keeps the SDK's levels ([platform versions](platform-versions.md)). A host whose minimum is lower links it anyway: the AAR's manifest is merged with `tools:overrideLibrary`, which the integration guide gives, and the Swift package declares the floor with `@available`; on an older system `VexRuntime.isSupported` is false and every open call returns an error the host shows a fallback for. **Proposal**: this is the one place the window rule bends, and only for hosts; the Vex code itself never runs below the floor.
-- **One module per process.** One process holds one Vex runtime. Two teams' Vex features ship as one module: a module package that depends on both, each team's entries prefixed by its package. Linking two Vex modules into one host is a load-time error naming both.
+- **One module per process.** One process holds one Vex runtime. Two teams' Vex features ship as one module: a module package that depends on both, each team's entries prefixed by its package. Linking two Vex modules into one host is a load-time error naming both libraries (V-931).
 
 ## Integration steps
 
@@ -133,7 +133,7 @@ Today the core has one window: `app(root)` records one root, one renderer is att
 
 - **Program and state per process, trees per root.** The program, its stores and `State` in stores, and its tasks stay the process's, as now. Each root owns an element tree, a layout tree, a renderer and an environment (its size, safe area and traits differ from the others').
 - **ABI 3.0.** `vxui_attach` takes a root handle: `vxui_root_open(entry, args, len)` returns a root id; `vxui_attach(root, backend, env, locale)`, `vxui_detach(root)`, `vxui_environment_changed(root, ...)` and `vxui_root_close(root)`. The native id space stays one table shared by every root, so the backend's table and the patch buffer are unchanged; each root's top view is a native id the backend creates for its container, replacing the fixed id 0.
-- **One frame for all.** `vxui_frame` runs every visible root that is dirty, in one pass and one buffer, so a store change shown in two roots costs one commit. Hidden roots are skipped and catch up when shown.
+- **One frame for all.** `vxui_frame` runs every visible root that is dirty, in one pass and one buffer, so a store change shown in two roots costs one commit. Hidden roots are skipped entirely and catch up when shown.
 - **The full app keeps its rule.** The `main` root keeps "the newest activity or scene holds it": a new `VexActivity` on `main` takes that root and the tree is replayed. Other entries get a root each.
 - **Closing a root** disposes its elements and cancels the tasks its views started (task scopes, Language dependencies). The program keeps running; `VexRuntime.stop()` ends it (`vex_stop`, V-500) when the host wants the memory back.
 - **Reload and restart** apply to every root: a restart runs `main` again and remounts each open root from its entry name and arguments; a reload keeps each root's states, keyed by root.
@@ -158,18 +158,18 @@ pub let token = HostRequest<Scope, Token>("token")
 - **Wire format.** JSON from Vex's `Codable` and the generated coders, decoded on the main thread. Messages are not a per-frame path; a payload over 64 KB is decoded on a worker isolate on the Vex side. **Proposal**: a binary format replaces JSON only if U-1233 measures JSON as a cost a host notices.
 - **Requests** are `async` on both sides, with cancellation when the root closes; an unhandled request fails with a typed error after the host's timeout.
 - Arguments of an entry use the same machinery: `CheckoutArgs` is generated for the host.
-- Generating the twins needs the shape of public `Codable` types and the declared messages from the compiler (For ../VEX/BACKLOG.md, item 1).
+- Generating the twins needs the shape of public `Codable` types and the declared messages from the compiler (V-930).
 
 ## Lifecycle and backgrounding
 
 - A root is **visible** while its container is in a window and shown: `viewIsAppearing:` to `viewDidDisappear:`, `didMoveToWindow`; a fragment between `onStart` and `onStop`; a view while attached and visible.
-- **Hidden roots do no work**, as [performance](performance.md) section 12 requires for detached windows: writes queue, no layout, no flush, no frame request; one flush when shown again. A host keeping five Vex screens on its stack pays for one.
+- **Hidden roots do no work at all**, as [performance](performance.md) section 12 requires for detached windows: writes queue, no rebuild, no layout (not even when the environment changes: rotation, traits or text size are only recorded), no flush, no frame request; when shown, one rebuild, layout and flush with the latest environment. A host keeping five Vex screens on its stack pays for one.
 - **Backgrounded process:** every root is hidden, and the app phase every root reads is `background`. With no visible root and no task running, the runtime waits on its wake descriptor and uses no CPU.
 - A root's native views are dropped when its container is destroyed, its tree when the root closes; a container that is only hidden keeps its views, so showing it again costs no replay.
 
 ## Runtime, threads, memory and size
 
-- **Starts once, on first use.** The first root calls `vex_start`, which runs the compiled program's `main`; there is no virtual machine, snapshot or engine to load. From `main` to the first frame is 10 to 30 ms on the simulator today ([iOS layer](ios.md), Measurements), so no warm-up is needed; `VexRuntime.start()` exists for hosts that want even that off the first tap.
+- **Starts once, on first use.** The first root's first call into the library starts the runtime (V-933), which runs the compiled program's `main`; there is no virtual machine, snapshot or engine to load. From `main` to the first frame is 10 to 30 ms on the simulator today ([iOS layer](ios.md), Measurements), so no warm-up is needed; `VexRuntime.start()` exists for hosts that want even that off the first tap.
 - **Threads.** Vex runs on the host's main thread, from its run loop and `Looper` ([event model](events.md)), with worker isolates for background work. It starts no render or raster thread.
 - **Memory.** One heap for the program; each root adds its elements and its native views. **Gates** (U-1232): an empty `profile` entry open adds at most 4 MB of resident memory to the host, a second root of the same entry at most 1 MB more, and closing both returns to within 512 KB of the start.
 - **Size.** The host gains the compiled program, the C runtime and the platform layer, stripped (U-1211), per ABI on Android and per slice on iOS. **Gate** (U-1232): the template counter screen adds at most 1.5 MB to the iOS download size and at most 1.5 MB per ABI to the Android download size. Same-device comparisons with other frameworks are measured as the competition notes describe and kept outside the repository.
@@ -182,7 +182,7 @@ pub let token = HostRequest<Scope, Token>("token")
 
 ## Hot reload and DevTools while embedded
 
-- **Proposal: `vex run --attach`** in the module project. It builds the debug variant, waits for the host app (launched from Xcode or Android Studio as usual) to load it, connects, and gives the same reload, restart, logs and DevTools as `vex run`. The debug variant is built as a reloadable library (hot-reload.md, What is reloadable and what is the host), so reload swaps code inside the host's process and keeps every root's state; the host's own code is untouched.
+- **`vex run --attach`**, the extension's, in the module project. It builds the debug variant, waits for the host app (launched from Xcode or Android Studio as usual) to load it, connects, and gives the same reload, restart, logs and DevTools as `vex run`. The debug variant is built as a reloadable library (hot-reload.md, What is reloadable and what is the host), so reload swaps code inside the host's process and keeps every root's state; the host's own code is untouched.
 - The debug variant starts the DevTools server on loopback with a token written at build time to the run file the CLI reads ([DevTools](devtools.md), Attaching); release variants have no server, as [security](security.md) requires.
 - DevTools lists each root as its own tree, named by entry and container (`checkout in VexViewController`), shows the host messages sent and received with their payloads, and inspects the stores shared between roots.
 - `attach` stays a flag of `run`, not a new top-level command, keeping the extension's names to the two tool.md fixes.
@@ -254,11 +254,14 @@ For approval:
 ## Language features used
 
 - `Codable` on value structs, generic functions and closures, `vex:json`, worker isolates.
-- V-616 library outputs (`--archive`, `--shared`), V-500 `vex_stop` and the reloadable build, V-515 extension commands and templates.
+- V-616 library outputs (`--archive`, `--shared`), V-500 `vex_stop` and the reloadable build, V-515 extension commands and templates, V-929 to V-933.
 
 ## For ../VEX/BACKLOG.md
 
-1. **API description of a package.** `vex build --emit-api <file>` (or `vex doc --json`): public declarations with their types, the fields of `Codable` types and the values of public `let`s whose type is a given generic (`ToHost<T>` and the others), so the extension generates Swift and Kotlin types and checks entries without parsing Vex itself.
-2. **Several Vex libraries in one process.** A check at load that names both when two Vex runtimes are linked into one app, and symbol prefixes per library so the failure is a clear message rather than a duplicate-symbol link error.
-3. **XCFramework output.** `vex build --archive --xcframework` building the device and simulator slices in one call into one XCFramework, beside `--archive`.
-4. **`vex_start` without a process `main`** in an `--archive` build that a host links, with the program's `main` run on the first call rather than at load (V-616 follow-up).
+Accepted by vex-lang:
+
+- **V-929** Several project tables per extension: `[project] tables = ["app", "module"]`, so `[module]` claims a project as `[app]` does.
+- **V-930** `vex build --emit-api`: JSON from the `vex doc` model, with public declarations, the fields of `Codable` types and the values of typed public `let`s (`ToHost<T>` and the others), for the generated host types and the entry checks.
+- **V-931** An error naming both libraries when two Vex runtimes load in one process.
+- **V-932** `vex build --archive --xcframework`: device and simulator slices in one XCFramework.
+- **V-933** Lazy start: an `--archive` build linked into a host starts its runtime and runs `main` on the first export call, on that call's thread.
