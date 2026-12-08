@@ -315,16 +315,16 @@ pub struct ViewTester {
         return (backend.node(n.id) ?? n).props["focused"] == "true"
     }
 
-    /// Scrolls the scroll view [finder] finds to [to], the offset of its
+    /// Scrolls the scroll view or list [finder] finds to [to], the offset of its
     /// content from its place at rest, as a user's drag does, and runs the
     /// frame it asks for.
     ///
     /// Stops the program, printing the tree, unless [finder] finds one
-    /// scroll view.
+    /// scroll view or list.
     pub fn scroll(finder: Finder, to: ui.Point) {
         let n = only(finder, op: "scroll")
-        if n.kind != "scroll" {
-            panic("scroll: {title(n)} isn't a scroll view\n{printout()}")
+        if n.kind != "scroll" && n.kind != "list" {
+            panic("scroll: {title(n)} isn't a scroll view or list\n{printout()}")
         }
         backend.scroll(n.id, x: to.x, y: to.y)
         backend.pump()

@@ -40,6 +40,7 @@ internal object Dump {
         traits(v, kind)?.let { rest.add("traits=$it") }
         if (v is VexField && v.isFocused) rest.add("focused=true")
         if (v is VexScroll && (v.offsetX != 0.0 || v.offsetY != 0.0)) rest.add("offset=${number(v.offsetX)},${number(v.offsetY)}")
+        if (v is VexListView && v.offsetY != 0.0) rest.add("offset=0,${number(v.offsetY)}")
         rest.sort()
         for (r in rest) out.append(' ').append(r)
         val on = Backend.eventsOf(id)
@@ -49,7 +50,8 @@ internal object Dump {
         if (events.isNotEmpty()) out.append(" on=").append(events.joinToString(","))
         out.append(' ').append(number(v.left / d)).append(',').append(number(v.top / d))
             .append(' ').append(number(v.width / d)).append('x').append(number(v.height / d))
-        val host = Backend.hostOf(v)
+        // A list's cells on screen, in the order it added them.
+        val host = Backend.hostOf(v) ?: (v as? VexListView)
         if (host != null) {
             for (i in 0 until host.childCount) describe(host.getChildAt(i), depth + 1, d, out)
         }

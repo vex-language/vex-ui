@@ -266,6 +266,13 @@ void vxui_command_none(vxui_buffer *b, uint32_t id, uint32_t command) {
     append(b, VXUI_OP_command, VXUI_VALUE_none, 0, id, command, 0);
 }
 
+void vxui_command_bytes(vxui_buffer *b, uint32_t id, uint32_t command, const uint8_t *data, int64_t len) {
+    if (len < 0 || (uint64_t)len > UINT32_MAX) fail("patch bytes too long");
+    uint8_t *p = append(b, VXUI_OP_command, VXUI_VALUE_bytes, 0, id, command, 4 + (size_t)len);
+    put32(p, (uint32_t)len);
+    if (len > 0) memcpy(p + 4, data, (size_t)len);
+}
+
 void vxui_command_vector(vxui_buffer *b, uint32_t id, uint32_t command, double x, double y, uint8_t flags) {
     uint8_t *p = append(b, VXUI_OP_command, VXUI_VALUE_vector, flags, id, command, 16);
     memcpy(p, &x, 8);

@@ -432,6 +432,12 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     }
     case VXUI_PROP_fieldStyle:
         return case_name(prop, ((VXUITextField *)v).look);
+    case VXUI_PROP_listStyle:
+        return case_name(prop, ((VXUIListView *)v).look);
+    case VXUI_PROP_columns:
+        return [NSString stringWithFormat:@"%ld", (long)((VXUIListView *)v).columns];
+    case VXUI_PROP_rowHeight:
+        return number(((VXUIListCell *)v).rowHeight);
     case VXUI_PROP_secure:
         return ((UITextField *)v).secureTextEntry ? @"true" : @"false";
     case VXUI_PROP_contentSize: {
@@ -527,7 +533,16 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     NSString *read = traits(v, kind);
     if (read != nil) [rest addObject:[NSString stringWithFormat:@"traits=%@", read]];
     if (input && v.isFirstResponder) [rest addObject:@"focused=true"];
-    if (kind == VXUI_KIND_scroll) {
+    if (kind == VXUI_KIND_list) {
+        NSMutableArray<NSString *> *counts = [NSMutableArray array];
+        for (NSNumber *n in ((VXUIListView *)v).counts) [counts addObject:n.stringValue];
+        [rest addObject:[NSString stringWithFormat:@"sections=[%@]", [counts componentsJoinedByString:@", "]]];
+    }
+    if (kind == VXUI_KIND_listCell && [v.superview isKindOfClass:[UICollectionView class]]) {
+        NSIndexPath *ip = [(UICollectionView *)v.superview indexPathForCell:(UICollectionViewCell *)v];
+        if (ip != nil) [rest addObject:[NSString stringWithFormat:@"item=%ld.%ld", (long)ip.section, (long)ip.item]];
+    }
+    if (kind == VXUI_KIND_scroll || kind == VXUI_KIND_list) {
         CGPoint at = vxui_ios_rest_offset((UIScrollView *)v);
         if (at.x != 0 || at.y != 0) [rest addObject:[NSString stringWithFormat:@"offset=%@,%@", number(at.x), number(at.y)]];
     }
@@ -545,7 +560,7 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     [line appendFormat:@" %@,%@ %@x%@", number(v.center.x - s.width * a.x), number(v.center.y - s.height * a.y),
                        number(s.width), number(s.height)];
     [lines addObject:line];
-    for (UIView *child in v.subviews) {
+    for (UIView *child in vxui_ios_children(v)) {
         uint32_t cid = (uint32_t)child.tag;
         if (cid != 0 && vxui_ios_view(cid) == child) describe(child, depth + 1, ids, lines);
     }

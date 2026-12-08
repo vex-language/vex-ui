@@ -93,6 +93,10 @@ internal extern enum NativeKind: uint16 {
     datePicker = 16
     /// A button that opens its menu when tapped.
     menuButton = 17
+    /// A scrolling list of rows in cells the platform recycles; it holds listCells, which the platform makes and the core names in vxui_list_bind.
+    list = 18
+    /// A cell of a list, made by the platform; it holds the native views of the row the core last bound to it, at their frames.
+    listCell = 19
 }
 
 /// A property of a native view.
@@ -283,6 +287,12 @@ internal extern enum Prop: uint16 {
     perspective = 92
     /// The point the view scales and turns around, x then y, as fractions of its frame from its top-left corner, mirrored in right-to-left layouts.
     anchor = 93
+    /// The look of a list, of the listStyle cases.
+    listStyle = 94
+    /// The number of columns a list lays its cells out in, each an equal share of its width; 1 for rows.
+    columns = 95
+    /// The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
+    rowHeight = 96
 }
 
 /// A kind of event a backend sends.
@@ -311,7 +321,7 @@ internal extern enum EventKind: uint16 {
     link = 11
     /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
     valueChange = 12
-    /// A scroll view came to rest after a drag, a deceleration or an animated scroll; dx and dy carry the offset from the content's place at rest.
+    /// A scroll view came to rest after a drag, a deceleration or an animated scroll, or a list also after any scrollToItem or a change of its rows that moved its offset; dx and dy carry the offset from the content's place at rest.
     scrollEnd = 13
     /// An entry of the view's menu was chosen; serial is its index among the encoded entries.
     menuSelect = 14
@@ -373,6 +383,10 @@ internal extern enum Command: uint32 {
     blur = 3
     /// Scrolls the scroll view [id] to the offset in the vector payload, from the content's place at rest, animated when bit 0 of the flags is set.
     scrollTo = 4
+    /// Changes the sections and items of the list [id], applied as one batch after the call into the core that sent it returns; the bytes payload is described by vxui_list_change.
+    listUpdate = 5
+    /// Scrolls the list [id] so the item in the vector payload, section then item, is at the top of its visible area, in the middle when bit 1 of the flags is set or at the bottom when bit 2 is, as far as the content allows, animated when bit 0 is set; the first item at the top and the last at the bottom are the content's ends.
+    scrollToItem = 6
 }
 
 /// The cases of the [Prop.textAlignment] property.
@@ -541,6 +555,18 @@ internal extern enum KeyboardDismissCase: uint32 {
     onDrag = 1
     /// The keyboard follows a drag down and hides when the drag carries it off; Android hides it when the drag starts.
     interactive = 2
+}
+
+/// The cases of the [Prop.listStyle] property.
+internal extern enum ListStyleCase: uint32 {
+    /// The platform's default look, plain rows on both platforms.
+    automatic = 0
+    /// Rows from edge to edge with separators.
+    plain = 1
+    /// Each section's rows on a rounded card inset from the edges.
+    inset = 2
+    /// Sections on cards from edge to edge, on the grouped background.
+    grouped = 3
 }
 
 /// The cases of the [Prop.pickerStyle] property.

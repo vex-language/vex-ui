@@ -1,11 +1,12 @@
 import "../layout"
 import "../render"
 
-/// Where a scroll view is scrolled to: read in body, changed in actions.
+/// Where a scroll view or list is scrolled to: read in body, changed in
+/// actions.
 ///
 /// Kept in a field of the view that owns the scroll view, like a [State],
-/// so it lasts across rebuilds, and passed to the scroll view as its
-/// `position`.
+/// so it lasts across rebuilds, and passed to the scroll view or list as
+/// its `position`.
 ///
 /// ```
 /// struct Chat: View {
@@ -40,6 +41,11 @@ pub struct ScrollPosition: AnyState {
     /// Reading it in body makes the view update as the scroll view scrolls,
     /// once per frame; views that don't read it cost nothing while it
     /// scrolls.
+    ///
+    /// A list knows the heights of the rows it has shown and estimates the
+    /// others above, so its offset is 0 at the top but may be inexact
+    /// further down, and may change as rows are shown without the content
+    /// moving. A scroll asked of a list changes it once the list has moved.
     pub get offset -> layout.Point {
         let b = box
         b.readers.record()
@@ -53,12 +59,15 @@ pub struct ScrollPosition: AnyState {
     /// Scrolls until the view keyed [id] is visible, placed by [anchor],
     /// as far as the content allows.
     ///
-    /// The key is the one given by [core.View.id] or a [core.ForEach].
+    /// The key is the one given by [core.View.id] or a [core.ForEach]. In a
+    /// list it is a row's, shown yet or not, and only the vertical part of
+    /// [anchor] counts.
     pub fn scrollTo(id: AnyHashable, anchor: layout.Alignment = .top, animated: bool = true) {
         request(.item(id: id, anchor: anchor, animated: animated))
     }
 
-    /// Scrolls to the [edge] of the content.
+    /// Scrolls to the [edge] of the content; a list has only a top and a
+    /// bottom.
     pub fn scrollToEdge(edge: layout.Edge, animated: bool = true) {
         request(.edge(edge: edge, animated: animated))
     }

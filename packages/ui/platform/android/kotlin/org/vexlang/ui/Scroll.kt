@@ -28,6 +28,11 @@ internal class VexVScroll(context: Context, val owner: VexScroll) : ScrollView(c
         super.onScrollChanged(l, t, oldl, oldt)
         owner.scrolled()
     }
+
+    // Shows the scroll bar for a moment.
+    fun flashScrollBar() {
+        awakenScrollBars()
+    }
 }
 
 // The platform's horizontal scroll view, which tells its owner when it

@@ -54,6 +54,21 @@ internal object Native {
     // System.nanoTime's clock, and no frame is pending.
     @JvmStatic external fun collectIdle(deadlineNanos: Long)
 
+    // The list cell callbacks below each leave the length of the patch
+    // bytes to apply at the start of [scratch].
+
+    // Returns the reuse group of the item [item] of [section] of the list
+    // [list].
+    @JvmStatic external fun listCellType(list: Int, section: Int, item: Int): Int
+
+    // Binds the cell [cell], 0 for a new one, of the list [list] to the
+    // item [item] of [section] laid out [width] dp wide; returns the row's
+    // height.
+    @JvmStatic external fun listBind(list: Int, cell: Int, section: Int, item: Int, width: Double): Double
+
+    // Tells the core the cell [cell] of the list [list] left the screen.
+    @JvmStatic external fun listUnbind(list: Int, cell: Int)
+
     @JvmStatic
     fun setBuffers(patch: ByteBuffer, scratch: ByteBuffer) {
         this.patch = patch.order(ByteOrder.LITTLE_ENDIAN)
@@ -61,7 +76,7 @@ internal object Native {
     }
 
     @JvmStatic
-    fun apply(length: Int) = Backend.apply(length)
+    fun apply(length: Int) = Backend.applyInCore(length)
 
     @JvmStatic
     fun requestFrame() = Backend.requestFrame()

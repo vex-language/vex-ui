@@ -17,6 +17,10 @@ import java.nio.ByteBuffer
 // and animation work that starts the next frame.
 private const val IDLE_MARGIN_NANOS = 1_000_000L
 
+// The kinds of queued list work.
+private const val LIST_UPDATE = 1
+private const val LIST_SCROLL = 2
+
 // The Android backend: the id table, and the patch records the native half
 // checked, applied to Android views.
 internal object Backend {
@@ -50,6 +54,71 @@ internal object Backend {
     // are in place.
     private val focusChanges = ArrayList<View>()
     private val focusOn = ArrayList<Boolean>()
+
+    // The list work of the buffers being applied, which runs once no buffer
+    // is, and the cell a bind in progress makes known to the core.
+    private val listQueue = ListQueue<NativeList>()
+    private var pendingCell: VexListCell? = null
+    private val listCells = ArrayList<VexListCell>()
+    private val drainTask = Runnable { drainLists() }
+    private val runList: (NativeList, Int, IntArray, Int, Int) -> Unit = { list, op, data, at, n ->
+        if (op == LIST_UPDATE) {
+            list.update(data, at, n / 4)
+        } else {
+            list.scrollToItem(data[at], data[at + 1], data[at + 2])
+        }
+    }
+
+    // Whether lists must not bind now, as a buffer is being applied.
+    val listsBusy: Boolean get() = listQueue.busy || TestHost.holdsLists
+
+    // Runs the queued list work, unless a buffer is being applied.
+    fun drainLists() {
+        if (listQueue.pending && !TestHost.holdsLists) listQueue.drain(runList)
+    }
+
+    // The calls lists make into the core.
+    val lists = object : ListCalls {
+        override fun cellType(list: Int, section: Int, item: Int): Int {
+            guard("vxui_list_cell_type")
+            val group = Native.listCellType(list, section, item)
+            applyListCall()
+            return group
+        }
+
+        override fun bind(list: Int, cell: VexListCell, section: Int, item: Int, width: Double): Double {
+            guard("vxui_list_bind")
+            val outer = pendingCell
+            pendingCell = if (cell.vexId == 0) cell else null
+            val h: Double
+            try {
+                h = Native.listBind(list, cell.vexId, section, item, width)
+                applyListCall()
+            } finally {
+                pendingCell = outer
+            }
+            return if (cell.vexId == 0) -1.0 else h
+        }
+
+        override fun unbind(list: Int, cell: VexListCell) {
+            guard("vxui_list_unbind")
+            if (cell.vexId == 0) return
+            Native.listUnbind(list, cell.vexId)
+            applyListCall()
+        }
+    }
+
+    // Applies what the list call that just returned committed.
+    private fun applyListCall() {
+        val n = Native.scratch.getInt(0)
+        if (n > 0) apply(n)
+    }
+
+    // Stops a list call made while a buffer is being applied, which the
+    // core's re-entry guard would stop in debug builds anyway.
+    private fun guard(call: String) {
+        if (listQueue.busy) throw IllegalStateException("vxui android: $call called while a patch buffer is applied")
+    }
 
     private val frameCallback = Choreographer.FrameCallback { nanos ->
         framePosted = false
@@ -96,12 +165,27 @@ internal object Backend {
     }
 
     // Applies the [length] bytes of patch buffers at the start of the patch
-    // buffer, one after another.
+    // buffer, one after another, after the call into the core that made
+    // them returned; then runs the list work they queued.
     fun apply(length: Int) {
+        decode(length)
+        drainLists()
+    }
+
+    // Applies patch buffers the core hands over from inside one of its
+    // calls; the list work they queue waits for the call to return.
+    fun applyInCore(length: Int) {
+        decode(length)
+        if (listQueue.pending) handler.post(drainTask)
+    }
+
+    private fun decode(length: Int) {
         if (length <= 0) return
         val b = Native.patch
         var pos = 0
+        val was = applying
         applying = true
+        listQueue.enter()
         try {
             while (pos < length) {
                 val size = b.getInt(pos + 4)
@@ -128,7 +212,8 @@ internal object Backend {
         } finally {
             focusChanges.clear()
             focusOn.clear()
-            applying = false
+            applying = was
+            listQueue.leave()
         }
     }
 
@@ -219,7 +304,12 @@ internal object Backend {
             Op.CREATE -> create(b, at, id, b.getInt(at + 12))
             Op.DESTROY -> {
                 val v = live(b, at, id)
-                (v.parent as? ViewGroup)?.removeView(v)
+                if (v is VexListCell) {
+                    v.owner?.dropCell(v)
+                    (v.parent as? ViewGroup)?.removeViewInLayout(v)
+                } else {
+                    (v.parent as? ViewGroup)?.removeView(v)
+                }
                 forget(v)
             }
             Op.INSERT, Op.MOVE -> place(b, at, op, id, b.getInt(at + 12), b.getInt(at + 16))
@@ -234,6 +324,23 @@ internal object Backend {
 
     private fun command(b: ByteBuffer, at: Int, id: Int, command: Int) {
         val value = b.get(at + 2).toInt() and 0xff
+        if (command == Command.LIST_UPDATE || command == Command.SCROLL_TO_ITEM) {
+            val list = live(b, at, id) as? NativeList ?: fail(b, at, "the command needs a list")
+            if (command == Command.LIST_UPDATE) {
+                if (value != Value.BYTES) fail(b, at, "listUpdate needs bytes")
+                val count = if (b.getInt(at + 16) >= 4) b.getInt(at + 20) else 0
+                if (count < 0 || 4 + 16L * count > b.getInt(at + 16)) fail(b, at, "the listUpdate payload is short")
+                val start = listQueue.add(list, LIST_UPDATE, 4 * count)
+                for (k in 0 until 4 * count) listQueue.put(start + k, b.getInt(at + 24 + 4 * k))
+            } else {
+                if (value != Value.VECTOR) fail(b, at, "scrollToItem needs a vector")
+                val start = listQueue.add(list, LIST_SCROLL, 3)
+                listQueue.put(start, b.getDouble(at + 16).toInt())
+                listQueue.put(start + 1, b.getDouble(at + 24).toInt())
+                listQueue.put(start + 2, b.get(at + 3).toInt())
+            }
+            return
+        }
         if (command == Command.SCROLL_TO) {
             val s = live(b, at, id) as? VexScroll
             if (s == null || value != Value.VECTOR) fail(b, at, "scrollTo needs a scroll view and a vector")
@@ -277,6 +384,8 @@ internal object Backend {
             Kind.TEXT_FIELD -> VexField(c, multiLine = false)
             Kind.TEXT_EDITOR -> VexField(c, multiLine = true)
             Kind.SCROLL -> VexScroll(c)
+            Kind.LIST -> VexListView(c)
+            Kind.LIST_CELL -> pendingCell?.also { pendingCell = null } ?: VexListCell(c)
             Kind.TOGGLE -> VexToggle(c)
             Kind.SLIDER -> VexSlider(c)
             Kind.STEPPER -> VexStepper(c)
@@ -323,6 +432,15 @@ internal object Backend {
             for (c in 0 until host.childCount) forget(host.getChildAt(c))
         }
         if (v is VexScroll) v.stop()
+        if (v is NativeList) {
+            listQueue.forget(v)
+            v.release()
+            listCells.clear()
+            v.cells(listCells)
+            val cells = listCells.toTypedArray()
+            listCells.clear()
+            for (c in cells) forget(c)
+        }
         val id = (v as? VexView)?.vexId ?: return
         val i = index(id)
         if (i < ids.size && ids[i] == id) {
@@ -346,7 +464,9 @@ internal object Backend {
         val child = live(b, at, id)
         val parent = hostOf(live(b, at, parentId)) ?: fail(b, at, "the parent's kind takes no children")
         val kind = kindOf(parentId)
-        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON) fail(b, at, "the parent's kind takes no children")
+        if (kind != Kind.CONTAINER && kind != Kind.SCROLL && kind != Kind.BUTTON && kind != Kind.LIST_CELL) {
+            fail(b, at, "the parent's kind takes no children")
+        }
         if (op == Op.INSERT && child.parent != null) fail(b, at, "the view already has a parent")
         if (op == Op.MOVE) {
             if (child.parent !== parent) fail(b, at, "the view isn't a child of the parent")
@@ -464,14 +584,26 @@ internal object Backend {
                 s.contentHeight = b.getDouble(at + 24)
                 s.content.requestLayout()
             }
-            Prop.CONTENT_INSET -> {
+            Prop.CONTENT_INSET -> if (v is NativeList) {
+                v.setInsets(b.getDouble(at + 16), b.getDouble(at + 24), b.getDouble(at + 32), b.getDouble(at + 40))
+            } else {
                 val s = v as VexScroll
                 for (k in 0 until 4) s.insets[k] = b.getDouble(at + 16 + 8 * k)
                 s.applyInsets()
             }
             Prop.SCROLL_AXES -> (v as VexScroll).scrollAxes(b.getInt(at + 16))
-            Prop.SHOWS_INDICATORS -> (v as VexScroll).showIndicators(b.getLong(at + 16) != 0L)
-            Prop.KEYBOARD_DISMISS -> (v as VexScroll).dismiss = b.getInt(at + 16)
+            Prop.SHOWS_INDICATORS -> if (v is NativeList) {
+                v.showIndicators(b.getLong(at + 16) != 0L)
+            } else {
+                (v as VexScroll).showIndicators(b.getLong(at + 16) != 0L)
+            }
+            Prop.KEYBOARD_DISMISS -> if (v is NativeList) v.setKeyboardDismiss(b.getInt(at + 16)) else (v as VexScroll).dismiss = b.getInt(at + 16)
+            Prop.LIST_STYLE -> (v as NativeList).setListStyle(b.getInt(at + 16))
+            Prop.COLUMNS -> (v as NativeList).setColumns(b.getLong(at + 16).toInt())
+            Prop.ROW_HEIGHT -> {
+                val cell = v as VexListCell
+                cell.owner?.rowHeight(cell, b.getDouble(at + 16))
+            }
             Prop.ICON, Prop.ICON_ONLY, Prop.FLUSH -> {
                 val bt = v as? VexButton ?: return false
                 when (prop) {
@@ -889,6 +1021,7 @@ internal object Backend {
                 if (state.colorOrNull(slot)?.varies == true) applyColor(v, slot)
             }
             if (v is VexText && v.spans != null) v.refresh()
+            if (v is NativeList) v.restyle()
         }
     }
 
@@ -901,6 +1034,7 @@ internal object Backend {
         for (i in ids.indices) {
             val v = views[i] ?: continue
             if (v is VexScroll) v.stop()
+            if (v is NativeList) v.release()
             (v.parent as? ViewGroup)?.removeView(v)
         }
         applying = false

@@ -31,6 +31,7 @@ static const vxui_entry entry = {
 #endif
     vex_test_main, vxui_test_host_register,
     vex_collect_idle, vex_now_ns,
+    vxui_list_cell_type, vxui_list_bind, vxui_list_unbind,
 };
 
 const vxui_entry *vxui_entry_get(void) {

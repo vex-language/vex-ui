@@ -137,15 +137,16 @@ A divider is hidden from assistive technologies.
 /// A scrolling list of rows in recycled native cells: rows from [ForEach]
 /// are built only when they are shown, and identified by their keys.
 pub struct List: Primitive {
+    /// The position of this list, for reading its offset and scrolling it
+    /// from actions; nil when nothing needs either.
+    pub position: ScrollPosition? = nil
     pub children: [View]
 
     /// Returns this list laying its rows out in [columns], as a grid.
     pub fn columns(columns: GridColumns) -> List
-    /// Returns this list with its position kept in [position], for
-    /// scrolling to a row by its key.
-    pub fn position(position: ScrollPosition) -> List
     /// Returns this list keeping the state of the [count] rows shown most
     /// recently after they scroll away; 0 keeps state only while on screen.
+    /// Debug builds stop the program at a negative [count].
     pub fn keepRowState(count: int) -> List
 }
 ```
@@ -179,13 +180,15 @@ List {
 - **Identity by key.** Each row's identity is its `ForEach` key, never its index; a fixed row's is its position among the fixed rows of its section. Keys are unique within a list, checked in debug builds as for siblings (U-219).
 - **Rows** are any views. Each is laid out by the core at the list's content width (less the style's insets) with no height limit, so rows size themselves; a row's tap target is the whole cell when its root has `onTap` (the platform's highlight shows), and controls inside a row keep their own taps.
 - **Looks** are the `Style` cases `plain` (rows from edge to edge with separators, headers pinned while their section scrolls; the default on both platforms), `inset` (each section's rows on a rounded card inset from the edges) and `grouped` (sections on cards from edge to edge, on the grouped background), set with `.style(...)` ([views and styling](views.md), Styles). `columns` uses the grid's column rules with the list's width; rows then fill their cell.
+- **Position.** `List(position: scroll) { ... }` takes the same `ScrollPosition` as a scroll view. `scrollTo(id:, anchor:)` goes to the row of a key, shown yet or not, and places it by the vertical part of `anchor`, as far as the content allows. `scrollToEdge(.top)` and `.bottom` reach the true ends, whatever the height of the first and last rows; `.leading` and `.trailing` do nothing. A scroll asked for while the new rows are still being compared on a worker isolate waits for them, so a row just added can be scrolled to at once.
+- **Offset.** `offset` is opt-in as for a scroll view: each frame of scrolling is reported only while something reads it, a list with a position otherwise reports only where it comes to rest, and one without sends nothing. It is the distance from the content's place at rest: exactly 0 at the top, and approximate further down, since rows above that were never shown count at an estimated height. It can change as rows are measured, without the content moving.
 
 ### Recycling
 
 The design separates what a row *is* from where it is *drawn*:
 
-- **State by key.** Each key has its own element subtree, with its state, as any keyed child has. When its row scrolls off screen the element is *parked*: its `onDisappear` actions run and its tasks are cancelled, but its state is kept, so a row scrolled back shows what it showed. When it is shown again its `onAppear` actions and tasks start again. Parked rows past the 1,000 most recently shown are unmounted, least recently shown first, and lose their state; `.keepRowState(500)` changes the number for one list, and `.keepRowState(0)` unmounts each row as it leaves the screen. A key that leaves the data is unmounted at once.
-- **Native views by cell.** The platform hands out cells and reuses them. A cell keeps the native views of the last row it showed and the view tree that row was drawn from. When the platform binds a cell to another key, the core updates the cell's native views from the old row's view tree to the new row's (`patch(leaf, old:)` with the old row's views), so a cell showing one `TaskRow` that is reused for another receives only the properties that differ: a text and a colour, not new labels. The native ids move from the old row's elements to the new one's. Where the two trees differ in type, the views below the difference are destroyed and created, as for any update.
+- **Elements by cell.** Each cell the platform makes has an element of its own under the list's, holding the row it shows with its native views. When the platform binds a cell to another row of the same root type, the core updates the cell's elements to the new row's views as any update does, so a cell showing one `TaskRow` that is reused for another receives only the properties that differ: a text and a colour, not new labels. Where the two rows differ in type, the views below the difference are destroyed and created, as for any update. A cell bound again to the row it showed last does no work.
+- **State by key.** A row's states belong to its key, not to its cell. When a row scrolls off screen it is *parked*: its `onDisappear` actions run and its tasks are cancelled, but its states are kept by key, so a row scrolled back shows what it showed, in whichever cell it lands. When it is shown again its `onAppear` actions and tasks start again. A rebind never carries one key's states to another: the new row starts from its own kept states, or from its views' initial ones. Parked rows past the 1,000 most recently shown lose their state, least recently shown first; `.keepRowState(500)` changes the number for one list, and `.keepRowState(0)` drops each row's state as it leaves the screen. A key that leaves the data loses its state at once. Rows without state keep nothing, so a list of plain rows costs a key and a height per row.
 - **Reuse groups.** Cells are reused only among rows of the same root view type, so a header row and a task row never trade cells. The platform asks the core for a row's group before it dequeues a cell for it.
 
 ### Binding cells
@@ -200,9 +203,9 @@ void     vxui_list_unbind(uint32_t list, uint32_t cell);
 ```
 
 1. `vxui_list_cell_type` builds the item's row view (not its elements) and returns its reuse group: a number for its root type.
-2. The backend dequeues or creates a cell of that group. A new cell gets an id from the core in `vxui_list_bind`; the backend registers it as the `listCell` with that id.
-3. `vxui_list_bind` checks the re-entry guard (rule 2 below), then mounts or unparks the key's elements, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
-4. `vxui_list_unbind` (cell reuse: `prepareForReuse`, or `VexListView` recycling the cell) parks the key's elements and leaves the cell's native views as they are for the next bind.
+2. The backend dequeues or creates a cell of that group. A new cell is passed to `vxui_list_bind` as 0: the core gives it an id with a `create` record of kind `listCell`, the first record of the buffer the bind applies, and the backend registers the cell it is binding under that id.
+3. `vxui_list_bind` checks the re-entry guard (rule 2 below), then updates the cell's elements to the row, starting from the key's kept states, lays the row out at `width`, writes the cell's records (creates, sets, frames) into a buffer of their own, calls `apply` with it before returning, and returns the row's height. Measuring may call `measure_text` and `measure_control` during it.
+4. `vxui_list_unbind` (the cell leaves the screen: `didEndDisplayingCell:`, or `VexListView` recycling the cell) parks the row and leaves the cell's native views as they are for the next bind.
 
 This is the one exception to the contract's "no re-entry" rule, allowed only under three rules, which are part of the ABI 2.0 contract ([platform contract](platform-contract.md), Re-entry guard):
 
@@ -210,11 +213,11 @@ This is the one exception to the contract's "no re-entry" rule, allowed only und
 2. **A re-entry guard in the core.** The core sets a flag while it is inside `apply`, `measure_text`, `measure_control` or `request_frame`. A `vxui_list_bind` that arrives while it is set stops the program in debug builds, naming the list, the item and the call it interrupted: `vxui_list_bind called during apply: apply listUpdate after apply returns (platform contract, re-entry guard)`. In release builds the bind is deferred and logged to the app's error handler: the call returns the row's last height, or the list's estimate, and the core binds the cell when the interrupted call has returned, sending its height in the next frame's `listUpdate` as a `resize`.
 3. **Binding is synchronous layout only.** `vxui_list_bind` runs the row's `body`s and lays it out, and nothing else: it never awaits, runs no task and flushes no frame. The row's `onAppear` actions and tasks are queued and run after the next frame's commit, like any effect. A row that needs data it doesn't have yet (an image from a URL, a record still loading) shows its placeholder in the bind and is updated in a later frame when the data arrives.
 
-A row that changes while bound (new item value, its own state) is updated in the next frame like any element, and a change in its height is sent as a `resize` in `listUpdate`.
+A row that changes while bound (new item value, its own state) is updated in the next frame like any element, and a change in its height is sent as the cell's `rowHeight` property, which the platform lays the cell out again at.
 
 ### Updating the data
 
-When the list's children change, the core compares the keys of each section with the ones it sent, using the keyed diff it already has (U-206), and sends one `listUpdate` record: the sections and items removed (old indexes), inserted (new indexes), moved, and resized, in the order both platforms apply batch updates. The first one sends every section's count. The platform animates the changes with its own animations; with Reduce Motion it applies them without.
+When the list's children change, the core compares the keys of each section with the ones it sent (common prefix and suffix, then the longest increasing subsequence of the middle) and sends one `listUpdate` command: the items removed (old indexes), inserted (new indexes) and moved, as `vxui_list_change` entries in the order both platforms apply batch updates. The first one sends the sections and every section's count, which the platform takes as a reload. The rows of bound cells are rebuilt from the new data in the same frame. The platform animates the changes with its own animations; with Reduce Motion it applies them without.
 
 ### Platforms
 
@@ -225,9 +228,9 @@ New native kinds `list` (holding `listCell`s, which the platform creates) and `l
 | list | `UICollectionView` with `UICollectionViewCompositionalLayout`: a list section (`UICollectionLayoutListConfiguration` with appearance `plain`, `insetGrouped` or `grouped`) or, with columns, a grid of `NSCollectionLayoutGroup` rows; a data source of the counts the core sent, applying `listUpdate` in `performBatchUpdates` | `VexListView`, the host's own recycling `ViewGroup` on platform classes ([performance](performance.md), The Android recycler): a linear or, with columns, grid layout by anchor over the counts the core sent, cells tracked by key, applying `listUpdate` as one batch |
 | cells | `UICollectionViewListCell` subclass whose content view holds the row's native views, and whose `preferredLayoutAttributesFittingAttributes:` returns the height the core gave | a `VexListCell` that measures to the height the core gave and places children at their frames |
 | separators, insets, card corners | the list configuration's, inset to the row's leading text | `VexListView` drawing `separator` lines for `plain`, and the rounded card behind each section for `inset` and `grouped` |
-| scrolling to a key | `scrollToItemAtIndexPath:atScrollPosition:animated:` with the key's index | `VexListView` scrolling to the index with its `OverScroller` |
+| scrolling to a key | `setContentOffset:animated:` to the item's place in the layout, aimed again as rows on the way take their own heights | `VexListView` scrolling to the index with its `OverScroller`, aimed again once the item is shown |
 
-Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
+Properties of `list`: `listStyle` (enum, default `automatic`, plain), `columns` (an encoded `GridColumns`, `none` by default), `contentInset` and `keyboardDismiss` as for `scroll`, `tint`. `command scrollToItem` carries the section and item, and in the record's flags whether it is animated (1) and whether the item goes to the middle (2) or the bottom (4) instead of the top; it waits its turn among the `listUpdate`s. The first item at the top and the last at the bottom are the content's ends. The `scroll` and `scrollEnd` events are those of a scroll view; `scrollEnd` also follows every `scrollToItem` and a change of the rows that moved the offset. Each row's frame inside its cell comes from the core; the cell's own frame from the platform's layout, which the core doesn't send.
 
 ### Headless
 
@@ -249,10 +252,22 @@ On the headless backend, beside the view tests above:
 - rows are built only for the visible area and a margin; scrolling binds and unbinds cells, and a cell reused for another key receives only the properties that differ;
 - a row's `State` survives scrolling away and back; its `onAppear` runs and its `task` restarts; with `.keepRowState(0)` the state is lost, and past the limit the least recently shown row loses it first;
 - `listUpdate` batches for insert, remove, move and resize, compared with the keyed diff, and an app that doesn't apply a delete or move gets the row back;
+- `scrollTo` places a row by its anchor, `scrollToEdge(.bottom)` reaches the end of a last row taller than the list, a scroll to a row just added waits for its diff, and `scroll` events are on only while the offset is read;
 - **a re-entrant bind**: a test backend that calls `vxui_list_bind` from inside `apply`, as a backend applying `listUpdate` too early would. In a release build the bind is deferred, logged to `AppConfig.onError` and done after `apply` returns, with the row's height in the next frame. In a debug build the program stops with the guard's message; that test is written with `@debugOnly @expectFatal("...")` (merged at vex-lang 408f16f), so the release pass skips it;
 - binding never awaits: a row with an `Image.url` shows its placeholder in the bind, and a row's `task` starts only after the next commit.
 
 On iOS and Android the backend tests check that `listUpdate` reaches `performBatchUpdates:` and `VexListView`'s batch only after the core call returns, and that no cell callback reaches the core while the guard is set.
+
+### Measured on Android
+
+On a 120 Hz phone with release builds and 10,000 rows, both apps fling 5 × 40 times:
+
+| | Vex | comparison app |
+|---|---|---|
+| presents late by 1.5 intervals or more (SurfaceFlinger) | 4 of 12,041 | 84 of 11,900 |
+| frames over deadline (gfxinfo) and over 8.33 ms (the app's own timings) | 20 of 12,175 | 3 of 12,021 |
+
+At 60 Hz, 6 of 6,217 presents are late, against 2 of 6,229. At 120 Hz SurfaceFlinger marks about 97% of the list's frames as buffer stuffing: each frame is queued one frame ahead and waits for a buffer, so its gfx timing includes that wait (render thread p50 13.6 ms, against 2.3 ms at 60 Hz) and input reaches the screen one frame later. The platform's own `ListView` shows the same stuffing on this phone. P2's gate stays at 0 frames over budget, and the Android box of U-521 stays open until it is met.
 
 ### Accessibility
 

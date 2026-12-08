@@ -64,6 +64,11 @@ internal struct Reconciler {
     indexLists: [[int]] = []
     /// The number of [reconcileChildren] calls in progress.
     nesting = 0
+    /// Whether a list cell is being given a row of another key, whose views
+    /// take their states from [rowStash] rather than from the views before.
+    rebinding = false
+    /// The states of the row being shown, kept from when it was last shown.
+    rowStash: RowStash? = nil
     /// Whether the views being updated can't be skipped as unchanged, since
     /// something they take from above changed.
     updatingAll = false

@@ -3,6 +3,8 @@
 # Android phone: taps a button of an installed app at about 50 a second,
 # after a fresh start each run, and reports its frames from
 # `dumpsys gfxinfo ... framestats`. Exits 1 when a frame was over budget.
+# With --fling it runs the list fling benchmark (P2) instead: flings down
+# and up the app's first screen, a list, 400 ms apart.
 #
 # Usage: tools/android-frames.sh [options] <apk>
 #   --runs n      runs of taps (default 5)
@@ -12,14 +14,21 @@
 #   --keep        leave the app installed afterwards
 #   --from dir    report on the files a run kept with --out, without a phone
 #   --hz 60       run at 60 Hz, putting the refresh rate settings back after
+#   --fling n     fling n times down, then n times up, instead of tapping
 #
 # The phone is the one adb sees, or ANDROID_SERIAL's; emulators are refused.
 # The app's package comes from the APK, and its activity is
 # <package>/.MainActivity, as in the app template. Nothing on the phone
 # is changed but the app, which is uninstalled at the end, and with --hz
 # the refresh rate settings, which are restored and read back on any exit.
+# Input goes only to the app: before each fling, and every ten taps, the
+# focused window is checked. Before a batch the app is started again when
+# it lacks focus, as when the phone's owner has picked it up; a batch that
+# loses focus stops the run with exit 3.
 #
-# A frame is over budget when it completed after its deadline. This is the
+# A frame is over budget when it completed after its deadline. A frame
+# completes when the display has let go of the buffer it draws into, so
+# the time to hand the frame to the display is reported too. This is the
 # quick check of section 1 of performance.md; FrameTimeline in a Perfetto
 # trace is the gate.
 set -eu
@@ -31,6 +40,7 @@ out=
 keep=
 from=
 hz=
+fling=
 apk=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -41,7 +51,8 @@ while [ $# -gt 0 ]; do
 	--keep) keep=1; shift ;;
 	--from) from=$2; shift 2 ;;
 	--hz) hz=$2; shift 2 ;;
-	-*) sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+	--fling) fling=$2; shift 2 ;;
+	-*) sed -n '9,19s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 	*) apk=$1; shift ;;
 	esac
 done
@@ -83,7 +94,7 @@ if [ -n "$from" ]; then
 	[ "$runs" -gt 0 ] || { echo "android-frames: no framestats in $from" >&2; exit 2; }
 	cp "$from"/*-framestats.txt "$work/"
 else
-[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '7,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ -n "$apk" ] && [ -f "$apk" ] || { sed -n '9,19s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 if [ -z "${ANDROID_SERIAL:-}" ]; then
 	ANDROID_SERIAL=$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
@@ -105,6 +116,23 @@ aapt2=$(find "$sdk/build-tools" -name aapt2 2>/dev/null | sort -V | tail -1)
 pkg=$("$aapt2" dump packagename "$apk")
 [ -n "$out" ] && mkdir -p "$out"
 sh() { adb shell "$@"; }
+# Run on the phone before input; leaves the shell with 3 unless the app has
+# focus.
+guard="dumpsys window | grep mCurrentFocus | grep -q ' $pkg/' || exit 3"
+# Waits for the app to have focus: launches it again, then once more after
+# ten minutes, and stops with 3 if it still hasn't.
+focused() {
+	for wait in 0 600; do
+		sh "$guard" && return 0
+		echo "android-frames: $pkg lost focus; no input sent, starting it again" >&2
+		sleep "$wait"
+		sh am start -W -n "$pkg/.MainActivity" >/dev/null
+		sleep 2
+	done
+	sh "$guard" && return 0
+	echo "android-frames: $pkg still lacks focus; stopping" >&2
+	exit 3
+}
 
 if [ -n "$hz" ]; then
 	# Saved before anything changes, so a failure part way restores all.
@@ -124,12 +152,12 @@ adb install -r "$apk" >/dev/null
 echo "device $(sh getprop ro.product.model | tr -d '\r') $(sh getprop ro.build.display.id | tr -d '\r'), $(sh dumpsys battery | tr -d '\r' | awk '/^  level:/ && !l { l = $2 } /^  status:/ && !s { s = $2 } END { print "battery " l "%, status " s }')"
 
 for i in $(seq "$runs"); do
-	sh input keyevent KEYCODE_WAKEUP
 	sh am force-stop "$pkg"
 	sleep 1
 	sh am start -W -n "$pkg/.MainActivity" >/dev/null
 	sleep 2
-	if [ -z "${x:-}" ]; then
+	focused
+	if [ -z "${x:-}" ] && [ -z "$fling" ]; then
 		sh uiautomator dump /data/local/tmp/frames-ui.xml >/dev/null
 		sh cat /data/local/tmp/frames-ui.xml >"$work/ui.xml"
 		sh rm -f /data/local/tmp/frames-ui.xml
@@ -146,7 +174,14 @@ for i in $(seq "$runs"); do
 	# framestats keeps the last 120 frames, so it is read every 0.3 s.
 	sh "rm -f /data/local/tmp/frames.txt; nohup sh -c 'echo \$\$ >/data/local/tmp/frames.pid; while :; do dumpsys gfxinfo $pkg framestats; sleep 0.3; done' </dev/null >/data/local/tmp/frames.txt 2>&1 &"
 	sleep 0.5
-	sh "for k in \$(seq $taps); do input tap $x $y; done"
+	if [ -n "$fling" ]; then
+		# A 50 ms swipe over 1,600 pixels is the fastest repeatable fling.
+		sh "for k in \$(seq $fling); do $guard; input swipe 540 1900 540 300 50; sleep 0.4; done; for k in \$(seq $fling); do $guard; input swipe 540 300 540 1900 50; sleep 0.4; done" ||
+			{ echo "android-frames: $pkg lost focus; input stopped" >&2; exit 3; }
+	else
+		sh "for k in \$(seq $taps); do [ \$((k % 10)) -ne 1 ] || { $guard; }; input tap $x $y; done" ||
+			{ echo "android-frames: $pkg lost focus; input stopped" >&2; exit 3; }
+	fi
 	sleep 1
 	sh 'kill $(cat /data/local/tmp/frames.pid); rm -f /data/local/tmp/frames.pid'
 	sh cat /data/local/tmp/frames.txt >"$work/$i-framestats.txt"
@@ -170,7 +205,8 @@ for i in $(seq "$runs"); do
 			key = $col["IntendedVsync"]
 			if (!(key in row)) order[++n] = key
 			row[key] = run " " $col["Flags"] " " key " " $col["HandleInputStart"] " " $col["SyncQueued"] " " \
-				$col["SyncStart"] " " $col["FrameCompleted"] " " $col["FrameDeadline"]
+				$col["SyncStart"] " " $col["FrameCompleted"] " " $col["FrameDeadline"] " " \
+				$col["SwapBuffersCompleted"] " " $col["FrameInterval"]
 		}
 		END {
 			for (k = 1; k <= n; k++) {
@@ -180,7 +216,12 @@ for i in $(seq "$runs"); do
 		}'
 done >"$work/frames"
 
-awk -v runs="$runs" -v taps="$taps" '
+unit=tap
+if [ -n "$fling" ]; then
+	taps=$((fling * 2))
+	unit=fling
+fi
+awk -v runs="$runs" -v taps="$taps" -v unit="$unit" '
 	function sort(a, n,   i, j, t) {
 		for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
 	}
@@ -204,13 +245,17 @@ awk -v runs="$runs" -v taps="$taps" '
 		if ($2 == 2) rt++
 		if ($7 > $8) over++
 		budget[n] = ($8 - $3) / 1e6
+		work[n] = ($9 - $3) / 1e6
+		if ($9 - $3 > $10) slow++
 	}
 	END {
 		sort(budget, n)
-		printf "%d runs of %d taps: %d frames, %.2f per tap, %d drawn by the render thread alone, budget %.2f ms\n", runs, taps, n, n / (runs * taps), rt, pct(budget, n, .5)
+		printf "%d runs of %d %ss: %d frames, %.2f per %s, %d drawn by the render thread alone, budget %.2f ms\n", runs, taps, unit, n, n / (runs * taps), unit, rt, pct(budget, n, .5)
 		printf "frames over budget: %d\n", over
 		line("frame (vsync to completed)", total, n)
 		line("UI thread (input to sync)", ui, n)
 		line("render thread (sync to done)", render, n)
+		printf "frames handed over after an interval: %d\n", slow
+		line("work (vsync to handed over)", work, n)
 		exit (over > 0)
 	}' "$work/frames"

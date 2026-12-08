@@ -61,6 +61,8 @@ internal struct Leaf {
     internal style: Style = Style()
     /// The style sent to the native view before, or nil for a new one.
     internal sentStyle: Style? = nil
+    /// The renderer that owns this leaf.
+    internal renderer: Renderer? = nil
 
     /// The id of the native view.
     internal get id -> int => element?.host ?? 0
@@ -251,6 +253,10 @@ internal struct Renderer {
     structureChanged = false
     /// The number of frames run.
     internal private(set) frameCount = 0
+    /// The lists shown, by native id.
+    lists: [int: ListState] = [:]
+    /// The buffer a list bind records its cell's changes in.
+    bindBuffer: PatchBuffer = vxui_buffer_new()
 
     /// Returns a renderer for a window described by [env] and [locale], whose
     /// values the environment takes.
@@ -267,7 +273,9 @@ internal struct Renderer {
         let buffer = vxui_buffer_new()
         let measurer = BackendMeasurer()
         let leaf = Leaf(out: buffer, text: layout.TextCache(measurer: measurer), measurer: measurer)
-        return Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf, textSizes: values.textStyleSizes.value)
+        let r = Renderer(window: window, engine: engine, buffer: buffer, leaf: leaf, textSizes: values.textStyleSizes.value)
+        leaf.renderer = r
+        return r
     }
 
     /// Lays the window out again for [env], whose values the environment has
@@ -339,6 +347,8 @@ internal struct Renderer {
         core.runEffects()
         reconciler.dropOps()
         hosts = [:]
+        lists = [:]
+        deferredBinds = []
         switchedOn = [:]
         styles = [:]
         spoken = [:]
@@ -373,7 +383,7 @@ internal struct Renderer {
         let start = clock()
         build()
         let built = clock()
-        recordOps()
+        recordFrame()
         let diffed = clock()
         layOut()
         sendScrolls()
@@ -436,15 +446,28 @@ internal struct Renderer {
     /// Records the element changes queued since the last frame, lays out,
     /// and appends the frames that changed.
     fn prepare() {
-        recordOps()
+        recordFrame()
         layOut()
     }
 
-    /// Records the element changes queued since the last frame.
+    /// Records the element changes queued since the last frame, then the
+    /// changes of lists whose diffs came back and the binds put off.
+    fn recordFrame() {
+        recordOps()
+        if !lists.isEmpty {
+            flushLists()
+            recordOps()
+        }
+    }
+
+    /// Records the element changes queued since the last frame, and those
+    /// that recording them queues, such as a list's rows rebuilt.
     fn recordOps() {
-        let ops = reconciler.ops
-        reconciler.ops = []
-        record(ops)
+        while !reconciler.ops.isEmpty {
+            let ops = reconciler.ops
+            reconciler.ops = []
+            record(ops)
+        }
         syncWatched()
     }
 
@@ -459,6 +482,9 @@ internal struct Renderer {
                     let f = node.hostFrame
                     vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
                 }
+            }
+            if !lists.isEmpty {
+                layOutLists()
             }
             sendLaidOut()
             sendScrollMetrics()
@@ -838,8 +864,12 @@ internal struct Renderer {
             syncEvents(x)
             x.node?.resendFrame()
         }
-        for c in x.children {
-            replayNatives(c, into: inner)
+        if let st = x.native as? ListState {
+            replayList(st)
+        } else {
+            for c in x.children {
+                replayNatives(c, into: inner)
+            }
         }
         if inner != into {
             vxui_insert(buffer, inner, into, 0)
@@ -852,8 +882,11 @@ internal struct Renderer {
             if e.host == focusedInput {
                 focusedInput = 0
             }
-            if let s = e.native as? ScrollState, let box = s.box, box.host == e.host {
+            if let s = scrollerOf(e), let box = s.box, box.host == e.host {
                 box.host = 0
+            }
+            if e.native is ListState {
+                forgetList(e)
             }
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)

@@ -501,6 +501,9 @@ internal struct LayoutEngine {
         root.hasNativeView = true
     }
 
+    /// Whether nodes were marked dirty since the last pass.
+    internal get needsLayout -> bool => !dirty.isEmpty
+
     /// Lays out what changed since the last pass and returns the nodes with native views whose [LayoutNode.hostFrame] changed, in a list the next pass reuses.
     internal fn layout() -> [LayoutNode] {
         changed.clear()

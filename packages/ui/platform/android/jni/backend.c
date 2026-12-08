@@ -103,6 +103,8 @@ static void apply_now(const uint8_t *buf, size_t len) {
         if (s == VXUI_DECODE_ERROR) vxui_android_stop("malformed patch buffer: %s", d.error);
         if (s == VXUI_DECODE_UNKNOWN && STOP_ON_UNKNOWN) stop_at(&r, "unknown record");
     }
+    // The bytes of the last crossing stay until the next commit.
+    if (!crossing) patch.used = 0;
     if (reserve(&patch, patch.used + len)) hand_buffers();
     memcpy(patch.data + patch.used, buf, len);
     patch.used += len;

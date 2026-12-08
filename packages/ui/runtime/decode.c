@@ -243,6 +243,15 @@ static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const
     }
 }
 
+// Returns the flag bits a record with the header [h] may set.
+static uint8_t known_flags(const vxui_record *h) {
+    if (h->op == VXUI_OP_event) return VXUI_EVENT_ON;
+    if (h->op != VXUI_OP_command) return 0;
+    if (h->arg == VXUI_COMMAND_scrollTo) return VXUI_SCROLL_ANIMATED;
+    if (h->arg != VXUI_COMMAND_scrollToItem) return 0;
+    return VXUI_SCROLL_ANIMATED | ((h->flags & VXUI_SCROLL_CENTER) != 0 ? VXUI_SCROLL_CENTER : VXUI_SCROLL_BOTTOM);
+}
+
 vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r) {
     if (d->error != NULL) return VXUI_DECODE_ERROR;
     memset(r, 0, sizeof *r);
@@ -267,10 +276,7 @@ vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r) {
     d->pos += h.size;
     d->seen++;
     if (vxui_op_name(h.op) == NULL) return VXUI_DECODE_UNKNOWN;
-    if (h.flags != 0 && !(h.op == VXUI_OP_event && h.flags == VXUI_EVENT_ON) &&
-        !(h.op == VXUI_OP_command && h.arg == VXUI_COMMAND_scrollTo && h.flags == VXUI_SCROLL_ANIMATED)) {
-        return fail(d, "unknown flags");
-    }
+    if ((h.flags & ~known_flags(&h)) != 0) return fail(d, "unknown flags");
     if (!valid_id(h.id)) return fail(d, "id with index 0");
     switch (h.op) {
     case VXUI_OP_create:
