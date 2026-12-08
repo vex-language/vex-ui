@@ -1,10 +1,12 @@
 package org.vexlang.ui
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.drawable.Drawable
@@ -19,6 +21,16 @@ internal class ViewState {
     private var moreProps = 0L
     private val colors = arrayOfNulls<ColorSource>(ColorSlot.COUNT)
     var alpha = 1.0
+    // The transform, as the scale, rotation, tilt, perspective and anchor
+    // properties set it.
+    var scaleX = 1.0
+    var scaleY = 1.0
+    var rotation = 0.0
+    var tiltX = 0.0
+    var tiltY = 0.0
+    var perspective = 1000.0
+    var anchorX = 0.5
+    var anchorY = 0.5
     var borderWidth = 0.0
     var shadowRadius = 0.0
     var shadowX = 0.0
@@ -50,6 +62,14 @@ internal class ViewState {
         moreProps = 0L
         colors.fill(null)
         alpha = 1.0
+        scaleX = 1.0
+        scaleY = 1.0
+        rotation = 0.0
+        tiltX = 0.0
+        tiltY = 0.0
+        perspective = 1000.0
+        anchorX = 0.5
+        anchorY = 0.5
         borderWidth = 0.0
         shadowRadius = 0.0
         shadowX = 0.0
@@ -68,7 +88,10 @@ internal class VexPaint : Drawable() {
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
     var fill = 0
-        set(v) { field = v; fillPaint.color = v; invalidateSelf() }
+        set(v) { field = v; fillPaint.color = if (gradient != null) Color.BLACK else v; invalidateSelf() }
+    // The gradient filling the outline in place of [fill], or null.
+    private var gradient: GradientSource? = null
+    private var density = 1f
     var stroke = 0
         set(v) { field = v; strokePaint.color = v; invalidateSelf() }
     // The stroke's width in pixels.
@@ -81,9 +104,39 @@ internal class VexPaint : Drawable() {
     var radius = 0f
         set(v) { field = v; invalidateSelf() }
 
+    // Fills with [g] in place of [fill], or with [fill] again for null, at
+    // [density] pixels per point.
+    fun setGradient(g: GradientSource?, density: Float) {
+        gradient = g
+        this.density = density
+        fillPaint.color = if (g != null) Color.BLACK else fill
+        reshade()
+        invalidateSelf()
+    }
+
+    // Builds the gradient's shader for the bounds and appearance.
+    private fun reshade() {
+        val g = gradient
+        val b = bounds
+        fillPaint.shader = if (g == null || b.isEmpty) {
+            null
+        } else {
+            g.shader(b.left.toFloat(), b.top.toFloat(), b.width().toFloat(), b.height().toFloat(), density, layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        }
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        if (gradient != null) reshade()
+    }
+
+    override fun onLayoutDirectionChanged(layoutDirection: Int): Boolean {
+        if (gradient != null) reshade()
+        return gradient != null
+    }
+
     override fun draw(canvas: Canvas) {
         val b = bounds
-        if (fill ushr 24 != 0) {
+        if (fill ushr 24 != 0 || gradient != null) {
             rect.set(b)
             drawShape(canvas, fillPaint)
         }
@@ -126,6 +179,40 @@ internal class VexPaint : Drawable() {
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+// Sets the transform of [v] from its state: scale and rotation, the tilt
+// around the vertical axis then the horizontal one, seen from the
+// perspective's distance, around its anchor.
+internal fun applyTransform(v: View) {
+    val s = (v as VexView).state
+    v.scaleX = s.scaleX.toFloat()
+    v.scaleY = s.scaleY.toFloat()
+    v.rotation = s.rotation.toFloat()
+    // The platform turns the left edge away for a positive turn around the
+    // vertical axis.
+    v.rotationX = s.tiltX.toFloat()
+    v.rotationY = (-s.tiltY).toFloat()
+    // The camera distance is in inches of the screen's density, which the
+    // renderer measures at 72 points to the inch.
+    val m = v.resources.displayMetrics
+    v.cameraDistance = (s.perspective * m.density * m.densityDpi / 72.0).toFloat()
+    placePivot(v)
+    if (s.shadow != null) (v.parent as? View)?.invalidate()
+}
+
+// Places the pivot of [v] at its anchor for its frame, mirrored right to
+// left.
+internal fun placePivot(v: View) {
+    val s = (v as VexView).state
+    if (s.anchorX == 0.5 && s.anchorY == 0.5) {
+        v.resetPivot()
+        return
+    }
+    val f = v.layoutParams as? Frame ?: return
+    val x = if (v.layoutDirection == View.LAYOUT_DIRECTION_RTL) 1 - s.anchorX else s.anchorX
+    v.pivotX = (x * f.width).toFloat()
+    v.pivotY = (s.anchorY * f.height).toFloat()
 }
 
 // Returns the paint of [v]'s background, made and set on first use.
@@ -175,12 +262,23 @@ internal fun drawShadow(canvas: Canvas, child: View) {
     outlineFor(child, shadowOutline)
     if (shadowOutline.isEmpty) return
     shadowOutline.alpha = 1f
-    node.setPosition(child.left, child.top, child.right, child.bottom)
     node.setOutline(shadowOutline)
     node.alpha = child.alpha
+    // The shadow is drawn transformed as the child is.
+    val m = child.matrix
+    val transformed = !m.isIdentity
+    if (transformed) {
+        canvas.save()
+        canvas.translate(child.left.toFloat(), child.top.toFloat())
+        canvas.concat(m)
+        node.setPosition(0, 0, child.width, child.height)
+    } else {
+        node.setPosition(child.left, child.top, child.right, child.bottom)
+    }
     canvas.enableZ()
     canvas.drawRenderNode(node)
     canvas.disableZ()
+    if (transformed) canvas.restore()
 }
 
 // Sets [outline] to the outline of [v] for its shadow: its clip, else its

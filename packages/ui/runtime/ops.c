@@ -85,7 +85,7 @@ bool vxui_abi_compatible(uint32_t backend, uint32_t core) {
 }
 
 bool vxui_value_fits(uint8_t prop, uint8_t value) {
-    return prop == value || (prop == VXUI_VALUE_color && value == VXUI_VALUE_dynamicColor);
+    return prop == value || (prop == VXUI_VALUE_color && (value == VXUI_VALUE_dynamicColor || value == VXUI_VALUE_gradient));
 }
 
 const char *vxui_case_name(uint16_t prop, uint32_t c) {

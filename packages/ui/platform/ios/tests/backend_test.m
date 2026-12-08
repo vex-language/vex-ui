@@ -5,6 +5,7 @@
 #include "../../../runtime/tests/check.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static UIView *root;
@@ -726,6 +727,177 @@ static void test_paint(void) {
     vxui_commit(buf);
     CHECK(i.layer.mask == nil && i.layer.cornerRadius == 10);
     CHECK(!l.clipsToBounds && l.layer.cornerRadius == 0);
+    detach();
+}
+
+// Returns the red and blue of the pixel at [x], [y] of [layer] drawn over
+// [size], from 0 to 255.
+static void pixel(CALayer *layer, CGSize size, int x, int y, int *red, int *blue) {
+    int w = (int)size.width, h = (int)size.height;
+    uint8_t *data = calloc((size_t)(w * h * 4), 1);
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(data, (size_t)w, (size_t)h, 8, (size_t)w * 4, rgb,
+                                           (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    // Bitmap rows run bottom up; flip so y grows downwards as in UIKit.
+    CGContextTranslateCTM(c, 0, h);
+    CGContextScaleCTM(c, 1, -1);
+    [layer renderInContext:c];
+    uint8_t *p = data + (y * w + x) * 4;
+    *red = p[0];
+    *blue = p[2];
+    CGContextRelease(c);
+    CGColorSpaceRelease(rgb);
+    free(data);
+}
+
+static void test_gradients(void) {
+    attach();
+    vxui_color red = {1, 0, 0, 1, 0}, blue = {0, 0, 1, 1, 0};
+    vxui_create(buf, 1, VXUI_KIND_container);
+    vxui_set_gradient(buf, 1, VXUI_PROP_background, 0, 2, 0.5f, 0, 0.5f, 1);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, blue);
+    vxui_create(buf, 2, VXUI_KIND_shape);
+    vxui_set_gradient(buf, 2, VXUI_PROP_fill, 1, 2, 0.5f, 0.5f, 10, 20);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, (vxui_color){0, 0, 0, 1, VXUI_COLOR_label});
+    vxui_set_color(buf, 2, VXUI_PROP_strokeColor, red);
+    vxui_set_float(buf, 2, VXUI_PROP_strokeWidth, 2);
+    vxui_create(buf, 3, VXUI_KIND_label);
+    vxui_set_string(buf, 3, VXUI_PROP_text, "Hi");
+    vxui_set_gradient(buf, 3, VXUI_PROP_color, 2, 2, 0.5f, 0.5f, 0, 360);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, blue);
+    vxui_create(buf, 4, VXUI_KIND_container);
+    vxui_set_gradient(buf, 4, VXUI_PROP_borderColor, 0, 1, 0, 0, 1, 1);
+    vxui_gradient_stop(buf, 0, 0, blue, blue);
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 100, 50);
+    vxui_set_frame(buf, 2, 0, 0, 40, 40);
+    vxui_set_frame(buf, 3, 0, 0, 40, 20);
+    vxui_set_frame(buf, 4, 0, 0, 10, 10);
+    vxui_commit(buf);
+
+    UIView *c = vxui_ios_view(1);
+    CAGradientLayer *g = vxui_ios_paint(c).backgroundLayer;
+    CHECK(g != nil && c.layer.sublayers[0] == g && same_rect(g.frame, CGRectMake(0, 0, 100, 50)));
+    CHECK([g.type isEqualToString:kCAGradientLayerAxial] && g.colors.count == 2 && g.locations[1].doubleValue == 1);
+    CHECK(CGPointEqualToPoint(g.startPoint, CGPointMake(0.5, 0)) && CGPointEqualToPoint(g.endPoint, CGPointMake(0.5, 1)));
+    int r, b;
+    pixel(c.layer, CGSizeMake(100, 50), 50, 2, &r, &b);
+    CHECK(r > 200 && b < 50);
+    pixel(c.layer, CGSizeMake(100, 50), 50, 47, &r, &b);
+    CHECK(r < 50 && b > 200);
+    // A new frame stretches the gradient with it.
+    vxui_set_frame(buf, 1, 0, 0, 80, 30);
+    vxui_commit(buf);
+    CHECK(same_rect(g.frame, CGRectMake(0, 0, 80, 30)));
+
+    VXUIShapeView *shape = (VXUIShapeView *)vxui_ios_view(2);
+    CAGradientLayer *fill = (CAGradientLayer *)shape.layer.sublayers[0];
+    CHECK([fill isKindOfClass:[CAGradientLayer class]] && [fill.type isEqualToString:kCAGradientLayerRadial]);
+    CHECK(fill.mask != nil && ((CAShapeLayer *)shape.layer).fillColor == NULL && shape.layer.sublayers.count == 2);
+    // The radius runs from 10 to 20 points: the end point is 20 points out,
+    // and the stops start halfway.
+    CHECK(same(fill.endPoint.x, 1) && same(fill.locations[0].doubleValue, 0.5) && same(fill.locations[1].doubleValue, 1));
+
+    UILabel *l = (UILabel *)vxui_ios_view(3);
+    [l layoutIfNeeded];
+    CGFloat pr, pg, pb, pa;
+    CHECK(l.textColor != nil && ![l.textColor getRed:&pr green:&pg blue:&pb alpha:&pa]);
+
+    // A colour that takes no gradient takes the first colour.
+    CHECK([[vxui_ios_paint(vxui_ios_view(4)).borderColor resolvedColorWithTraitCollection:root.traitCollection]
+        isEqual:[UIColor colorWithRed:0 green:0 blue:1 alpha:1]]);
+
+    CHECK([tree() isEqualToString:@"  container background=linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) 0,0 80x30\n"
+                                  @"  shape fill=radial(0.5,0.5,10,20;rgba(1,0,0,1)@0;dynamic(rgba(0,0,1,1),semantic(1))@1) "
+                                  @"strokeColor=rgba(1,0,0,1) strokeWidth=2 0,0 40x40\n"
+                                  @"  label \"Hi\" color=angular(0.5,0.5,0,360;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) 0,0 40x20\n"
+                                  @"  container borderColor=rgba(0,0,1,1) 0,0 10x10"]);
+
+    // An angular gradient turns clockwise from the right: just below the
+    // right of the centre it is still red, just above it nearly blue.
+    vxui_set_gradient(buf, 1, VXUI_PROP_background, 2, 2, 0.5f, 0.5f, 0, 360);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, blue);
+    vxui_set_frame(buf, 1, 0, 0, 100, 100);
+    vxui_commit(buf);
+    pixel(c.layer, CGSizeMake(100, 100), 90, 53, &r, &b);
+    CHECK(r > 200 && b < 50);
+    pixel(c.layer, CGSizeMake(100, 100), 90, 47, &r, &b);
+    CHECK(r < 50 && b > 200);
+
+    // Right to left mirrors the gradient.
+    c.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    vxui_set_gradient(buf, 1, VXUI_PROP_background, 0, 2, 0, 0, 1, 0);
+    vxui_gradient_stop(buf, 0, 0, red, red);
+    vxui_gradient_stop(buf, 1, 1, blue, blue);
+    vxui_commit(buf);
+    CHECK(CGPointEqualToPoint(g.startPoint, CGPointMake(1, 0)) && CGPointEqualToPoint(g.endPoint, CGPointMake(0, 0)));
+
+    // A plain colour takes the gradient away.
+    vxui_set_color(buf, 1, VXUI_PROP_background, red);
+    vxui_set_color(buf, 2, VXUI_PROP_fill, blue);
+    vxui_commit(buf);
+    CHECK(vxui_ios_paint(c).backgroundLayer == nil && g.superlayer == nil && c.backgroundColor != nil);
+    CHECK(shape.layer.sublayers.count == 0 && ((CAShapeLayer *)shape.layer).fillColor != NULL);
+    detach();
+}
+
+static void test_transforms(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_container);
+    vxui_create(buf, 2, VXUI_KIND_container);
+    vxui_create(buf, 3, VXUI_KIND_label);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 1, 0);
+    vxui_insert(buf, 3, 1, 0);
+    vxui_set_frame(buf, 1, 0, 0, 200, 200);
+    vxui_set_frame(buf, 2, 10, 10, 40, 20);
+    vxui_set_frame(buf, 3, 0, 100, 40, 20);
+    vxui_commit(buf);
+    UIView *parent = vxui_ios_view(1);
+    UIView *v = vxui_ios_view(2);
+    CHECK([parent hitTest:CGPointMake(70, 40) withEvent:nil] == parent);
+
+    vxui_set_vector(buf, 2, VXUI_PROP_scale, 2, 2);
+    vxui_set_vector(buf, 2, VXUI_PROP_anchor, 0, 0);
+    vxui_set_float(buf, 3, VXUI_PROP_rotation, 90);
+    vxui_set_vector(buf, 3, VXUI_PROP_tilt, 20, -10);
+    vxui_set_float(buf, 3, VXUI_PROP_perspective, 400);
+    vxui_commit(buf);
+    // The frame layout gave stays: the bounds and the anchor's place.
+    CHECK(CGPointEqualToPoint(v.layer.anchorPoint, CGPointZero) && CGPointEqualToPoint(v.center, CGPointMake(10, 10)));
+    CHECK(same_rect(v.bounds, CGRectMake(0, 0, 40, 20)));
+    CHECK(CATransform3DEqualToTransform(v.layer.transform, CATransform3DMakeScale(2, 2, 1)));
+    // Touches follow what is drawn.
+    CHECK([parent hitTest:CGPointMake(70, 40) withEvent:nil] == v);
+    // A new frame keeps the anchor.
+    vxui_set_frame(buf, 2, 20, 10, 40, 20);
+    vxui_commit(buf);
+    CHECK(CGPointEqualToPoint(v.center, CGPointMake(20, 10)));
+
+    UIView *l = vxui_ios_view(3);
+    CATransform3D t = CATransform3DMakeRotation(M_PI / 2, 0, 0, 1);
+    t = CATransform3DConcat(t, CATransform3DMakeRotation(-10 * M_PI / 180, 0, 1, 0));
+    t = CATransform3DConcat(t, CATransform3DMakeRotation(20 * M_PI / 180, 1, 0, 0));
+    CATransform3D eye = CATransform3DIdentity;
+    eye.m34 = -1.0 / 400;
+    t = CATransform3DConcat(t, eye);
+    CATransform3D got = l.layer.transform;
+    CHECK(same(got.m11, t.m11) && same(got.m12, t.m12) && same(got.m21, t.m21) && same(got.m34, t.m34) &&
+          same(got.m33, t.m33));
+    CHECK(CGPointEqualToPoint(l.center, CGPointMake(20, 110)));
+    CHECK([tree() isEqualToString:@"  container 0,0 200x200\n"
+                                  @"    container anchor=0x0 scale=2x2 20,10 40x20\n"
+                                  @"    label perspective=400 rotation=90 tilt=20x-10 0,100 40x20"]);
+
+    // Back to the identity.
+    vxui_set_vector(buf, 2, VXUI_PROP_scale, 1, 1);
+    vxui_set_vector(buf, 2, VXUI_PROP_anchor, 0.5, 0.5);
+    vxui_commit(buf);
+    CHECK(CATransform3DIsIdentity(v.layer.transform) && CGPointEqualToPoint(v.center, CGPointMake(40, 20)));
     detach();
 }
 
@@ -1697,6 +1869,8 @@ static void run(void) {
     RUN(test_input_targets);
     RUN(test_return_key);
     RUN(test_scroll_view);
+    RUN(test_gradients);
+    RUN(test_transforms);
     exit(finish());
 }
 

@@ -183,6 +183,18 @@ extern fn vxui_reader_anchor(r: PatchReader) -> uint32
 extern fn vxui_reader_color(r: PatchReader) -> PatchColor
 /// Returns the dark colour of the dynamic colour payload read last.
 extern fn vxui_reader_dark_color(r: PatchReader) -> PatchColor
+/// Returns the kind of the gradient the record holds, or 0.
+extern fn vxui_reader_gradient_kind(r: PatchReader) -> uint32
+/// Returns the number of stops of the gradient the record holds, or 0.
+extern fn vxui_reader_gradient_count(r: PatchReader) -> int
+/// Returns the number [i], 0 to 3, of the gradient's geometry.
+extern fn vxui_reader_gradient_geometry(r: PatchReader, i: int) -> float
+/// Returns the location of the gradient's stop [i].
+extern fn vxui_reader_gradient_location(r: PatchReader, i: int) -> float
+/// Returns the light colour of the gradient's stop [i].
+extern fn vxui_reader_gradient_color(r: PatchReader, i: int) -> PatchColor
+/// Returns the dark colour of the gradient's stop [i].
+extern fn vxui_reader_gradient_dark_color(r: PatchReader, i: int) -> PatchColor
 /// Returns the frame of the frame record read last.
 extern fn vxui_reader_rect(r: PatchReader) -> PatchRect
 /// Returns the range payload of the record read last.

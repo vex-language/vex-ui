@@ -3,6 +3,7 @@
 #ifndef VXUI_IOS_H
 #define VXUI_IOS_H
 
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
 #include "../../runtime/vxui.h"
@@ -10,6 +11,26 @@
 
 // A plain view that holds children and leaves their frames alone.
 @interface VXUIContainerView : UIView
+@end
+
+// A gradient as a record set it, kept to draw it again when the bounds or
+// the appearance change, and to read it back.
+@interface VXUIGradient : NSObject
+// The kind: 0 linear, 1 radial, 2 angular.
+@property(nonatomic, readonly) uint32_t kind;
+@property(nonatomic, readonly) uint32_t count;
+- (instancetype)initWithRecord:(const vxui_gradient *)g;
+// Returns the number [i], 0 to 3, of the geometry, as the record gave it.
+- (float)geometry:(int)i;
+// Reads the stop [i] as the record gave it.
+- (void)stop:(uint32_t)i location:(float *)at light:(vxui_color *)light dark:(vxui_color *)dark;
+// The first colour, for what can't draw a gradient.
+- (UIColor *)firstColor;
+// Sets [layer] to draw the gradient over [size] for [traits], mirrored when
+// [rtl].
+- (void)applyTo:(CAGradientLayer *)layer size:(CGSize)size traits:(UITraitCollection *)traits rtl:(bool)rtl;
+// Returns the gradient drawn over [size] for [traits], mirrored when [rtl].
+- (UIImage *)imageOfSize:(CGSize)size traits:(UITraitCollection *)traits rtl:(bool)rtl;
 @end
 
 // A label that keeps what its properties set, so its text can be drawn with
@@ -21,6 +42,8 @@
 @property(nonatomic, copy) NSData *spans;
 // The colour of the text, kept apart from the attributed text's.
 @property(nonatomic, strong) UIColor *plainColor;
+// The gradient the text is drawn in, or nil for [plainColor].
+@property(nonatomic, strong) VXUIGradient *gradient;
 // The font of the text, kept apart from the attributed text's, whose first
 // span's font the label would report.
 @property(nonatomic, strong) UIFont *plainFont;
@@ -47,6 +70,8 @@
 // The radius of a rounded rectangle's corners.
 @property(nonatomic) double outlineRadius;
 @property(nonatomic, strong) UIColor *fill;
+// The gradient inside the outline, or nil for [fill].
+@property(nonatomic, strong) VXUIGradient *fillGradient;
 @property(nonatomic, strong) UIColor *strokeColor;
 @property(nonatomic) double strokeWidth;
 // Builds the path again for the bounds and resolves the colours for the
@@ -64,6 +89,19 @@
 @property(nonatomic) CGSize shadowOffset;
 // The outline the view is clipped to, as the clipOutline property numbers it.
 @property(nonatomic) uint32_t clipOutline;
+// The background gradient, drawn by [backgroundLayer] behind the children,
+// or nil.
+@property(nonatomic, strong) VXUIGradient *background;
+@property(nonatomic, strong) CAGradientLayer *backgroundLayer;
+// The transform, as the scale, rotation, tilt, perspective and anchor
+// properties set it.
+@property(nonatomic) double scaleX;
+@property(nonatomic) double scaleY;
+@property(nonatomic) double rotation;
+@property(nonatomic) double rotationX;
+@property(nonatomic) double rotationY;
+@property(nonatomic) double perspective;
+@property(nonatomic) CGPoint anchor;
 @end
 
 // A push button that keeps what its properties set and builds its
@@ -433,6 +471,14 @@ NSAttributedString *vxui_ios_attributed(NSString *text, const uint8_t *spans, si
 double vxui_ios_corner_radius(UIView *v);
 // Returns what the paint properties set on [v], or nil when none was.
 VXUIPaint *vxui_ios_paint(UIView *v);
+// Draws [g] behind the children of [v], whose paint is [p], or stops
+// drawing a gradient for nil.
+void vxui_ios_set_background_gradient(UIView *v, VXUIPaint *p, VXUIGradient *g);
+// Fits the background gradient of [v] to its bounds and appearance.
+void vxui_ios_layout_paint(UIView *v);
+// Sets the layer transform and anchor of [v] from its paint, keeping its
+// frame.
+void vxui_ios_apply_transform(UIView *v);
 // Returns the UTF-16 index of the UTF-8 offset [offset] in [s], moved back
 // to the start of the character it falls in.
 NSUInteger vxui_ios_utf16_index(NSString *s, int64_t offset);

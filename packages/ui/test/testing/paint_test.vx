@@ -1,0 +1,182 @@
+import "package:ui"
+
+/// Returns the frame at the end of the printout line [l].
+fn frame(l: string) -> string {
+    let parts = l.split(" ")
+    return "{parts[parts.len - 2]} {parts[parts.len - 1]}"
+}
+
+let ruby = Color(red: 1, green: 0, blue: 0)
+let navy = Color(red: 0, green: 0, blue: 1)
+let sunrise = Color.linearGradient(colors: [ruby, navy])
+
+test "paint: a background takes a gradient, on a container drawn behind the view" {
+    let t = ViewTester(Text("a").background(sunrise))
+    let l = lines(t)
+    expect(l[0].startsWith("  container (Background) background=linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) "), l[0])
+    expect(l[1].startsWith("    label (Text) \"a\" ") && l[1].contains(" 0,0 "), l[1])
+}
+
+test "paint: a gradient spaces its colours evenly unless given stops, which only go forward" {
+    let even = Color.linearGradient(colors: [ruby, .white, navy], start: .leading, end: .trailing)
+    let t = ViewTester(Text("a").background(even))
+    expect(lines(t)[0].contains(" background=linear(0,0.5,1,0.5;rgba(1,0,0,1)@0;rgba(1,1,1,1)@0.5;rgba(0,0,1,1)@1) "), lines(t)[0])
+    let placed = Color.linearGradient(colors: [ruby, .white, navy], stops: [0.25, 0.125, 1.5])
+    let u = ViewTester(Text("a").background(placed))
+    expect(lines(u)[0].contains(";rgba(1,0,0,1)@0.25;rgba(1,1,1,1)@0.25;rgba(0,0,1,1)@1) "), lines(u)[0])
+}
+
+test "paint: radial and angular gradients carry their geometry" {
+    let t = ViewTester(Column {
+        Shape(.circle, fill: Color.radialGradient(colors: [ruby, navy], center: .topLeading, startRadius: 4, endRadius: 40)).frame(width: 8, height: 8)
+        Shape(.rectangle, fill: Color.angularGradient(colors: [ruby, navy, ruby], startAngle: -90, endAngle: 270)).frame(width: 8, height: 8)
+    })
+    let l = lines(t)
+    expect(l[0].startsWith("  shape (Shape) fill=radial(0,0,4,40;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) "), l[1])
+    expect(l[1].startsWith("  shape (Shape) fill=angular(0.5,0.5,-90,270;rgba(1,0,0,1)@0;rgba(0,0,1,1)@0.5;rgba(1,0,0,1)@1) "), l[2])
+}
+
+test "paint: semantic and dynamic colours of a gradient go through the theme" {
+    let orange = Color(red: 1, green: 0.5, blue: 0)
+    let fade = Color.linearGradient(colors: [.accent, Color.dynamic(light: .white, dark: .black)])
+    let t = ViewTester(Text("a").background(fade).theme(Theme(colors: Palette(accent: orange))))
+    let want = " background=linear(0.5,0,0.5,1;rgba(1,0.5,0,1)@0;dynamic(rgba(1,1,1,1),rgba(0,0,0,1))@1) "
+    expect(lines(t)[0].contains(want), lines(t)[0])
+}
+
+test "paint: text and shapes draw a gradient foreground colour; other views its first colour" {
+    let t = ViewTester(Column {
+        Text("a")
+        Shape(.capsule).frame(width: 8, height: 4)
+        Icon(.add)
+    }.foregroundColor(sunrise))
+    let l = lines(t)
+    expect(l[0].contains(" color=linear(0.5,0,0.5,1;rgba(1,0,0,1)@0;rgba(0,0,1,1)@1) "), l[0])
+    expect(l[1].contains(" fill=linear(0.5,0,0.5,1;"), l[1])
+    expect(l[2].contains(" color=rgba(1,0,0,1) "), l[2])
+}
+
+test "paint: colours that can't be gradients take the first colour" {
+    let t = ViewTester(Text("a").border(sunrise, width: 2).shadow(color: sunrise))
+    let l = lines(t)[0]
+    expect(l.contains(" borderColor=rgba(1,0,0,1) ") && l.contains(" shadowColor=rgba(1,0,0,1) "), l)
+}
+
+test "paint: a gradient's opacity fades each of its colours" {
+    let t = ViewTester(Text("a").background(sunrise.opacity(0.5)))
+    expect(lines(t)[0].contains(" background=linear(0.5,0,0.5,1;rgba(1,0,0,0.5)@0;rgba(0,0,1,0.5)@1) "), lines(t)[0])
+}
+
+test "paint: a gradient changed to a colour sends the colour" {
+    let plain = State(false)
+    let t = ViewTester(Swatch(plain: plain))
+    let id = topId(t)
+    plain.value = true
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} background rgba(1,0,0,1)"], "{t.backend.lastFrame}")
+}
+
+test "paint: a colour changed to a gradient moves the background to a container" {
+    let plain = State(true)
+    let t = ViewTester(Swatch(plain: plain))
+    expect(lines(t)[0].startsWith("  label (Text) \"a\" background=rgba(1,0,0,1) "), lines(t)[0])
+    plain.value = false
+    t.pump()
+    let l = lines(t)
+    expect(l.len == 2 && l[0].startsWith("  container (Background) background=linear(") && l[1].startsWith("    label (Text) \"a\" ") && l[1].contains(" 0,0 "), "{l}")
+}
+
+/// A label over [sunrise], or over ruby while [plain].
+struct Swatch: View {
+    plain: Binding<bool>
+
+    fn body() -> View => Text("a").background(if plain.value { ruby } else { sunrise })
+}
+
+test "paint: transforms fold into the native view and leave layout alone" {
+    let plain = ViewTester(Column(spacing: 0) {
+        Text("a")
+        Text("b")
+    })
+    let t = ViewTester(Column(spacing: 0) {
+        Text("a").scaleEffect(2, anchor: .topLeading).rotationEffect(30)
+        Text("b").rotation3DEffect(x: 20, y: -10, perspective: 400)
+    })
+    let l = lines(t)
+    let p = lines(plain)
+    expect(l.len == 3, "{l}")
+    expect(l[0].startsWith("  container (Transform) rotation=30 "), l[0])
+    expect(l[1].startsWith("    label (Text) \"a\" anchor=0x0 ") && l[1].contains(" scale=2x2 0,0 "), l[1])
+    // Each keeps the frame it has untransformed, so its neighbour keeps its place.
+    expect(frame(l[0]) == frame(p[0]), "{l[0]} {p[0]}")
+    expect(l[2].contains(" perspective=400 tilt=20x-10 ") && frame(l[2]) == frame(p[1]), "{l[2]} {p[1]}")
+}
+
+test "paint: a turn in depth sets its angles and perspective" {
+    let t = ViewTester(Text("b").rotation3DEffect(x: 20, y: -10, perspective: 400))
+    expect(lines(t)[0].startsWith("  label (Text) \"b\" ") && lines(t)[0].contains(" perspective=400 tilt=20x-10 "), lines(t)[0])
+}
+
+test "paint: a changed transform sends only the change, with no layout" {
+    let angle = State(10.0)
+    let t = ViewTester(Turned(angle: angle))
+    let id = topId(t)
+    angle.value = 45
+    t.pump()
+    expect(t.backend.lastFrame == ["set {id} rotation 45"], "{t.backend.lastFrame}")
+}
+
+/// A label turned by [angle] degrees.
+struct Turned: View {
+    angle: Binding<float>
+
+    fn body() -> View => Text("a").rotationEffect(angle.value)
+}
+
+test "paint: a view scaled to fit is laid out at its ideal size and drawn smaller" {
+    let t = ViewTester(Text("wide text").scaledToFit().frame(width: 20, height: 40))
+    let l = lines(t)
+    let ideal = ViewTester(Text("wide text").fixedSize())
+    let size = lines(ideal)[0].split(" ").last ?? ""
+    let w = float(size.split("x")[0])
+    let h = float(size.split("x")[1])
+    let s = 20.0 / w
+    expect(l[0].startsWith("  container (LaidOutContent) scale={s}x{s} "), l[0])
+    expect(l[1].endsWith(" 0,0 {size}"), l[1])
+    expect(w > 20 && h * s < 40, size)
+}
+
+test "paint: scaleDown never grows a view" {
+    let t = ViewTester(Text("a").scaledToFit(mode: .scaleDown).frame(width: 300, height: 300))
+    let l = lines(t)
+    expect(!l[0].contains("scale="), l[0])
+}
+
+test "paint: a stretched view scales on each axis to fill" {
+    let t = ViewTester(Shape(.rectangle).frame(width: 10, height: 10).scaledToFit(mode: .stretch).frame(width: 20, height: 40))
+    expect(lines(t)[0].startsWith("  container (LaidOutContent) scale=2x4 "), lines(t)[0])
+}
+
+test "paint: a quarter turn swaps the size offered and taken" {
+    let t = ViewTester(Row(spacing: 0) {
+        Shape(.rectangle).frame(width: 30, height: 10).quarterTurns(1)
+        Shape(.rectangle).frame(width: 5, height: 5)
+    })
+    let l = lines(t)
+    expect(l[0].startsWith("  container (LaidOutContent) rotation=90 ") && l[0].endsWith(" 30x10"), "{l}")
+    // The row is 10 wide for the turned shape and 30 tall.
+    expect(l[1].endsWith(" 0,0 30x10"), l[1])
+    let a = l[0].split(" ")
+    let b = l[2].split(" ")
+    let at = a[a.len - 2].split(",")
+    let next = b[b.len - 2].split(",")
+    // The container keeps the shape's own size, centred where the row placed
+    // the turned one, 10 wide and 30 tall: the next child starts 20 after
+    // the container, and centred in the row it is 2.5 below it.
+    expect(float(next[0]) == float(at[0]) + 20.0 && float(next[1]) - float(at[1]) - 2.5 <= 0.5 && float(next[1]) - float(at[1]) - 2.5 >= -0.5, "{l}")
+}
+
+test "paint: two quarter turns keep the size and turn upside down" {
+    let t = ViewTester(Shape(.rectangle).frame(width: 30, height: 10).quarterTurns(-2))
+    expect(lines(t)[0].startsWith("  container (LaidOutContent) rotation=180 "), lines(t)[0])
+}

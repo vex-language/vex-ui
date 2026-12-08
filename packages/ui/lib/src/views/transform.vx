@@ -1,0 +1,230 @@
+import "../core"
+import "../layout"
+import "../render"
+
+/// The eye's distance from a view turned in depth, in points, unless
+/// [View.rotation3DEffect] gives another.
+let defaultPerspective = 1000.0
+
+/// A view drawn scaled and turned around an anchor, keeping its layout and
+/// frame, so its neighbours keep their places.
+///
+/// The parts apply in a fixed order: scale, rotation, then the turns in
+/// depth, around the vertical axis and then the horizontal one. Each transform modifier above another gets a native view of its
+/// own, so stacked modifiers apply from the innermost out.
+struct Transform: core.Primitive, core.Parent, render.Paint {
+    /// The view transformed.
+    content: core.View
+    /// The scale along the width.
+    scaleX: float = 1
+    /// The scale along the height.
+    scaleY: float = 1
+    /// The turn, in degrees clockwise.
+    rotation: float = 0
+    /// The turn around the horizontal axis, in degrees, top edge away.
+    rotationX: float = 0
+    /// The turn around the vertical axis, in degrees, left edge nearer.
+    rotationY: float = 0
+    /// The eye's distance for [rotationX] and [rotationY], in points.
+    perspective: float = defaultPerspective
+    /// The point the view scales and turns around.
+    anchor: layout.UnitPoint = .center
+
+    fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => true
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
+        let o = if let old { old as? Transform } else { nil }
+        if (o?.scaleX ?? 1.0) != scaleX || (o?.scaleY ?? 1.0) != scaleY {
+            render.vxui_set_vector(out, id, .scale, scaleX, scaleY)
+        }
+        if (o?.rotation ?? 0.0) != rotation {
+            render.vxui_set_float(out, id, .rotation, rotation)
+        }
+        if (o?.rotationX ?? 0.0) != rotationX || (o?.rotationY ?? 0.0) != rotationY {
+            render.vxui_set_vector(out, id, .tilt, rotationX, rotationY)
+        }
+        if (o?.perspective ?? defaultPerspective) != perspective {
+            render.vxui_set_float(out, id, .perspective, perspective)
+        }
+        if (o?.anchor ?? layout.UnitPoint.center) != anchor {
+            render.vxui_set_vector(out, id, .anchor, anchor.x, anchor.y)
+        }
+    }
+}
+
+/// The view a fitting or turning layout draws scaled or turned, on a native
+/// view of its own that only that layout transforms.
+struct LaidOutContent: core.Primitive, core.Parent, render.Paint {
+    /// The view drawn.
+    content: core.View
+
+    fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
+
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => false
+
+    fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {}
+}
+
+/// Returns the fraction of the free space before a child at [alignment].
+fn alignedFraction(alignment: layout.HorizontalAlignment) -> float => match alignment {
+    leading => 0.0
+    center => 0.5
+    trailing => 1.0
+}
+
+/// Returns the fraction of the free space above a child at [alignment].
+fn alignedFractionDown(alignment: layout.VerticalAlignment) -> float => match alignment {
+    top || firstBaseline || lastBaseline => 0.0
+    center => 0.5
+    bottom => 1.0
+}
+
+/// Returns [length] over [ideal], or nil when either is missing or [ideal]
+/// is empty.
+fn ratio(length: float?, ideal: float) -> float? {
+    guard let l = length, ideal > 0 else {
+        return nil
+    }
+    return l / ideal
+}
+
+/// The size a fitting layout takes and the scale its child is drawn at on
+/// each axis.
+@valueStruct
+struct Fitted {
+    /// The size taken.
+    let size: layout.Size
+    /// The scale along the width and height.
+    let scale: layout.Size
+}
+
+/// A modifier layout that lays its child out at its ideal size and has it
+/// drawn scaled into the size offered, by [mode], placed by [alignment].
+struct FitLayout: layout.ModifierLayout {
+    /// How the child is scaled into the offer.
+    mode: ImageMode
+    /// Where the scaled child sits when it doesn't fill the size.
+    alignment: layout.Alignment
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        let ideal = children[0].measure(layout.Proposal()).size
+        return layout.Measured(size: fitted(ideal, offer: proposal).size)
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        let child = children[0]
+        let ideal = child.measure(layout.Proposal()).size
+        let scale = fitted(ideal, offer: layout.Proposal.exactly(size)).scale
+        let drawnWidth = ideal.width * scale.width
+        let drawnHeight = ideal.height * scale.height
+        let x = (size.width - drawnWidth) * alignedFraction(alignment.horizontal) + (drawnWidth - ideal.width) / 2.0
+        let y = (size.height - drawnHeight) * alignedFractionDown(alignment.vertical) + (drawnHeight - ideal.height) / 2.0
+        child.place(layout.Rect(origin: layout.Point(x: x, y: y), size: ideal))
+        if let node = child as? layout.LayoutNode {
+            node.setLaidOut(layout.LaidOutTransform(scaleX: scale.width, scaleY: scale.height))
+        }
+    }
+
+    /// Returns the size taken for [offer] by a child of [ideal] size, and
+    /// the scale it is drawn at on each axis.
+    fn fitted(ideal: layout.Size, offer: layout.Proposal) -> Fitted {
+        let rx = ratio(offer.width, ideal: ideal.width)
+        let ry = ratio(offer.height, ideal: ideal.height)
+        let smaller = if let x = rx, let y = ry { if x < y { x } else { y } } else { rx ?? ry ?? 1.0 }
+        let larger = if let x = rx, let y = ry { if x > y { x } else { y } } else { rx ?? ry ?? 1.0 }
+        let s = match mode {
+            fit => smaller
+            fill => larger
+            fitWidth => rx ?? 1.0
+            fitHeight => ry ?? 1.0
+            scaleDown => if smaller < 1.0 { smaller } else { 1.0 }
+            stretch || original => 1.0
+        }
+        let even = layout.Size(width: s, height: s)
+        let scaled = layout.Size(width: ideal.width * s, height: ideal.height * s)
+        return match mode {
+            stretch => Fitted(size: layout.Size(width: offer.width ?? ideal.width, height: offer.height ?? ideal.height), scale: layout.Size(width: rx ?? 1.0, height: ry ?? 1.0))
+            fill || original => Fitted(size: layout.Size(width: offer.width ?? scaled.width, height: offer.height ?? scaled.height), scale: even)
+            _ => Fitted(size: scaled, scale: even)
+        }
+    }
+
+    fn sameAs(other: layout.NodeLayout) -> bool {
+        guard let o = other as? FitLayout else {
+            return false
+        }
+        return mode == o.mode && alignment == o.alignment
+    }
+}
+
+/// A modifier layout that turns its child by quarter turns clockwise, layout
+/// included: an odd number of turns swaps the width and height it is offered
+/// and takes.
+struct QuarterTurnLayout: layout.ModifierLayout {
+    /// The quarter turns, from 0 to 3.
+    turns: int
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        if turns % 2 == 0 {
+            let m = children[0].measure(proposal)
+            return if turns == 0 { m } else { layout.Measured(size: m.size) }
+        }
+        let m = children[0].measure(layout.Proposal(width: proposal.height, height: proposal.width))
+        return layout.Measured(size: layout.Size(width: m.size.height, height: m.size.width))
+    }
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {
+        let child = children[0]
+        let turned = if turns % 2 == 0 { size } else { layout.Size(width: size.height, height: size.width) }
+        let origin = layout.Point(x: (size.width - turned.width) / 2.0, y: (size.height - turned.height) / 2.0)
+        child.place(layout.Rect(origin: origin, size: turned))
+        if let node = child as? layout.LayoutNode {
+            node.setLaidOut(layout.LaidOutTransform(turns: turns))
+        }
+    }
+
+    fn sameAs(other: layout.NodeLayout) -> bool {
+        guard let o = other as? QuarterTurnLayout else {
+            return false
+        }
+        return turns == o.turns
+    }
+}
+
+pub extension core.View {
+    /// Returns this view drawn [scale] times larger, and [x] and [y] times
+    /// more along the width and height, around [anchor]. Its layout and
+    /// frame stay the same, and touches follow what is drawn.
+    fn scaleEffect(scale: float = 1, x: float = 1, y: float = 1, anchor: layout.UnitPoint = .center) -> core.View =>
+        Transform(content: self, scaleX: scale * x, scaleY: scale * y, anchor: anchor)
+
+    /// Returns this view turned [degrees] clockwise around [anchor]. Its
+    /// layout and frame stay the same, and touches follow what is drawn.
+    fn rotationEffect(degrees: float, anchor: layout.UnitPoint = .center) -> core.View =>
+        Transform(content: self, rotation: degrees, anchor: anchor)
+
+    /// Returns this view turned in depth through [anchor]: [y] degrees around
+    /// its vertical axis, left edge nearer, then [x] degrees around its
+    /// horizontal axis, top edge away, seen from [perspective] points away.
+    /// Its layout and frame stay the same, and touches follow what is drawn.
+    fn rotation3DEffect(x: float = 0, y: float = 0, anchor: layout.UnitPoint = .center, perspective: float = 1000) -> core.View =>
+        Transform(content: self, rotationX: x, rotationY: y, perspective: perspective, anchor: anchor)
+
+    /// Returns this view laid out at its ideal size and drawn scaled into the
+    /// size it is offered by [mode], placed in its frame by [alignment].
+    /// [ImageMode.scaleDown] only ever shrinks it.
+    fn scaledToFit(mode: ImageMode = .fit, alignment: layout.Alignment = .center) -> core.View =>
+        layout.LayoutModifier(content: LaidOutContent(content: self), layout: FitLayout(mode: mode, alignment: alignment))
+
+    /// Returns this view turned by [turns] quarter turns clockwise, its
+    /// layout turned too: an odd number of turns swaps the width and height
+    /// it is offered and takes.
+    fn quarterTurns(turns: int) -> core.View =>
+        layout.LayoutModifier(content: LaidOutContent(content: self), layout: QuarterTurnLayout(turns: ((turns % 4) + 4) % 4))
+}
