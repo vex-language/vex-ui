@@ -110,6 +110,9 @@ internal object Native {
     fun testReadBack(): ByteArray = TestHost.readBack()
 
     @JvmStatic
+    fun testPixel(x: Double, y: Double): Int = TestHost.pixel(x, y)
+
+    @JvmStatic
     fun testOpenedUrls(): ByteArray = TestHost.openedUrls()
 
     @JvmStatic

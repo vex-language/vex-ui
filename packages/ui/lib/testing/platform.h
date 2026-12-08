@@ -63,6 +63,9 @@ typedef struct {
     // delivering their imageLoad events, for at most [seconds]; returns
     // false when some are still running then.
     bool (*wait_images)(double seconds);
+    // Returns the colour drawn at the window point [x], [y], in points, as
+    // ARGB, with the views drawn as the screen shows them.
+    int64_t (*pixel)(double x, double y);
 } vxui_test_host;
 
 // Makes [host] the one package:ui/testing drives.

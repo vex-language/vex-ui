@@ -189,10 +189,8 @@ internal fun applyTransform(v: View) {
     v.scaleX = s.scaleX.toFloat()
     v.scaleY = s.scaleY.toFloat()
     v.rotation = s.rotation.toFloat()
-    // The platform turns the left edge away for a positive turn around the
-    // vertical axis.
     v.rotationX = s.tiltX.toFloat()
-    v.rotationY = (-s.tiltY).toFloat()
+    v.rotationY = s.tiltY.toFloat()
     // The camera distance is in inches of the screen's density, which the
     // renderer measures at 72 points to the inch.
     val m = v.resources.displayMetrics

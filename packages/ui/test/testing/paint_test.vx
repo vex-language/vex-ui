@@ -169,20 +169,20 @@ struct Turned: View {
 test "paint: a view scaled to fit is laid out at its ideal size and drawn smaller" {
     let t = ViewTester(Text("wide text").scaledToFit().frame(width: 20, height: 40))
     let l = lines(t)
-    let ideal = ViewTester(Text("wide text").fixedSize())
-    let size = lines(ideal)[0].split(" ").last ?? ""
-    let w = float(size.split("x")[0])
-    let h = float(size.split("x")[1])
-    let s = 20.0 / w
-    expect(l[0].startsWith("  container (LaidOutContent) scale={s}x{s} "), l[0])
-    expect(l[1].endsWith(" 0,0 {size}"), l[1])
-    expect(w > 20 && h * s < 40, size)
+    let (w, h) = sizeOf(lines(ViewTester(Text("wide text").fixedSize()))[0])
+    let scale = (l[0].split(" scale=")[1]).split(" ")[0].split("x")
+    let s = float(scale[0])
+    expect(l[0].startsWith("  container (LaidOutContent) scale=") && float(scale[1]) == s, l[0])
+    // Pixel rounding on a platform moves sizes by a fraction of a point.
+    let (cw, ch) = sizeOf(l[1])
+    expect(near(s * w, 20, by: 0.6) && near(cw, w) && near(ch, h) && h * s < 40, "{l} {w}x{h}")
 }
 
 test "paint: a view scaled to fill covers the size offered" {
     let t = ViewTester(Shape(.rectangle).frame(width: 10, height: 10).scaledToFill().frame(width: 20, height: 40))
     let l = lines(t)
-    expect(l[0].startsWith("  container (LaidOutContent) scale=4x4 ") && l[0].endsWith(" 10x10"), "{l}")
+    let (w, h) = sizeOf(l[0])
+    expect(l[0].startsWith("  container (LaidOutContent) scale=4x4 ") && near(w, 10) && near(h, 10), "{l}")
 }
 
 test "paint: scaleEffect takes its scale first, times each axis" {
@@ -196,20 +196,90 @@ test "paint: a quarter turn swaps the size offered and taken" {
         Shape(.rectangle).frame(width: 5, height: 5)
     })
     let l = lines(t)
-    expect(l[0].startsWith("  container (LaidOutContent) rotation=90 ") && l[0].endsWith(" 30x10"), "{l}")
-    // The row is 10 wide for the turned shape and 30 tall.
-    expect(l[1].endsWith(" 0,0 30x10"), l[1])
-    let a = l[0].split(" ")
-    let b = l[2].split(" ")
-    let at = a[a.len - 2].split(",")
-    let next = b[b.len - 2].split(",")
-    // The container keeps the shape's own size, centred where the row placed
-    // the turned one, 10 wide and 30 tall: the next child starts 20 after
-    // the container, and centred in the row it is 2.5 below it.
-    expect(float(next[0]) == float(at[0]) + 20.0 && float(next[1]) - float(at[1]) - 2.5 <= 0.5 && float(next[1]) - float(at[1]) - 2.5 >= -0.5, "{l}")
+    // The container keeps the shape's own size, 30 by 10, centred where the
+    // row placed the turned one, 10 wide and 30 tall: the next child starts
+    // 20 after the container, and centred in the row it is 2.5 below it.
+    let (w, h) = sizeOf(l[0])
+    expect(l[0].startsWith("  container (LaidOutContent) rotation=90 ") && near(w, 30) && near(h, 10), "{l}")
+    let (ax, ay) = corner(l[0])
+    let (bx, by) = corner(l[2])
+    expect(near(bx, ax + 20, by: 0.75) && near(by, ay + 2.5, by: 0.75), "{l}")
 }
 
 test "paint: two quarter turns keep the size and turn upside down" {
     let t = ViewTester(Shape(.rectangle).frame(width: 30, height: 10).quarterTurns(-2))
     expect(lines(t)[0].startsWith("  container (LaidOutContent) rotation=180 "), lines(t)[0])
+}
+
+/// Returns the ARGB colour the platform draws at [x], [y] of [t]'s window,
+/// or nil on the headless backend, which draws nothing.
+fn drawn(t: ViewTester, x: float, y: float) -> int? {
+    guard let p = t.backend as? PlatformBackend else {
+        return nil
+    }
+    return p.pixel(x, y)
+}
+
+/// Returns the red of the ARGB colour [c], from 0 to 255.
+fn redOf(c: int) -> int => (c >> 16) & 255
+
+/// Returns the blue of the ARGB colour [c], from 0 to 255.
+fn blueOf(c: int) -> int => c & 255
+
+/// Returns whether the ARGB colour [c] is nearly [ruby].
+fn isRuby(c: int) -> bool => redOf(c) > 200 && blueOf(c) < 60
+
+/// Returns whether [a] and [b] differ by at most [by].
+fn near(a: float, b: float, by: float = 0.5) -> bool => a - b <= by && b - a <= by
+
+/// Returns the size of the frame at the end of the printout line [l].
+fn sizeOf(l: string) -> (float, float) {
+    let wh = (l.split(" ").last ?? "0x0").split("x")
+    return (float(wh[0]), float(wh[1]))
+}
+
+/// Returns the top-left corner of the frame at the end of the printout
+/// line [l].
+fn corner(l: string) -> (float, float) {
+    let parts = l.split(" ")
+    let at = parts[parts.len - 2].split(",")
+    return (float(at[0]), float(at[1]))
+}
+
+test "paint: a turn in depth draws the left edge nearer for y and the top edge away for x" {
+    let t = ViewTester(Column(spacing: 40) {
+        Text("").frame(width: 100, height: 100).background(ruby).rotation3DEffect(y: 60, perspective: 200)
+        Text("").frame(width: 100, height: 100).background(ruby).rotation3DEffect(x: 60, perspective: 200)
+    })
+    let l = lines(t)
+    let (yx, yy) = corner(l[0])
+    let (xx, xy) = corner(l[2])
+    expect(l.len == 4 && l[0].contains(" tilt=0x60 ") && l[2].contains(" tilt=60x0 "), "{l}")
+    // Left edge nearer: the left half grows past the top edge, the right
+    // half shrinks inside it.
+    if let c = drawn(t, x: yx + 30, y: yy - 4) {
+        expect(redOf(c) > 200 && blueOf(c) < 60, "left half above the top edge: {c}")
+    }
+    if let c = drawn(t, x: yx + 70, y: yy - 4) {
+        expect(!isRuby(c), "right half above the top edge: {c}")
+    }
+    // Top edge away: the bottom half grows past the left edge, the top half
+    // shrinks inside it.
+    if let c = drawn(t, x: xx - 4, y: xy + 70) {
+        expect(redOf(c) > 200 && blueOf(c) < 60, "bottom half left of the left edge: {c}")
+    }
+    if let c = drawn(t, x: xx - 4, y: xy + 30) {
+        expect(!isRuby(c), "top half left of the left edge: {c}")
+    }
+}
+
+test "paint: a linear gradient runs from its start to its end on the platform" {
+    let t = ViewTester(Text("").frame(width: 100, height: 100).background(sunrise))
+    let (x, y) = corner(lines(t)[0])
+    if let c = drawn(t, x: x + 50, y: y + 3) {
+        expect(redOf(c) > 200 && blueOf(c) < 60, "top: {c}")
+    }
+    if let c = drawn(t, x: x + 50, y: y + 97) {
+        expect(redOf(c) < 60 && blueOf(c) > 200, "bottom: {c}")
+    }
 }
