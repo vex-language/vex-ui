@@ -137,8 +137,9 @@ check "a compile error names its file, line and column" "\"event\":\"error\",\"m
 printf '\n== headless\n'
 mkdir "$out/hello"
 printf '[package]\nname = "hello"\nversion = "0.1.0"\n\n[app]\n' >"$out/hello/package.toml"
-printf 'fn main() {\n    println("headless hello")\n}\n' >"$out/hello/hello.vx"
-"$cli" run --device headless --json "$out/hello/hello.vx" >"$out/headless.jsonl" &
+# In an app project the headless device runs the view tests.
+printf 'test "hello" {\n    println("headless hello")\n}\n' >"$out/hello/hello_test.vx"
+"$cli" run --device headless --json "$out/hello" >"$out/headless.jsonl" &
 finish $! 120 "headless run"
 cat "$out/headless.jsonl"
 check "a headless run streams the program's output" '"stream":"stdout","text":"headless hello"' "$out/headless.jsonl"
