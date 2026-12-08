@@ -70,16 +70,16 @@ pub struct App: View {
         let r = stores.router
         return TabView(selection: r.tab) {
             Tab("Tasks", icon: .checklist, value: .tasks, badge: .count(stores.tasks.openCount.value)) {
-                NavigationStack(path: r.tasks, root: TaskListScreen(tasks: stores.tasks, router: r)) { route in
-                    match route {
-                        detail(id) => TaskDetailScreen(id: id, tasks: stores.tasks, router: r)
-                        edit(id) => EditTaskScreen(id: id, tasks: stores.tasks, router: r)
-                    }
+                NavigationStack(path: r.tasks, destination: fn(route) => match route {
+                    detail(id) => TaskDetailScreen(id: id, tasks: stores.tasks, router: r)
+                    edit(id) => EditTaskScreen(id: id, tasks: stores.tasks, router: r)
+                }) {
+                    TaskListScreen(tasks: stores.tasks, router: r)
                 }
             }
             Tab("Settings", icon: .settings, value: .settings) {
-                NavigationStack(path: r.settings, root: SettingsScreen(settings: stores.settings)) { route in
-                    settingsScreen(route)
+                NavigationStack(path: r.settings, destination: fn(route) => settingsScreen(route)) {
+                    SettingsScreen(settings: stores.settings)
                 }
             }
         }
@@ -117,12 +117,13 @@ pub struct App: View {
 /// A stack of screens: [root] at the bottom and one screen for each route
 /// in [path] above it, the last one shown.
 pub struct NavigationStack<R: Hashable>: Primitive {
-    /// The routes of the screens above [root], bottom first.
-    pub path: Binding<[R]>
-    /// The screen shown when [path] is empty.
-    pub root: View
+    /// The routes of the screens above [root], bottom first; nil for a
+    /// stack that shows [root] alone.
+    pub path: Binding<[R]>? = nil
     /// Returns the screen for [route].
-    pub destination: fn(R) -> View
+    pub destination: fn(R) -> View = fn(route: R) -> View => EmptyView()
+    /// The screen shown when [path] is empty, filled by a builder block.
+    pub root: [View]
 }
 
 pub extension View {
@@ -281,22 +282,18 @@ test "a swipe back pops the store's path" {
 
 Cases for U-602: push, pop, pop to root, replace the top, replace the whole path, the same route at two depths, state kept on covered screens and dropped on pop, `Owned` released and tasks cancelled on pop, a covered screen running no `body` while its store changes and showing the new value when popped to, `.onAppear` and `.onDisappear` on cover and reveal, titles from nested views, two conflicting titles warning, a stack inside a stack failing, no animation in the first frame.
 
-### A stack with one screen (proposed)
+### A stack with one screen
 
-A one-screen app wants a title bar without a path. Proposed with slice 1, for approval: `path` becomes optional and `destination` gets a default, so a stack can show its root alone:
+Approved with slice 1: `root` is the last field, a builder block, so the trailing block fills it; `path` is optional and `destination` has a default, so a one-screen app gets a title bar:
 
 ```swift
-pub struct NavigationStack<R: Hashable>: Primitive {
-    pub path: Binding<[R]>? = nil
-    pub root: View
-    pub destination: fn(R) -> View = fn(route: R) -> View => EmptyView()
+NavigationStack<int> {
+    SettingsScreen().navigationTitle("Settings")
 }
-
-NavigationStack<int>(root: SettingsScreen().navigationTitle("Settings"))
 ```
 
-- The type argument is written today, since nothing in the call names `R`. With default type arguments (`struct NavigationStack<R: Hashable = Never>`, a language gap below) the call becomes `NavigationStack(root: SettingsScreen())`.
-- The builder form `NavigationStack { SettingsScreen() }` can't be had: a trailing block fills the last function or list parameter, which is `destination`, so the block would be taken as the destination closure. It would need `root` to be the block's parameter, which breaks the approved `NavigationStack(path:, root:) { route in ... }`.
+- The type argument is written until default type arguments land (V-935, `struct NavigationStack<R: Hashable = Never>`); then the call is `NavigationStack { SettingsScreen() }`.
+- `destination` is passed as a closure inside the parentheses, `destination: fn(route) => match route { ... }`: a `{ route in ... }` block is only a trailing block in Vex.
 - Back with no path does nothing in the stack: the platform's own back applies.
 
 ### Parity
@@ -344,7 +341,7 @@ Built in slice 1 beyond the list above: a screen's own safe area for `Environmen
 
 Generic primitives (`ForEach` already is one) and `as?` against them without type arguments are V-198; the renderer reaches the path through an internal non-generic interface the stack implements, so that needs nothing.
 
-Default type arguments (`struct NavigationStack<R: Hashable = Never>`, with an uninhabited `Never`) for the stack with one screen above: without them the call writes a type argument. For `../VEX/BACKLOG.md`.
+Default type arguments (V-935, `struct NavigationStack<R: Hashable = Never>` with an uninhabited `Never`) for the stack with one screen above: until then the call writes a type argument.
 
 ## 2. Toolbars and bar buttons (U-606)
 
@@ -1077,7 +1074,7 @@ Examples use `State` paths until Phase 7's `Cell` lands, then move to the router
 
 Each needs the owner's approval before it is built:
 
-- `package:ui`: `NavigationStack` (its `path` optional and `destination` defaulted, proposed with slice 1 for a stack with one screen), `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
+- `package:ui`: `NavigationStack` (its `path` optional, `destination` defaulted and `root` a builder block, approved with slice 1), `TitleDisplay`, `View.navigationTitle`, `View.titleDisplay`, `View.navigationBarHidden`; `View.toolbar`, `ToolbarPlacement`, `ToolbarItem` (implemented by `Button`, `Menu`, `Spacer`); `TabView`, `Tab`, `Badge`; `View.sheet`, `View.fullScreenCover`, `SheetDetent`; `View.alert`, `View.confirmationDialog`, `Dialog`; `View.toast`, `Toast`, `ToastDuration`; `View.onBack`; `Links`, `UrlPattern`, `LinkParams`, `LinkError`, `AnyLinks`, `AppConfig.links`.
 - `package:ui/state`: `restorable`.
 - `package:ui/testing`: `back`, `swipeBack`, `selectTab`, `dismissSheet`, `tapBarItem`, `barItem`, `chooseDialogButton`, `dismissDialog`, `tapToastAction`, `openLink`, `saveState`, `ViewTester(restoring:)`.
 - DevTools protocol: `nav.get`, the `nav` stream and `navigation` event.
@@ -1128,7 +1125,7 @@ For `../VEX/BACKLOG.md`. Nothing in this design works around them.
 1. **Enums that can grow (merged at vex-lang 408f16f).** `TitleDisplay`, `ToolbarPlacement`, `SheetDetent`, `ToastDuration`, `LinkError` and `Badge` are `@nonExhaustive`, so an app's `match` on them ends with `_` and a later case breaks no app.
 2. **`strings.percentEncode` and `strings.percentDecode` (in progress in vex-lang),** with a choice between a URL component and a full URL. The matcher switches from `vex:http`'s `decodeComponent` to `percentDecode` in its component form when it lands.
 3. **Fuzz blocks (queued).** `fuzz "name" { ... }` run by `vex test --fuzz`; at `VEX_COMMIT` a `fuzz` block gives "expected 'fn', 'struct', 'enum' or 'interface', found 'fuzz'". U-610 ships its validation with table tests first; its fuzz item stays open until fuzz blocks land.
-4. **Default type arguments.** `struct NavigationStack<R: Hashable = Never>` and an uninhabited `Never`, so the stack with one screen is `NavigationStack(root: Screen())`; at `VEX_COMMIT` a default gives "expected ',' or '>', found '='" and the call writes `NavigationStack<int>(root:)`.
+4. **Default type arguments (V-935).** `struct NavigationStack<R: Hashable = Never>` and an uninhabited `Never`, so the stack with one screen is `NavigationStack { Screen() }`; at `VEX_COMMIT` a default gives "expected ',' or '>', found '='" and the call writes `NavigationStack<int> { Screen() }`.
 
 Toolchain, not a gap: `VEX_COMMIT` moves past vex-lang 0009074 (#280, `Codable` value structs inline) before slice 8.
 

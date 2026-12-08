@@ -31,8 +31,8 @@ struct Pages: View {
     deep: int
     rows: int
 
-    fn body() -> View => NavigationStack(path: path, root: Page(id: 0, rows: rows, count: count)) { id in
-        Page(id: id, rows: if id <= deep { rows } else { 10 }, count: count)
+    fn body() -> View => NavigationStack(path: path, destination: fn(id) => Page(id: id, rows: if id <= deep { rows } else { 10 }, count: count)) {
+        Page(id: 0, rows: rows, count: count)
     }
 }
 
