@@ -345,6 +345,12 @@ VXUI_PROP(listStyle, 94, enum, LIST, 0, "automatic", 0x20000)
 VXUI_PROP(columns, 95, int, LIST, 0, "1", 0x20000)
 // The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
 VXUI_PROP(rowHeight, 96, float, LIST_CELL, 0, "0", 0x20000)
+// Where a scroll view or a list comes to rest when a drag ends, of the scrollSnap cases.
+VXUI_PROP(scrollSnap, 97, enum, SCROLL | LIST, 0, "none", 0x20000)
+// The offsets along its main axis a scroll view that snaps to children comes to rest at, from the content's place at rest, ascending, each a little-endian signed 32-bit count of 1/256 points; empty for none.
+VXUI_PROP(snapOffsets, 98, bytes, SCROLL, 0, "", 0x20000)
+// Whether a scroll view or a list scrolls when dragged; the app can still scroll it.
+VXUI_PROP(scrollEnabled, 99, bool, SCROLL | LIST, 0, "true", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -638,6 +644,16 @@ VXUI_CASE(animation, off, 2, 0x20000)
 VXUI_CASE(loadTransition, none, 0, 0x20000)
 // Faded in over a quarter of a second.
 VXUI_CASE(loadTransition, fade, 1, 0x20000)
+// Wherever the drag and the deceleration leave it.
+VXUI_CASE(scrollSnap, none, 0, 0x20000)
+// On a whole page: a multiple of the view's size, one page per drag.
+VXUI_CASE(scrollSnap, paging, 1, 0x20000)
+// With a child's start at the start of the visible area: a list's row, or one of a scroll view's snapOffsets.
+VXUI_CASE(scrollSnap, start, 2, 0x20000)
+// With a child's centre at the centre of the visible area.
+VXUI_CASE(scrollSnap, center, 3, 0x20000)
+// With a child's end at the end of the visible area.
+VXUI_CASE(scrollSnap, end, 4, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

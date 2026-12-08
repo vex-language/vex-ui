@@ -202,6 +202,18 @@ fun main() {
     r.relayout(Relayout.REBIND)
     check(r.made > made && r.items().size == 20 && r.consistent(), "rows bound again at a new height fill the view")
 
+    // A snapping list rests with the line nearest where a fling would stop
+    // at the place asked for, or on the next line for a fling that would go
+    // back.
+    val sn = list(1000) { 44 }
+    check(sn.snapLine(0, 44 * 24 + 10, 0, Place.TOP) == 24, "snaps to the nearest line's top")
+    check(sn.snapLine(0, 900, 0, Place.CENTER) == 26, "snaps to the nearest line's centre")
+    check(sn.snapLine(0, 900, 0, Place.BOTTOM) == 31, "snaps to the nearest line's bottom")
+    check(sn.snapLine(0, 10, 1, Place.TOP) == 1, "a fling down the content goes on to the next line")
+    sn.scrollBy(44 * 24)
+    check(sn.snapLine(sn.offset(), sn.offset() - 6, -1, Place.TOP) == 23, "a fling up the content goes back a line")
+    check(sn.snapLine(sn.offset(), 1_000_000, 0, Place.TOP) == 999, "a fling past the end snaps to the last line")
+
     if (failures > 0) kotlin.system.exitProcess(1)
     println("ok   list layout")
 }

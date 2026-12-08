@@ -21,6 +21,8 @@ internal struct ScrollState: core.NativeState {
     /// The content size and inset sent to the native view.
     sentSize = layout.Size(width: 0, height: 0)
     sentInset = layout.EdgeInsets()
+    /// The snap offsets sent, in 1/256 points.
+    sentSnaps: [int] = []
     /// Whether the scroll event, sent each frame while it scrolls, is
     /// switched on.
     watching = false
@@ -192,6 +194,15 @@ extension Renderer {
             if m.inset != s.sentInset {
                 vxui_set_insets(buffer, m.nativeId, .contentInset, m.inset.top, m.inset.leading, m.inset.bottom, m.inset.trailing)
                 s.sentInset = m.inset
+            }
+            let snaps = snapOffsets(m, axes: s.axes)
+            if snaps != s.sentSnaps {
+                let out = Bytes()
+                for o in snaps {
+                    put32(out, o)
+                }
+                vxui_set_bytes(buffer, m.nativeId, .snapOffsets, out)
+                s.sentSnaps = snaps
             }
         }
         changed.clear()
@@ -400,4 +411,42 @@ fn maxOffset(s: ScrollState) -> layout.Point {
 fn clampOffset(s: ScrollState, p: layout.Point) -> layout.Point {
     let far = maxOffset(s)
     return layout.Point(x: math.min(math.max(p.x, 0.0), far.x), y: math.min(math.max(p.y, 0.0), far.y))
+}
+
+/// Returns the offsets, in 1/256 points and ascending, at which a scroll
+/// view with [m] and [axes] that snaps to children rests with a child at
+/// its alignment, kept within the content; none when it doesn't snap to
+/// children.
+fn snapOffsets(m: layout.ScrollMetrics, axes: layout.Axes) -> [int] {
+    if m.snap < ScrollSnapCase.start.rawValue || m.spans.isEmpty {
+        return []
+    }
+    let horizontal = axes == .horizontal
+    let visible = if horizontal { m.frameSize.width - m.inset.horizontal } else { m.frameSize.height - m.inset.vertical }
+    let content = if horizontal { m.contentSize.width } else { m.contentSize.height }
+    let far = math.max(content - visible, 0.0)
+    let mirrored = horizontal && m.rightToLeft
+    var out: [int] = []
+    var i = 0
+    while i + 1 < m.spans.len {
+        let p0 = m.spans[i]
+        let p1 = m.spans[i + 1]
+        let o = if m.snap == ScrollSnapCase.center.rawValue {
+            (p0 + p1 - visible) / 2.0
+        } else if (m.snap == ScrollSnapCase.start.rawValue) != mirrored {
+            p0
+        } else {
+            p1 - visible
+        }
+        out.push(int(math.round(math.min(math.max(o, 0.0), far) * 256.0)))
+        i += 2
+    }
+    out.sort()
+    var unique: [int] = []
+    for o in out {
+        if unique.isEmpty || unique[unique.len - 1] != o {
+            unique.push(o)
+        }
+    }
+    return unique
 }

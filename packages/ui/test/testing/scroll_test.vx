@@ -439,3 +439,160 @@ test "a grid, a divider and a size reader on every backend" {
     })
     expect(t.find(text: "true").exists && t.find(text: "c5").exists, t.printout())
 }
+
+/// Ten cards 60 points wide in a horizontal scroll view that snaps as
+/// [snap] says.
+struct Cards: View {
+    snap: ScrollSnap
+
+    fn body() -> View => ScrollView(axes: .horizontal) {
+        ForEach(rowNumbers(10), id: fn(i) => i) { i in support.TestText("card {i}").frame(width: 60, height: 50) }
+    }
+        .snap(snap)
+}
+
+test "a scroll view snaps to its children's starts, kept within the content" {
+    let l = scrollLine(ViewTester(Cards(snap: .children(alignment: .start)), backend: HeadlessBackend()))
+    // 600 of content in 390: offsets past 210 rest at the end.
+    expect(l.contains(" scrollSnap=start ") && l.contains(" snapOffsets=0,60,120,180,210 "), l)
+}
+
+test "a scroll view snaps to its children's centres and ends" {
+    let center = scrollLine(ViewTester(Cards(snap: .children(alignment: .center)), backend: HeadlessBackend()))
+    // Card 3's centre, 210, at the middle of 390 is 15.
+    expect(center.contains(" scrollSnap=center ") && center.contains(" snapOffsets=0,15,75,135,195,210 "), center)
+    let end = scrollLine(ViewTester(Cards(snap: .children(alignment: .end)), backend: HeadlessBackend()))
+    expect(end.contains(" scrollSnap=end ") && end.contains(" snapOffsets=0,30,90,150,210 "), end)
+}
+
+test "a paging scroll view sends no snap offsets" {
+    let l = scrollLine(ViewTester(Cards(snap: .paging), backend: HeadlessBackend()))
+    expect(l.contains(" scrollSnap=paging ") && !l.contains("snapOffsets"), l)
+    let free = scrollLine(ViewTester(Cards(snap: .none), backend: HeadlessBackend()))
+    expect(!free.contains("scrollSnap") && !free.contains("snapOffsets"), free)
+}
+
+test "snap offsets count the insets and mirror right to left" {
+    let t = ViewTester(ScrollView {
+        ForEach(rowNumbers(30), id: fn(i) => i) { i in support.TestText("row {i}").frame(height: 50) }
+    }
+            .snap(.children(alignment: .start)), backend: HeadlessBackend())
+    // 1500 of content in the 763 between the insets ends at 737.
+    let l = scrollLine(t)
+    expect(l.contains(" snapOffsets=0,50,100,") && l.contains(",650,700,737 "), l)
+    let rtl = scrollLine(ViewTester(Cards(snap: .children(alignment: .start)), backend: HeadlessBackend(direction: .rightToLeft)))
+    // Offsets count from the physical left: card 0's leading edge is the
+    // content's right end.
+    expect(rtl.contains(" snapOffsets=0,30,90,150,210 "), rtl)
+}
+
+/// [count] cards in a horizontal scroll view that snaps to their starts.
+struct CountedCards: View {
+    count: State<int>
+
+    fn body() -> View => ScrollView(axes: .horizontal) {
+        ForEach(rowNumbers(count.value), id: fn(i) => i) { i in support.TestText("{i}").frame(width: 60, height: 50) }
+    }
+        .snap(.children(alignment: .start))
+}
+
+test "a scroll view sends its snap offsets again when its content changes" {
+    let count = State(10)
+    let t = ViewTester(CountedCards(count: count), backend: HeadlessBackend())
+    count.value = 8
+    t.pump()
+    let l = scrollLine(t)
+    expect(l.contains(" snapOffsets=0,60,90 "), l)
+}
+
+/// [Cards] snapping as [snap] holds.
+struct SwitchedCards: View {
+    snap: State<ScrollSnap>
+
+    fn body() -> View => Cards(snap: snap.value)
+}
+
+/// Returns how far apart [a] and [b] are.
+fn apart(a: float, b: float) -> float => math.max(a - b, b - a)
+
+/// Returns the offsets that put the centre of each child of the scroll view
+/// [n] at the centre of its visible area, from its frame, its insets and its
+/// children's frames as the backend reports them, kept within the content
+/// and without repeats.
+fn centredOffsets(n: NativeNode) -> [float] {
+    let inset = numbers(frame: n.props["contentInset"] ?? "0,0,0,0")
+    let width = if let f = n.frame { f.size.width } else { 0.0 }
+    let visible = width - inset[1] - inset[3]
+    let most = math.max(numbers(frame: n.props["contentSize"] ?? "0x0")[0] - visible, 0.0)
+    var offsets: [float] = []
+    for c in n.children {
+        guard let f = c.frame else {
+            continue
+        }
+        let o = math.min(math.max(f.origin.x + f.size.width / 2.0 - visible / 2.0, 0.0), most)
+        if offsets.isEmpty || apart(o, offsets[offsets.len - 1]) > 0.5 {
+            offsets.push(o)
+        }
+    }
+    return offsets
+}
+
+test "paging and snapping reach the platform on every backend" {
+    let snap = State(ScrollSnap.children(alignment: .center))
+    let t = ViewTester(SwitchedCards(snap: snap))
+    let l = scrollLine(t)
+    guard let n = t.backend.node(scrollId(t)) else {
+        panic("no scroll view\n{t.printout()}")
+    }
+    let sent = numbers(frame: n.props["snapOffsets"] ?? "")
+    let want = centredOffsets(n)
+    // Within a pixel: the platform reports frames on its pixel grid.
+    var near = sent.len == want.len
+    for i, o in sent {
+        near = near && apart(o, want[i]) <= 0.5
+    }
+    expect(l.contains(" scrollSnap=center ") && near, "sent {sent}, measured {want}\n{t.printout()}")
+    snap.value = .paging
+    t.pump()
+    expect(scrollLine(t).contains(" scrollSnap=paging "), scrollLine(t))
+    snap.value = .none
+    t.pump()
+    expect(!scrollLine(t).contains(" scrollSnap=paging "), scrollLine(t))
+}
+
+/// A scroll view and a list of rows, both dragged only while [locked]
+/// doesn't hold.
+struct LockedScrolls: View {
+    locked: State<bool>
+    position: ScrollPosition
+
+    fn body() -> View => Column {
+        ScrollView(position: position) {
+            ForEach(rowNumbers(40), id: fn(i) => i) { i in support.TestText("{i}").frame(height: 50) }
+        }
+            .scrollDisabled(locked.value)
+        List {
+            ForEach(rowNumbers(40), id: fn(i) => i) { i in support.TestText("row {i}").frame(height: 50) }
+        }
+            .scrollDisabled(locked.value)
+    }
+}
+
+test "a scroll view and a list with dragging off stay put on every backend" {
+    let locked = State(true)
+    let position = ScrollPosition()
+    let t = ViewTester(LockedScrolls(locked: locked, position: position))
+    let list = t.printout().split("\n").filter { it.trim().startsWith("list ") }[0]
+    expect(scrollLine(t).contains(" scrollEnabled=false ") && list.contains(" scrollEnabled=false "), t.printout())
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 120))
+    expect(position.offset.y == 0, "{position.offset}")
+    // The app can still scroll it.
+    position.scrollToEdge(.bottom, animated: false)
+    t.pump()
+    expect(position.offset.y > 0, "{position.offset}")
+    locked.value = false
+    t.pump()
+    expect(!scrollLine(t).contains(" scrollEnabled=false "), scrollLine(t))
+    t.scroll(t.find(type: "ScrollView"), to: Point(x: 0, y: 120))
+    expect(position.offset.y == 120, "{position.offset}")
+}

@@ -10,7 +10,7 @@ The extension is active only in app projects: a folder whose `package.toml` has 
 - **Commands**, from the Command Palette:
   - **Vex UI: Select Device** opens the device picker.
   - **Vex UI: Launch Emulator** starts an Android virtual device.
-  - **Vex UI: New App…** asks for a folder, a name and an app id, creates the app, runs `git init` in it and opens it.
+  - **Vex UI: New App…** asks for a folder, a name and an app id, creates the app as a git repository and opens it.
   - **Vex UI: Show Logs** shows what the extension ran and what the tools printed.
   - **Vex UI: Hot Reload** and **Vex UI: Hot Restart**, while an app runs.
   - **Vex UI: Open DevTools** and **Vex UI: Reveal in DevTools**, while a debug run's app runs.

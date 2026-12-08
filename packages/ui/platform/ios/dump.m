@@ -436,6 +436,13 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return case_name(prop, ((VXUIListView *)v).look);
     case VXUI_PROP_columns:
         return [NSString stringWithFormat:@"%ld", (long)((VXUIListView *)v).columns];
+    case VXUI_PROP_scrollSnap:
+        return case_name(prop, kind == VXUI_KIND_list ? ((VXUIListView *)v).snap : ((VXUIScrollView *)v).snap);
+    case VXUI_PROP_snapOffsets: {
+        NSMutableArray<NSString *> *parts = [NSMutableArray array];
+        for (NSNumber *n in ((VXUIScrollView *)v).snapOffsets) [parts addObject:number(n.doubleValue)];
+        return [parts componentsJoinedByString:@","];
+    }
     case VXUI_PROP_rowHeight:
         return number(((VXUIListCell *)v).rowHeight);
     case VXUI_PROP_secure:
@@ -458,6 +465,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
     }
     case VXUI_PROP_showsIndicators:
         return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
+    case VXUI_PROP_scrollEnabled:
+        return ((UIScrollView *)v).scrollEnabled ? @"true" : @"false";
     case VXUI_PROP_keyboardDismiss: {
         UIScrollViewKeyboardDismissMode m = ((UIScrollView *)v).keyboardDismissMode;
         return case_name(prop, m == UIScrollViewKeyboardDismissModeOnDrag        ? VXUI_CASE_keyboardDismiss_onDrag

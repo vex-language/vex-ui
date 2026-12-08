@@ -1,0 +1,105 @@
+/// Returns boxes 30, 30, 30, 30 and 60 wide, and 10, 20, 10, 10 and 15
+/// tall, which a wrap 100 wide with spacing 10 breaks into runs of two,
+/// two and one.
+fn chips() -> [LayoutNode] => [box(30, height: 10), box(30, height: 20), box(30, height: 10), box(30, height: 10), box(60, height: 15)]
+
+/// Returns a wrap node of [nodes] with [layout]'s settings.
+fn wrapNode(layout: Wrap, nodes: [LayoutNode]) -> LayoutNode => LayoutNode(layout: layout, children: nodes)
+
+/// Returns the window origins of [nodes].
+fn origins(nodes: [LayoutNode]) -> [Point] => nodes.map { it.windowFrame.origin }
+
+test "a wrap starts a new run when the next child doesn't fit" {
+    let c = chips()
+    let w = wrapNode(Wrap(spacing: 10, runSpacing: 5, children: []), c)
+    laidOut(topLeading(w), width: 100, height: 200)
+    // Runs of 70, 70 and 60, as tall as their tallest child.
+    expect(w.windowFrame.size == Size(width: 70, height: 55), "{w.windowFrame.size}")
+    let o = origins(c)
+    expect(o == [Point(x: 0, y: 0), Point(x: 40, y: 0), Point(x: 0, y: 25), Point(x: 40, y: 25), Point(x: 0, y: 40)], "{o}")
+}
+
+test "a wrap with no length limit keeps one run" {
+    let w = wrapNode(Wrap(spacing: 10, children: []), chips())
+    expect(w.measure(Proposal()).size == Size(width: 220, height: 20))
+}
+
+test "a wrap aligns children across their run" {
+    for (cross, y) in [(WrapCrossAlignment.start, 0.0), (.center, 5.0), (.end, 10.0)] {
+        let c = chips()
+        laidOut(topLeading(wrapNode(Wrap(spacing: 10, runSpacing: 5, crossAlignment: cross, children: []), c)), width: 100, height: 200)
+        expect(c[0].windowFrame.origin.y == y, "{cross}: {c[0].windowFrame.origin}")
+        expect(c[1].windowFrame.origin.y == 0.0)
+    }
+}
+
+test "a wrap spreads each run's free space by its alignment" {
+    // Runs of 70, 70 and 60 in 100: free space 30, 30 and 40.
+    let cases: [(WrapAlignment, [float])] = [
+        (.start, [0, 40, 0]),
+        (.center, [15, 55, 20]),
+        (.end, [30, 70, 40]),
+        (.spaceBetween, [0, 70, 0]),
+        // 7.5 and 62.5, snapped to whole pixels.
+        (.spaceAround, [8, 63, 20]),
+        (.spaceEvenly, [10, 60, 20]),
+    ]
+    for (alignment, xs) in cases {
+        let c = chips()
+        laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, alignment: alignment, children: []), c), width: 100, height: 55)
+        let got = [c[0].windowFrame.origin.x, c[1].windowFrame.origin.x, c[4].windowFrame.origin.x]
+        expect(got == xs, "{alignment}: {got}")
+    }
+}
+
+test "a wrap spreads the free space across its runs by its run alignment" {
+    // Runs 20, 10 and 15 tall with 5 between them leave 20 of 75 free.
+    let cases: [(WrapAlignment, [float])] = [
+        (.start, [0, 25, 40]),
+        (.center, [10, 35, 50]),
+        (.end, [20, 45, 60]),
+        (.spaceBetween, [0, 35, 60]),
+        (.spaceEvenly, [5, 35, 55]),
+    ]
+    for (alignment, ys) in cases {
+        let c = chips()
+        laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, runAlignment: alignment, children: []), c), width: 100, height: 75)
+        let got = [c[1].windowFrame.origin.y, c[2].windowFrame.origin.y, c[4].windowFrame.origin.y]
+        expect(got == ys, "{alignment}: {got}")
+    }
+}
+
+test "a child longer than a run is placed alone on its run" {
+    let c = [box(30, height: 10), box(150, height: 10), box(30, height: 10)]
+    let w = wrapNode(Wrap(spacing: 10, children: []), c)
+    laidOut(topLeading(w), width: 100, height: 200)
+    expect(origins(c) == [Point(x: 0, y: 0), Point(x: 0, y: 10), Point(x: 0, y: 20)], "{origins(c)}")
+}
+
+test "a vertical wrap fills columns, starting a new one at the bottom" {
+    let c = [box(10, height: 30), box(10, height: 30), box(20, height: 30), box(10, height: 30)]
+    let w = wrapNode(Wrap(axis: .vertical, runSpacing: 4, children: []), c)
+    laidOut(topLeading(w), width: 200, height: 70)
+    expect(w.windowFrame.size == Size(width: 34, height: 60), "{w.windowFrame.size}")
+    expect(origins(c) == [Point(x: 0, y: 0), Point(x: 0, y: 30), Point(x: 14, y: 0), Point(x: 14, y: 30)], "{origins(c)}")
+}
+
+test "a wrap runs from the right in a right-to-left layout" {
+    let c = chips()
+    laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, children: []), c), width: 100, height: 55, direction: .rightToLeft)
+    expect(c[0].windowFrame.origin.x == 70.0 && c[1].windowFrame.origin.x == 30.0, "{origins(c)}")
+}
+
+test "a wrap's start and end, and its run order, flip in a right-to-left layout" {
+    // Runs of 70, 70 and 60 in 100 packed at the end sit on the left.
+    let c = chips()
+    laidOut(wrapNode(Wrap(spacing: 10, runSpacing: 5, alignment: .end, children: []), c), width: 100, height: 55, direction: .rightToLeft)
+    let xs = [c[0].windowFrame.origin.x, c[1].windowFrame.origin.x, c[4].windowFrame.origin.x]
+    expect(xs == [40.0, 0.0, 0.0], "{xs}")
+    // A vertical wrap adds its columns from the right, and a child narrower
+    // than its column sits at the column's leading, right edge.
+    let v = [box(10, height: 30), box(10, height: 30), box(20, height: 30), box(10, height: 30)]
+    laidOut(wrapNode(Wrap(axis: .vertical, runSpacing: 4, children: []), v), width: 34, height: 70, direction: .rightToLeft)
+    let vx = v.map { it.windowFrame.origin.x }
+    expect(vx == [24.0, 24.0, 0.0, 10.0], "{vx}")
+}
