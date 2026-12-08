@@ -14,6 +14,29 @@ pub enum KeyboardDismissMode {
     interactive
 }
 
+/// Where a scroll view or a list comes to rest when a drag ends.
+pub enum ScrollSnap: Equatable {
+    /// Wherever the drag and the deceleration leave it.
+    none
+    /// On a whole page, a multiple of the view's size, moving at most one
+    /// page per drag.
+    paging
+    /// With a child at [alignment] of the visible area: one of a scroll
+    /// view's children, or a list's row. The content's ends stay reachable.
+    children(alignment: SnapAlignment)
+}
+
+/// Which part of a child a snapping scroll view lines up with the same
+/// part of its visible area.
+pub enum SnapAlignment {
+    /// The child's leading or top edge.
+    start
+    /// The child's centre.
+    center
+    /// The child's trailing or bottom edge.
+    end
+}
+
 /// A view that scrolls its children, stacked along [axes] with no limit
 /// there, inside the space it is offered.
 ///
@@ -38,9 +61,18 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
     internal origin: SourceLocation? = #callerLocation
     /// When it hides the keyboard, set by [dismissesKeyboard].
     dismissMode: KeyboardDismissMode = .never
+    /// Where it comes to rest, set by [snap].
+    snapMode: ScrollSnap = .none
 
     /// Returns this scroll view hiding the keyboard as [mode] says.
     pub fn dismissesKeyboard(mode: KeyboardDismissMode) -> ScrollView => self.copy(dismissMode: mode)
+
+    /// Returns this scroll view coming to rest as [snap] says when a drag
+    /// ends; children snap along the axis they are stacked on.
+    ///
+    /// The platform pages and snaps as the drag ends, with no Vex work
+    /// while it scrolls.
+    pub fn snap(snap: ScrollSnap) -> ScrollView => self.copy(snapMode: snap)
 
     fn childViews() -> [core.View] => children
 
@@ -52,7 +84,7 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         let metrics = if let e = leaf.element { render.scrollState(e).metrics } else { layout.ScrollMetrics() }
-        return layout.ScrollLayout(axes: axes, metrics: metrics)
+        return layout.ScrollLayout(axes: axes, metrics: metrics, snap: snapCase(snapMode))
     }
 
     fn patch(leaf: render.Leaf, old: core.View?) -> bool {
@@ -75,7 +107,23 @@ pub struct ScrollView: core.Primitive, core.Parent, core.Located, render.NativeP
                 interactive => render.KeyboardDismissCase.interactive.rawValue
             })
         }
+        let wasSnap = snapCase(o?.snapMode ?? .none)
+        let snap = snapCase(snapMode)
+        if wasSnap != snap {
+            render.vxui_set_enum(out, id, .scrollSnap, snap)
+        }
         return wasAxes != axes
+    }
+}
+
+/// Returns the case of the scrollSnap property for [snap].
+internal fn snapCase(snap: ScrollSnap) -> int => match snap {
+    none => render.ScrollSnapCase.none.rawValue
+    paging => render.ScrollSnapCase.paging.rawValue
+    children(alignment) => match alignment {
+        start => render.ScrollSnapCase.start.rawValue
+        center => render.ScrollSnapCase.center.rawValue
+        end => render.ScrollSnapCase.end.rawValue
     }
 }
 

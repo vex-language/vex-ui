@@ -14,6 +14,11 @@ internal struct ScrollMetrics {
     internal inset = EdgeInsets()
     /// Whether the scroll view is laid out right to left.
     internal rightToLeft = false
+    /// Where it comes to rest when a drag ends, a scrollSnap case.
+    internal snap = 0
+    /// The start and end of each child along the main axis, from the
+    /// content's physical top left, when it snaps to children.
+    internal spans: [float] = []
     /// Whether the content size or inset changed since [LayoutEngine.scrolled]
     /// last listed this.
     internal queued = false
@@ -26,6 +31,9 @@ internal struct ScrollLayout: NodeLayout, Reaching {
     internal axes: Axes
     /// Where it keeps what it worked out, for the renderer.
     internal metrics: ScrollMetrics
+    /// Where it comes to rest when a drag ends, a scrollSnap case; 2 and
+    /// above snap to children.
+    internal snap = 0
     /// The engine that lists changed metrics, set when the node is placed.
     engine: LayoutEngine? = nil
 
@@ -52,21 +60,34 @@ internal struct ScrollLayout: NodeLayout, Reaching {
         // Content wider than the frame starts at the physical left edge, as
         // the native view's content does, in either direction.
         let shift = if metrics.rightToLeft { size.width - cw } else { 0.0 }
+        let snapsToChildren = snap >= 2
+        var spans: [float] = []
         var at = 0.0
         for c in children {
             let s = c.measure(offer).size
             if mainAxis == .vertical {
                 c.place(Rect(origin: Point(x: shift + (cw - s.width) / 2.0, y: at), size: s))
-                at += s.height
             } else {
                 c.place(Rect(origin: Point(x: shift + at, y: (ch - s.height) / 2.0), size: s))
-                at += s.width
             }
+            let length = s.length(mainAxis)
+            if snapsToChildren {
+                if mainAxis == .horizontal && metrics.rightToLeft {
+                    spans.push(cw - at - length)
+                    spans.push(cw - at)
+                } else {
+                    spans.push(at)
+                    spans.push(at + length)
+                }
+            }
+            at += length
         }
         let next = Size(width: cw, height: ch)
-        if next != metrics.contentSize || size != metrics.frameSize {
+        if next != metrics.contentSize || size != metrics.frameSize || snap != metrics.snap || spans != metrics.spans {
             metrics.contentSize = next
             metrics.frameSize = size
+            metrics.snap = snap
+            metrics.spans = spans
             changed()
         }
     }

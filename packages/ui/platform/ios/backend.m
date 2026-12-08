@@ -13,6 +13,9 @@
 #define STOP_ON_UNKNOWN 0
 #endif
 
+@implementation VXUIScrollView
+@end
+
 @implementation VXUIContainerView
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1186,7 +1189,7 @@ UIView *vxui_ios_make(uint16_t kind) {
         return f;
     }
     case VXUI_KIND_scroll: {
-        UIScrollView *s = [UIScrollView new];
+        UIScrollView *s = [VXUIScrollView new];
         s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
         s.alwaysBounceVertical = YES;
         vxui_ios_watch_scroll(s);
@@ -1447,6 +1450,24 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_listStyle:
         ((VXUIListView *)v).look = r->as.e;
         break;
+    case VXUI_PROP_scrollSnap:
+        ((UIScrollView *)v).pagingEnabled = r->as.e == VXUI_CASE_scrollSnap_paging;
+        if (kind == VXUI_KIND_list) {
+            ((VXUIListView *)v).snap = r->as.e;
+        } else {
+            ((VXUIScrollView *)v).snap = r->as.e;
+        }
+        break;
+    case VXUI_PROP_snapOffsets: {
+        NSMutableArray<NSNumber *> *offsets = [NSMutableArray arrayWithCapacity:r->as.bytes.len / 4];
+        for (size_t k = 0; k + 4 <= r->as.bytes.len; k += 4) {
+            int32_t o;
+            memcpy(&o, r->as.bytes.data + k, 4);
+            [offsets addObject:@(o / 256.0)];
+        }
+        ((VXUIScrollView *)v).snapOffsets = offsets;
+        break;
+    }
     case VXUI_PROP_columns:
         ((VXUIListView *)v).columns = r->as.i > 0 ? (NSInteger)r->as.i : 1;
         break;

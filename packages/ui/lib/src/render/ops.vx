@@ -293,6 +293,10 @@ internal extern enum Prop: uint16 {
     columns = 95
     /// The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
     rowHeight = 96
+    /// Where a scroll view or a list comes to rest when a drag ends, of the scrollSnap cases.
+    scrollSnap = 97
+    /// The offsets along its main axis a scroll view that snaps to children comes to rest at, from the content's place at rest, ascending, each a little-endian signed 32-bit count of 1/256 points; empty for none.
+    snapOffsets = 98
 }
 
 /// A kind of event a backend sends.
@@ -697,6 +701,20 @@ internal extern enum LoadTransitionCase: uint32 {
     none = 0
     /// Faded in over a quarter of a second.
     fade = 1
+}
+
+/// The cases of the [Prop.scrollSnap] property.
+internal extern enum ScrollSnapCase: uint32 {
+    /// Wherever the drag and the deceleration leave it.
+    none = 0
+    /// On a whole page: a multiple of the view's size, one page per drag.
+    paging = 1
+    /// With a child's start at the start of the visible area: a list's row, or one of a scroll view's snapOffsets.
+    start = 2
+    /// With a child's centre at the centre of the visible area.
+    center = 3
+    /// With a child's end at the end of the visible area.
+    end = 4
 }
 
 /// The bit numbers of the attributes of an encoded span.

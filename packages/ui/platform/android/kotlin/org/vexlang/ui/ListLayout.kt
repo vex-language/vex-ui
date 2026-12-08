@@ -1,5 +1,7 @@
 package org.vexlang.ui
 
+import kotlin.math.abs
+
 // How a list lays out its cells again.
 internal object Relayout {
     // Cells keep the items they show.
@@ -477,6 +479,43 @@ internal abstract class ListLayout<C : Any>(val model: ListModel) {
             Place.BOTTOM -> free
             else -> 0
         }
+    }
+
+    // Returns the offset at which [line] sits where [place] says: exact
+    // when it is shown, else from the estimates.
+    fun alignedOffset(line: Int, place: Int): Long = offset() + distanceTo(line, place)
+
+    // Returns the line a list snapping by [place] rests with, for content
+    // released from the offset [current] that would stop at [natural],
+    // moving down the content for a positive [direction] and up for a
+    // negative one: the line nearest to [natural], or the next one on when
+    // that would go back; -1 for no lines.
+    fun snapLine(current: Long, natural: Long, direction: Int, place: Int): Int {
+        val n = model.lines
+        if (n == 0) return -1
+        val visible = (viewport - padTop - padBottom).toLong()
+        val point = natural + when (place) {
+            Place.CENTER -> visible / 2
+            Place.BOTTOM -> visible
+            else -> 0
+        }
+        // The line holding [point], by the estimates.
+        var lo = 0
+        var hi = n - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (model.offsetOfLine(mid) <= point) lo = mid else hi = mid - 1
+        }
+        var best = lo
+        for (k in maxOf(0, lo - 1)..minOf(n - 1, lo + 1)) {
+            if (abs(alignedOffset(k, place) - natural) < abs(alignedOffset(best, place) - natural)) best = k
+        }
+        if (direction > 0) {
+            while (best < n - 1 && alignedOffset(best, place) <= current) best++
+        } else if (direction < 0) {
+            while (best > 0 && alignedOffset(best, place) >= current) best--
+        }
+        return best
     }
 
     // Returns how far the content is scrolled from its place at rest, from

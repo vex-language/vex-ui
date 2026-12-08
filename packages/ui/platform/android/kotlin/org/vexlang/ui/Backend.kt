@@ -600,6 +600,8 @@ internal object Backend {
             Prop.KEYBOARD_DISMISS -> if (v is NativeList) v.setKeyboardDismiss(b.getInt(at + 16)) else (v as VexScroll).dismiss = b.getInt(at + 16)
             Prop.LIST_STYLE -> (v as NativeList).setListStyle(b.getInt(at + 16))
             Prop.COLUMNS -> (v as NativeList).setColumns(b.getLong(at + 16).toInt())
+            Prop.SCROLL_SNAP -> if (v is NativeList) v.setSnap(b.getInt(at + 16)) else (v as VexScroll).snap = b.getInt(at + 16)
+            Prop.SNAP_OFFSETS -> (v as VexScroll).setSnapOffsets(if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
             Prop.ROW_HEIGHT -> {
                 val cell = v as VexListCell
                 cell.owner?.rowHeight(cell, b.getDouble(at + 16))

@@ -13,6 +13,15 @@
 @interface VXUIContainerView : UIView
 @end
 
+// A scroll view, with where it comes to rest when a drag ends.
+@interface VXUIScrollView : UIScrollView
+// The scrollSnap case.
+@property(nonatomic) uint32_t snap;
+// The offsets it snaps to along its main axis, from the content's place at
+// rest, ascending.
+@property(nonatomic, copy) NSArray<NSNumber *> *snapOffsets;
+@end
+
 // A gradient as a record set it, kept to draw it again when the bounds or
 // the appearance change, and to read it back.
 @interface VXUIGradient : NSObject
@@ -337,6 +346,8 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 @property(nonatomic) uint32_t look;
 // The number of cells on each line; 1 for rows.
 @property(nonatomic) NSInteger columns;
+// Where it comes to rest when a drag ends, a scrollSnap case.
+@property(nonatomic) uint32_t snap;
 // The background colour set, or nil for the look's own.
 @property(nonatomic, strong) UIColor *background;
 // The item count of each section.
@@ -361,6 +372,10 @@ void vxui_ios_resize_cell(UIView *cell, double height);
 // Queues the listUpdate payload of [len] bytes at [p] for the list [list];
 // returns false when the payload is malformed.
 bool vxui_ios_list_update(UIView *list, const uint8_t *p, size_t len);
+// Returns the offsets from the content's place at rest, ascending, at which
+// the list [list] rests with a row at its snap alignment, for the rows
+// laid out around [near] and the content's two ends.
+NSArray<NSNumber *> *vxui_ios_list_snap_offsets(VXUIListView *list, CGFloat near);
 // Queues a scroll of the list [list] to the item [item] of [section],
 // placed and animated as [flags], a scrollToItem command's, say.
 void vxui_ios_list_scroll(UIView *list, NSInteger section, NSInteger item, uint8_t flags);
@@ -395,6 +410,14 @@ void vxui_ios_scroll_to(UIScrollView *s, CGPoint offset, bool animated);
 // Turns the animation of scrollTo commands on or off, off for tests that
 // read the views back at once.
 void vxui_ios_set_scroll_animations(bool on);
+// Returns the offset among [offsets], ascending, at which content moving at
+// [velocity] from [current] comes to rest, given it would stop at
+// [natural]: the nearest to [natural], or the next one on in the direction
+// of a fling that would otherwise go back.
+CGFloat vxui_ios_snap_pick(NSArray<NSNumber *> *offsets, CGFloat current, CGFloat natural, CGFloat velocity);
+// Moves [target], where a drag of the scroll view or list [s] ending at
+// [velocity] would leave the content, to where it snaps, if it does.
+void vxui_ios_snap_target(UIScrollView *s, CGPoint velocity, CGPoint *target);
 // Makes the shared event target the delegate of the scroll view [s].
 void vxui_ios_watch_scroll(UIScrollView *s);
 // Notes that the scroll view or list [s] scrolled, for the next

@@ -2027,6 +2027,118 @@ static void scroll_to(VXUIListView *l, int item, uint8_t flags) {
     vxui_ios_settle_lists();
 }
 
+// Sends [n] snap offsets in points to the scroll view [id].
+static void set_snap_offsets(uint32_t id, const double *points, int n) {
+    int32_t raw[16];
+    for (int k = 0; k < n; k++) raw[k] = (int32_t)lround(points[k] * 256);
+    vxui_set_bytes(buf, id, VXUI_PROP_snapOffsets, (const uint8_t *)raw, n * 4);
+}
+
+// Returns where a drag of [s] ending at [velocity], which would leave the
+// content at the rest offset [natural], comes to rest.
+static CGPoint snapped(UIScrollView *s, CGPoint velocity, CGPoint natural) {
+    UIEdgeInsets i = s.adjustedContentInset;
+    CGPoint target = CGPointMake(natural.x - i.left, natural.y - i.top);
+    [s.delegate scrollViewWillEndDragging:s withVelocity:velocity targetContentOffset:&target];
+    return CGPointMake(target.x + i.left, target.y + i.top);
+}
+
+static void test_scroll_snap(void) {
+    attach();
+    vxui_ios_set_scroll_animations(false);
+    vxui_create(buf, 1, VXUI_KIND_scroll);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 200);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollAxes, VXUI_CASE_scrollAxes_horizontal);
+    vxui_set_vector(buf, 1, VXUI_PROP_contentSize, 1000, 200);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_start);
+    double offsets[] = {0, 100, 250, 700};
+    set_snap_offsets(1, offsets, 4);
+    vxui_commit(buf);
+    UIScrollView *s = (UIScrollView *)vxui_ios_view(1);
+    CHECK(!s.pagingEnabled);
+    CHECK([tree() containsString:@" scrollSnap=start snapOffsets=0,100,250,700 "]);
+    // A slow release rests at the nearest offset to where it would stop.
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 250));
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(160, 0)).x, 100));
+    // A fling goes on to the next offset rather than back.
+    CHECK(same(snapped(s, CGPointMake(1, 0), CGPointMake(30, 0)).x, 100));
+    vxui_command_vector(buf, 1, VXUI_COMMAND_scrollTo, 250, 0, 0);
+    vxui_commit(buf);
+    CHECK(same(snapped(s, CGPointMake(-1, 0), CGPointMake(240, 0)).x, 100));
+    // A long fling rests at the offset nearest its natural end.
+    CHECK(same(snapped(s, CGPointMake(3, 0), CGPointMake(650, 0)).x, 700));
+
+    // Paging is the platform's own, a page the view's width.
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_paging);
+    vxui_commit(buf);
+    CHECK(s.pagingEnabled && [tree() containsString:@" scrollSnap=paging "]);
+    CHECK(same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 230));
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_none);
+    vxui_commit(buf);
+    CHECK(!s.pagingEnabled && same(snapped(s, CGPointZero, CGPointMake(230, 0)).x, 230));
+
+    // A vertical scroll view snaps along its height, inside its insets.
+    vxui_create(buf, 2, VXUI_KIND_scroll);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_set_frame(buf, 2, 0, 0, 300, 400);
+    vxui_set_vector(buf, 2, VXUI_PROP_contentSize, 300, 2000);
+    vxui_set_insets(buf, 2, VXUI_PROP_contentInset, 50, 0, 30, 0);
+    vxui_set_enum(buf, 2, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_center);
+    double rows[] = {0, 300, 600};
+    set_snap_offsets(2, rows, 3);
+    vxui_commit(buf);
+    UIScrollView *v = (UIScrollView *)vxui_ios_view(2);
+    CHECK(same(snapped(v, CGPointZero, CGPointMake(0, 420)).y, 300));
+    detach();
+}
+
+static void test_list_snap(void) {
+    attach();
+    vxui_ios_set_scroll_animations(false);
+    fake_next = 100;
+    fake_labels = [NSMutableDictionary dictionary];
+    fake_reentries = 0;
+    fake_tall = -1;
+    bind_buf = vxui_buffer_new();
+    vxui_create(buf, 1, VXUI_KIND_list);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 300, 400);
+    vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, VXUI_CASE_scrollSnap_paging);
+    vxui_list_change load[] = {{VXUI_LIST_SECTIONS, 0, 1, 0}, {VXUI_LIST_COUNT, 0, 100, 0}};
+    list_update(1, load, 2);
+    vxui_commit(buf);
+    vxui_ios_settle_lists();
+    VXUIListView *l = (VXUIListView *)vxui_ios_view(1);
+    CHECK(l.pagingEnabled && [tree() containsString:@" scrollSnap=paging "]);
+    for (uint32_t c = VXUI_CASE_scrollSnap_start; c <= VXUI_CASE_scrollSnap_end; c++) {
+        vxui_set_enum(buf, 1, VXUI_PROP_scrollSnap, c);
+        vxui_commit(buf);
+        CHECK(!l.pagingEnabled);
+        CGFloat y = snapped(l, CGPointZero, CGPointMake(0, 1013)).y;
+        [l setContentOffset:CGPointMake(0, y) animated:NO];
+        // Rows bound on the way may differ from their estimates; the end of
+        // the deceleration lines a row up again.
+        [l.delegate scrollViewDidEndDecelerating:l];
+        [l layoutIfNeeded];
+        y = l.contentOffset.y;
+        // Some row's start, centre or end lines up with the visible area's.
+        bool lined = false;
+        for (UICollectionViewCell *cell in l.visibleCells) {
+            CGRect f = cell.frame;
+            CGFloat edge = c == VXUI_CASE_scrollSnap_start ? f.origin.y - y
+                           : c == VXUI_CASE_scrollSnap_center ? CGRectGetMidY(f) - y - 200
+                                                               : CGRectGetMaxY(f) - y - 400;
+            if (fabs(edge) < 0.5) lined = true;
+        }
+        CHECK(lined && fabs(y - 1013) < 200);
+    }
+    // The content's ends stay reachable.
+    CHECK(same(snapped(l, CGPointMake(0, -2), CGPointMake(0, -40)).y, 0));
+    vxui_set_event_sink(NULL, NULL);
+    detach();
+}
+
 static void test_list_scroll(void) {
     attach();
     vxui_set_event_sink(sink, NULL);
@@ -2133,6 +2245,8 @@ static void run(void) {
     RUN(test_scroll_view);
     RUN(test_list);
     RUN(test_list_scroll);
+    RUN(test_scroll_snap);
+    RUN(test_list_snap);
     RUN(test_gradients);
     RUN(test_transforms);
     exit(finish());

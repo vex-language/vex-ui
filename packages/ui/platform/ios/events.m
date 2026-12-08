@@ -116,6 +116,49 @@ void vxui_ios_scroll_ended(UIScrollView *s) {
     if (wanted(s, VXUI_EVENT_scrollEnd)) send_scroll(s, VXUI_EVENT_scrollEnd, 0);
 }
 
+// The speed in points per millisecond above which a drag's end is a fling,
+// which snaps on to the next offset rather than back.
+static const CGFloat fling_speed = 0.3;
+
+CGFloat vxui_ios_snap_pick(NSArray<NSNumber *> *offsets, CGFloat current, CGFloat natural, CGFloat velocity) {
+    if (offsets.count == 0) return natural;
+    CGFloat best = offsets[0].doubleValue;
+    for (NSNumber *n in offsets) {
+        if (fabs(n.doubleValue - natural) < fabs(best - natural)) best = n.doubleValue;
+    }
+    if (velocity > fling_speed && best <= current + 0.5) {
+        for (NSNumber *n in offsets) {
+            if (n.doubleValue > current + 0.5) return n.doubleValue;
+        }
+    } else if (velocity < -fling_speed && best >= current - 0.5) {
+        for (NSNumber *n in [offsets reverseObjectEnumerator]) {
+            if (n.doubleValue < current - 0.5) return n.doubleValue;
+        }
+    }
+    return best;
+}
+
+void vxui_ios_snap_target(UIScrollView *s, CGPoint velocity, CGPoint *target) {
+    uint16_t kind = (uint16_t)vxui_ios_kind((uint32_t)s.tag);
+    if (kind == VXUI_KIND_list) {
+        VXUIListView *l = (VXUIListView *)s;
+        if (l.snap < VXUI_CASE_scrollSnap_start) return;
+        CGFloat top = s.adjustedContentInset.top;
+        NSArray<NSNumber *> *offsets = vxui_ios_list_snap_offsets(l, target->y + top);
+        target->y = vxui_ios_snap_pick(offsets, s.contentOffset.y + top, target->y + top, velocity.y) - top;
+        return;
+    }
+    if (kind != VXUI_KIND_scroll) return;
+    VXUIScrollView *v = (VXUIScrollView *)s;
+    if (v.snap < VXUI_CASE_scrollSnap_start || v.snapOffsets.count == 0) return;
+    UIEdgeInsets i = s.contentInset;
+    if (s.alwaysBounceVertical) {
+        target->y = vxui_ios_snap_pick(v.snapOffsets, s.contentOffset.y + i.top, target->y + i.top, velocity.y) - i.top;
+    } else {
+        target->x = vxui_ios_snap_pick(v.snapOffsets, s.contentOffset.x + i.left, target->x + i.left, velocity.x) - i.left;
+    }
+}
+
 @implementation VXUIEventTarget
 - (void)tapped:(UIControl *)sender forEvent:(UIEvent *)event {
     if (!wanted(sender, VXUI_EVENT_tap)) return;
@@ -223,6 +266,12 @@ void vxui_ios_scroll_ended(UIScrollView *s) {
 // checks the view is one of the scroll kind.
 - (void)scrollViewDidScroll:(UIScrollView *)s {
     vxui_ios_scrolled(s);
+}
+
+- (void)scrollViewWillEndDragging:(UIScrollView *)s
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)target {
+    vxui_ios_snap_target(s, velocity, target);
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)decelerate {

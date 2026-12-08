@@ -783,7 +783,7 @@ pub struct HeadlessBackend: TestBackend {
             "color" => color(vxui_reader_color(r))
             "dynamicColor" => "dynamic({color(vxui_reader_color(r))},{color(vxui_reader_dark_color(r))})"
             "gradient" => gradient(r)
-            "bytes" => if prop == "spans" { spans(readBytes(r)) } else if prop == "menu" { menu(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
+            "bytes" => if prop == "spans" { spans(readBytes(r)) } else if prop == "menu" { menu(readBytes(r)) } else if prop == "snapOffsets" { snapOffsets(readBytes(r)) } else { "bytes({vxui_reader_length(r)})" }
             "strings" => strings(r)
             "enum" => vxui_case_name(h.arg, vxui_reader_enum(r)) ?? "{vxui_reader_enum(r)}"
             "range" => "{vxui_reader_range(r).start}..{vxui_reader_range(r).end}"
@@ -1014,6 +1014,22 @@ fn pad(n: int, width: int) -> string {
         s = "0" + s
     }
     return s
+}
+
+/// Returns the snap offsets [data], 32-bit counts of 1/256 points, in
+/// their printed form: the offsets in points, joined by commas.
+fn snapOffsets(data: Bytes) -> string {
+    var parts: [string] = []
+    var i = 0
+    while i + 4 <= data.len {
+        var v = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24)
+        if v >= 0x80000000 {
+            v -= 0x100000000
+        }
+        parts.push(number(float(v) / 256.0))
+        i += 4
+    }
+    return parts.join(",")
 }
 
 /// Returns the encoded menu [data] in its printed form: its entries in
