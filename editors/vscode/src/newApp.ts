@@ -2,21 +2,11 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { appIdError, appNameError, resolveCreateApp } from "./project";
+import type { CliCommand } from "./cli";
+import { appIdError, appNameError } from "./project";
 
-/** Asks for a folder, name and id, creates the app with `create-app.sh`, runs `git init` in it and opens it. */
-export async function newApp(root: string | undefined, log: vscode.LogOutputChannel): Promise<void> {
-  const setting = vscode.workspace.getConfiguration("vexui").get<string>("createApp", "");
-  const script = resolveCreateApp(root, setting);
-  if (!script || !fs.existsSync(script)) {
-    const open = "Open Settings";
-    const choice = await vscode.window.showErrorMessage(
-      "Vex UI: couldn't find create-app.sh. Open a project that depends on the ui package, or set vexui.createApp.",
-      open,
-    );
-    if (choice === open) await vscode.commands.executeCommand("workbench.action.openSettings", "vexui.createApp");
-    return;
-  }
+/** Asks for a folder, name and id, creates the app with `vex new --app`, runs `git init` in it and opens it. */
+export async function newApp(cli: CliCommand, log: vscode.LogOutputChannel): Promise<void> {
 
   const parent = await vscode.window.showOpenDialog({
     title: "Choose the folder to create the app in",
@@ -44,12 +34,12 @@ export async function newApp(root: string | undefined, log: vscode.LogOutputChan
   if (!id) return;
 
   const dir = path.join(parent[0].fsPath, name);
-  const args = [dir, "--name", name, "--id", id];
-  log.info(`Creating ${dir}: ${script} ${args.join(" ")}`);
+  const args = [...cli.args, "new", "--app", name, "--id", id];
+  log.info(`Creating ${dir}: ${cli.command} ${args.join(" ")}`);
   const created = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: `Creating ${name}` },
     async () => {
-      const result = await exec(script, args, parent[0].fsPath);
+      const result = await exec(cli.command, args, parent[0].fsPath);
       if (result.output) log.info(result.output);
       if (result.error) return result.error;
       const git = await exec("git", ["init"], dir);
@@ -58,7 +48,7 @@ export async function newApp(root: string | undefined, log: vscode.LogOutputChan
     },
   );
   if (created !== undefined) {
-    log.error(`create-app.sh failed: ${created}`);
+    log.error(`vex new --app failed: ${created}`);
     void vscode.window.showErrorMessage(`Vex UI: couldn't create the app: ${created}`);
     return;
   }
