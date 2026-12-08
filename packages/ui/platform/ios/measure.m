@@ -165,7 +165,7 @@ vxui_size vxui_ios_measure_control(void *ctx, uint16_t kind, const uint8_t *prop
             vxui_size s = {hasWidth ? proposal.width : 0, hasHeight ? proposal.height : 0};
             return s;
         }
-        CGSize s = i.image != nil ? i.image.size : CGSizeZero;
+        CGSize s = i.symbol.length > 0 ? (i.image != nil ? i.image.size : CGSizeZero) : i.naturalSize;
         vxui_size out = {length_of(s.width), length_of(s.height)};
         return out;
     }

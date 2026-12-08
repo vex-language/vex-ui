@@ -91,15 +91,49 @@
 - (void)restyle;
 @end
 
-// An image view that keeps the asset name, address or symbol it shows.
+// An image view that keeps the asset name, bytes, address or symbol it
+// shows; an asset or bytes are drawn in a sublayer laid out by the image
+// properties.
 @interface VXUIImageView : UIImageView
 @property(nonatomic, copy) NSString *asset;
 @property(nonatomic, copy) NSString *url;
 @property(nonatomic, copy) NSString *symbol;
-// The colour of a symbol, or nil for the primary colour.
+// The colour of a symbol or template image, or nil for the primary colour.
 @property(nonatomic, strong) UIColor *symbolColor;
+// The encoded image shown, decoded off the main thread at the drawn size.
+@property(nonatomic, copy) NSData *data;
+@property(nonatomic) BOOL resizable;
+@property(nonatomic) BOOL templated;
+@property(nonatomic) BOOL flipsForRightToLeft;
+// The contentMode, imageAlignment, tile, blendMode, interpolation and
+// animation cases.
+@property(nonatomic) uint32_t mode;
+@property(nonatomic) uint32_t alignment;
+@property(nonatomic) uint32_t tile;
+@property(nonatomic) uint32_t blendMode;
+@property(nonatomic) uint32_t interpolation;
+@property(nonatomic) uint32_t animation;
+// The cap insets in points, left for leading and right for trailing.
+@property(nonatomic) UIEdgeInsets capInsets;
+// The colour blended over the image, or nil for none.
+@property(nonatomic, strong) UIColor *blendColor;
+@property(nonatomic) CGFloat imageScale;
+// The image's own size in points, whatever size it was decoded at.
+@property(nonatomic, readonly) CGSize naturalSize;
 // Draws the symbol again in the font its properties set.
 - (void)refreshSymbol;
+// Shows the asset [name], or nothing for "".
+- (void)showAsset:(NSString *)name;
+// Shows [source], blended by the blend colour when one is set.
+- (void)showSource:(UIImage *)source;
+// Draws the blended copy again, keeping what is shown until it lands.
+- (void)reblend;
+// Takes new bytes to show, dropping any decode still running.
+- (void)takeData:(NSData *)data;
+// Decodes the bytes again at the next layout.
+- (void)redecode;
+// Stops an animation and plays it again if its settings allow.
+- (void)restartAnimation;
 @end
 
 // A switch or a checkbox with its title, one control for assistive

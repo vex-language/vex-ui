@@ -271,10 +271,7 @@ internal object Backend {
                 it.setTextColor(semantic(SemanticColor.LABEL))
             }
             Kind.BUTTON -> VexButton(c).also { buttonDefaults(it) }
-            Kind.IMAGE -> VexImage(c).also {
-                it.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                it.isClickable = false
-            }
+            Kind.IMAGE -> VexImage(c).also { it.isClickable = false }
             Kind.DEBUG_BADGE -> VexBadge(c)
             Kind.SHAPE -> VexShape(c).also { it.paint.fill = semantic(SemanticColor.LABEL) }
             Kind.TEXT_FIELD -> VexField(c, multiLine = false)
@@ -587,10 +584,54 @@ internal object Backend {
             }
             Prop.ASSET -> if (v is VexImage) {
                 v.asset = string(b, at)
-                val res = drawableId(v.context, v.asset)
-                if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
+                v.showAsset(v.asset)
             } else return false
             Prop.URL -> if (v is VexImage) v.url = string(b, at) else return false
+            Prop.IMAGE_DATA -> (v as VexImage).takeData(if (b.getInt(at + 16) > 0) byteArray(b, at) else null)
+            Prop.CONTENT_MODE -> (v as VexImage).let {
+                it.mode = b.getInt(at + 16)
+                it.redecode()
+            }
+            Prop.RESIZABLE -> (v as VexImage).let {
+                it.resizable = b.getLong(at + 16) != 0L
+                it.redecode()
+            }
+            Prop.IMAGE_ALIGNMENT -> (v as VexImage).let {
+                it.alignment = b.getInt(at + 16)
+                it.relayout()
+            }
+            Prop.TILE -> (v as VexImage).let {
+                it.tile = b.getInt(at + 16)
+                it.redecode()
+            }
+            Prop.CAP_INSETS -> (v as VexImage).let {
+                for (k in 0 until 4) it.caps[k] = b.getDouble(at + 16 + 8 * k)
+                it.redecode()
+            }
+            Prop.BLEND_MODE -> (v as VexImage).let {
+                it.blendMode = b.getInt(at + 16)
+                it.refreshTint()
+            }
+            Prop.INTERPOLATION -> (v as VexImage).let {
+                it.interpolation = b.getInt(at + 16)
+                it.relayout()
+            }
+            Prop.FLIPS_FOR_RIGHT_TO_LEFT -> (v as VexImage).let {
+                it.flips = b.getLong(at + 16) != 0L
+                it.relayout()
+            }
+            Prop.ANIMATION -> (v as VexImage).let {
+                it.animation = b.getInt(at + 16)
+                it.refreshAnimation()
+            }
+            Prop.IMAGE_SCALE -> (v as VexImage).let {
+                it.imageScale = b.getDouble(at + 16)
+                it.redecode()
+            }
+            Prop.TEMPLATE -> (v as VexImage).let {
+                it.templated = b.getLong(at + 16) != 0L
+                it.refreshTint()
+            }
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {
@@ -717,6 +758,7 @@ internal object Backend {
             }
             ColorSlot.FILL -> (v as VexShape).paint.fill = c
             ColorSlot.STROKE -> (v as VexShape).paint.stroke = c
+            ColorSlot.BLEND -> (v as VexImage).refreshTint()
         }
         return true
     }

@@ -8,7 +8,7 @@ Images from the app's assets and from the network, icons from one shared name se
 
 ### API
 
-`Image(name)` and `Image.url(url)` exist. The struct gains:
+`Image(name)` and `Image.url(url)` exist. The struct gains (the options after `template` were added on 2026-12-08, from the parity table below):
 
 ```swift
 pub struct Image: Primitive {
@@ -17,37 +17,74 @@ pub struct Image: Primitive {
     /// image that is only decoration, which they skip.
     pub label: string? = nil
 
-    /// Returns an image decoded from [data], such as a photo the app holds.
-    pub static fn bytes(data: Bytes, label: string? = nil) -> Image
-    // Image.url(url:) in U-527.
+    /// Returns an image decoded from [data], such as a photo the app holds,
+    /// at [scale] pixels per point.
+    pub static fn bytes(data: Bytes, scale: float = 1, label: string? = nil) -> Image
+    // Image.url(url:) and Image.file(path:) in U-527.
 
     /// Returns this image taking the size it is offered, drawn in it by
-    /// [mode].
-    pub fn resizable(mode: ContentMode = .fit) -> Image
+    /// [mode] and placed by [alignment].
+    pub fn resizable(mode: ImageMode = .fit, alignment: Alignment = .center) -> Image
     /// Returns this image drawn as a shape in the foreground colour, ignoring
     /// its own colours, as icons are.
     pub fn template(on: bool = true) -> Image
+    /// Returns this image repeating at its own size along [axes].
+    pub fn tiled(axes: Axes = .both) -> Image
+    /// Returns this image with its edges kept at their size while its middle
+    /// stretches.
+    pub fn capInsets(insets: EdgeInsets) -> Image
+    /// Returns this image with [color] blended over its pixels by [mode].
+    pub fn colorBlend(color: Color, mode: BlendMode = .multiply) -> Image
+    /// Returns this image sampled by [quality] when drawn at another size.
+    pub fn interpolation(quality: Interpolation) -> Image
+    /// Returns this image mirrored in right-to-left layouts.
+    pub fn flipsForRightToLeft(on: bool = true) -> Image
+    /// Returns this image playing its animation when [on], or showing its
+    /// first frame.
+    pub fn animated(on: bool) -> Image
 }
+
+pub enum ImageMode { fit, fill, stretch, fitWidth, fitHeight, original, scaleDown }
+@nonExhaustive
+pub enum BlendMode { multiply, screen, overlay, darken, lighten, sourceAtop }
+@nonExhaustive
+pub enum Interpolation { none, low, high }
 ```
 
 ```swift
 Image("logo", label: "Acme")
-Image("hero").resizable(mode: .fill).frame(height: 240).clipShape(.rectangle)
+Image("hero").resizable(mode: .fill, alignment: .top).frame(height: 240).clipShape(.rectangle)
 Image("badge").template().foregroundColor(.accent)
 Image.bytes(photo.data, label: photo.caption).resizable()
+Image("bubble").capInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+Image("paper").tiled()
+Image("sprite").resizable().interpolation(.none)
+Image("arrow").flipsForRightToLeft()
 ```
 
-- **Sizes.** An image takes its own size, in points: its pixel size over the density it was made for. `resizable` makes it take the size offered instead: with `.fit` the largest size with the image's aspect ratio inside the offer, so layout hugs what is drawn; with `.fill` the whole offer, drawn to cover it (clip it to keep it inside). On an axis offered nothing, a resizable image takes its own length there.
-- **Names** are paths under `assets/images/` without the extension or density suffix: `assets/images/onboarding/step1@2x.png` is `Image("onboarding/step1")` (U-529). A name with no asset is a debug-build error naming the view and the name, and an empty image in release builds, reported to the app's error handler.
+- **Sizes.** An image takes its own size, in points: its pixel size over the density it was made for. `resizable` makes it take the size offered instead: with `.fit` the largest size with the image's aspect ratio inside the offer, so layout hugs what is drawn, and `.scaleDown` the same but never larger than its own size; every other mode takes the whole offer and draws in it: `.fill` covering it (clip it to keep it inside), `.stretch` ignoring the aspect ratio, `.fitWidth` and `.fitHeight` matching one side, `.original` at its own size. On an axis offered nothing, a resizable image takes its own length there. `alignment` places the drawn image where it doesn't cover the frame or overflows it; leading and trailing follow the layout direction.
+- **ImageMode, not ContentMode.** `aspectRatio(_:mode:)` keeps `ContentMode` (`fit`, `fill`): it sizes a box to a ratio, and the other image modes (stretch, one side, original size) have no meaning for a box with no pixels. `ImageMode` is how pixels are drawn in a frame; `.fit` and `.fill` read the same in both.
+- **Tiles and cap insets** each make the image take the offer, as `resizable` does, and replace the mode: a tiled image repeats at its own size from the top leading corner, along one axis drawn once across the other at its own length; cap insets keep the edges at their size and stretch the middle, which is `.stretch` with slices. So `tiled` takes no `resizable`, no alignment and no cap insets; `capInsets` takes only `resizable(mode: .stretch)` (the same thing said twice) and no alignment; insets that leave no middle in the image are a mistake; alignment needs a resizable mode that keeps the aspect ratio. `template` and `colorBlend` both colour the image, so they don't combine. Each of these mistakes stops debug builds with a message naming the image, where it was made and what to change; release builds report it to the app's error handler and draw as written.
+- **Colour.** A one-colour icon takes the foreground colour with `template()` (and `foregroundColor` above it), which draws its shape in that colour and needs no blend. `colorBlend` is for colouring a picture: every mode but `.sourceAtop` also colours transparent pixels, as the blend formulas say on both platforms. While a blended copy is being made (iOS draws one off the main thread per image, colour and mode), the previous rendering stays; the untinted image is never shown in between. Android applies the blend as a colour filter while drawing, with no copy.
+- **Animated images** (GIF, animated WebP) play from bytes, files and URLs, and pause while off screen. Under Reduce Motion (iOS) or with animations off (Android's animator duration scale 0) they show their first frame, unless `.animated(true)` is written. Frames decode off the main thread at the drawn size; iOS keeps them all while they fit in 16 MB and past that decodes each one frame ahead as it plays. Android needs no cap of its own: `AnimatedImageDrawable` never keeps an animation's frames, it decodes each one as it plays into a buffer or two at the target size, so its memory is a few frames whatever the animation's length. An animated asset plays once U-529 bundles it as data; until then an asset shows its first frame.
+- **Names** are paths under `assets/images/` without the extension or density suffix: `assets/images/onboarding/step1@2x.png` is `Image("onboarding/step1")` (U-529). A name with no asset is a debug-build error naming the view and the name, and an empty image in release builds, reported to the app's error handler, once U-529 tells the core which assets are bundled; until then it is an empty image.
 - **Labels.** Without a `label` an image is decoration and hidden from assistive technologies, so the accessible choice is explicit; U-811 can flag images in buttons or rows with no label.
-- **Bytes** decode on the platform, at the size the image is drawn (as in U-527); they cross once, when the data changes.
+- **Bytes** decode on the platform, at the size the image is drawn (as in U-527); they cross once, when the data changes. Their own size is their pixel size over `scale`, read from the header and turned upright by its orientation (EXIF in JPEG, `irot` in HEIC). Bytes that aren't an image take no size and show nothing, never a crash; with U-527 they also give the failed phase (`ImageError.decode`) to the placeholder.
 
 ### Platforms
 
 | Property | Kinds | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|---|
 | `asset` | image | string | yes | `""` | `[UIImage imageNamed:]` from the generated asset catalogue | the generated drawable resource, by the name the pipeline gave it |
-| `contentMode` | image | enum: fit, fill | no | fit | `UIViewContentModeScaleAspectFit`, `ScaleAspectFill` | `ScaleType.FIT_CENTER`, `CENTER_CROP` |
+| `contentMode` | image | enum: fit, fill, stretch, fitWidth, fitHeight, original, scaleDown | no | fit | the drawn rect, from the mode, alignment and the image's size, frames a sublayer holding the image | the same rect as `ScaleType.MATRIX` |
+| `imageAlignment` | image | enum: the nine of `Alignment` | no | center | as above | as above |
+| `tile` | image | enum: none, horizontal, vertical, both | no | none | a pattern colour of the image | a `BitmapShader` with `REPEAT` |
+| `capInsets` | image | insets | no | 0,0,0,0 | the layer's `contentsCenter` | nine `drawBitmap` slices, rects preallocated |
+| `blendColor`, `blendMode` | image | colour, enum | no | clear, multiply | a copy drawn off the main thread with the `CGBlendMode` | `BlendModeColorFilter` |
+| `interpolation` | image | enum: low, none, high | no | low | layer `magnificationFilter`, `minificationFilter` (trilinear for high) | `setFilterBitmap`, `setHasMipMap` for high |
+| `flipsForRightToLeft` | image | bool | no | false | the sublayer scaled by -1 across in right-to-left layouts | the matrix scaled by -1 across |
+| `animation` | image | enum: automatic, on, off | no | automatic | frames shown from a display link | `AnimatedImageDrawable.start`, `stop` |
+| `imageScale` | image | float | yes | 1 | the decoded image's scale | the own size in dp |
 | `resizable` | image | bool | yes | false | none (the frame decides) | none |
 | `template` | image | bool | no | false | `imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate` with `tintColor` the foreground colour | `setImageTintList` with the foreground colour |
 | `imageData` | image | bytes | yes | none | decoded off the main thread with `CGImageSourceCreateThumbnailAtIndex` at the drawn pixel size, then set on the main thread | `ImageDecoder` with `setTargetSize` (API 28), off the main thread |
@@ -56,7 +93,7 @@ An image measures by description: the backend answers an asset's size in points,
 
 ### Headless
 
-`image (Image) asset=hero contentMode=fill resizable=true 0,0 390x240`. The headless backend measures assets from the files themselves: it reads each image's pixel size from its header in the project's `assets/images/` and divides by its density, so frames in tests are the ones on devices. `label` prints as `accessibilityLabel=Acme`.
+`image (Image) asset="hero" contentMode=fill resizable=true 0,0 390x240`. The headless backend measures assets from the files themselves: it reads each image's pixel size from its header in the project's `assets/images/` and divides by its density, so frames in tests are the ones on devices. `label` prints as `accessibilityLabel="Acme"`.
 
 ### Accessibility
 
@@ -65,6 +102,41 @@ An image with a label is an image element with that label; one without is hidden
 ### Environment
 
 Reads the foreground colour, for template images.
+
+### Parity
+
+What an image can be asked for, checked on both platforms; every item is approved (2026-12-08). Costs are against the [performance](performance.md) budgets.
+
+| Option | API | iOS | Android | Cost | Task |
+|---|---|---|---|---|---|
+| Asset, with 1x, 2x and 3x variants | `Image(name)` | asset catalogue, `imageNamed:` | density drawables | decoded once by the platform's cache | U-526, U-529 |
+| Bytes | `Image.bytes(data)` | `CGImageSourceCreateThumbnailAtIndex` off the main thread | `ImageDecoder` off the main thread | one decode per data and drawn size | U-526 |
+| Bytes at a density | `Image.bytes(data, scale: 2)` | `imageWithCGImage:scale:` | pixel size over scale in the core | none | U-526 |
+| File | `Image.file(path)` | `CGImageSourceCreateWithURL` off the main thread | `ImageDecoder.createSource(File)` | as bytes, no copy into Vex | U-527 |
+| Network | `Image.url(url)` | as bytes | as bytes | caches as U-527 | U-527 |
+| Package assets | `Image("charts/legend")` | catalogue | drawables | none | U-529 |
+| Own size, or the offer | `resizable()` | frame | frame | none | U-526 |
+| Fit, fill (cover) | `resizable(mode: .fit / .fill)` | `ScaleAspectFit`, `ScaleAspectFill` | `FIT_CENTER`, `CENTER_CROP` | none | U-526 |
+| Stretch, fit width, fit height, original size, scale down | `ImageMode` cases `.stretch`, `.fitWidth`, `.fitHeight`, `.original`, `.scaleDown` | `ScaleToFill`; fit width and height pick fit or fill from the two aspect ratios at layout; `Center`; scale down picks fit or centre | `FIT_XY`; the same choice; `CENTER`; `CENTER_INSIDE` | one comparison per frame change | U-526 |
+| Alignment of the drawn image | `resizable(mode:alignment:)` | an image sublayer framed to the drawn rect, clipped | `ScaleType.MATRIX` set on size change | no allocation; the matrix and rect are reused | U-526 |
+| Repeat (tile) | `.tiled(axes:)` | `resizableImageWithCapInsets:resizingMode:` tile | `BitmapDrawable.setTileModeXY` | none per frame | U-526 |
+| Centre slice (stretchable caps) | `.capInsets(EdgeInsets)` | `resizableImageWithCapInsets:` stretch | a drawable drawing nine slices with preallocated rects | none per frame | U-526 |
+| Template (colour, source-in) | `template()` | `AlwaysTemplate` and `tintColor` | `setImageTintList` | none | U-526 |
+| Colour with another blend mode | `.colorBlend(color, mode:)`, modes both platforms have: multiply, screen, overlay, darken, lighten, sourceAtop | one tinted copy rendered off the main thread per image, colour and mode | `BlendModeColorFilter` (API 29) | iOS: one render per change, held with the decoded image | U-526 |
+| Opacity | `.opacity(...)` | `alpha` | `alpha` | none | built |
+| Filter quality | `.interpolation(.none / .low / .high)` | layer `magnificationFilter`, `minificationFilter` (trilinear for high) | `setFilterBitmap`, mipmaps for high | none | U-526 |
+| Antialiasing | none: the backend turns edge antialiasing on for transformed images | `allowsEdgeAntialiasing` | paint antialias | none | U-526 |
+| Decode size hints | none: always decoded at the drawn pixel size | thumbnail size | `setTargetSize` | the budget's rule | U-526, U-527 |
+| Keeping the old image until the new one is drawn | none: always so | kept until the decode lands | same | none | U-526, U-527 |
+| Fade in once loaded | `.loadTransition(.fade)` | `UIView transition` on set | `ViewPropertyAnimator` alpha | one animation per load | U-527 |
+| Loading progress and failure views | `placeholder { phase in ... }` with `ImagePhase.loading(fraction:)`, `.failed(error:)` | core views | core views | events per load, not per frame | U-527 |
+| Accessibility label | `label: "..."` | accessibility element with the image trait | `contentDescription` | none | U-526 |
+| Hidden as decoration | no `label` | not an accessibility element | no `contentDescription` | none | U-526 |
+| Mirrored in right-to-left layouts | `.flipsForRightToLeft()` | `imageFlippedForRightToLeftLayoutDirection` | `scaleX = -1` on the view | none | U-526 |
+| Animated GIF and WebP | proposed: plays by default, `.animated(false)` for the first frame | `CGAnimateImageDataWithBlock`, frames decoded off the main thread | `AnimatedImageDrawable.start()` | frame decodes off the main thread; paused when hidden or parked | U-526, U-527 |
+| Icons from the shared set | `Icon(.name)` | system symbols | generated drawables | none | U-528 |
+
+Nothing in the list is infeasible on either platform without AndroidX.
 
 ## U-527 Images from URLs
 
