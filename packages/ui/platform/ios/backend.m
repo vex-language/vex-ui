@@ -1,6 +1,7 @@
 // The UIKit backend: the id table, and patch records applied to UIKit views.
 #import "vxui_ios.h"
 
+#import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -254,7 +255,51 @@ static UIImageSymbolWeight symbol_weight(int64_t w) {
     return (UIImageSymbolWeight)(n < 1 ? 1 : n > 9 ? 9 : n);
 }
 
-@implementation VXUIImageView
+// Returns the image [data] encodes, decoded at the pixel size it is drawn
+// at in [bounds] points on a screen of [scale], fitting or filling them, and
+// turned upright; nil when it can't be decoded.
+static UIImage *vxui_ios_decode(NSData *data, CGSize bounds, CGFloat scale, BOOL fill) {
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (src == NULL) return nil;
+    CGFloat w = 0, h = 0;
+    CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(src, 0, NULL);
+    if (props != NULL) {
+        NSDictionary *p = (__bridge NSDictionary *)props;
+        w = [p[(id)kCGImagePropertyPixelWidth] doubleValue];
+        h = [p[(id)kCGImagePropertyPixelHeight] doubleValue];
+        int orientation = [p[(id)kCGImagePropertyOrientation] intValue];
+        if (orientation >= 5 && orientation <= 8) {
+            CGFloat t = w;
+            w = h;
+            h = t;
+        }
+        CFRelease(props);
+    }
+    CGFloat side = MAX(w, h);
+    if (w > 0 && h > 0) {
+        CGFloat sx = bounds.width / w, sy = bounds.height / h;
+        CGFloat s = (fill ? MAX(sx, sy) : MIN(sx, sy)) * scale;
+        if (s < 1) side = ceil(side * s);
+    }
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        (id)kCGImageSourceShouldCacheImmediately : @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize : @(MAX(side, 1)),
+    };
+    CGImageRef cg = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(src);
+    if (cg == NULL) return nil;
+    UIImage *image = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    return image;
+}
+
+@implementation VXUIImageView {
+    UIImage *_source;
+    NSUInteger _generation;
+    CGFloat _decodedSide;
+}
 - (void)refreshSymbol {
     if (self.symbol.length == 0) return;
     double size;
@@ -264,6 +309,46 @@ static UIImageSymbolWeight symbol_weight(int64_t w) {
                                                                                      weight:symbol_weight(weight)];
     self.image = [UIImage systemImageNamed:self.symbol withConfiguration:c];
     self.tintColor = self.symbolColor ?: [UIColor labelColor];
+}
+
+- (void)showSource:(UIImage *)source {
+    _source = source;
+    self.image = self.templated ? [source imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] : source;
+    self.tintColor = self.templated ? (self.symbolColor ?: [UIColor labelColor]) : nil;
+}
+
+- (void)takeData:(NSData *)data {
+    self.data = data.length > 0 ? data : nil;
+    _generation++;
+    _decodedSide = 0;
+    if (self.data == nil) [self showSource:nil];
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.data != nil) [self decode];
+}
+
+// Decodes the bytes on a background queue at the pixel size they are drawn
+// at, once per data unless the frame grows past that size.
+- (void)decode {
+    CGSize bounds = self.bounds.size;
+    CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 1;
+    CGFloat side = MAX(bounds.width, bounds.height) * scale;
+    if (side <= 0 || side <= _decodedSide) return;
+    _decodedSide = side;
+    NSData *data = self.data;
+    NSUInteger generation = _generation;
+    BOOL fill = self.contentMode == UIViewContentModeScaleAspectFill;
+    __weak VXUIImageView *weak = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      UIImage *image = vxui_ios_decode(data, bounds, scale, fill);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        VXUIImageView *v = weak;
+        if (v != nil && v->_generation == generation) [v showSource:image];
+      });
+    });
 }
 @end
 
@@ -956,7 +1041,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         } else if (kind == VXUI_KIND_image) {
             VXUIImageView *i = (VXUIImageView *)v;
             i.symbolColor = c;
-            [i refreshSymbol];
+            if (i.symbol.length > 0) {
+                [i refreshSymbol];
+            } else if (i.templated) {
+                i.tintColor = c;
+            }
         } else if (kind == VXUI_KIND_textEditor) {
             ((UITextView *)v).textColor = c;
         } else {
@@ -974,6 +1063,11 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
         v.accessibilityLabel = s.length > 0 ? s : nil;
+        // An image with a label is an image element; one without is hidden.
+        if (kind == VXUI_KIND_image) {
+            v.isAccessibilityElement = s.length > 0;
+            v.accessibilityTraits = UIAccessibilityTraitImage;
+        }
         // A container with a label is read as one element, its label.
         if ([v isKindOfClass:[VXUIContainerView class]]) {
             v.isAccessibilityElement = s.length > 0;
@@ -991,12 +1085,27 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     case VXUI_PROP_asset: {
         VXUIImageView *i = (VXUIImageView *)v;
         i.asset = string_of(r);
-        i.image = i.asset.length > 0 ? [UIImage imageNamed:i.asset] : nil;
+        [i showSource:i.asset.length > 0 ? [UIImage imageNamed:i.asset] : nil];
         break;
     }
     case VXUI_PROP_url:
         ((VXUIImageView *)v).url = string_of(r);
         break;
+    case VXUI_PROP_imageData:
+        [(VXUIImageView *)v takeData:[NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len]];
+        break;
+    case VXUI_PROP_contentMode:
+        v.contentMode = r->as.e == VXUI_CASE_contentMode_fill ? UIViewContentModeScaleAspectFill : UIViewContentModeScaleAspectFit;
+        break;
+    case VXUI_PROP_resizable:
+        ((VXUIImageView *)v).resizable = r->as.b;
+        break;
+    case VXUI_PROP_template: {
+        VXUIImageView *i = (VXUIImageView *)v;
+        i.templated = r->as.b;
+        if (i.symbol.length == 0) [i showSource:i.image];
+        break;
+    }
     case VXUI_PROP_textSerial:
         ((UIView<VXUITextInput> *)v).textSerial = r->as.i;
         break;

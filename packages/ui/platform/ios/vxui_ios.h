@@ -91,15 +91,24 @@
 - (void)restyle;
 @end
 
-// An image view that keeps the asset name, address or symbol it shows.
+// An image view that keeps the asset name, bytes, address or symbol it
+// shows.
 @interface VXUIImageView : UIImageView
 @property(nonatomic, copy) NSString *asset;
 @property(nonatomic, copy) NSString *url;
 @property(nonatomic, copy) NSString *symbol;
-// The colour of a symbol, or nil for the primary colour.
+// The colour of a symbol or template image, or nil for the primary colour.
 @property(nonatomic, strong) UIColor *symbolColor;
+// The encoded image shown, decoded off the main thread at the drawn size.
+@property(nonatomic, copy) NSData *data;
+@property(nonatomic) BOOL resizable;
+@property(nonatomic) BOOL templated;
 // Draws the symbol again in the font its properties set.
 - (void)refreshSymbol;
+// Shows [source], the asset or decoded bytes, as a template or not.
+- (void)showSource:(UIImage *)source;
+// Takes new bytes to show, dropping any decode still running.
+- (void)takeData:(NSData *)data;
 @end
 
 // A switch or a checkbox with its title, one control for assistive

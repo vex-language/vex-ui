@@ -29,7 +29,7 @@ min=18.0
 cc="xcrun --sdk iphonesimulator clang"
 common="-arch $arch -mios-simulator-version-min=$min -g -O1 -Wall -Wextra -Werror"
 objc="-DVEX_DEBUG=1 -fobjc-arc -Werror=deprecated-declarations -Werror=unguarded-availability-new"
-frameworks="-framework UIKit -framework QuartzCore -framework CoreGraphics"
+frameworks="-framework UIKit -framework QuartzCore -framework CoreGraphics -framework ImageIO"
 apps="$*"
 
 # Succeeds when the app <name> was asked for, or no app was.

@@ -216,6 +216,15 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return quoted(((VXUIImageView *)v).asset);
     case VXUI_PROP_url:
         return quoted(((VXUIImageView *)v).url);
+    case VXUI_PROP_imageData:
+        return [NSString stringWithFormat:@"bytes(%lu)", (unsigned long)((VXUIImageView *)v).data.length];
+    case VXUI_PROP_contentMode:
+        return case_name(prop, v.contentMode == UIViewContentModeScaleAspectFill ? VXUI_CASE_contentMode_fill
+                                                                                : VXUI_CASE_contentMode_fit);
+    case VXUI_PROP_resizable:
+        return ((VXUIImageView *)v).resizable ? @"true" : @"false";
+    case VXUI_PROP_template:
+        return ((VXUIImageView *)v).templated ? @"true" : @"false";
     case VXUI_PROP_textSerial:
         return [NSString stringWithFormat:@"%lld", (long long)((UIView<VXUITextInput> *)v).textSerial];
     case VXUI_PROP_selection: {
