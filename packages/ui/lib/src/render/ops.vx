@@ -249,6 +249,24 @@ internal extern enum Prop: uint16 {
     template = 76
     /// The encoded bytes of an image (PNG, JPEG, WebP or HEIC), decoded off the main thread at the size it is drawn; empty for none.
     imageData = 77
+    /// Where an image sits in its frame when it doesn't cover it or overflows it, of the imageAlignment cases; leading and trailing follow the layout direction.
+    imageAlignment = 78
+    /// The axes an image repeats along at its own size, filling its frame from the top leading corner, of the tile cases.
+    tile = 79
+    /// The edges of an image, in points, kept at their size while the middle stretches to fill the frame; zero for none.
+    capInsets = 80
+    /// The colour blended over an image by blendMode, clear for none.
+    blendColor = 81
+    /// How blendColor meets an image's pixels, of the blendMode cases.
+    blendMode = 82
+    /// How an image's pixels are sampled when it is drawn at another size, of the interpolation cases.
+    interpolation = 83
+    /// Whether an image is drawn mirrored when the layout direction is right to left.
+    flipsForRightToLeft = 84
+    /// Whether an animated image plays, of the animation cases.
+    animation = 85
+    /// The pixels per point of an image from bytes.
+    imageScale = 86
 }
 
 /// A kind of event a backend sends.
@@ -547,6 +565,86 @@ internal extern enum ContentModeCase: uint32 {
     fit = 0
     /// The smallest size with the image's aspect ratio covering the frame, centred.
     fill = 1
+    /// The whole frame, the image's aspect ratio ignored.
+    stretch = 2
+    /// The frame's width, with the image's aspect ratio, placed by imageAlignment.
+    fitWidth = 3
+    /// The frame's height, with the image's aspect ratio, placed by imageAlignment.
+    fitHeight = 4
+    /// The image's own size, placed by imageAlignment.
+    original = 5
+    /// As fit, but never larger than the image's own size.
+    scaleDown = 6
+}
+
+/// The cases of the [Prop.imageAlignment] property.
+internal extern enum ImageAlignmentCase: uint32 {
+    /// At the top leading corner.
+    topLeading = 0
+    /// At the top, centred across.
+    top = 1
+    /// At the top trailing corner.
+    topTrailing = 2
+    /// At the leading edge, centred down.
+    leading = 3
+    /// In the centre.
+    center = 4
+    /// At the trailing edge, centred down.
+    trailing = 5
+    /// At the bottom leading corner.
+    bottomLeading = 6
+    /// At the bottom, centred across.
+    bottom = 7
+    /// At the bottom trailing corner.
+    bottomTrailing = 8
+}
+
+/// The cases of the [Prop.tile] property.
+internal extern enum TileCase: uint32 {
+    /// Drawn once.
+    none = 0
+    /// Repeated across.
+    horizontal = 1
+    /// Repeated down.
+    vertical = 2
+    /// Repeated across and down.
+    both = 3
+}
+
+/// The cases of the [Prop.blendMode] property.
+internal extern enum BlendModeCase: uint32 {
+    /// The colour times the pixel; transparent pixels take the colour.
+    multiply = 0
+    /// The inverse of the inverses multiplied, which lightens.
+    screen = 1
+    /// Multiply or screen by the pixel's lightness.
+    overlay = 2
+    /// The darker of the colour and the pixel.
+    darken = 3
+    /// The lighter of the colour and the pixel.
+    lighten = 4
+    /// The colour where the image is opaque, over its pixels by the colour's alpha.
+    sourceAtop = 5
+}
+
+/// The cases of the [Prop.interpolation] property.
+internal extern enum InterpolationCase: uint32 {
+    /// Smoothed between neighbouring pixels.
+    low = 0
+    /// The nearest pixel, for pixel art.
+    none = 1
+    /// Smoothed, with mipmaps when drawn much smaller.
+    high = 2
+}
+
+/// The cases of the [Prop.animation] property.
+internal extern enum AnimationCase: uint32 {
+    /// Plays unless the person asked for reduced motion.
+    automatic = 0
+    /// Plays.
+    on = 1
+    /// Shows the first frame.
+    off = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

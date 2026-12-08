@@ -301,6 +301,24 @@ VXUI_PROP(resizable, 75, bool, IMAGE, 1, "false", 0x20000)
 VXUI_PROP(template, 76, bool, IMAGE, 0, "false", 0x20000)
 // The encoded bytes of an image (PNG, JPEG, WebP or HEIC), decoded off the main thread at the size it is drawn; empty for none.
 VXUI_PROP(imageData, 77, bytes, IMAGE, 1, "", 0x20000)
+// Where an image sits in its frame when it doesn't cover it or overflows it, of the imageAlignment cases; leading and trailing follow the layout direction.
+VXUI_PROP(imageAlignment, 78, enum, IMAGE, 0, "center", 0x20000)
+// The axes an image repeats along at its own size, filling its frame from the top leading corner, of the tile cases.
+VXUI_PROP(tile, 79, enum, IMAGE, 0, "none", 0x20000)
+// The edges of an image, in points, kept at their size while the middle stretches to fill the frame; zero for none.
+VXUI_PROP(capInsets, 80, insets, IMAGE, 0, "0,0,0,0", 0x20000)
+// The colour blended over an image by blendMode, clear for none.
+VXUI_PROP(blendColor, 81, color, IMAGE, 0, "clear", 0x20000)
+// How blendColor meets an image's pixels, of the blendMode cases.
+VXUI_PROP(blendMode, 82, enum, IMAGE, 0, "multiply", 0x20000)
+// How an image's pixels are sampled when it is drawn at another size, of the interpolation cases.
+VXUI_PROP(interpolation, 83, enum, IMAGE, 0, "low", 0x20000)
+// Whether an image is drawn mirrored when the layout direction is right to left.
+VXUI_PROP(flipsForRightToLeft, 84, bool, IMAGE, 0, "false", 0x20000)
+// Whether an animated image plays, of the animation cases.
+VXUI_PROP(animation, 85, enum, IMAGE, 0, "automatic", 0x20000)
+// The pixels per point of an image from bytes.
+VXUI_PROP(imageScale, 86, float, IMAGE, 1, "1", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -516,6 +534,66 @@ VXUI_CASE(dateComponents, dateAndTime, 2, 0x20000)
 VXUI_CASE(contentMode, fit, 0, 0x20000)
 // The smallest size with the image's aspect ratio covering the frame, centred.
 VXUI_CASE(contentMode, fill, 1, 0x20000)
+// The whole frame, the image's aspect ratio ignored.
+VXUI_CASE(contentMode, stretch, 2, 0x20000)
+// The frame's width, with the image's aspect ratio, placed by imageAlignment.
+VXUI_CASE(contentMode, fitWidth, 3, 0x20000)
+// The frame's height, with the image's aspect ratio, placed by imageAlignment.
+VXUI_CASE(contentMode, fitHeight, 4, 0x20000)
+// The image's own size, placed by imageAlignment.
+VXUI_CASE(contentMode, original, 5, 0x20000)
+// As fit, but never larger than the image's own size.
+VXUI_CASE(contentMode, scaleDown, 6, 0x20000)
+// At the top leading corner.
+VXUI_CASE(imageAlignment, topLeading, 0, 0x20000)
+// At the top, centred across.
+VXUI_CASE(imageAlignment, top, 1, 0x20000)
+// At the top trailing corner.
+VXUI_CASE(imageAlignment, topTrailing, 2, 0x20000)
+// At the leading edge, centred down.
+VXUI_CASE(imageAlignment, leading, 3, 0x20000)
+// In the centre.
+VXUI_CASE(imageAlignment, center, 4, 0x20000)
+// At the trailing edge, centred down.
+VXUI_CASE(imageAlignment, trailing, 5, 0x20000)
+// At the bottom leading corner.
+VXUI_CASE(imageAlignment, bottomLeading, 6, 0x20000)
+// At the bottom, centred across.
+VXUI_CASE(imageAlignment, bottom, 7, 0x20000)
+// At the bottom trailing corner.
+VXUI_CASE(imageAlignment, bottomTrailing, 8, 0x20000)
+// Drawn once.
+VXUI_CASE(tile, none, 0, 0x20000)
+// Repeated across.
+VXUI_CASE(tile, horizontal, 1, 0x20000)
+// Repeated down.
+VXUI_CASE(tile, vertical, 2, 0x20000)
+// Repeated across and down.
+VXUI_CASE(tile, both, 3, 0x20000)
+// The colour times the pixel; transparent pixels take the colour.
+VXUI_CASE(blendMode, multiply, 0, 0x20000)
+// The inverse of the inverses multiplied, which lightens.
+VXUI_CASE(blendMode, screen, 1, 0x20000)
+// Multiply or screen by the pixel's lightness.
+VXUI_CASE(blendMode, overlay, 2, 0x20000)
+// The darker of the colour and the pixel.
+VXUI_CASE(blendMode, darken, 3, 0x20000)
+// The lighter of the colour and the pixel.
+VXUI_CASE(blendMode, lighten, 4, 0x20000)
+// The colour where the image is opaque, over its pixels by the colour's alpha.
+VXUI_CASE(blendMode, sourceAtop, 5, 0x20000)
+// Smoothed between neighbouring pixels.
+VXUI_CASE(interpolation, low, 0, 0x20000)
+// The nearest pixel, for pixel art.
+VXUI_CASE(interpolation, none, 1, 0x20000)
+// Smoothed, with mipmaps when drawn much smaller.
+VXUI_CASE(interpolation, high, 2, 0x20000)
+// Plays unless the person asked for reduced motion.
+VXUI_CASE(animation, automatic, 0, 0x20000)
+// Plays.
+VXUI_CASE(animation, on, 1, 0x20000)
+// Shows the first frame.
+VXUI_CASE(animation, off, 2, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed
