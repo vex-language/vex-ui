@@ -1,5 +1,5 @@
 import "vex:fs"
-import "vex:testing" as run
+import "vex:testing"
 
 /// Returns the bytes of [parts] in order: each a string of ASCII or a list
 /// of byte values.
@@ -52,7 +52,7 @@ test "a HEIC's size is its largest image extent, turned by its rotation" {
 
 test "files written by the platform's encoders read their sizes" {
     for name in ["logo.png", "photo.jpg", "card.heic"] {
-        let folder = run.testFile.substring(0, run.testFile.lastIndexOf("/") ?? 0)
+        let folder = testing.testFile.substring(0, testing.testFile.lastIndexOf("/") ?? 0)
         let data = (try? fs.readBytes("{folder}/../../assets/images/{name}")) ?? Bytes()
         expect(imagePixelSize(data) == Size(width: 64, height: 48), name)
     }
