@@ -2,7 +2,7 @@
   "name": "vex-ui",
   "displayName": "Vex UI",
   "description": "Vex UI app support: pick a simulator, emulator or phone, create apps, run them with logs and errors in the editor, reload them on save, and inspect them with DevTools.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "vex-language",
   "author": "vex-language",
   "license": "MIT OR Apache-2.0",
@@ -59,13 +59,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "The Vex UI tools: a path to `vex-ui`, or a command line such as `vex ui`. When empty, `tools/vex-ui` inside the `ui` dependency in `package.toml` is used."
-        },
-        "vexui.createApp": {
-          "type": "string",
-          "default": "",
-          "scope": "machine-overridable",
-          "markdownDescription": "The `create-app.sh` script used by **Vex UI: New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency in `package.toml`, is used."
+          "markdownDescription": "The program that runs the app commands, or a command line. When empty, `vex` (the `vex.path` setting, or `vex` on the `PATH`), which hands them to the Vex UI extension installed in its SDK."
         },
         "vexui.hotReloadOnSave": {
           "type": "boolean",

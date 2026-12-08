@@ -6,8 +6,9 @@ import "vex:process"
 pub struct Toolchain {
     /// The vex command.
     pub let vex: string
-    /// The toolchain's folder, holding `bin/vex`, when it is the one the
-    /// app's framework pins; nil for `$VEX` or `vex` on `PATH`.
+    /// The toolchain's folder, holding `bin/vex`: the one the app's
+    /// framework pins, or `$VEX_SDK`, which `vex` sets; nil for `vex` on
+    /// `PATH`.
     pub let root: string? = nil
 }
 
@@ -68,9 +69,10 @@ pub fn frameworkOf(dir: string) -> string? {
 
 /// Returns the toolchain for the project in [dir]: the one built from the
 /// vex-lang commit its `ui` dependency's framework names in `VEX_COMMIT`,
-/// built first when missing, or else `$VEX`, or else `vex` on `PATH`.
+/// built first when missing, or else `$VEX` in `$VEX_SDK`, or else `vex`
+/// on `PATH`.
 pub async fn toolchainFor(dir: string) throws -> Toolchain {
-    let fallback = Toolchain(vex: os.env("VEX") ?? "vex")
+    let fallback = if let vex = os.env("VEX") { Toolchain(vex: vex, root: os.env("VEX_SDK")) } else { Toolchain(vex: "vex") }
     guard let text = try? fs.read("{dir}/package.toml"), let ui = uiDependency(text) else {
         return fallback
     }

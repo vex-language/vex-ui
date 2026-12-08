@@ -8,8 +8,10 @@ import "vex:time"
 
 /// How a run was asked to go.
 pub struct Options {
-    /// The id or name of the device to run on.
-    pub let device: string
+    /// The id or name of the device to run on; nil for the only running one.
+    pub let device: string? = nil
+    /// The platform to pick a device on when [device] is nil.
+    pub let target: string? = nil
     /// `debug`, `profile` or `release`.
     pub let mode = "debug"
     /// The app's folder, or a `.vx` file for the headless device.

@@ -87,10 +87,12 @@ pub async fn boot(out: protocol.Output, id: string) throws {
     out.emit(protocol.header("devices boot"))
     let listing = await list()
     guard let d = listing.find(id) else {
-        throw Error("no device with id {id}; vex-ui devices lists them")
+        throw Error("no device with id {id}; vex devices lists them")
     }
-    if d.platform == "android" {
-        throw Error("{d.name} is an Android device: start an emulator with vex-ui emulators launch <avd>")
+    if d.platform == "android" && d.kind == "emulator" && d.state != "booted" {
+        let e = try await launchEmulator(out, d.id)
+        out.say("{d.id} is booted as {e.id}.")
+        return
     }
     if d.platform != "ios" || d.kind != "simulator" {
         throw Error("{d.name} can't be booted: only simulators and emulators can")

@@ -1,0 +1,56 @@
+/// The help `vex help <command>` prints for the extension's commands.
+
+/// Returns the help of [command], or nil when it has none.
+pub fn help(command: string) -> string? {
+    return match command {
+        "run" => """
+            Usage: vex run [--device <id or name>] [--target ios|android] [--release] [--machine]
+
+            In an app project: builds the app, installs it on a device and runs it,
+            streaming its logs. Keys: r reloads the code, R restarts the app, q quits.
+
+              --device   a device from vex devices: an id, a name or the start of one;
+                         a simulator that is off is booted. Default: the only running one
+              --target   picks among the devices of one platform
+              --release  an optimised build without reload; --mode debug|profile|release
+              --machine  JSON lines on stdout, commands as JSON lines on stdin (also --json)
+            """
+        "build" => """
+            Usage: vex build --target ios-sim [--debug]
+                   vex build --config-only
+
+            In an app project: builds the app for iOS simulators into build/ios-sim,
+            optimised unless --debug is given. --config-only writes the files that are
+            never committed (ios/Vex, android/vex.properties, the Gradle wrapper), so the
+            projects build in Xcode and Gradle.
+            """
+        "test" => """
+            Usage: vex test [-filter <text>] [-timeout <seconds>]
+                   vex test --device <id or name> [-filter <text>] [-timeout <seconds>]
+
+            In an app project: without --device, the view tests on the headless backend,
+            as for any project; with --device, the tests on a simulator or Android device
+            with native views.
+            """
+        "clean" => """
+            Usage: vex clean [--build] [--packages]
+
+            In an app project: removes build/, ios/Vex/Generated.xcconfig and
+            android/vex.properties, then cleans as for any project.
+            """
+        "devices" => """
+            Usage: vex devices [--json] [--watch] [--boot <id or name>]
+
+            Lists the simulators, emulators and phones an app can run on. --boot starts
+            a simulator or emulator; --watch with --json prints the list again whenever
+            it changes.
+            """
+        "logs" => """
+            Usage: vex logs [--device <id or name>]
+
+            Streams the logs of the app in this folder from a simulator or Android
+            device, without building or installing it. Ctrl-C stops.
+            """
+        _ => nil
+    }
+}

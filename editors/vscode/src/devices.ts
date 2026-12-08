@@ -86,7 +86,7 @@ export class Devices implements vscode.Disposable {
       case "select":
         return this.choose(choice.device!);
       case "boot":
-        return (await this.startDevice(choice.device!, ["devices", "boot", choice.device!.id], `Booting ${choice.device!.name}`))
+        return (await this.startDevice(choice.device!, ["devices", "--boot", choice.device!.id], `Booting ${choice.device!.name}`))
           ? this.choose(choice.device!)
           : undefined;
       case "launch":
@@ -116,7 +116,7 @@ export class Devices implements vscode.Disposable {
         prompt: "No stopped emulators were found. Enter the name of an Android virtual device to launch.",
       });
       if (!avd) return undefined;
-      const ok = await this.startDevice(undefined, ["emulators", "launch", avd.trim()], `Launching ${avd.trim()}`);
+      const ok = await this.startDevice(undefined, ["devices", "--boot", avd.trim()], `Launching ${avd.trim()}`);
       if (ok) this.state.update(SELECTED_KEY, avd.trim()).then(() => this.render());
       return undefined;
     }
@@ -135,7 +135,7 @@ export class Devices implements vscode.Disposable {
   }
 
   private async launch(device: Device): Promise<Device | undefined> {
-    return (await this.startDevice(device, ["emulators", "launch", device.id], `Launching ${device.name}`)) ? this.choose(device) : undefined;
+    return (await this.startDevice(device, ["devices", "--boot", device.id], `Launching ${device.name}`)) ? this.choose(device) : undefined;
   }
 
   private async choose(device: Device): Promise<Device> {
@@ -347,7 +347,7 @@ function failureMessage(events: Record<string, unknown>[]): string | undefined {
 export async function showMissingCli(): Promise<void> {
   const open = "Open Settings";
   const choice = await vscode.window.showErrorMessage(
-    "Vex UI: couldn't find the Vex UI tools. Add the ui package to package.toml, or set vexui.cli.",
+    "Vex UI: couldn't run vex. Install the Vex SDK with Vex UI, or set vex.path or vexui.cli.",
     open,
   );
   if (choice === open) await vscode.commands.executeCommand("workbench.action.openSettings", "vexui.cli");

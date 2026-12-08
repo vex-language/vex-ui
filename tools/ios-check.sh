@@ -9,7 +9,7 @@
 # test app, whose texts change from a timer and a worker isolate, and the
 # environment test app, which shows what the platform reports. Then the
 # view tests (ViewTests) of the examples and of package:ui/testing run on
-# UIKit with vex-ui test.
+# UIKit with vex test --device.
 #
 # Usage: tools/ios-check.sh [app...]
 #   app              only build and run these apps, such as EnvironmentTests
@@ -135,12 +135,14 @@ run CounterTests
 run TickerTests
 run EnvironmentTests -AppleLanguages '(fr)'
 
-# The view tests, run on UIKit in a test host by vex-ui test, which builds
-# and uninstalls its own hosts.
+# The view tests, run on UIKit in a test host by vex test --device, which
+# builds and uninstalls its own hosts. These projects have no [app] table,
+# so the extension's executable is run as vex would run it.
 if wanted ViewTests; then
+	sdk=$("$root/tools/vex.sh" --root)
 	for program in examples/counter examples/todo packages/ui/lib/testing; do
-		printf '\n== vex-ui test %s on %s\n' "$program" "$device"
-		(cd "$root" && VEX="$root/tools/vex.sh" "$root/tools/watchdog.sh" 900 "$pkg/tools/vex-ui" test --device "$device" "$program") ||
+		printf '\n== vex test --device %s on %s\n' "$program" "$device"
+		(cd "$root" && VEX="$sdk/bin/vex" VEX_SDK="$sdk" VEX_EXTENSION=ui "$root/tools/watchdog.sh" 900 "$pkg/extension/bin/vex-ui" test --device "$device" "$program") ||
 			failed="$failed ViewTests:$program"
 	done
 fi

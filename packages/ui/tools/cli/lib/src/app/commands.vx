@@ -1,0 +1,160 @@
+/// The app commands `vex` hands to the extension: `build` and `clean` in
+/// app projects, and `logs`.
+import "../devices"
+import "../run"
+import "vex:fs"
+import "vex:os"
+import "vex:process"
+
+/// Returns the value after the flag [name] in [args], also written
+/// `name=value`, or nil.
+pub fn flagValue(args: [string], name: string) -> string? {
+    for i in 0..args.len {
+        if args[i] == name && i + 1 < args.len {
+            return args[i + 1]
+        }
+        if args[i].startsWith("{name}=") {
+            return args[i].substring(name.len + 1, args[i].len)
+        }
+    }
+    return nil
+}
+
+/// Builds the app as `vex build [args]` asks: `--config-only` writes the
+/// generated files and builds nothing; `--target ios-sim` builds the app
+/// for simulators into `build/ios-sim`. Returns the exit status.
+pub async fn build(args: [string]) -> int {
+    guard let dir = appFolder(args) else {
+        os.stderr.writeln("error: no package.toml here or above")
+        return 1
+    }
+    try await configure(dir) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    if args.contains("--config-only") {
+        println("Wrote the generated files of {dir}.")
+        return 0
+    }
+    let target = flagValue(args, "--target")
+    if target == nil {
+        os.stderr.writeln("error: an app has no host platform: name one with --target ios-sim")
+        return 2
+    }
+    if target != "ios-sim" {
+        os.stderr.writeln("error: vex build --target {target ?? ""} isn't built yet for apps; --target ios-sim is. Build for devices and the stores from ios/Runner.xcodeproj in Xcode or android/ with Gradle")
+        return 2
+    }
+    let config = if args.contains("--debug") { "Debug" } else { "Release" }
+    println("Building {dir} for iOS simulators ({config})...")
+    let xcodebuild = ["xcodebuild", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner", "-configuration", config,
+        "-sdk", "iphonesimulator", "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", "build/ios",
+        "CODE_SIGNING_ALLOWED=NO", "build"]
+    var r = try await process.output(xcodebuild, dir: dir) catch e {
+        os.stderr.writeln("error: can't run xcodebuild: {e}")
+        return 1
+    }
+    // A change of link flags stops the first build and asks for another.
+    if !r.success && r.stdout.lines().any(fn(l) => run.isBuildAgain(l)) {
+        r = try await process.output(xcodebuild, dir: dir) catch e {
+            os.stderr.writeln("error: can't run xcodebuild: {e}")
+            return 1
+        }
+    }
+    if !r.success {
+        let lines = r.stdout.lines()
+        let errors = lines.filter(fn(l) => l.contains(": error:") || l.startsWith("error:"))
+        let tail = lines.slice(if lines.len > 30 { lines.len - 30 } else { 0 }, lines.len)
+        os.stderr.writeln((if errors.isEmpty { tail } else { errors }).join("\n"))
+        os.stderr.writeln("error: xcodebuild failed")
+        return 1
+    }
+    let built = "{dir}/build/ios/Build/Products/{config}-iphonesimulator/Runner.app"
+    let to = "{dir}/build/ios-sim"
+    let _ = try? await process.output(["rm", "-rf", to])
+    try fs.makeDir(to) catch {}
+    let cp = try await process.output(["cp", "-R", built, "{to}/"]) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    if !cp.success {
+        os.stderr.writeln("error: copying {built} failed: {cp.stderr.trim()}")
+        return 1
+    }
+    println("Built {to}/Runner.app")
+    return 0
+}
+
+/// Removes the app's build outputs and generated files, then runs the
+/// built-in `vex clean [args]`. Returns the exit status.
+pub async fn clean(args: [string]) -> int {
+    guard let dir = appFolder(args) else {
+        return await builtin(["clean", ...args])
+    }
+    for path in ["{dir}/build", "{dir}/ios/Vex/Generated.xcconfig", "{dir}/android/vex.properties"] {
+        if fs.exists(path) {
+            let _ = try? await process.output(["rm", "-rf", path])
+        }
+    }
+    return await builtin(["clean", ...args])
+}
+
+/// Returns the value of the quoted Gradle setting [key] in [text], such as
+/// `applicationId = "com.example.app"`, or nil.
+pub fn gradleString(text: string, key: string) -> string? {
+    for line in text.lines() {
+        let kv = line.trim().split("=", limit: 2)
+        if kv.len == 2 && kv[0].trim() == key {
+            let parts = kv[1].split("\"")
+            return if parts.len >= 3 { parts[1] } else { nil }
+        }
+    }
+    return nil
+}
+
+/// Records [pid] as what a stop request ends, for the program's wrapper.
+fn setChild(pid: int) {
+    if let path = os.env("VEX_UI_STATE") {
+        try fs.write(path, "child {pid}") catch {}
+    }
+}
+
+/// Streams the logs of the app in the current project from a device, as
+/// `vex logs [--device <id or name>]` asks, until stopped. Returns the exit
+/// status.
+pub async fn logs(args: [string]) -> int {
+    let dir = appFolder(args) ?? "."
+    let d = try await run.pickDevice(flagValue(args, "--device"), flagValue(args, "--target")) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    var command: [string] = []
+    if d.platform == "ios" && d.kind == "simulator" {
+        command = ["xcrun", "simctl", "spawn", d.id, "log", "stream", "--style", "compact", "--level", "debug",
+            "--predicate", "process == \"Runner\""]
+    } else if d.platform == "android" {
+        let gradle = try fs.read("{dir}/android/app/build.gradle.kts") catch { "" }
+        guard let id = gradleString(gradle, "applicationId") else {
+            os.stderr.writeln("error: no applicationId in {dir}/android/app/build.gradle.kts")
+            return 1
+        }
+        let adb = devices.androidTool("platform-tools", "adb")
+        let pid = (try? await process.output([adb, "-s", d.id, "shell", "pidof", "-s", id]))?.stdout?.trim() ?? ""
+        if pid == "" {
+            os.stderr.writeln("error: {id} isn't running on {d.name}")
+            return 1
+        }
+        command = [adb, "-s", d.id, "logcat", "--pid={pid}"]
+    } else {
+        os.stderr.writeln("error: vex logs can't read {d.name} yet: it reads simulators and Android devices")
+        return 1
+    }
+    println("Logs of the app on {d.name}; Ctrl-C stops.")
+    let p = try process.start(command, stdin: .discard) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    setChild(p.pid)
+    let status = await p.wait()
+    return if status.signal != nil { 0 } else { status.code }
+}

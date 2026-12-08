@@ -4,7 +4,7 @@ import "vex:fs"
 import "vex:os"
 
 /// Returns [path] made absolute against the current folder.
-fn absolute(path: string) -> string {
+pub fn absolute(path: string) -> string {
     if path.startsWith("/") {
         return path
     }
@@ -48,17 +48,35 @@ pub async fn run(out: protocol.Output, opts: Options) -> bool {
     return true
 }
 
-/// Returns the device whose id, or else whose name alone, is [id].
-async fn findDevice(id: string) throws -> devices.Device {
+/// Returns the device [id] names: by id, by name, or by a unique prefix of
+/// its name without case. Without [id], the only running device, on the
+/// platform [platform] when it is given, leaving out the headless backend.
+pub async fn pickDevice(id: string?, platform: string?) throws -> devices.Device {
     let listing = await devices.list()
-    if let d = listing.find(id) {
-        return d
+    if let id {
+        if let d = listing.find(id) {
+            return d
+        }
+        let named = listing.devices.filter(fn(d) => d.name == id)
+        if named.len == 1 {
+            return named[0]
+        }
+        let lower = id.lower()
+        let prefixed = listing.devices.filter(fn(d) => d.name.lower().startsWith(lower))
+        guard prefixed.len == 1 else {
+            throw Error(if prefixed.isEmpty { "no device {id}; vex devices lists them" } else { "{id} names {prefixed.len} devices: {prefixed.map(fn(d) => d.name).join(", ")}" })
+        }
+        return prefixed[0]
     }
-    let named = listing.devices.filter(fn(d) => d.name == id)
-    guard named.len == 1 else {
-        throw Error("no device {id}; vex-ui devices lists them")
+    let running = listing.devices.filter(fn(d) => d.platform != "headless" && d.isReady && (platform ?? d.platform) == d.platform)
+    if running.len == 1 {
+        return running[0]
     }
-    return named[0]
+    if running.isEmpty {
+        throw Error("no device is running: boot one with vex devices --boot <id or name>, or name one with --device")
+    }
+    let names = running.map(fn(d) => "  {d.name} ({d.id})").join("\n")
+    throw Error("several devices are running; name one with --device:\n{names}")
 }
 
 /// Finds the device and runs the app on it.
@@ -66,7 +84,7 @@ async fn start(s: Session, opts: Options) throws {
     if opts.mode != "debug" && opts.mode != "profile" && opts.mode != "release" {
         throw Error("unknown mode {opts.mode}: use debug, profile or release")
     }
-    let d = try await findDevice(opts.device)
+    let d = try await pickDevice(opts.device, opts.target)
     let path = absolute(opts.program)
     let project = projectOf(path)
     let program = if d.platform == "headless" && project == nil && path.endsWith(".vx") { path } else { project ?? path }

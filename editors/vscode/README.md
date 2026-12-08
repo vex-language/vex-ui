@@ -26,7 +26,7 @@ The extension is active only in app projects: a folder whose `package.toml` has 
 
   The app serves DevTools only in debug builds, on `127.0.0.1`, to one client at a time, with a token the run makes for each launch; the panel reconnects by itself after a reload or restart. Simulators only for now.
 
-All device work is done by the framework's own command line tools (`packages/ui/tools/vex-ui`); the extension only shows what they report.
+All device work is done by `vex` (`vex devices`, `vex run`, `vex test --device`), which hands it to the Vex UI extension installed in the SDK; the editor extension only shows what they report.
 
 ## Launch configurations
 
@@ -55,7 +55,7 @@ Breakpoints and stepping aren't supported yet: a session runs the app and shows 
 ## Requirements
 
 - The [Vex extension](https://marketplace.visualstudio.com/items?itemName=vex-language.vex), installed with this one.
-- An app project that depends on the `ui` package, such as `ui = { path = "../vex-ui/packages/ui" }` in `package.toml`.
+- The Vex SDK with Vex UI installed, and an app project made with `vex new --app`, whose `package.toml` has an `[app]` table.
 - For iOS: macOS with Xcode and an iOS simulator runtime.
 - For Android: the Android SDK with `adb` and the emulator. Android apps can be listed and emulators launched; running apps on them comes with the Android layer.
 
@@ -63,10 +63,9 @@ Breakpoints and stepping aren't supported yet: a session runs the app and shows 
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `vexui.cli` | empty | The Vex UI tools: a path to `vex-ui`, or a command line such as `vex ui`. When empty, `tools/vex-ui` inside the `ui` dependency in `package.toml` is used. |
+| `vexui.cli` | empty | The program that runs the app commands, or a command line. When empty, `vex`: the `vex.path` setting, or `vex` on the `PATH`. |
 | `vexui.hotReloadOnSave` | `true` | Reload the running app when a `.vx` file is saved. |
 | `vexui.devtools.openOnLaunch` | `false` | Open DevTools when a debug run's app starts. |
-| `vexui.createApp` | empty | The `create-app.sh` script for **New App…**. When empty, `tools/create-app.sh` in the workspace, or beside the `ui` dependency, is used. |
 
 ## License
 
