@@ -55,6 +55,8 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     var trailingIcon = ""
     var clearButton = false
     var revealButton = false
+    // The error the field is in, or "" for none.
+    var errorText = ""
     // Where the clear and reveal buttons are drawn, in view coordinates;
     // empty when not drawn.
     private val clearBox = RectF()
@@ -256,6 +258,15 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     // Draws the look under the text: a filled rounded box for the default,
     // an outlined one for bordered, the tint's outline while focused.
     override fun draw(canvas: Canvas) {
+        if (errorText.isNotEmpty() && (multiLine || look == FieldStyleCase.BORDERLESS)) {
+            // A look without an outline gets one in its error state.
+            val d = resources.displayMetrics.density
+            box.set(scrollX + d / 2, scrollY + d / 2, scrollX + width - d / 2, scrollY + height - d / 2)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = d
+            paint.color = Backend.semantic(SemanticColor.ERROR)
+            canvas.drawRoundRect(box, 8 * d, 8 * d, paint)
+        }
         if (!multiLine && look != FieldStyleCase.BORDERLESS) {
             val d = resources.displayMetrics.density
             val stroke = (if (isFocused) 2 else 1) * d
@@ -266,15 +277,21 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
                 paint.color = Backend.semantic(SemanticColor.FILL)
                 canvas.drawRoundRect(box, r, r, paint)
             }
-            if (look == FieldStyleCase.BORDERED || isFocused) {
+            if (look == FieldStyleCase.BORDERED || isFocused || errorText.isNotEmpty()) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = stroke
-                paint.color = if (isFocused) tintOf(this) else Backend.semantic(SemanticColor.TERTIARY_LABEL)
+                paint.color = if (errorText.isNotEmpty()) {
+                    Backend.semantic(SemanticColor.ERROR)
+                } else if (isFocused) {
+                    tintOf(this)
+                } else {
+                    Backend.semantic(SemanticColor.TERTIARY_LABEL)
+                }
                 canvas.drawRoundRect(box, r, r, paint)
             }
         }
         super.draw(canvas)
-        if (!multiLine) drawDecorations(canvas)
+        drawDecorations(canvas)
     }
 
     private val gap get() = 6 * resources.displayMetrics.density
@@ -288,9 +305,9 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
 
     // The width the decorations before the text take, gaps included.
     private fun leadingWidth(): Float {
-        if (multiLine) return 0f
         var w = 0f
         if (leadingIcon.isNotEmpty()) w += iconSide + gap
+        if (multiLine) return w
         if (leadingText.isNotEmpty()) w += textWidth(leadingText) + gap
         return w
     }
@@ -299,10 +316,10 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     // clear button's room is kept while it is hidden, so the text doesn't
     // move when it shows.
     private fun trailingWidth(): Float {
-        if (multiLine) return 0f
         var w = 0f
-        if (trailingText.isNotEmpty()) w += textWidth(trailingText) + gap
         if (trailingIcon.isNotEmpty()) w += iconSide + gap
+        if (multiLine) return w
+        if (trailingText.isNotEmpty()) w += textWidth(trailingText) + gap
         if (clearButton) w += iconSide + gap
         if (revealButton) w += iconSide + gap
         return w
@@ -323,7 +340,8 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
         val side = iconSide
         val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
         val left = scrollX + if (rtl) width - at - side else at
-        val top = scrollY + (height - side) / 2
+        // Beside the first line in an editor, centred in a field.
+        val top = if (multiLine) paddingTop + ((lineHeight - side) / 2).coerceAtLeast(0f) else scrollY + (height - side) / 2
         box?.set(left, top, left + side, top + side)
         val d = icon(name) ?: return
         d.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
@@ -346,6 +364,11 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     private fun drawDecorations(canvas: Canvas) {
         clearBox.setEmpty()
         revealBox.setEmpty()
+        if (multiLine) {
+            if (leadingIcon.isNotEmpty()) drawIcon(canvas, leadingIcon, 0f)
+            if (trailingIcon.isNotEmpty()) drawIcon(canvas, trailingIcon, width - iconSide)
+            return
+        }
         val pad = if (look == FieldStyleCase.BORDERLESS) 0f else px(this, 12.0).toFloat()
         var at = pad
         if (leadingIcon.isNotEmpty()) {
@@ -420,6 +443,10 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     // as actions of the field.
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
+        if (errorText.isNotEmpty()) {
+            info.isContentInvalid = true
+            info.error = errorText
+        }
         if (showsClear) info.addAction(AccessibilityNodeInfo.AccessibilityAction(CLEAR_ACTION, "Clear text"))
         if (revealButton) info.addAction(AccessibilityNodeInfo.AccessibilityAction(REVEAL_ACTION, if (secure) "Show password" else "Hide password"))
     }
@@ -446,6 +473,22 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
                 compositionFinished()
                 return done
             }
+        }
+    }
+
+    // Puts the field in the error state for [error], or out of it for "",
+    // announcing an error that appears or changes.
+    fun showError(error: String) {
+        if (error == errorText) return
+        errorText = error
+        invalidate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // A live region speaks its state as it changes.
+            accessibilityLiveRegion = if (error.isEmpty()) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
+            stateDescription = error.ifEmpty { null }
+        } else if (error.isNotEmpty()) {
+            @Suppress("DEPRECATION")
+            announceForAccessibility(error)
         }
     }
 

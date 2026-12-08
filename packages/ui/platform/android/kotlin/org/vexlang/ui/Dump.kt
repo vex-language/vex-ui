@@ -239,6 +239,7 @@ internal object Dump {
             Prop.TRAILING_TEXT -> quoted((v as VexField).trailingText)
             Prop.TRAILING_ICON -> quoted((v as VexField).trailingIcon)
             Prop.CLEAR_BUTTON -> bool((v as VexField).clearButton)
+            Prop.ERROR_TEXT -> quoted((v as VexField).errorText)
             Prop.REVEAL_BUTTON -> bool((v as VexField).revealButton)
             Prop.CONTENT_SIZE -> "${number((v as VexScroll).contentWidth)}x${number(v.contentHeight)}"
             Prop.CONTENT_INSET -> (v as VexScroll).insets.joinToString(",") { number(it) }

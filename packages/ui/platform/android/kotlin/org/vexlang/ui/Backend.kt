@@ -648,6 +648,7 @@ internal object Backend {
                 }
                 f.refresh()
             }
+            Prop.ERROR_TEXT -> (v as VexField).showError(string(b, at))
             Prop.CLEAR_BUTTON -> {
                 val f = v as VexField
                 f.clearButton = b.getLong(at + 16) != 0L
