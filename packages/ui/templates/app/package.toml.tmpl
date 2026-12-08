@@ -3,4 +3,8 @@ name = "{{name}}"
 version = "1.0.0+1"
 
 [dependencies]
-ui = { path = "{{ui}}" }
+ui = { sdk = "ui", version = "0.1" }
+
+# Makes this an app: vex run, build, test and clean go to Vex UI. Raise the
+# minimum platform levels here, such as ios = "26.0" or android-min = 31.
+[app]
