@@ -591,6 +591,16 @@ internal object Backend {
                 if (res != 0) v.setImageResource(res) else v.setImageDrawable(null)
             } else return false
             Prop.URL -> if (v is VexImage) v.url = string(b, at) else return false
+            Prop.IMAGE_DATA -> if (v is VexImage) v.takeData(if (b.getInt(at + 16) > 0) byteArray(b, at) else null) else return false
+            Prop.CONTENT_MODE -> if (v is VexImage) {
+                v.mode = b.getInt(at + 16)
+                v.scaleType = if (v.mode == ContentModeCase.FILL) android.widget.ImageView.ScaleType.CENTER_CROP else android.widget.ImageView.ScaleType.FIT_CENTER
+            } else return false
+            Prop.RESIZABLE -> if (v is VexImage) v.resizable = b.getLong(at + 16) != 0L else return false
+            Prop.TEMPLATE -> if (v is VexImage) {
+                v.templated = b.getLong(at + 16) != 0L
+                v.refreshTint()
+            } else return false
             Prop.CORNER_RADIUS -> setCornerRadius(v, b.getDouble(at + 16))
             Prop.CLIP_OUTLINE -> setClipShape(v, b.getInt(at + 16))
             Prop.ALPHA -> {

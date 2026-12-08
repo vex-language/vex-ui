@@ -130,6 +130,10 @@ internal object Dump {
             Prop.ACCESSIBILITY_LABEL -> quoted(if (v is VexButton) v.label else v.contentDescription)
             Prop.ASSET -> quoted((v as VexImage).asset)
             Prop.URL -> quoted((v as VexImage).url)
+            Prop.IMAGE_DATA -> "bytes(${(v as VexImage).data?.size ?: 0})"
+            Prop.CONTENT_MODE -> case(prop, (v as VexImage).mode)
+            Prop.RESIZABLE -> bool((v as VexImage).resizable)
+            Prop.TEMPLATE -> bool((v as VexImage).templated)
             Prop.FONT_SIZE -> number((v as? VexFont)?.fontSize ?: 0.0)
             Prop.FONT_WEIGHT -> "${(v as? VexFont)?.fontWeight ?: 0}"
             Prop.FONT_DESIGN -> "${(v as? VexFont)?.fontDesign ?: 0}"

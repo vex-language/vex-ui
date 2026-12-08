@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -374,8 +375,9 @@ internal fun restyleButton(v: View) {
     if (v is VexContentButton) v.restyle() else if (v is VexButton) buttonBackground(v)
 }
 
-// An image, scaled to fit its frame: an asset, or a shared icon drawn in
-// its font's size and its foreground colour.
+// An image drawn in its frame by its content mode: an asset, bytes decoded
+// off the main thread at the drawn size, or a shared icon drawn in its
+// font's size and its foreground colour.
 internal class VexImage(context: Context) : ImageView(context), VexView, VexFont {
     override var vexId = 0
     override val state = ViewState()
@@ -387,15 +389,74 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var asset = ""
     var url = ""
     var symbol = ""
+    var mode = ContentModeCase.FIT
+    var resizable = false
+    var templated = false
+    var data: ByteArray? = null
+    private var generation = 0
+    private var decodedSide = 0
 
     // Shows the icon named [symbol] in the colour set, or the label colour.
     fun refreshSymbol() {
-        if (symbol.isEmpty()) return
-        val id = iconId(context, symbol)
-        if (id != 0) setImageResource(id) else setImageDrawable(null)
-        imageTintList = ColorStateList.valueOf(inkOf(this))
+        if (symbol.isNotEmpty()) {
+            val id = iconId(context, symbol)
+            if (id != 0) setImageResource(id) else setImageDrawable(null)
+        }
+        refreshTint()
+    }
+
+    // Tints an icon or a template image with the foreground colour.
+    fun refreshTint() {
+        imageTintList = if (symbol.isNotEmpty() || templated) ColorStateList.valueOf(inkOf(this)) else null
+    }
+
+    // Takes new bytes to show, dropping any decode still running.
+    fun takeData(bytes: ByteArray?) {
+        data = bytes
+        generation++
+        decodedSide = 0
+        if (bytes == null) setImageDrawable(null) else decode()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        decode()
+    }
+
+    // Decodes the bytes on a background thread at the pixel size they are
+    // drawn at, once per data unless the frame grows past that size.
+    private fun decode() {
+        val bytes = data ?: return
+        val w = width
+        val h = height
+        val side = maxOf(w, h)
+        if (side <= 0 || side <= decodedSide) return
+        decodedSide = side
+        val gen = generation
+        val fill = mode == ContentModeCase.FILL
+        imageDecoder.execute {
+            val drawable = try {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { d, info, _ ->
+                    val iw = info.size.width.toDouble()
+                    val ih = info.size.height.toDouble()
+                    val s = if (fill) maxOf(w / iw, h / ih) else minOf(w / iw, h / ih)
+                    if (s < 1) d.setTargetSize(maxOf(1, Math.ceil(iw * s).toInt()), maxOf(1, Math.ceil(ih * s).toInt()))
+                }
+            } catch (e: java.io.IOException) {
+                null
+            }
+            post {
+                if (gen == generation) {
+                    setImageDrawable(drawable)
+                    refreshTint()
+                }
+            }
+        }
     }
 }
+
+// The threads that decode images from bytes.
+internal val imageDecoder: java.util.concurrent.ExecutorService by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) }
 
 // The outline a view is clipped to: a clipOutline case and the radius of
 // its rounded rectangle, in pixels, and as set in dp.
