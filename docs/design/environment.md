@@ -123,8 +123,8 @@ Every capability the leading cross-platform framework offers for the app object 
 | A theme, light and dark | have | `.theme`, dynamic colours |
 | Forcing light or dark | missing U-544 | |
 | Title and colour in the app switcher | missing U-819 | the display name on iOS; `setTaskDescription` |
-| Status bar style per screen, Android navigation bar colour, hiding the bars | missing U-817 | `preferredStatusBarStyle`, `prefersStatusBarHidden`; `WindowInsetsController` appearance and `hide` |
-| Locking the orientation | missing U-817 | `supportedInterfaceOrientations`; `setRequestedOrientation` |
+| Status bar style per screen, Android navigation bar colour, hiding the bars | missing U-817 | `preferredStatusBarStyle`, `prefersStatusBarHidden`; `WindowInsetsController` appearance and `hide`. The innermost presented screen wins; two screens at the same level asking for different values stop debug builds |
+| Locking the orientation | missing U-817 | `supportedInterfaceOrientations` with `setNeedsUpdateOfSupportedInterfaceOrientations`; `setRequestedOrientation`. Resolved like the status bar: the innermost presented screen wins, a conflict at one level stops debug builds |
 | Translations and locale lists | planned U-807 | |
 | Routes and navigation | planned U-602, U-608 | |
 | Restoring state after the system ends the app | planned U-609 | |
@@ -146,7 +146,7 @@ Every capability the leading cross-platform framework offers for the app object 
 | Reduce motion | planned U-909 | |
 | 24-hour time | missing U-818 | the locale's time format; `DateFormat.is24HourFormat` |
 | System gesture insets | missing U-818 | `getSystemGestureInsets`; zero on iOS |
-| Fold and hinge positions | infeasible | Android publishes them only through AndroidX's window library |
+| Fold and hinge positions | deferred: check | the device side is an OEM system library that AndroidX only wraps; needs a spike to see whether the host can read it directly |
 
 ## Alternatives
 

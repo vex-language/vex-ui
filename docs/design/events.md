@@ -226,7 +226,7 @@ Every gesture and event capability the leading cross-platform framework offers, 
 | Capability | Status | Notes |
 |---|---|---|
 | Tap | have | `onTap`, control actions |
-| The platform's press feedback on views with a tap action | missing U-910 | a highlight on iOS; a `RippleDrawable` foreground on Android |
+| The platform's press feedback on views with a tap action | missing U-910 | a highlight on iOS; a `RippleDrawable` foreground on Android. Respects Reduce Motion and never fires for a touch that starts a scroll |
 | Tap location | planned U-902 | the `tap` event carries it; handlers don't receive it yet |
 | Double tap, long press, drag, swipe, pinch, rotate, velocity | planned U-902 | |
 | Gesture conflicts with scrolling and system gestures | planned U-903 | |

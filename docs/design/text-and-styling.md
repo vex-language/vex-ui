@@ -545,7 +545,7 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | RGB and alpha, hex, opacity | have | `Color`, `hex`, `opacity` |
 | Semantic colours, light and dark, high contrast | have | |
 | HSL and HSV, mixing two colours, luminance and contrast ratio | missing U-545 | pure Vex |
-| Linear, radial and angular gradients | missing U-539 | `CAGradientLayer` (axial, radial, conic), `GradientDrawable` (linear, radial, sweep) |
+| Linear, radial and angular gradients | missing U-539 | one fill type, a colour or a gradient, taken by `background`, `foregroundColor` and shape fills; no separate gradient modifiers. `CAGradientLayer` (axial, radial, conic), `GradientDrawable` (linear, radial, sweep) |
 | A palette generated from one seed colour | not a gap | the other framework's own design language; the theme takes any colours |
 
 ### Theme
@@ -570,7 +570,7 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | Opacity, hidden, disabled, tint | have | |
 | Clipping to rectangle, rounded rectangle, circle, capsule | have | `clipShape` |
 | Clipping to any path | missing U-542 | `CAShapeLayer` mask; `clipPath` in the container's `dispatchDraw` (Android outlines clip paths only from API 33) |
-| Transforms: scale, rotation, rotation in 3D with perspective, anchor point | missing U-540 | `CATransform3D`; `scaleX`, `rotation`, `rotationX`/`Y`, `cameraDistance`, `pivotX`/`Y` |
+| Transforms: scale, rotation, rotation in 3D with perspective, anchor point | missing U-540 | layout is unchanged and hit testing follows the transformed shape. `CATransform3D`; `scaleX`, `rotation`, `rotationX`/`Y`, `cameraDistance`, `pivotX`/`Y` |
 | Fitting a view to its frame by scaling | missing U-540 | a transform from measured and offered sizes |
 | Quarter-turn rotation that rotates layout | missing U-540 | the layout swaps axes, then a transform |
 | Colour filters and blend modes on any view | infeasible | iOS has no public filter on a `CALayer` |

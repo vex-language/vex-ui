@@ -389,6 +389,7 @@ Every layout capability the leading cross-platform framework offers, compared by
 | Aspect ratio | have | |
 | A fraction of the parent's size | have | `SizeReader` |
 | Scaling a child down to fit | missing U-540 | needs transforms |
+| Transforms (scale, rotation) | missing U-540 | a transform never changes layout: the view keeps the frame layout gave it, neighbours don't move, and hit testing follows the transformed shape. Quarter-turn rotation and fitting are the layouts that do change sizes |
 | Rotating layout by quarter turns | missing U-540 | |
 | Padding, directional insets, right-to-left | have | |
 | Safe areas and the keyboard | have | |

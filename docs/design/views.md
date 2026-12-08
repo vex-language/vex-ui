@@ -220,9 +220,9 @@ Each view's design doc holds its parity table: every capability the leading cros
 |---|---|---|---|
 | Text, fonts, colours, theme, visual modifiers, shapes | [text and styling](text-and-styling.md) | 29 | U-535 to U-545 |
 | Buttons, toggles, sliders, pickers, date pickers, progress, menus, links | [controls](controls.md) | 19 | U-546 to U-552 |
-| Text fields, focus, forms | [input](input.md) | 18 | U-553 to U-560 |
+| Text fields, focus, forms | [input](input.md) | 19 | U-553 to U-560 |
 | Scroll views, grids, dividers | [scrolling and lists](scrolling-and-lists.md) | 12 | U-561 to U-565, U-567, U-568 |
-| Stacks, sizes and layouts | [layout](layout.md) | 7 | U-540, U-566 to U-568 |
+| Stacks, sizes and layouts | [layout](layout.md) | 8 | U-540, U-566 to U-568 |
 | Gestures and events | [events](events.md) | 4 | U-910 to U-913 |
 | App and environment | [environment](environment.md) | 11 | U-544, U-817 to U-819 |
 

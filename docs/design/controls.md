@@ -473,7 +473,7 @@ Every capability the leading cross-platform framework offers for these controls,
 | End of drag | have | `onRelease` |
 | Start of drag | missing U-549 | `touchDown`, `onStartTrackingTouch` |
 | Secondary (buffered) track value | missing U-549 | `secondaryProgress` on Android; a second track layer under a clear minimum track on iOS |
-| A range with two thumbs | missing U-549 | neither platform has one without AndroidX: a control of the host's own on both, drawn like the platform's slider |
+| A range with two thumbs | missing U-549 | neither platform has one without AndroidX: a control of the host's own on both, drawn like the platform's slider. Each thumb is its own accessibility element with adjustable actions |
 | A value bubble over the thumb while dragging | infeasible | neither platform's slider has one; the title shows the value |
 | Accessibility value text | planned U-810 | |
 
@@ -501,7 +501,7 @@ Every capability the leading cross-platform framework offers for these controls,
 | Capability | Status | Notes |
 |---|---|---|
 | Date, time, both; compact, inline, wheel; bounds | have | |
-| A range of dates | missing U-551 | `UICalendarView` with a selection of the host's own that keeps a start and end; a calendar grid of the host's own on Android, whose `DatePicker` selects one day |
+| A range of dates | missing U-551 | each end is its own accessibility element with adjustable actions. `UICalendarView` with a selection of the host's own that keeps a start and end; a calendar grid of the host's own on Android, whose `DatePicker` selects one day |
 | 24-hour clock regardless of locale | missing U-551 | the picker's `locale`; `TimePicker.setIs24HourView` |
 | A duration (countdown) picker | missing U-551 | `UIDatePicker` `.countDownTimer`; two `NumberPicker`s on Android |
 | Minute intervals | infeasible | Android's `TimePicker` has none, and a wheel of our own would lose the platform's look |

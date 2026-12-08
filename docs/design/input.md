@@ -330,7 +330,7 @@ Every capability the leading cross-platform framework offers for text input, foc
 | Showing the password on demand | missing U-553 | toggling `isSecureTextEntry`, keeping the caret; switching the transformation method |
 | A different obscuring character | infeasible | iOS's secure field draws its own dots |
 | Length limit | have | `maxLength`, in the core |
-| Filtering and formatting as the user types (digits only, phone and card masks) | missing U-554 | the core's `maxLength` path: a function from old and new text to the text kept, before the binding is written |
+| Filtering and formatting as the user types (digits only, phone and card masks) | missing U-554 | `.inputFilter`, on the core's `maxLength` path: a function from old and new text to the text kept, before the binding is written. It filters only committed text and leaves marked (composing) text alone, tested with an IME |
 | Read-only, selectable text in a field | missing U-555 | `shouldChangeCharactersIn` returning false; a null key listener |
 | Alignment of the text in a field | missing U-555 | `textAlignment`, `gravity` |
 | A selection binding; selecting all on focus | missing U-555 | the `selectionChange` event exists; `selectedTextRange`, `setSelection` |
@@ -338,7 +338,8 @@ Every capability the leading cross-platform framework offers for text input, foc
 | Helper, error and counter text under a field | have | composed, as in Validation patterns |
 | Several lines growing with the text | have | `TextEditor` with `frameLimits` |
 | Caret colour | have | `tint` |
-| Caret width, height and radius | infeasible | `UITextField` has no public caret shape |
+| Caret width and height | missing U-555 | a `UITextField` subclass overriding `caretRect(for:)`; `setTextCursorDrawable` |
+| Caret corner radius | infeasible | iOS draws the caret itself; only its rectangle can be changed |
 | Custom items in the edit menu | missing U-559 | `editMenu(for:suggestedActions:)`; `setCustomSelectionActionModeCallback` |
 | Images inserted from the keyboard or pasted | missing U-559 | `UITextPasteDelegate`; `InputConnection.commitContent` (framework since API 25) |
 | Undo, handwriting, magnifier | have | the platform's own |
