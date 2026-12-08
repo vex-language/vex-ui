@@ -241,6 +241,14 @@ internal extern enum Prop: uint16 {
     flush = 72
     /// Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
     content = 73
+    /// How an image is drawn in its frame, of the contentMode cases.
+    contentMode = 74
+    /// Whether an image takes the size it is offered rather than its own.
+    resizable = 75
+    /// Whether an image is drawn as a shape in the foreground colour, ignoring its own colours.
+    template = 76
+    /// The encoded bytes of an image (PNG, JPEG, WebP or HEIC), decoded off the main thread at the size it is drawn; empty for none.
+    imageData = 77
 }
 
 /// A kind of event a backend sends.
@@ -531,6 +539,14 @@ internal extern enum DateComponentsCase: uint32 {
     time = 1
     /// The day and the time of day.
     dateAndTime = 2
+}
+
+/// The cases of the [Prop.contentMode] property.
+internal extern enum ContentModeCase: uint32 {
+    /// The largest size with the image's aspect ratio inside the frame, centred.
+    fit = 0
+    /// The smallest size with the image's aspect ratio covering the frame, centred.
+    fill = 1
 }
 
 /// The bit numbers of the attributes of an encoded span.

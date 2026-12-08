@@ -293,6 +293,14 @@ VXUI_PROP(showsTitle, 71, bool, PICKER, 1, "false", 0x20000)
 VXUI_PROP(flush, 72, bool, BUTTON, 1, "false", 0x20000)
 // Whether a button shows views placed in it rather than a title and icon; sent once, in the buffer that creates the button and before its other properties.
 VXUI_PROP(content, 73, bool, BUTTON, 0, "false", 0x20000)
+// How an image is drawn in its frame, of the contentMode cases.
+VXUI_PROP(contentMode, 74, enum, IMAGE, 0, "fit", 0x20000)
+// Whether an image takes the size it is offered rather than its own.
+VXUI_PROP(resizable, 75, bool, IMAGE, 1, "false", 0x20000)
+// Whether an image is drawn as a shape in the foreground colour, ignoring its own colours.
+VXUI_PROP(template, 76, bool, IMAGE, 0, "false", 0x20000)
+// The encoded bytes of an image (PNG, JPEG, WebP or HEIC), decoded off the main thread at the size it is drawn; empty for none.
+VXUI_PROP(imageData, 77, bytes, IMAGE, 1, "", 0x20000)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -504,6 +512,10 @@ VXUI_CASE(dateComponents, date, 0, 0x20000)
 VXUI_CASE(dateComponents, time, 1, 0x20000)
 // The day and the time of day.
 VXUI_CASE(dateComponents, dateAndTime, 2, 0x20000)
+// The largest size with the image's aspect ratio inside the frame, centred.
+VXUI_CASE(contentMode, fit, 0, 0x20000)
+// The smallest size with the image's aspect ratio covering the frame, centred.
+VXUI_CASE(contentMode, fill, 1, 0x20000)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed
