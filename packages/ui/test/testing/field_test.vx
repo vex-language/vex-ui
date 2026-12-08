@@ -1,4 +1,5 @@
 import "package:ui"
+import "../src/render"
 
 /// Returns the name of [icon] on the platform the tests run on.
 fn iconName(icon: IconName) -> string => if Environment.current().platform == .android { icon.android } else { icon.ios }
@@ -128,6 +129,38 @@ test "a phone mask formats what is typed and drops the rest" {
     expect(phone.value == "(555", phone.value)
 }
 
+test "masks made from the same pattern are equal, so a rebuild changes nothing" {
+    expect(InputFilter.mask("(###) ###-####") == InputFilter.mask("(###) ###-####"))
+    expect(InputFilter.mask("##") != InputFilter.mask("###") && InputFilter.digits == InputFilter.digits)
+    let tick = State(0)
+    let a = State("")
+    let t = ViewTester(MaskedTicker(tick: tick, text: a), backend: HeadlessBackend())
+    let id = idsOf(t, type: "TextField")[0]
+    tick.value = 1
+    t.pump()
+    expect(recordsOf(t, id: id).isEmpty, "{t.backend.lastFrame}")
+}
+
+/// A masked field rebuilt, with a label, each time [tick] changes.
+struct MaskedTicker: View {
+    tick: Binding<int>
+    text: Binding<string>
+
+    fn body() -> View => Column {
+        Text("{tick.value}")
+        TextField("Phone", text: text).inputFilter(.mask("(###) ###-####"))
+    }
+}
+
+test "pasted text keeps what fits the mask" {
+    let phone = State("")
+    let t = ViewTester(TextField("Phone", text: phone).inputFilter(.mask("(###) ###-####")))
+    t.enterText("+1 (555) 123-4567 ext. 89", into: t.find(label: "Phone"))
+    // The 1 of the country code fills the first slot, and the extension's
+    // digits are past the last one.
+    expect(phone.value == "(155) 512-3456", phone.value)
+}
+
 test "a card mask groups digits and keeps the cursor after the last one" {
     let card = State("")
     let t = ViewTester(TextField("Card", text: card).inputFilter(.mask("#### #### #### ####")), backend: HeadlessBackend())
@@ -135,6 +168,12 @@ test "a card mask groups digits and keeps the cursor after the last one" {
     t.enterText("42424242", into: t.find(label: "Card"))
     expect(card.value == "4242 4242")
     expect(recordsOf(t, id: id) == ["set {id} textSerial 1", "set {id} text \"4242 4242\"", "set {id} selection 9..9"], "{t.backend.lastFrame}")
+    // A digit typed in the middle lands with the separators moved after it,
+    // and the caret stays after it.
+    vxui_headless_send_event(NativeEvent(id: id, kind: render.EventKind.textChange.rawValue, start: 3, end: 3, serial: 2), "42142 4242", 10)
+    t.pump()
+    expect(card.value == "4214 2424 2", card.value)
+    expect(recordsOf(t, id: id).contains("set {id} selection 3..3"), "{t.backend.lastFrame}")
 }
 
 test "a custom filter sees the text before the edit" {
@@ -212,4 +251,87 @@ test "a keystroke through a filter allocates the same bounded amount each time" 
     let first = allocations(t, change: key)
     expect(first <= 35, "{first}")
     expect(allocations(t, change: key) == first)
+}
+
+/// A field with a helper, an error from [error] and a counter.
+struct Checked: View {
+    name: Binding<string>
+    error: Binding<string?>
+
+    fn body() -> View => TextField("Name", text: name)
+        .helperText("Shown on your profile")
+        .errorText(error.value)
+        .counter(max: 10)
+}
+
+test "a field shows a helper and a counter under it" {
+    let name = State("Ada")
+    let t = ViewTester(Checked(name: name, error: State<string?>(nil)), backend: HeadlessBackend())
+    let l = lines(t)
+    expect(l.len == 3, t.printout())
+    expect(!l[0].contains("errorText"), l[0])
+    // Footnote size in the secondary colour, inset to the field's text.
+    expect(l[1].startsWith("  label (Text) \"Shown on your profile\" color=semantic(2) fontSize=13 8,"), l[1])
+    expect(l[2].startsWith("  label (Text) \"3/10\" color=semantic(2) fontSize=13 356,"), l[2])
+}
+
+test "the counter follows typing and the limit holds" {
+    let name = State("")
+    let t = ViewTester(Checked(name: name, error: State<string?>(nil)))
+    t.enterText("Ada Lovelace", into: t.find(label: "Name"))
+    expect(name.value == "Ada Lovela", name.value)
+    expect(t.find(text: "10/10").exists, t.printout())
+}
+
+test "an error replaces the helper and puts the field in its error state" {
+    let name = State("")
+    let error = State<string?>(nil)
+    let t = ViewTester(Checked(name: name, error: error))
+    error.value = "Choose a name"
+    t.pump()
+    let l = lines(t)
+    expect(l[0].contains(" errorText=\"Choose a name\" "), l[0])
+    expect(l[1].contains("\"Choose a name\" color=semantic(8) "), l[1])
+    expect(!t.find(text: "Shown on your profile").exists)
+    error.value = nil
+    t.pump()
+    expect(lines(t)[0].contains(" errorText=\"\" ") && t.find(text: "Shown on your profile").exists, t.printout())
+}
+
+test "an error sends only the error to the field" {
+    let error = State<string?>(nil)
+    let t = ViewTester(Checked(name: State(""), error: error), backend: HeadlessBackend())
+    let id = idsOf(t, type: "TextField")[0]
+    error.value = "Taken"
+    t.pump()
+    expect(recordsOf(t, id: id) == ["set {id} errorText \"Taken\""], "{t.backend.lastFrame}")
+}
+
+test "lines set in any order make one field with one message line" {
+    let a = State("")
+    let t = ViewTester(TextField.secure("Password", text: a).counter(max: 8).errorText("Too short").helperText("8 characters"))
+    let l = lines(t)
+    expect(l.len == 3 && l[0].contains(" secure=true ") && l[0].contains(" errorText=\"Too short\" ") && l[1].contains("\"Too short\"") && l[2].contains("\"0/8\""), t.printout())
+}
+
+test "a text editor takes icons beside its first line and lines under it" {
+    let notes = State("")
+    let t = ViewTester(Row {
+        TextEditor("Notes", text: notes).leadingIcon(.edit).trailingIcon(.close).helperText("Markdown")
+    }, backend: HeadlessBackend())
+    let l = lines(t)
+    // "Notes" at 8 a character, and two 20-point icons with gaps of 6.
+    expect(l[0].contains(" leadingIcon=\"pencil\" ") && l[0].contains(" trailingIcon=\"xmark\" ") && l[0].endsWith(" 92x20"), l[0])
+    expect(l[1].contains("\"Markdown\""), l[1])
+}
+
+test "a text editor's lines wrap clear of its icons" {
+    let notes = State("abc ".repeat(10) + "abc")
+    let t = ViewTester(TextEditor("Notes", text: notes).leadingIcon(.edit).frame(width: 386), backend: HeadlessBackend())
+    // 386 less 26 for the icon holds 43 characters at 8 each on a line,
+    // and not 47.
+    expect(lines(t)[0].endsWith("x20"), lines(t)[0])
+    notes.value = "abc ".repeat(11) + "abc"
+    t.pump()
+    expect(lines(t)[0].endsWith("x40"), lines(t)[0])
 }
