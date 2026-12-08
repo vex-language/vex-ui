@@ -179,6 +179,9 @@ struct PlatformBackend: TestBackend {
         if n.kind != "scroll" && n.kind != "list" {
             panic("{title(n)} doesn't scroll")
         }
+        if n.props["scrollEnabled"] == "false" {
+            return
+        }
         shadow.node(id)?.showOffset(x, y: y)
         if !vxui_test_host_scroll(id, x, y) {
             panic("{title(n)} doesn't scroll")

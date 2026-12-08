@@ -25,9 +25,24 @@ pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimi
     gridColumns: layout.GridColumns? = nil
     /// How many rows that scrolled away keep their state.
     keptRows = 1000
+    /// Where it comes to rest, set by [snap].
+    snapMode: ScrollSnap = .none
+    /// Whether dragging leaves it still, set by [scrollDisabled].
+    dragLocked = false
 
     /// Returns this list laying its rows out in [columns], as a grid.
     pub fn columns(columns: layout.GridColumns) -> List => self.copy(gridColumns: columns)
+
+    /// Returns this list coming to rest as [snap] says when a drag ends:
+    /// by pages of its visible height, or with a row at the alignment.
+    ///
+    /// The platform pages and snaps as the drag ends, with no Vex work
+    /// while it scrolls.
+    pub fn snap(snap: ScrollSnap) -> List => self.copy(snapMode: snap)
+
+    /// Returns this list not scrolling when dragged while [disabled] holds;
+    /// its [position] can still scroll it.
+    pub fn scrollDisabled(disabled: bool = true) -> List => self.copy(dragLocked: disabled)
 
     /// Returns this list keeping the state of the [count] rows shown most
     /// recently after they scroll away; 0 keeps state only while on screen.
@@ -58,6 +73,14 @@ pub struct List: core.Primitive, core.Located, core.Recycler, render.NativePrimi
         let look = leaf.style.look
         if wasLook != look {
             render.vxui_set_enum(leaf.out, leaf.id, .listStyle, look)
+        }
+        let o = if let old { old as? List } else { nil }
+        let snap = snapCase(snapMode)
+        if snapCase(o?.snapMode ?? .none) != snap {
+            render.vxui_set_enum(leaf.out, leaf.id, .scrollSnap, snap)
+        }
+        if (o?.dragLocked ?? false) != dragLocked {
+            render.vxui_set_bool(leaf.out, leaf.id, .scrollEnabled, !dragLocked)
         }
         render.patchList(leaf, self)
         return false

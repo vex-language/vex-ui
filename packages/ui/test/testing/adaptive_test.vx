@@ -112,3 +112,14 @@ test "a grid offered no width sizes its columns to their widest cells" {
     expect(l[3].endsWith("\"bbbb\" 28,361 32x20"), l[3])
     expect(l[4].endsWith("\"ccc\" 0,383 24x20"), l[4])
 }
+
+test "a wrap flows chips onto new lines" {
+    let t = ViewTester(Wrap(spacing: 4, runSpacing: 2, alignment: .center) { for i in 0..12 { support.TestText("tag{i % 10}") } }.fill(axes: .horizontal), backend: HeadlessBackend())
+    let l = t.printout().split("\n")
+    // Ten 32-point tags and their spacing make 356 of 390, centred; the
+    // last two wrap to a second line, 2 below the first.
+    expect(l[1].endsWith("\"tag0\" 17,408 32x20"), l[1])
+    expect(l[10].endsWith("\"tag9\" 341,408 32x20"), l[10])
+    expect(l[11].endsWith("\"tag0\" 161,430 32x20"), l[11])
+    expect(l[12].endsWith("\"tag1\" 197,430 32x20"), l[12])
+}
