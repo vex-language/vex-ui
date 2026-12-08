@@ -101,6 +101,8 @@ internal extern enum NativeKind: uint16 {
     navStack = 20
     /// A screen of a stack: a layout root whose frame and safe area the platform gives, reported through vxui_screen_changed; it never takes a frame record.
     screen = 21
+    /// A panel that slides in over its first child from a side edge: it holds the content and then the panel, draws a dimmed scrim between them while open, opens by a swipe from its edge and closes by a swipe, a tap on the scrim or back, animating itself.
+    drawer = 22
 }
 
 /// A property of a native view.
@@ -309,6 +311,10 @@ internal extern enum Prop: uint16 {
     titleDisplay = 101
     /// Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
     barHidden = 102
+    /// Whether a drawer's panel is open; a change slides it in or out.
+    presented = 103
+    /// The physical edge a drawer's panel slides in from, of the drawerEdge cases.
+    drawerEdge = 104
 }
 
 /// A kind of event a backend sends.
@@ -335,7 +341,7 @@ internal extern enum EventKind: uint16 {
     keyboard = 10
     /// A link span of a label was tapped; serial is the span's index.
     link = 11
-    /// The user changed a control's value, carried in value: 1 or 0 for a toggle, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
+    /// The user changed a control's value, carried in value: 1 or 0 for a toggle or for a drawer opened or closed, the number for a slider or stepper, the option's index for a picker, the seconds since 1970 in UTC for a date picker; a slider's drag has phases.
     valueChange = 12
     /// A scroll view came to rest after a drag, a deceleration or an animated scroll, or a list also after any scrollToItem or a change of its rows that moved its offset; dx and dy carry the offset from the content's place at rest.
     scrollEnd = 13
@@ -471,6 +477,8 @@ internal extern enum ButtonStyleCase: uint32 {
     outlined = 4
     /// The title or content in the foreground colour, with no tint and no shape.
     plain = 5
+    /// A floating action button: a filled round or capsule shape in the tint colour with a shadow and the platform's touch feedback; hiding it scales and fades it out.
+    floating = 6
 }
 
 /// The cases of the [Prop.role] property.
@@ -743,6 +751,14 @@ internal extern enum TitleDisplayCase: uint32 {
     large = 1
     /// In the bar.
     inline = 2
+}
+
+/// The cases of the [Prop.drawerEdge] property.
+internal extern enum DrawerEdgeCase: uint32 {
+    /// The panel slides in from the left edge.
+    left = 0
+    /// The panel slides in from the right edge.
+    right = 1
 }
 
 /// The bit numbers of the attributes of an encoded span.

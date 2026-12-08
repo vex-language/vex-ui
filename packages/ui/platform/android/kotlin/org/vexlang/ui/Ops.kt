@@ -58,6 +58,7 @@ internal object Kind {
     const val LIST_CELL = 19
     const val NAV_STACK = 20
     const val SCREEN = 21
+    const val DRAWER = 22
 }
 
 // A property of a native view.
@@ -164,6 +165,8 @@ internal object Prop {
     const val TITLE = 100
     const val TITLE_DISPLAY = 101
     const val BAR_HIDDEN = 102
+    const val PRESENTED = 103
+    const val DRAWER_EDGE = 104
 }
 
 // A kind of event a backend sends.
@@ -263,6 +266,7 @@ internal object ButtonStyleCase {
     const val FILLED = 3
     const val OUTLINED = 4
     const val PLAIN = 5
+    const val FLOATING = 6
 }
 
 // The cases of an enum property.
@@ -445,6 +449,12 @@ internal object TitleDisplayCase {
     const val INLINE = 2
 }
 
+// The cases of an enum property.
+internal object DrawerEdgeCase {
+    const val LEFT = 0
+    const val RIGHT = 1
+}
+
 // The bit numbers of the attributes of an encoded span.
 internal object SpanBit {
     const val SIZE = 0
@@ -474,23 +484,23 @@ internal object MenuFlag {
 }
 
 // The bits (1 shl kind) of the native kinds that take each property, by number.
-internal val propKinds = intArrayOf(0, 259116, 524030, 524030, 250940, 252968, 524030, 16416, 16, 16, 16416, 16416, 250940, 524030, 250940, 250940, 250940, 250940, 4, 4, 4, 4, 4, 524030, 524030, 524030, 524030, 524030, 524030, 524030, 261180, 512, 512, 512, 512, 512, 8, 8, 131080, 131080, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8, 16416, 32, 16416, 16416, 16416, 32, 32, 64, 262208, 64, 262208, 262208, 32768, 32768, 32768, 65536, 65536, 65536, 65536, 65536, 131614, 32768, 8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 261886, 261886, 261886, 261886, 261886, 262144, 262144, 524288, 262208, 64, 262208, 2097152, 2097152, 2097152)
+internal val propKinds = intArrayOf(0, 259116, 524030, 524030, 250940, 252968, 4718334, 16416, 16, 16, 16416, 16416, 250940, 524030, 250940, 250940, 250940, 250940, 4, 4, 4, 4, 4, 524030, 524030, 524030, 524030, 524030, 524030, 524030, 261180, 512, 512, 512, 512, 512, 8, 8, 131080, 131080, 16, 1024, 1024, 6144, 6144, 6144, 6144, 8192, 8192, 8, 16416, 32, 16416, 16416, 16416, 32, 32, 64, 262208, 64, 262208, 262208, 32768, 32768, 32768, 65536, 65536, 65536, 65536, 65536, 131614, 32768, 8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 261886, 261886, 261886, 261886, 261886, 262144, 262144, 524288, 262208, 64, 262208, 2097152, 2097152, 2097152, 4194304, 4194304)
 
 // The value kind of each property, by number.
-internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2, 7, 7, 4, 7, 3, 7, 3, 10, 11, 7, 3, 7, 12, 1, 7, 2, 2, 2, 7, 7, 6, 3, 3, 3, 7, 3, 3, 6, 7, 7, 11, 5, 7, 7, 3, 7, 2, 4, 7, 10, 2, 10, 2, 10, 7, 1, 2, 7, 6, 3, 4, 7, 3)
+internal val propValues = intArrayOf(0, 4, 5, 3, 5, 3, 4, 4, 4, 4, 1, 8, 2, 2, 1, 1, 3, 4, 1, 7, 7, 3, 6, 5, 2, 5, 2, 10, 2, 7, 5, 7, 2, 5, 5, 2, 7, 7, 4, 3, 4, 3, 7, 2, 2, 2, 2, 2, 7, 2, 7, 7, 4, 7, 3, 7, 3, 10, 11, 7, 3, 7, 12, 1, 7, 2, 2, 2, 7, 7, 6, 3, 3, 3, 7, 3, 3, 6, 7, 7, 11, 5, 7, 7, 3, 7, 2, 4, 7, 10, 2, 10, 2, 10, 7, 1, 2, 7, 6, 3, 4, 7, 3, 3, 7)
 
 // The bits (1 shl kind) of the native kinds that send each event, by number.
-internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 262208, 128, 16416, 0, 4, 105472, 262208, 131614, 16, 1048576, 1048576)
+internal val eventKinds = intArrayOf(0, 30, 30, 16416, 16416, 32, 16416, 262208, 128, 16416, 0, 4, 4299776, 262208, 131614, 16, 1048576, 1048576)
 
 // The name of each native kind, by number.
-internal val kindNames = arrayOf("", "container", "label", "button", "image", "textField", "scroll", "platform", "debugBadge", "shape", "toggle", "slider", "stepper", "progress", "textEditor", "picker", "datePicker", "menuButton", "list", "listCell", "navStack", "screen")
+internal val kindNames = arrayOf("", "container", "label", "button", "image", "textField", "scroll", "platform", "debugBadge", "shape", "toggle", "slider", "stepper", "progress", "textEditor", "picker", "datePicker", "menuButton", "list", "listCell", "navStack", "screen", "drawer")
 
 // The name of each property, by number.
-internal val propNames = arrayOf("", "text", "background", "hidden", "color", "enabled", "accessibilityLabel", "placeholder", "asset", "url", "textSerial", "selection", "fontSize", "cornerRadius", "fontWeight", "fontDesign", "italic", "fontFamily", "lineLimit", "textAlignment", "truncation", "selectable", "spans", "borderColor", "borderWidth", "shadowColor", "shadowRadius", "shadowOffset", "alpha", "clipOutline", "tint", "outline", "outlineRadius", "fill", "strokeColor", "strokeWidth", "buttonStyle", "role", "icon", "iconOnly", "symbol", "isOn", "toggleStyle", "value", "minValue", "maxValue", "step", "progress", "progressStyle", "buttonRadius", "keyboardType", "submitLabel", "contentType", "capitalization", "autocorrection", "fieldStyle", "secure", "contentSize", "contentInset", "scrollAxes", "showsIndicators", "keyboardDismiss", "options", "selectedIndex", "pickerStyle", "date", "minDate", "maxDate", "dateComponents", "datePickerStyle", "menu", "showsTitle", "flush", "content", "contentMode", "resizable", "template", "imageData", "imageAlignment", "tile", "capInsets", "blendColor", "blendMode", "interpolation", "flipsForRightToLeft", "animation", "imageScale", "file", "loadTransition", "scale", "rotation", "tilt", "perspective", "anchor", "listStyle", "columns", "rowHeight", "scrollSnap", "snapOffsets", "scrollEnabled", "title", "titleDisplay", "barHidden")
+internal val propNames = arrayOf("", "text", "background", "hidden", "color", "enabled", "accessibilityLabel", "placeholder", "asset", "url", "textSerial", "selection", "fontSize", "cornerRadius", "fontWeight", "fontDesign", "italic", "fontFamily", "lineLimit", "textAlignment", "truncation", "selectable", "spans", "borderColor", "borderWidth", "shadowColor", "shadowRadius", "shadowOffset", "alpha", "clipOutline", "tint", "outline", "outlineRadius", "fill", "strokeColor", "strokeWidth", "buttonStyle", "role", "icon", "iconOnly", "symbol", "isOn", "toggleStyle", "value", "minValue", "maxValue", "step", "progress", "progressStyle", "buttonRadius", "keyboardType", "submitLabel", "contentType", "capitalization", "autocorrection", "fieldStyle", "secure", "contentSize", "contentInset", "scrollAxes", "showsIndicators", "keyboardDismiss", "options", "selectedIndex", "pickerStyle", "date", "minDate", "maxDate", "dateComponents", "datePickerStyle", "menu", "showsTitle", "flush", "content", "contentMode", "resizable", "template", "imageData", "imageAlignment", "tile", "capInsets", "blendColor", "blendMode", "interpolation", "flipsForRightToLeft", "animation", "imageScale", "file", "loadTransition", "scale", "rotation", "tilt", "perspective", "anchor", "listStyle", "columns", "rowHeight", "scrollSnap", "snapOffsets", "scrollEnabled", "title", "titleDisplay", "barHidden", "presented", "drawerEdge")
 
 // The name of each event kind, by number.
 internal val eventNames = arrayOf("", "tap", "longPress", "textChange", "selectionChange", "submit", "focus", "scroll", "platform", "composition", "keyboard", "link", "valueChange", "scrollEnd", "menuSelect", "imageLoad", "pop", "reveal")
 
 // The names of the cases of each enum property, by property and case, or
 // null for a property of no enum.
-internal val caseNames = arrayOf(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, arrayOf("leading", "center", "trailing"), arrayOf("tail", "head", "middle"), null, null, null, null, null, null, null, null, arrayOf("none", "rectangle", "roundedRectangle", "circle", "capsule"), null, arrayOf("rectangle", "roundedRectangle", "circle", "capsule"), null, null, null, null, arrayOf("automatic", "text", "tinted", "filled", "outlined", "plain"), arrayOf("normal", "destructive", "cancel", "link"), null, null, null, null, arrayOf("automatic", "switch", "checkbox"), null, null, null, null, null, arrayOf("automatic", "spinner", "bar"), null, arrayOf("text", "number", "decimal", "phone", "email", "url"), arrayOf("automatic", "done", "go", "next", "search", "send"), null, arrayOf("sentences", "none", "words", "characters"), null, arrayOf("automatic", "bordered", "borderless"), null, null, null, arrayOf("vertical", "horizontal", "both"), null, arrayOf("never", "onDrag", "interactive"), null, null, arrayOf("automatic", "menu", "segmented", "wheel"), null, null, null, arrayOf("date", "time", "dateAndTime"), arrayOf("automatic", "compact", "inline", "wheel"), null, null, null, null, arrayOf("fit", "fill", "stretch", "fitWidth", "fitHeight", "original", "scaleDown"), null, null, null, arrayOf("topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"), arrayOf("none", "horizontal", "vertical", "both"), null, null, arrayOf("multiply", "screen", "overlay", "darken", "lighten", "sourceAtop"), arrayOf("low", "none", "high"), null, arrayOf("automatic", "on", "off"), null, null, arrayOf("none", "fade"), null, null, null, null, null, arrayOf("automatic", "plain", "inset", "grouped"), null, null, arrayOf("none", "paging", "start", "center", "end"), null, null, null, arrayOf("automatic", "large", "inline"), null)
+internal val caseNames = arrayOf(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, arrayOf("leading", "center", "trailing"), arrayOf("tail", "head", "middle"), null, null, null, null, null, null, null, null, arrayOf("none", "rectangle", "roundedRectangle", "circle", "capsule"), null, arrayOf("rectangle", "roundedRectangle", "circle", "capsule"), null, null, null, null, arrayOf("automatic", "text", "tinted", "filled", "outlined", "plain", "floating"), arrayOf("normal", "destructive", "cancel", "link"), null, null, null, null, arrayOf("automatic", "switch", "checkbox"), null, null, null, null, null, arrayOf("automatic", "spinner", "bar"), null, arrayOf("text", "number", "decimal", "phone", "email", "url"), arrayOf("automatic", "done", "go", "next", "search", "send"), null, arrayOf("sentences", "none", "words", "characters"), null, arrayOf("automatic", "bordered", "borderless"), null, null, null, arrayOf("vertical", "horizontal", "both"), null, arrayOf("never", "onDrag", "interactive"), null, null, arrayOf("automatic", "menu", "segmented", "wheel"), null, null, null, arrayOf("date", "time", "dateAndTime"), arrayOf("automatic", "compact", "inline", "wheel"), null, null, null, null, arrayOf("fit", "fill", "stretch", "fitWidth", "fitHeight", "original", "scaleDown"), null, null, null, arrayOf("topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"), arrayOf("none", "horizontal", "vertical", "both"), null, null, arrayOf("multiply", "screen", "overlay", "darken", "lighten", "sourceAtop"), arrayOf("low", "none", "high"), null, arrayOf("automatic", "on", "off"), null, null, arrayOf("none", "fade"), null, null, null, null, null, arrayOf("automatic", "plain", "inset", "grouped"), null, null, arrayOf("none", "paging", "start", "center", "end"), null, null, null, arrayOf("automatic", "large", "inline"), null, null, arrayOf("left", "right"))
