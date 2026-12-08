@@ -764,6 +764,17 @@ static bool test_scroll(uint32_t id, double x, double y) {
     return v != nil && vxui_ios_drag_scroll(v, CGPointMake(x, y));
 }
 
+static bool test_field_button(uint32_t id, int64_t button) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_field_button(v, button);
+}
+
+static bool test_compose(uint32_t id, const char *text, size_t len, bool commit) {
+    UIView *v = vxui_ios_view(id);
+    NSString *s = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] ?: @"";
+    return v != nil && id != 0 && vxui_ios_compose(v, s, commit);
+}
+
 static bool test_submit(uint32_t id) {
     UIView *v = vxui_ios_view(id);
     return v != nil && id != 0 && vxui_ios_submit(v);
@@ -836,7 +847,7 @@ static int64_t test_pixel(double x, double y) {
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
     test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
-    test_wait_images, test_pixel};
+    test_wait_images, test_pixel, test_field_button, test_compose};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit

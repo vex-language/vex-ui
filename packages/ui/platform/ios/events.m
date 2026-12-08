@@ -306,6 +306,48 @@ void vxui_ios_watch_field(UITextField *f) {
         forControlEvents:UIControlEventEditingDidBegin | UIControlEventEditingDidEnd];
 }
 
+void vxui_ios_send_reveal(UITextField *f) {
+    if (!wanted(f, VXUI_EVENT_revealText)) return;
+    vxui_event e = event_for(f, VXUI_EVENT_revealText);
+    send(&e, nil);
+}
+
+bool vxui_ios_field_button(UIView *v, int64_t button) {
+    if (![v isKindOfClass:[VXUITextField class]]) return false;
+    VXUITextField *f = (VXUITextField *)v;
+    if (button == 2) {
+        if (f.revealer == nil) return false;
+        [f.revealer sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+        return true;
+    }
+    // The clear button shows only while the field is edited and holds text.
+    if (button != 1 || f.clearButtonMode == UITextFieldViewModeNever || !f.isEditing || f.text.length == 0) return false;
+    if ([f.delegate respondsToSelector:@selector(textFieldShouldClear:)] && ![f.delegate textFieldShouldClear:f]) return true;
+    f.text = @"";
+    [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    return true;
+}
+
+bool vxui_ios_compose(UIView *v, NSString *text, bool commit) {
+    uint32_t id = (uint32_t)v.tag;
+    if (!vxui_ios_is_input(v) || !(vxui_ios_events_on(id) & (1u << VXUI_EVENT_textChange))) return false;
+    UIView<UITextInput> *f = (UIView<UITextInput> *)v;
+    if (commit) {
+        if (f.markedTextRange == nil) return false;
+        [f unmarkText];
+        return true;
+    }
+    preparing = true;
+    if (!f.isFirstResponder) [f becomeFirstResponder];
+    if (f.markedTextRange == nil) {
+        UITextPosition *end = f.endOfDocument;
+        f.selectedTextRange = [f textRangeFromPosition:end toPosition:end];
+    }
+    preparing = false;
+    [f setMarkedText:text selectedRange:NSMakeRange(text.length, 0)];
+    return true;
+}
+
 void vxui_ios_watch_text_view(UITextView *t) {
     t.delegate = target();
 }

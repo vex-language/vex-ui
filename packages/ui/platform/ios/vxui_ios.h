@@ -311,9 +311,24 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 // field turns off.
 @property(nonatomic) UITextAutocorrectionType askedCorrection;
 @property(nonatomic) UITextAutocapitalizationType askedCapitalization;
+// The icons and texts shown before and after the text, by the platform's
+// names of the icons; empty for none.
+@property(nonatomic, copy) NSString *leadingIcon;
+@property(nonatomic, copy) NSString *leadingText;
+@property(nonatomic, copy) NSString *trailingText;
+@property(nonatomic, copy) NSString *trailingIcon;
+// Whether a button at the trailing end asks for the text to be shown or
+// hidden.
+@property(nonatomic) BOOL revealButton;
+// The reveal button, while [revealButton].
+@property(nonatomic, readonly) UIButton *revealer;
 // Turns secure entry on or off, with the correction and capitalisation it
-// allows.
+// allows, keeping the text and the caret of a field being edited.
 - (void)setSecure:(BOOL)secure;
+// Builds the views before and after the text from the decorations set.
+- (void)decorate;
+// Whether any decoration is set.
+- (BOOL)hasDecorations;
 @end
 
 // A text input editing many lines, with no insets and a placeholder shown
@@ -449,6 +464,16 @@ bool vxui_ios_applying(void);
 
 // Makes the shared target and delegate receive the callbacks of the field [f].
 void vxui_ios_watch_field(UITextField *f);
+// Reports a tap on the reveal button of the text field [f].
+void vxui_ios_send_reveal(UITextField *f);
+// Taps the clear button of the text field [v], for [button] 1, or its
+// reveal button, for 2, as a user does; returns false when it shows no
+// such button.
+bool vxui_ios_field_button(UIView *v, int64_t button);
+// Marks [text] at the end of the text input [v] as text an input method
+// composes, in place of what it marked before, or commits the marked text
+// when [commit]; returns false when it takes no text or has none to commit.
+bool vxui_ios_compose(UIView *v, NSString *text, bool commit);
 // Returns whether an event was delivered since the last call, whose handler
 // may have started Vex tasks.
 bool vxui_ios_take_delivered(void);
