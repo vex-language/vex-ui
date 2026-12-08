@@ -78,6 +78,8 @@ typedef struct {
                                  size_t len, vxui_size proposal);
     void (*request_frame)(void *ctx);
     void (*release)(void *ctx);
+    vxui_screen_geometry (*measure_screen)(void *ctx, uint16_t kind, const uint8_t *props,
+                                           size_t len, const vxui_screen_geometry *container);
 } vxui_backend;
 
 // Called by the host or backend, on the main thread.
@@ -85,6 +87,7 @@ void vxui_attach(const vxui_backend *b, const vxui_environment *env, const char 
 void vxui_environment_changed(const vxui_environment *env, const char *locale);
 void vxui_send_event(const vxui_event *e, const char *text, size_t len);
 void vxui_frame(double time);
+void vxui_screen_changed(uint32_t id, const vxui_screen_geometry *g);
 void vxui_detach(void);
 void vxui_shutdown(void);
 ```

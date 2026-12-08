@@ -97,6 +97,10 @@ internal extern enum NativeKind: uint16 {
     list = 18
     /// A cell of a list, made by the platform; it holds the native views of the row the core last bound to it, at their frames.
     listCell = 19
+    /// A stack of screens, the last one shown, with the platform's bar, back button, back gesture and transitions; it holds screens, bottom first, and makes its stack match them once per buffer, after the apply that changed them returns.
+    navStack = 20
+    /// A screen of a stack: a layout root whose frame and safe area the platform gives, reported through vxui_screen_changed; it never takes a frame record.
+    screen = 21
 }
 
 /// A property of a native view.
@@ -293,6 +297,12 @@ internal extern enum Prop: uint16 {
     columns = 95
     /// The height of the row a cell shows, sent when a bound row's height changes after its bind; the list lays the cell out again at it.
     rowHeight = 96
+    /// The title a screen shows in its bar, and its back button above it.
+    title = 97
+    /// How a screen's title is shown in its bar, of the titleDisplay cases.
+    titleDisplay = 98
+    /// Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
+    barHidden = 99
 }
 
 /// A kind of event a backend sends.
@@ -327,6 +337,10 @@ internal extern enum EventKind: uint16 {
     menuSelect = 14
     /// An image from a file or bytes finished decoding: phase ended with its pixel size in dx and dy, or cancelled with why in serial: 1 network, 2 decode, 3 notFound, 4 cancelled.
     imageLoad = 15
+    /// The platform popped screens of a stack by its back button or gesture or by system back; value is the number of screens left above the bottom one.
+    pop = 16
+    /// A back gesture started on a stack and is about to show the screen below the top one; value is that screen's depth, 0 for the bottom one.
+    reveal = 17
 }
 
 /// The phase of a continuous event.
@@ -387,6 +401,8 @@ internal extern enum Command: uint32 {
     listUpdate = 5
     /// Scrolls the list [id] so the item in the vector payload, section then item, is at the top of its visible area, in the middle when bit 1 of the flags is set or at the bottom when bit 2 is, as far as the content allows, animated when bit 0 is set; the first item at the top and the last at the bottom are the content's ends.
     scrollToItem = 6
+    /// Makes the next change of the stack [id]'s screens in this buffer, and its bar, take effect at once, without a transition; no payload.
+    skipAnimation = 7
 }
 
 /// The cases of the [Prop.textAlignment] property.
@@ -697,6 +713,16 @@ internal extern enum LoadTransitionCase: uint32 {
     none = 0
     /// Faded in over a quarter of a second.
     fade = 1
+}
+
+/// The cases of the [Prop.titleDisplay] property.
+internal extern enum TitleDisplayCase: uint32 {
+    /// Large at the bottom of a stack and in the bar above it, as the platform does.
+    automatic = 0
+    /// Large below the bar, shrinking into it as the content scrolls.
+    large = 1
+    /// In the bar.
+    inline = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.
