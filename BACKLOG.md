@@ -540,6 +540,25 @@ Goal: store-ready apps, built the same way on a Mac and on CI.
 - [ ] **U-1216** Native boundary checks: the event sink checked in every build as the decoder is, UTF-16 JNI text, no unbounded copies (a grep in `tools/check.sh`), libFuzzer targets for the decoder, the event sink and measurement requests under sanitizers, `tools/check.sh --fuzz` (blocks 1.0) ([design](docs/design/security.md)) (M)
 - [ ] **U-1217** Supply chain for apps: `build/<target>/sbom.spdx.json` from vex-lang's SBOM plus the native components the framework pins, a test that the app library builds identically in two folders, a checksum for the template's Gradle wrapper ([design](docs/design/security.md)) (M)
 
+### Add to app ([design](docs/design/add-to-app.md))
+
+- [ ] **U-1218** Named entries: `entry(name:build:)` with `Codable` arguments beside `app(root)`, duplicates reported (M)
+- [ ] **U-1219** Spike: one Swift package linking the debug or release XCFramework by build configuration; the two-package fallback if it fails (S)
+- [ ] **U-1220** Several roots: root handles in the core and ABI 3.0 (`vxui_root_open`, attach, detach and environment per root), one frame for all visible roots, hidden roots doing no work, per-root reload and restart; platform contract, iOS and Android docs updated (XL)
+- [ ] **U-1221** `vex build --target ios --format package|xcframework` and `vex new --module`: one XCFramework with the program, runtime, iOS layer and packages, the Swift API as source, package dependencies in `Package.swift`, both variants (L)
+- [ ] **U-1222** iOS host API: `VexViewController`, `VexView` with content sizing, `VexScreen`, `VexRuntime`, results, joining the host's navigation stack, closing (L)
+- [ ] **U-1223** `vex build --target android --format aar`: a local Maven repository with debug and release variants in module metadata, `libshopvex.so` naming, transitive dependencies, the platform floor with `tools:overrideLibrary` and `VexRuntime.isSupported` (L)
+- [ ] **U-1224** Android host API: `VexActivity.intent` and `contract`, `VexView`, the AndroidX artifact with `VexFragment` and `VexContent`, back through the host's dispatcher (L)
+- [ ] **U-1225** Host messages in Vex: `ToHost`, `FromHost`, `HostRequest`, `env.host`, `Host.process`, `close(result:)`, `testing.FakeHost` (M)
+- [ ] **U-1226** Generated Swift and Kotlin message and argument types from the module's API description, with the JSON coders (L)
+- [ ] **U-1227** Theming from the host: inherited tint, theme and traits, the host's accent in the environment, `VexTheme` (M)
+- [ ] **U-1228** Embedded lifecycle: visibility per container, hidden roots queued, process background, `VexRuntime.stop` (M)
+- [ ] **U-1229** `vex run --attach`: debug variant as a reloadable library, the run file and token, reload and restart inside the host (L)
+- [ ] **U-1230** DevTools roots and host messages; `VexTesting` with `debugDump()` for host tests (M)
+- [ ] **U-1231** Plugin for drawing-engine apps: `VexScreen.open`, `VexEmbed` as a platform view, generated message classes, documented costs; sample hosts in `examples/add-to-app/` (L)
+- [ ] **U-1232** Add-to-app gates: resident memory of the first and second root, return after closing, download size per slice and ABI, measured on the reference phones (M)
+- [ ] **U-1233** Message cost: JSON round trip and large payloads measured; a binary format only if hosts would notice (S)
+
 **Phase 12 done when:** the sample apps are built and shipped to TestFlight and a Play testing track from CI.
 
 ---
@@ -597,6 +616,11 @@ Work tracked in `../VEX/BACKLOG.md` that this backlog waits on:
 | V-611 Local path dependencies | Examples and sample apps |
 | V-612 `vex test ./...` | `tools/check.sh` |
 | `vex` handing app commands to the framework (to be filed with U-109) | Phase 10 |
+| V-929 Several project tables per extension (`[module]` claiming projects) | U-1221, U-1223, U-1229 |
+| V-930 `vex build --emit-api`, JSON from the `vex doc` model | U-1218, U-1226 |
+| V-931 An error naming both libraries when two runtimes load | U-1221, U-1223 |
+| V-932 `vex build --archive --xcframework` | U-1221 |
+| V-933 Lazy start on the first export call on its thread | U-1221, U-1222, U-1223 |
 | Now: task scopes, tasks started from plain code, owned and cancelled together | U-707, U-708, U-709, U-527 (downloads owned by the image loader) |
 | Merged (67ab7ec): `Codable` on value structs, keeping them inline | U-711, app domain types |
 | Merged (67ab7ec): identity fast path in `==`, and an O(1) freeze for lists and maps | U-702 debug checks, cutoff cost |
