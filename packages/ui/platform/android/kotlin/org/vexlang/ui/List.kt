@@ -234,15 +234,14 @@ internal class VexListView(context: Context) :
     private var stepPosted = false
     private val step = Runnable { stepFrame() }
     // The frame time, in ms, of the last frame that moved the content, and
-    // a move held back from a vsync tick too close to it.
+    // the latest pointer place of a drag, which the next frame applies.
     private var movedAt = -1L
     private var held = false
     private var heldY = 0
     private var heldX = 0f
     private val catchUp: Runnable = Runnable {
         if (!held) return@Runnable
-        // Posted from input, it runs later in the same frame.
-        if (sameRefresh()) {
+        if (holdFrame()) {
             postOnAnimation(catchUp)
             return@Runnable
         }
@@ -1056,6 +1055,7 @@ internal class VexListView(context: Context) :
     }
 
     private fun down(e: MotionEvent) {
+        requestUnbufferedDispatch(e)
         pointer = e.getPointerId(0)
         lastY = e.y.toInt()
         nestedOffset = 0
@@ -1131,15 +1131,16 @@ internal class VexListView(context: Context) :
                 val i = e.findPointerIndex(pointer)
                 if (i < 0 || stale) return true
                 val y = e.getY(i).toInt()
-                if (dragging && holdFrame()) {
-                    if (!held) postOnAnimation(catchUp)
-                    held = true
-                    heldY = y
-                    heldX = e.getX(i)
+                if (!dragging) {
+                    moveTo(y, e.getX(i))
                     return true
                 }
-                held = false
-                moveTo(y, e.getX(i))
+                // Moves arrive as the finger makes them; the next frame
+                // draws the latest.
+                if (!held) postOnAnimation(catchUp)
+                held = true
+                heldY = y
+                heldX = e.getX(i)
             }
             MotionEvent.ACTION_UP -> {
                 if (held) {
