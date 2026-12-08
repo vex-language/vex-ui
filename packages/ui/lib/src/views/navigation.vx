@@ -1,0 +1,189 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// A stack of screens: [root] at the bottom and one screen for each route
+/// in [path] above it, the last one shown, with the platform's bar, back
+/// button, back gesture and transitions.
+///
+/// Pushing, popping and replacing are writes to [path]; a pop the platform
+/// makes, by the back button, the back gesture or system back, is written
+/// back to it in the same event. A screen keeps its state while the routes
+/// up to it are unchanged; a covered screen runs no `body` until it shows
+/// again.
+///
+/// ```
+/// NavigationStack(path: router.tasks, root: TaskListScreen(router: router)) { route in
+///     match route {
+///         detail(id) => TaskDetailScreen(id: id)
+///     }
+/// }
+/// ```
+pub struct NavigationStack<R: Hashable>: core.Primitive, core.Located, core.Reading, core.Stacked, render.NativePrimitive, render.Handler {
+    /// The routes of the screens above [root], bottom first; nil for a
+    /// stack that shows [root] alone, for its bar.
+    pub path: reactive.Binding<[R]>? = nil
+    /// The screen shown when [path] is empty.
+    pub root: core.View
+    /// Returns the screen for [route].
+    pub destination: fn(R) -> core.View = fn(route: R) -> core.View => core.EmptyView()
+    /// Where the stack was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The routes of [path] read for this view.
+    routes: [R] = []
+
+    fn read() {
+        if let p = path {
+            routes = p.value
+        }
+    }
+
+    get entryCount -> int => routes.len + 1
+
+    fn entryKey(depth: int) -> AnyHashable? => if depth == 0 { nil } else { StackEntry(depth: depth, route: AnyHashable(routes[depth - 1])) }
+
+    fn entryView(depth: int) -> core.View => Screen(content: if depth == 0 { root } else { destination(routes[depth - 1]) })
+
+    get nativeKind -> render.NativeKind => .navStack
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        guard let e = leaf.element else {
+            return layout.NavStackLayout()
+        }
+        return render.stackState(e).stackLayout
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        if let e = leaf.element {
+            render.patchStack(leaf, stack: e)
+        }
+        return false
+    }
+
+    fn events() -> int => render.event(.pop) | render.event(.reveal)
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let left = int(event.value)
+        guard event.kind == render.EventKind.pop.rawValue, let p = path, left >= 0 && left < routes.len else {
+            return
+        }
+        p.value = routes.slice(0, left)
+        if p.value.len != left {
+            // The path refused the pop: the screens the platform popped are
+            // shown again.
+            render.stackState(element).reshowFrom = left + 1
+            reactive.invalidate(element)
+        }
+    }
+}
+
+/// The key of a screen above a stack's root: its depth and its route.
+struct StackEntry: Hashable {
+    depth: int
+    route: AnyHashable
+
+    fn toString() -> string => "{depth}:{route}"
+}
+
+/// A screen of a stack: a layout root whose frame and safe area come from
+/// the platform, holding [content].
+struct Screen: core.Primitive, core.Parent, reactive.Setting, render.NativePrimitive {
+    /// The view the screen shows.
+    content: core.View
+
+    fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
+
+    fn makeScope(above: reactive.EnvironmentScope) -> reactive.EnvironmentScope {
+        return reactive.safeAreaScope(above)
+    }
+
+    fn refresh(scope: reactive.EnvironmentScope) -> bool => false
+
+    get nativeKind -> render.NativeKind => .screen
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
+        guard let e = leaf.element else {
+            return layout.EmptyLayout()
+        }
+        if let n = e.node, let l = n.layout as? layout.ScreenLayout {
+            return l
+        }
+        return render.screenLayout(leaf, screen: e)
+    }
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        if old == nil, let e = leaf.element {
+            render.patchScreen(leaf, screen: e)
+        }
+        return false
+    }
+}
+
+/// How a screen's title is shown in its bar.
+@nonExhaustive
+pub enum TitleDisplay {
+    /// Large at the bottom of a stack, in the bar above it, as the platform
+    /// does.
+    automatic
+    /// Large below the bar, shrinking into it as the content scrolls.
+    large
+    /// In the bar.
+    inline
+}
+
+/// A modifier that sets values of the bar of the screen it is in.
+struct BarSetting: core.Primitive, core.Parent, core.Located, render.BarModifier {
+    /// The view the modifier is applied to.
+    content: core.View
+    /// The values set.
+    values: render.BarValues
+    /// The name of the modifier, for messages.
+    name: string
+    /// Where the modifier was applied.
+    internal origin: SourceLocation? = nil
+
+    fn childViews() -> [core.View] => [content]
+
+    fn soleChild() -> core.View? => core.plainChild(content)
+
+    get bar -> render.BarValues => values
+
+    get barOrigin -> SourceLocation? => origin
+
+    get barName -> string => name
+}
+
+pub extension core.View {
+    /// Returns this view setting [title] as the title of the screen it is
+    /// in, shown in its bar and on the back button of the screen above.
+    ///
+    /// The outermost such modifier in a screen wins. [at] is filled in with
+    /// the caller's location; callers don't pass it.
+    fn navigationTitle(title: string, internal at: SourceLocation = #callerLocation) -> core.View =>
+        BarSetting(content: self, values: render.BarValues(title: title), name: "navigationTitle", origin: at)
+
+    /// Returns this view setting how the title of the screen it is in is
+    /// shown.
+    ///
+    /// The outermost such modifier in a screen wins. [at] is filled in with
+    /// the caller's location; callers don't pass it.
+    fn titleDisplay(mode: TitleDisplay, internal at: SourceLocation = #callerLocation) -> core.View {
+        let c = match mode {
+            automatic => render.TitleDisplayCase.automatic
+            large => render.TitleDisplayCase.large
+            inline => render.TitleDisplayCase.inline
+        }
+        return BarSetting(content: self, values: render.BarValues(display: int(c.rawValue)), name: "titleDisplay", origin: at)
+    }
+
+    /// Returns this view hiding the bar of the screen it is in when
+    /// [hidden]; the screen's top inset then drops to the status bar.
+    ///
+    /// The outermost such modifier in a screen wins. [at] is filled in with
+    /// the caller's location; callers don't pass it.
+    fn navigationBarHidden(hidden: bool = true, internal at: SourceLocation = #callerLocation) -> core.View =>
+        BarSetting(content: self, values: render.BarValues(hidden: hidden), name: "navigationBarHidden", origin: at)
+}

@@ -1,0 +1,107 @@
+// Benchmarks of the navigation stack: the cases N1, N2, N3, N9 and N10 of
+// the navigation design's targets, on the headless backend, as the median
+// of 9 runs, with the body runs of the screens below the top one. Run it
+// with `tools/vex.sh run bench/navigation.vx` in packages/ui.
+import "../lib/src/core"
+import "package:ui"
+import "package:ui/testing"
+import "test/support"
+import "vex:runtime"
+import "vex:time"
+
+/// A screen of [rows] labels showing [count].
+struct Page: View {
+    id: int
+    rows: int
+    count: Binding<int>
+
+    fn body() -> View => Column {
+        support.TestText("page {id} {count.value}")
+        for i in 0..rows {
+            support.TestText("row {i}")
+        }
+    }
+}
+
+/// A stack whose root and first [deep] screens hold [rows] labels, and
+/// whose deeper screens hold 10.
+struct Pages: View {
+    path: Binding<[int]>
+    count: Binding<int>
+    deep: int
+    rows: int
+
+    fn body() -> View => NavigationStack(path: path, root: Page(id: 0, rows: rows, count: count)) { id in
+        Page(id: id, rows: if id <= deep { rows } else { 10 }, count: count)
+    }
+}
+
+/// A column that shows a page of 10 labels while [shown], for the cost of
+/// mounting one without a stack.
+struct Plain: View {
+    shown: Binding<bool>
+    count: Binding<int>
+
+    fn body() -> View => Column {
+        if shown.value {
+            Page(id: 1, rows: 10, count: count)
+        }
+    }
+}
+
+/// Prints the median time of [change] with the frame after it, over 9 runs
+/// after a first that grows shared tables, and the body runs and
+/// allocations of the last run; [undo] runs after each, untimed.
+fn measure(name: string, backend: HeadlessBackend, change: fn(), undo: fn()) {
+    var times: [int] = []
+    var bodies = 0
+    var allocations = 0
+    for r in 0..10 {
+        runtime.collect()
+        let runs = core.bodyRuns
+        let before = runtime.stats()
+        let start = time.nanos()
+        change()
+        backend.pump()
+        let spent = time.nanos() - start
+        allocations = runtime.stats().since(before).allocations
+        bodies = core.bodyRuns - runs
+        if r > 0 {
+            times.push(spent)
+        }
+        undo()
+        backend.pump()
+    }
+    times.sort()
+    println("{name}: {(float(times[times.len / 2]) / 1000.0).toFixed(1)} µs, {bodies} body runs, {allocations} allocations")
+}
+
+fn main() {
+    let count = State(0)
+    let path = State([1, 2, 3, 4])
+    let stack = HeadlessBackend()
+    app(Pages(path: path, count: count, deep: 4, rows: 1000), config: AppConfig(debugBanner: false))
+    stack.attach()
+    measure("N1 push a 10-label screen onto 5 screens of 1,000 labels", stack, change: fn() { path.value = [1, 2, 3, 4, 5] }, undo: fn() { path.value = [1, 2, 3, 4] })
+    measure("N2 pop it", stack, change: fn() { path.value = [1, 2, 3, 4] }, undo: fn() { path.value = [1, 2, 3, 4, 5] })
+    path.value = [1, 2, 3, 4, 5]
+    stack.pump()
+    measure("N3 a native pop of it", stack, change: fn() { stack.back() }, undo: fn() { path.value = [1, 2, 3, 4, 5] })
+    measure("N9 a write the covered screens read", stack, change: fn() { count.value += 1 }, undo: fn() {})
+    stack.shutdown()
+
+    let shown = State(false)
+    let plain = HeadlessBackend()
+    app(Plain(shown: shown, count: count), config: AppConfig(debugBanner: false))
+    plain.attach()
+    measure("   mount the same screen in a column", plain, change: fn() { shown.value = true }, undo: fn() { shown.value = false })
+    measure("   remove it", plain, change: fn() { shown.value = false }, undo: fn() { shown.value = true })
+    plain.shutdown()
+
+    let deep = State([for i in 1..10 i])
+    let ten = HeadlessBackend()
+    app(Pages(path: deep, count: count, deep: 0, rows: 10), config: AppConfig(debugBanner: false))
+    ten.attach()
+    measure("N10 a write every screen of a stack 10 deep reads", ten, change: fn() { count.value += 1 }, undo: fn() {})
+    ten.shutdown()
+}

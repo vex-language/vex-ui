@@ -1,0 +1,131 @@
+import "vex:math"
+
+/// The size and safe area of a screen, or of the container it is in, with
+/// the insets from its physical edges.
+@valueStruct
+internal struct ScreenGeometry: Equatable {
+    internal let width: float = 0
+    internal let height: float = 0
+    internal let top: float = 0
+    internal let left: float = 0
+    internal let bottom: float = 0
+    internal let right: float = 0
+}
+
+/// A layout whose node is a region with a safe area of its own, such as a
+/// screen: views inside it that reach past the safe region reach its edges
+/// rather than the window's.
+internal interface SafeRegion {
+    /// Returns the region's safe area insets from its physical edges, with
+    /// left in [EdgeInsets.leading] and right in [EdgeInsets.trailing].
+    fn physicalInsets() -> EdgeInsets
+}
+
+/// The layout of a stack of screens: it fills the space offered, reaches
+/// the edges it touches, and gives every screen its whole frame.
+internal struct NavStackLayout: NodeLayout, Reaching {
+    /// How far the stack reaches past the safe region around it on each
+    /// physical edge, as it was last placed.
+    internal outside: EdgeInsets = EdgeInsets()
+    /// The direction the stack was last placed in.
+    internal placedDirection: LayoutDirection = .leftToRight
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: Size, children: [LayoutChild]) {
+        for c in children {
+            c.place(Rect(origin: Point(x: 0, y: 0), size: size))
+        }
+    }
+
+    fn reachMask(direction: LayoutDirection) -> int => reachTop | reachLeft | reachBottom | reachRight
+
+    fn reached(outside: EdgeInsets, direction: LayoutDirection) {
+        self.outside = outside
+        placedDirection = direction
+    }
+}
+
+/// The layout of a screen: it takes the frame its stack gives it and lays
+/// its content out inside the safe area the platform gives the screen.
+internal struct ScreenLayout: NodeLayout, SafeRegion {
+    /// The layout of the stack the screen is in.
+    internal stack: NavStackLayout
+    /// Returns the geometry the platform gives the screen inside a
+    /// container.
+    internal measureScreen: fn(ScreenGeometry) -> ScreenGeometry
+    /// Takes the screen's safe area insets, leading and trailing resolved,
+    /// each time they change.
+    internal onInsets: fn(EdgeInsets)
+    /// The geometry the platform reported, used while its size is the
+    /// screen's.
+    internal reported: ScreenGeometry? = nil
+    /// The container [measured] was measured for.
+    measuredFor: ScreenGeometry? = nil
+    /// The geometry measured last.
+    measured = ScreenGeometry()
+    /// The safe area insets from the physical edges, as last placed.
+    insets = EdgeInsets()
+    /// The insets last given to [onInsets].
+    told: EdgeInsets? = nil
+
+    /// Drops the geometry measured and reported, after a change to what
+    /// sizes the screen's bar.
+    internal fn remeasure() {
+        measuredFor = nil
+        reported = nil
+    }
+
+    fn measure(proposal: Proposal, children: [LayoutChild]) -> Measured =>
+        Measured(size: Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+
+    fn place(size: Size, children: [LayoutChild]) {
+        let g = geometry(size)
+        let out = stack.outside
+        // The keyboard comes off the stack's bottom edge; the platform's
+        // safe area doesn't count it.
+        insets = EdgeInsets(top: g.top, leading: g.left, bottom: math.max(g.bottom, out.bottom), trailing: g.right)
+        let rtl = stack.placedDirection == .rightToLeft
+        let resolved = EdgeInsets(
+            top: insets.top,
+            leading: if rtl { insets.trailing } else { insets.leading },
+            bottom: insets.bottom,
+            trailing: if rtl { insets.leading } else { insets.trailing }
+        )
+        let inner = Size(
+            width: math.max(size.width - resolved.horizontal, 0.0),
+            height: math.max(size.height - resolved.vertical, 0.0)
+        )
+        for c in children {
+            let s = c.measure(Proposal.exactly(inner)).size
+            let x = resolved.leading + (inner.width - s.width) / 2.0
+            let y = resolved.top + (inner.height - s.height) / 2.0
+            c.place(Rect(origin: Point(x: x, y: y), size: s))
+        }
+        let same = if let t = told { t == resolved } else { false }
+        if !same {
+            told = resolved
+            onInsets(resolved)
+        }
+    }
+
+    /// Returns the screen's geometry at [size]: the one the platform
+    /// reported for that size, or else the one it answers for the stack's
+    /// frame and the safe area around it.
+    fn geometry(size: Size) -> ScreenGeometry {
+        if let r = reported, r.width == size.width && r.height == size.height {
+            return r
+        }
+        let out = stack.outside
+        let container = ScreenGeometry(width: size.width, height: size.height, top: out.top, left: out.leading, bottom: out.bottom, right: out.trailing)
+        let same = if let m = measuredFor { m == container } else { false }
+        if !same {
+            measured = measureScreen(container)
+            measuredFor = container
+        }
+        return measured
+    }
+
+    fn physicalInsets() -> EdgeInsets => insets
+}

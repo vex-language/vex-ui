@@ -40,6 +40,9 @@ pub struct NativeNode {
     next: NativeNode? = nil
     /// The children as a list, built when first read after a change.
     listed: [NativeNode]? = nil
+    /// A screen's safe area insets as the headless backend gives them, in
+    /// their printed form, worked out for each printout.
+    safe: string? = nil
 
     /// The children, in order.
     pub get children -> [NativeNode] {
@@ -255,6 +258,7 @@ pub struct HeadlessBackend: TestBackend {
             fn(r: NativeTextRequest, text: string) -> NativeTextMetrics { return measure(r, text) },
             fn() { requests += 1 },
             fn(kind: int, data: Pointer<uint8>, len: int, proposal: NativeSize) -> NativeSize { return measureControl(kind, data, len, proposal) },
+            fn(kind: int, data: Pointer<uint8>, len: int, container: NativeScreenGeometry) -> NativeScreenGeometry { return measureScreen(data, len, container) },
             environment(),
             locale
         )
@@ -567,7 +571,146 @@ pub struct HeadlessBackend: TestBackend {
         if keyboard > 0.0 {
             header += " keyboard={number(keyboard)}"
         }
+        showSafeAreas(window)
         return printTree(header, window, types: true).join("\n")
+    }
+
+    /// Gives each screen under [n] its safe area insets for the printout.
+    fn showSafeAreas(n: NativeNode) {
+        if n.kind == "screen", let stack = n.parent {
+            var props = n.props
+            if (props["titleDisplay"] ?? "automatic") == "automatic" {
+                // Large at the bottom of the stack, inline above it.
+                let bottom = stack.children.len > 0 && stack.children[0] === n
+                props = props.copy()
+                props["titleDisplay"] = if bottom { "large" } else { "inline" }
+            }
+            let g = screenGeometry(props, container: containerOf(stack))
+            n.safe = "{number(g.safeTop)},{number(g.safeLeft)},{number(g.safeBottom)},{number(g.safeRight)}"
+        }
+        for c in n.children {
+            showSafeAreas(c)
+        }
+    }
+
+    /// Returns the frame and safe area around the stack [stack]: its size,
+    /// and how far the window's safe area, the keyboard included, reaches
+    /// into it on each edge.
+    fn containerOf(stack: NativeNode) -> NativeScreenGeometry {
+        var x = 0.0
+        var y = 0.0
+        var at: NativeNode? = stack
+        while let a = at {
+            if let f = a.frame {
+                x += f.origin.x
+                y += f.origin.y
+            }
+            at = a.parent
+        }
+        let size = stack.frame?.size ?? ui.Size(width: width, height: height)
+        let bottom = math.max(safeBottom, keyboard)
+        return NativeScreenGeometry(
+            width: size.width,
+            height: size.height,
+            safeTop: math.max(safeTop - y, 0.0),
+            safeLeft: math.max(safeLeft - x, 0.0),
+            safeBottom: math.max(y + size.height - (height - bottom), 0.0),
+            safeRight: math.max(x + size.width - (width - safeRight), 0.0)
+        )
+    }
+
+    /// Returns the geometry of a screen described by the patch buffer of
+    /// [len] bytes at [data] inside [container], as [screenGeometry] gives
+    /// it.
+    fn measureScreen(data: Pointer<uint8>, len: int, container: NativeScreenGeometry) -> NativeScreenGeometry {
+        var props: [string: string] = [:]
+        let r = vxui_reader_new(data, len)
+        defer { r.close() }
+        while vxui_reader_next(r) == .record {
+            let h = vxui_reader_record(r)
+            let name = vxui_headless_prop_name(h.arg) ?? ""
+            props[name] = value(r, h, prop: name)
+        }
+        return screenGeometry(props, container: container)
+    }
+
+    /// Returns the geometry of a screen with the printed properties [props]
+    /// inside [container]: its bar comes off the top inset, 44 tall in the
+    /// iOS look, 96 with a large title, and 64 in the Android look, unless
+    /// it is hidden.
+    fn screenGeometry(props: [string: string], container: NativeScreenGeometry) -> NativeScreenGeometry {
+        var bar = 0.0
+        if props["barHidden"] != "true" {
+            if ui.Environment.current().platform == .android {
+                bar = 64.0
+            } else {
+                bar = if props["titleDisplay"] == "large" { 96.0 } else { 44.0 }
+            }
+        }
+        return NativeScreenGeometry(
+            width: container.width,
+            height: container.height,
+            safeTop: container.safeTop + bar,
+            safeLeft: container.safeLeft,
+            safeBottom: container.safeBottom,
+            safeRight: container.safeRight
+        )
+    }
+
+    /// Returns the stack in front that can go back: the last one in tree
+    /// order, outside covered screens, with a screen above its bottom one.
+    fn backStack() -> NativeNode? {
+        var found: NativeNode? = nil
+        findBackStack(window, found: fn(n: NativeNode) { found = n })
+        return found
+    }
+
+    fn findBackStack(n: NativeNode, found: fn(NativeNode)) {
+        if n.kind == "navStack" {
+            if n.children.len > 1 {
+                found(n)
+            }
+            if let top = n.children.last {
+                findBackStack(top, found: found)
+            }
+            return
+        }
+        for c in n.children {
+            findBackStack(c, found: found)
+        }
+    }
+
+    /// Goes back as the platform's back button or system back does: pops
+    /// the top screen of the stack in front, reporting it through the same
+    /// event path a platform backend uses; does nothing when no stack can
+    /// go back.
+    pub fn back() {
+        if let stack = backStack() {
+            send(NativeEvent(id: stack.id, kind: render.EventKind.pop.rawValue, value: float(stack.children.len - 2)), text: nil)
+        }
+    }
+
+    /// Swipes back as the iOS edge swipe or Android's predictive back does,
+    /// through the same event path a platform backend uses: reveals the
+    /// screen below the top one of the stack in front, then pops the top one
+    /// when [completes]; [progress] is the gesture's way across.
+    pub fn swipeBack(progress: [float], completes: bool) {
+        guard let stack = backStack() else {
+            return
+        }
+        let below = float(stack.children.len - 2)
+        send(NativeEvent(id: stack.id, kind: render.EventKind.reveal.rawValue, value: below), text: nil)
+        if completes {
+            send(NativeEvent(id: stack.id, kind: render.EventKind.pop.rawValue, value: below), text: nil)
+        }
+    }
+
+    /// Gives the screens of [stack] its whole bounds, as a platform does.
+    fn frameScreens(stack: NativeNode) {
+        let size = stack.frame?.size ?? ui.Size(width: 0, height: 0)
+        for c in stack.children {
+            c.setFrame(ui.Rect.make(x: 0, y: 0, width: size.width, height: size.height))
+        }
     }
 
     /// Applies the [len] bytes of patch records at [data] to the tree.
@@ -628,7 +771,11 @@ pub struct HeadlessBackend: TestBackend {
         }
         if op == "insert" || op == "move" {
             let anchor = vxui_reader_anchor(r)
-            place(existing(h.id, op: op), parent: existing(h.arg, op: op), anchor: anchor, moving: op == "move")
+            let parent = existing(h.arg, op: op)
+            place(existing(h.id, op: op), parent: parent, anchor: anchor, moving: op == "move")
+            if parent.kind == "navStack" {
+                frameScreens(parent)
+            }
             return "{op} {h.id} {h.arg} {anchor}"
         }
         if op == "set" {
@@ -681,6 +828,10 @@ pub struct HeadlessBackend: TestBackend {
             n.setFrame(ui.Rect.make(x: f.x, y: f.y, width: f.width, height: f.height))
             if n.kind == "list" {
                 listRecord(n, name: "frame", r: r)
+            } else if n.kind == "navStack" {
+                frameScreens(n)
+            } else if n.kind == "screen" {
+                panic("headless: frame of the screen {h.id}, which the platform frames")
             }
             return "frame {h.id} {number(f.x)} {number(f.y)} {number(f.width)} {number(f.height)}"
         }
@@ -1173,6 +1324,32 @@ fn traits(n: NativeNode) -> string {
     return ""
 }
 
+/// Returns what the printout shows of [n]'s place in a stack, by name, ""
+/// for a bare word: a stack's depth, and a screen's back button title, its
+/// safe area and whether a screen above covers it.
+fn navigationTraits(n: NativeNode) -> [string: string] {
+    var out: [string: string] = [:]
+    if n.kind == "navStack" {
+        out["depth"] = "{math.max(n.children.len - 1, 0)}"
+    } else if n.kind == "screen", let stack = n.parent {
+        let screens = stack.children
+        var i = 0
+        while i < screens.len && screens[i] !== n {
+            i += 1
+        }
+        if i > 0, let t = screens[i - 1].props["title"] {
+            out["back"] = t
+        }
+        if i < screens.len - 1 {
+            out["covered"] = ""
+        }
+        if let s = n.safe {
+            out["safe"] = s
+        }
+    }
+    return out
+}
+
 /// Adds the line of [n] and those of its descendants to [lines].
 fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
     var line = "  ".repeat(depth) + n.kind
@@ -1193,6 +1370,10 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
             names.push(name)
         }
     }
+    let extras = if types { navigationTraits(n) } else { [:] }
+    for name in extras.keys {
+        names.push(name)
+    }
     // A platform's read-back carries the traits its views give.
     let read = if n.props["traits"] != nil { "" } else { traits(n) }
     if read != "" {
@@ -1200,6 +1381,10 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
     }
     names.sort()
     for name in names {
+        if let x = extras[name] {
+            line += if x == "" { " {name}" } else { " {name}={x}" }
+            continue
+        }
         let value = if name == "traits" && read != "" { read } else { n.props[name] ?? "" }
         line += " {name}={value}"
     }

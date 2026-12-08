@@ -257,6 +257,8 @@ internal struct Renderer {
     lists: [int: ListState] = [:]
     /// The buffer a list bind records its cell's changes in.
     bindBuffer: PatchBuffer = vxui_buffer_new()
+    /// The screens whose bar modifiers changed in the frame being recorded.
+    barsDirty: [core.Element] = []
 
     /// Returns a renderer for a window described by [env] and [locale], whose
     /// values the environment takes.
@@ -348,6 +350,7 @@ internal struct Renderer {
         reconciler.dropOps()
         hosts = [:]
         lists = [:]
+        barsDirty = []
         deferredBinds = []
         switchedOn = [:]
         styles = [:]
@@ -478,7 +481,7 @@ internal struct Renderer {
         while true {
             for node in engine.layout() {
                 let id = node.nativeId
-                if id != 0 && vxui_id_live(ids, id) {
+                if id != 0 && !node.framedByBackend && vxui_id_live(ids, id) {
                     let f = node.hostFrame
                     vxui_set_frame(buffer, id, f.origin.x, f.origin.y, f.size.width, f.size.height)
                 }
@@ -550,7 +553,16 @@ internal struct Renderer {
                 continue
             }
             structureChanged = true
+            if core.currentPhase != .active {
+                match op {
+                    insert(_, p, _) => skipIfStack(p)
+                    move(_, p, _) => skipIfStack(p)
+                    remove(_, p) => skipIfStack(p)
+                    _ => {}
+                }
+            }
         }
+        sendBars()
         for e in restructured {
             e.node?.replaceChildren(layoutNodes(e.children))
         }
@@ -584,6 +596,13 @@ internal struct Renderer {
             let node = layout.LayoutNode(layout: n.makeLayout(leaf), hasNativeView: true)
             node.nativeId = id
             e.node = node
+            let kind = n.nativeKind
+            if kind == .screen {
+                node.framedByBackend = true
+            } else if kind == .navStack {
+                checkNesting(e)
+                skipAnimation(id)
+            }
         } else if let p = e.view as? Paint, foldTarget(e) == nil {
             let id = host(e, kind: .container)
             paint(e, p, id: id, old: nil)
@@ -596,6 +615,8 @@ internal struct Renderer {
             e.node = layout.LayoutNode(layout: layout.SizeReaderLayout(state: layout.sizeState(e)))
         } else if let l = layoutOf(e.view) {
             e.node = layout.LayoutNode(layout: l)
+        } else if e.view is BarModifier {
+            trackBar(e)
         }
     }
 
@@ -701,6 +722,8 @@ internal struct Renderer {
             }
         } else if let node = e.node, let l = layoutOf(e.view), !l.sameAs(node.layout) {
             node.update(l)
+        } else if e.view is BarModifier, let screen = core.screenOf(e) {
+            barChanged(screen)
         }
     }
 
@@ -834,6 +857,9 @@ internal struct Renderer {
             node.nativeId = inner
             node.resendFrame()
         }
+        if x.view is BarModifier {
+            trackBar(x)
+        }
         for c in x.children {
             remake(c, into: inner)
         }
@@ -850,6 +876,9 @@ internal struct Renderer {
             inner = x.host
             if let n = x.view as? NativePrimitive {
                 vxui_create(buffer, inner, n.nativeKind)
+                if n.nativeKind == .navStack {
+                    skipAnimation(inner)
+                }
                 point(x, sent: nil)
                 n.patch(leaf, nil)
                 styles[inner] = leaf.style
@@ -878,6 +907,9 @@ internal struct Renderer {
 
     /// Frees the ids of [e] and its descendants.
     fn release(e: core.Element) {
+        if e.view is BarModifier {
+            untrackBar(e)
+        }
         if e.host != 0 {
             if e.host == focusedInput {
                 focusedInput = 0
@@ -915,6 +947,16 @@ internal struct Renderer {
             owner = o.parent
         }
         windowRestructured = true
+    }
+}
+
+/// Makes the change of [parent]'s children, when it is a stack, take effect
+/// without a transition.
+extension Renderer {
+    fn skipIfStack(parent: core.Element?) {
+        if let p = parent, p.host != 0, let n = p.view as? NativePrimitive, n.nativeKind == .navStack {
+            skipAnimation(p.host)
+        }
     }
 }
 

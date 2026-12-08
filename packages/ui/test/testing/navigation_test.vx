@@ -1,0 +1,520 @@
+import "package:ui"
+import "vex:runtime"
+import "vex:time"
+import "test/support"
+
+enum NavRoute: Hashable {
+    detail(id: int)
+    note(id: int)
+}
+
+/// The number of times each screen's body ran, by name.
+var navBodies: [string: int] = [:]
+
+/// The navEvents of the screens' effects and tasks, in order.
+var navEvents: [string] = []
+
+fn navRan(name: string) {
+    navBodies[name] = (navBodies[name] ?? 0) + 1
+}
+
+fn navRuns(name: string) -> int => navBodies[name] ?? 0
+
+/// The bottom screen: shows [count] and a button that adds one to its own
+/// taps.
+struct NavHome: View {
+    count: Binding<int>
+    taps = State(0)
+
+    fn body() -> View {
+        navRan("home")
+        return Column {
+            support.TestText("home {count.value}")
+            Button("Tap home {taps.value}") { taps.value += 1 }
+        }
+            .navigationTitle("Tasks")
+            .onAppear { navEvents.push("appear home") }
+            .onDisappear { navEvents.push("disappear home") }
+    }
+}
+
+/// A screen above the bottom one, with taps of its own.
+struct NavDetail: View {
+    id: int
+    count: Binding<int>
+    taps = State(0)
+
+    fn body() -> View {
+        navRan("detail {id}")
+        return Column {
+            support.TestText("detail {id} {count.value}")
+            Button("Tap detail {taps.value}") { taps.value += 1 }
+        }
+            .navigationTitle("Task {id}")
+            .titleDisplay(.inline)
+    }
+}
+
+/// A screen that runs a task until it is popped.
+struct NavNote: View {
+    id: int
+
+    fn body() -> View => support.TestText("note {id}")
+        .task {
+            defer { navEvents.push("task ended {id}") }
+            navEvents.push("task started {id}")
+            await time.sleep(1000)
+            navEvents.push("task finished {id}")
+        }
+}
+
+struct NavApp: View {
+    path: Binding<[NavRoute]>
+    count: Binding<int>
+
+    fn body() -> View => NavigationStack(path: path, root: NavHome(count: count)) { route in
+        match route {
+            detail(id) => NavDetail(id: id, count: count)
+            note(id) => NavNote(id: id)
+        }
+    }
+}
+
+/// A tester of [NavApp] on [path], counting from fresh.
+fn navStarted(path: Binding<[NavRoute]>, count: Binding<int> = State(0), headless: bool = false) -> ViewTester {
+    navBodies = [:]
+    navEvents = []
+    if headless {
+        return ViewTester(NavApp(path: path, count: count), backend: HeadlessBackend())
+    }
+    return ViewTester(NavApp(path: path, count: count))
+}
+
+/// Returns the lines of [tester]'s last frame that start with [prefix].
+fn navRecords(tester: ViewTester, prefix: string) -> [string] => tester.backend.lastFrame.filter { it.startsWith(prefix) }
+
+/// Returns the lines of [tester]'s last frame that create a native view of
+/// [kind].
+fn navCreated(tester: ViewTester, kind: string) -> int => tester.backend.lastFrame.filter { it.startsWith("create ") && it.endsWith(" {kind}") }.len
+
+test "a stack shows its root, with a large title at the bottom" {
+    let tester = navStarted(State<[NavRoute]>([]), headless: true)
+    expect(tester.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          navStack (NavigationStack<NavRoute>) depth=0 on=pop,reveal 0,0 390x844
+            screen (NavHome) safe=143,0,34,0 title="Tasks" 0,0 390x844
+              label (TestText) "home 0" 171,449 48x20
+              button (Button) "Tap home 0" traits=button on=tap 143,469 104x36
+        """)
+}
+
+test "a push shows the new screen over the covered one" {
+    let path = State<[NavRoute]>([])
+    let tester = navStarted(path, headless: true)
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(tester.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          navStack (NavigationStack<NavRoute>) depth=1 on=pop,reveal 0,0 390x844
+            screen (NavHome) covered safe=143,0,34,0 title="Tasks" 0,0 390x844
+              label (TestText) "home 0" 171,449 48x20
+              button (Button) "Tap home 0" traits=button on=tap 143,469 104x36
+            screen (NavDetail) back="Tasks" safe=91,0,34,0 title="Task 1" titleDisplay=inline 0,0 390x844
+              label (TestText) "detail 1 0" 155,423 80x20
+              button (Button) "Tap detail 0" traits=button on=tap 135,443 120x36
+        """)
+}
+
+test "nothing animates in the first frame" {
+    let tester = navStarted(State([NavRoute.detail(id: 1)]))
+    expect(navRecords(tester, prefix: "command 1 skipAnimation").len == 1)
+    expect(tester.printout().contains("depth=1"))
+}
+
+test "nothing animates while the app isn't active" {
+    let path = State<[NavRoute]>([])
+    let backend = HeadlessBackend()
+    let tester = ViewTester(NavApp(path: path, count: State(0)), backend: backend)
+    backend.setPhase(.background)
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(navRecords(tester, prefix: "command 1 skipAnimation").len == 1)
+    backend.setPhase(.active)
+    path.value = []
+    tester.pump()
+    expect(navRecords(tester, prefix: "command").isEmpty)
+}
+
+test "a push mounts one screen and runs no body below it" {
+    let path = State<[NavRoute]>([])
+    let tester = navStarted(path)
+    let home = navRuns("home")
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(navRuns("home") == home)
+    expect(navRuns("detail 1") == 1)
+    expect(navCreated(tester, kind: "screen") == 1)
+    expect(navRecords(tester, prefix: "destroy").isEmpty)
+    expect(navRecords(tester, prefix: "command").isEmpty, "a push animates")
+}
+
+test "a pop unmounts the top screen and runs no body below it" {
+    let path = State([NavRoute.detail(id: 1)])
+    let tester = navStarted(path)
+    let home = navRuns("home")
+    path.value = []
+    tester.pump()
+    expect(navRuns("home") == home)
+    expect(navRecords(tester, prefix: "destroy").len == 1)
+    expect(tester.printout().contains("depth=0"))
+    expect(!tester.find(text: "detail 1 0").exists)
+}
+
+test "popping to the root unmounts every screen above it" {
+    let path = State([NavRoute.detail(id: 1), NavRoute.detail(id: 2), NavRoute.detail(id: 3)])
+    let tester = navStarted(path)
+    path.value = []
+    tester.pump()
+    expect(navRecords(tester, prefix: "destroy").len == 3)
+    expect(tester.find(text: "home 0").exists)
+}
+
+test "replacing the top route replaces its screen alone" {
+    let path = State([NavRoute.detail(id: 1), NavRoute.detail(id: 2)])
+    let tester = navStarted(path)
+    let one = navRuns("detail 1")
+    path.value = [.detail(id: 1), .detail(id: 3)]
+    tester.pump()
+    expect(navRecords(tester, prefix: "destroy").len == 1)
+    expect(navCreated(tester, kind: "screen") == 1)
+    expect(navRuns("detail 1") == one)
+    expect(tester.find(text: "detail 3 0").exists)
+}
+
+test "replacing the whole path replaces every screen above the root" {
+    let path = State([NavRoute.detail(id: 1), NavRoute.detail(id: 2)])
+    let tester = navStarted(path)
+    path.value = [.detail(id: 3)]
+    tester.pump()
+    expect(navRecords(tester, prefix: "destroy").len == 2)
+    expect(navCreated(tester, kind: "screen") == 1)
+    expect(tester.printout().contains("depth=1"))
+}
+
+test "the same route at two depths gives two screens" {
+    let path = State<[NavRoute]>([])
+    let tester = navStarted(path)
+    path.value = [.detail(id: 1), .detail(id: 1)]
+    tester.pump()
+    expect(navCreated(tester, kind: "screen") == 2)
+    expect(tester.printout().contains("depth=2"))
+    expect(tester.find(text: "detail 1 0").count == 1, "the covered one isn't found")
+}
+
+test "a covered screen keeps its state and a popped one drops it" {
+    let path = State<[NavRoute]>([])
+    let tester = navStarted(path)
+    tester.tap(tester.find(text: "Tap home 0"))
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    tester.tap(tester.find(text: "Tap detail 0"))
+    expect(tester.find(text: "Tap detail 1").exists)
+    path.value = []
+    tester.pump()
+    expect(tester.find(text: "Tap home 1").exists, "the covered screen kept its taps")
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(tester.find(text: "Tap detail 0").exists, "the popped screen starts afresh")
+}
+
+test "a covered screen runs no body while what it reads changes, and shows it when popped to" {
+    let path = State<[NavRoute]>([])
+    let count = State(0)
+    let tester = navStarted(path, count: count)
+    path.value = [.detail(id: 1), .detail(id: 2)]
+    tester.pump()
+    let home = navRuns("home")
+    let one = navRuns("detail 1")
+    count.value = 5
+    tester.pump()
+    expect(navRuns("home") == home)
+    expect(navRuns("detail 1") == one)
+    expect(navRuns("detail 2") == 2, "the top screen shows the change")
+    expect(tester.printout().contains("\"home 0\""), "the covered screen still shows the old value")
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(navRuns("detail 1") == one + 1, "the screen popped to runs body in the pop's frame")
+    expect(navRuns("home") == home, "a screen still covered waits")
+    expect(tester.find(text: "detail 1 5").exists)
+    path.value = []
+    tester.pump()
+    expect(navRuns("home") == home + 1)
+    expect(tester.find(text: "home 5").exists)
+}
+
+test "a stack ten deep runs only the top screen's body for a write they all read" {
+    let path = State([for i in 1..10 NavRoute.detail(id: i)])
+    let count = State(0)
+    let tester = navStarted(path, count: count)
+    var before = 0
+    for _, n in navBodies {
+        before += n
+    }
+    count.value = 1
+    tester.pump()
+    var after = 0
+    for _, n in navBodies {
+        after += n
+    }
+    expect(after == before + 1)
+    expect(navRuns("detail 9") == 2)
+}
+
+test "back pops the top screen and writes the path" {
+    let path = State([NavRoute.detail(id: 1), NavRoute.detail(id: 2)])
+    let tester = navStarted(path)
+    tester.back()
+    expect(path.value == [.detail(id: 1)])
+    tester.pump()
+    expect(tester.printout().contains("depth=1"))
+    expect(tester.find(text: "detail 1 0").exists)
+    tester.back()
+    tester.pump()
+    expect(path.value == [])
+    tester.back()
+    tester.pump()
+    expect(path.value == [], "back at the root does nothing")
+    expect(tester.find(text: "home 0").exists)
+}
+
+test "a native pop's screens are destroyed with no transition left to run" {
+    let path = State([NavRoute.detail(id: 1)])
+    let tester = navStarted(path)
+    tester.back()
+    tester.pump()
+    expect(navRecords(tester, prefix: "destroy").len == 1)
+    expect(navCreated(tester, kind: "screen") == 0)
+}
+
+test "a path that refuses a pop shows the popped screens again" {
+    let tester = navStarted(constant([NavRoute.detail(id: 1)]))
+    tester.back()
+    tester.pump()
+    expect(navRecords(tester, prefix: "move").len == 1)
+    expect(tester.printout().contains("depth=1"))
+    expect(tester.find(text: "detail 1 0").exists)
+}
+
+test "a completed swipe back pops and writes the path" {
+    let path = State([NavRoute.detail(id: 1)])
+    let tester = navStarted(path)
+    tester.swipeBack()
+    expect(path.value == [])
+    expect(tester.find(text: "home 0").exists)
+}
+
+test "an abandoned swipe back changes nothing" {
+    let path = State([NavRoute.detail(id: 1)])
+    let tester = navStarted(path)
+    tester.swipeBack(completes: false)
+    expect(path.value == [.detail(id: 1)])
+    expect(tester.printout().contains("depth=1"))
+    expect(tester.find(text: "detail 1 0").exists)
+}
+
+test "a swipe back shows the covered screen's changes from its first frame" {
+    let path = State([NavRoute.detail(id: 1)])
+    let count = State(0)
+    let tester = navStarted(path, count: count)
+    count.value = 3
+    tester.pump()
+    let home = navRuns("home")
+    tester.swipeBack(completes: false)
+    expect(navRuns("home") == home + 1, "the reveal runs the covered screen's body once")
+    expect(tester.printout().contains("\"home 3\""))
+    expect(tester.printout().contains("covered"), "an abandoned swipe leaves it covered")
+    tester.swipeBack()
+    expect(navRuns("home") == home + 1, "and not again when it shows")
+    expect(path.value == [])
+}
+
+test "onAppear and onDisappear run each time a screen is covered and shown again" {
+    let path = State<[NavRoute]>([])
+    let tester = navStarted(path)
+    // The tester before this one may leave its own disappearance first.
+    let from = navEvents.indexOf("appear home") ?? 0
+    expect(navEvents.slice(from, navEvents.len) == ["appear home"])
+    path.value = [.detail(id: 1)]
+    tester.pump()
+    expect(navEvents.slice(from, navEvents.len) == ["appear home", "disappear home"])
+    path.value = []
+    tester.pump()
+    expect(navEvents.slice(from, navEvents.len) == ["appear home", "disappear home", "appear home"])
+}
+
+test "a popped screen's tasks are cancelled" {
+    let clock = time.testClock()
+    let path = State([NavRoute.note(id: 1)])
+    let tester = navStarted(path)
+    expect(navEvents.contains("task started 1"))
+    path.value = []
+    tester.pump()
+    clock.advance(1000)
+    expect(!navEvents.contains("task finished 1"))
+    expect(navEvents.filter { it == "task ended 1" }.len == 1)
+}
+
+/// A screen whose title is set by a modifier inside it and another outside.
+struct NavTitled: View {
+    fn body() -> View => Column {
+        support.TestText("inner").navigationTitle("Inner")
+    }
+        .navigationTitle("Outer")
+}
+
+test "the outermost title in a screen wins, wherever the modifiers are" {
+    let tester = ViewTester(NavigationStack<int>(root: NavTitled()))
+    expect(tester.printout().contains("title=\"Outer\""))
+}
+
+test "a title set deep in a screen reaches its bar" {
+    let tester = ViewTester(NavigationStack<int>(root: Column {
+        Row {
+            support.TestText("deep").navigationTitle("Deep")
+        }
+    }))
+    expect(tester.printout().contains("title=\"Deep\""))
+}
+
+test "a stack without a path shows its root with a bar" {
+    let tester = ViewTester(NavigationStack<int>(root: support.TestText("only").navigationTitle("Only")), backend: HeadlessBackend())
+    expect(tester.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          navStack (NavigationStack<int>) depth=0 on=pop,reveal 0,0 390x844
+            screen (TestText) safe=143,0,34,0 title="Only" 0,0 390x844
+              label (TestText) "only" 179,467 32x20
+        """)
+    tester.back()
+    expect(tester.printout().contains("depth=0"))
+}
+
+test "a hidden bar leaves the screen's top inset at the status bar" {
+    let tester = ViewTester(NavigationStack<int>(root: support.TestText("bare").navigationBarHidden()), backend: HeadlessBackend())
+    expect(tester.printout().contains("safe=47,0,34,0"))
+}
+
+test "the Android look has a 64 point bar whatever the title display" {
+    let tester = ViewTester(NavigationStack<int>(root: support.TestText("droid").navigationTitle("Droid")), backend: HeadlessBackend(), platform: .android)
+    expect(tester.printout().contains("safe=111,0,34,0"))
+}
+
+/// A view showing the top of the safe area it reads.
+struct NavSafeTop: View {
+    fn body() -> View => support.TestText("top {int(Environment.current().safeArea.top)}")
+}
+
+test "views in a screen read the screen's safe area" {
+    let tester = ViewTester(NavigationStack<int>(root: NavSafeTop().titleDisplay(.inline)), backend: HeadlessBackend())
+    tester.pump()
+    expect(tester.find(text: "top 91").exists)
+}
+
+/// A view showing the leading and trailing insets of the safe area it reads.
+struct NavSafeSides: View {
+    fn body() -> View {
+        let safe = Environment.current().safeArea
+        return support.TestText("sides {int(safe.leading)} {int(safe.trailing)}")
+    }
+}
+
+test "a screen's safe area follows the window's direction" {
+    let backend = HeadlessBackend()
+    backend.direction = .rightToLeft
+    backend.safeLeft = 30
+    let tester = ViewTester(NavigationStack<int>(root: NavSafeSides()), backend: backend)
+    tester.pump()
+    expect(tester.find(text: "sides 0 30").exists, tester.printout())
+    expect(tester.printout().contains("safe=143,30,34,0"))
+}
+
+test "a view ignoring the safe area reaches the screen's edges" {
+    let tester = ViewTester(NavigationStack<int>(root: support.TestText("all").fill().background(Color.accent).ignoresSafeArea().titleDisplay(.inline)), backend: HeadlessBackend())
+    let l = tester.printout().split("\n")
+    expect(l[3].startsWith("      container") && l[3].endsWith(" 0,0 390x844"), tester.printout())
+}
+
+test "a scroll view in a screen reaches under its bar and insets its content" {
+    let tester = ViewTester(NavigationStack<int>(root: ScrollView {
+        support.TestText("row")
+    }.navigationTitle("List")), backend: HeadlessBackend())
+    let l = tester.printout().split("\n")
+    expect(l[3] == "      scroll (ScrollView) contentInset=143,0,34,0 contentSize=390x20 on=scrollEnd 0,0 390x844", tester.printout())
+}
+
+/// A stack whose root holds another stack.
+struct NavNested: View {
+    fn body() -> View => NavigationStack<int>(root: NavigationStack<int>(root: support.TestText("inner")))
+}
+
+@debugOnly
+@expectFatal("is inside a screen of the NavigationStack")
+test "a stack inside a screen of another stops debug builds" {
+    let _ = ViewTester(NavNested())
+}
+
+/// A screen of ten labels, as a pushed screen or as a plain child.
+struct NavPage: View {
+    id: int
+
+    fn body() -> View => Column {
+        for i in 0..10 {
+            support.TestText("line {id} {i}")
+        }
+    }
+}
+
+/// A stack of [NavPage]s.
+struct NavPages: View {
+    path: Binding<[int]>
+
+    fn body() -> View => NavigationStack(path: path, root: NavPage(id: 0)) { id in NavPage(id: id) }
+}
+
+/// A column that shows a second [NavPage] while [shown].
+struct NavPlain: View {
+    shown: Binding<bool>
+
+    fn body() -> View => Column {
+        NavPage(id: 0)
+        if shown.value {
+            NavPage(id: 1)
+        }
+    }
+}
+
+/// Returns the objects allocated by [change] and the frame after it, after
+/// a first round that grows shared tables.
+fn navAllocations(tester: ViewTester, change: fn(), undo: fn()) -> int {
+    change()
+    tester.pump()
+    undo()
+    tester.pump()
+    runtime.collect()
+    let before = runtime.stats()
+    change()
+    tester.pump()
+    return runtime.stats().since(before).allocations
+}
+
+test "a push and a pop allocate no more than mounting and removing the screen" {
+    let path = State<[int]>([])
+    let stack = ViewTester(NavPages(path: path))
+    let push = navAllocations(stack, change: fn() { path.value = [1] }, undo: fn() { path.value = [] })
+    let pop = navAllocations(stack, change: fn() { path.value = [] }, undo: fn() { path.value = [1] })
+    let shown = State(false)
+    let plain = ViewTester(NavPlain(shown: shown))
+    let mount = navAllocations(plain, change: fn() { shown.value = true }, undo: fn() { shown.value = false })
+    let remove = navAllocations(plain, change: fn() { shown.value = false }, undo: fn() { shown.value = true })
+    expect(push <= mount, "push {push}, mount {mount}")
+    expect(pop <= remove, "pop {pop}, remove {remove}")
+}

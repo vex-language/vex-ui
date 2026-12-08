@@ -63,6 +63,10 @@ extension Renderer {
             droppedEvents += 1
             return
         }
+        if kind == .reveal {
+            revealed(e, depth: int(event.value))
+            return
+        }
         // The core follows the focus of every text input, which keyboard
         // avoidance scrolls to.
         let focus = kind == .focus && isTextInput(e)
@@ -96,7 +100,7 @@ extension Renderer {
             at = nextFolded(x, host: e)
         }
         var wanted = 0
-        for k in 1..16 {
+        for k in 1..18 {
             if (asked & (1 << k)) != 0, let kind = EventKind(rawValue: k), takes(native, event: kind) {
                 wanted |= 1 << k
             }
@@ -123,7 +127,7 @@ extension Renderer {
         if wanted == sent {
             return
         }
-        for k in 1..16 {
+        for k in 1..18 {
             let bit = 1 << k
             if (wanted & bit) != (sent & bit), let kind = EventKind(rawValue: k) {
                 vxui_set_event(buffer, id, kind, (wanted & bit) != 0)

@@ -348,22 +348,33 @@ extension core.Reconciler {
             if !e.dirty || !e.mounted {
                 continue
             }
-            let needed = needsRebuild(e)
-            e.dirty = false
-            if !needed {
+            // A covered screen's changes wait for it to show.
+            if core.coveredScreens > 0 && core.heldByCover(e) {
                 continue
             }
-            if e.view is core.ElementParent {
-                rebuildChildren(e)
-            } else if e.view is core.Primitive {
-                reread(e)
-            } else if let l = e.view as? core.LeafScope {
-                tracking(e) { rebuildLeaf(e, l) }
-            } else {
-                tracking(e) { reconcileChildren(e, core.childViews(e)) }
-            }
+            rebuildElement(e)
         }
         queue.clear()
         spareQueue = queue
+    }
+
+    /// Rebuilds [e], a dirty element, unless the derived values it read all
+    /// kept theirs: a primitive reads its values again without updating its
+    /// children.
+    internal fn rebuildElement(e: core.Element) {
+        let needed = needsRebuild(e)
+        e.dirty = false
+        if !needed {
+            return
+        }
+        if e.view is core.ElementParent {
+            rebuildChildren(e)
+        } else if e.view is core.Primitive {
+            reread(e)
+        } else if let l = e.view as? core.LeafScope {
+            tracking(e) { rebuildLeaf(e, l) }
+        } else {
+            tracking(e) { reconcileChildren(e, core.childViews(e)) }
+        }
     }
 }
