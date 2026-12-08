@@ -230,6 +230,51 @@ Goal: the views a typical app needs. Each task follows "Done for a view or modif
 
 - [ ] **U-534** Design-width scaling (approved 2026-12-05; opt-in, documented as a migration aid, not the recommended layout approach): `.scaled(designWidth:)` scales spacing, padding and frame sizes in a subtree by the window width over the design width (clamped, rounded to whole pixels), for screens built from a fixed-width design. Text sizes are never scaled, so the user's text size still applies; width classes stay the way to change layout. The factor is computed once per width change, never per frame, and hit areas stay at least 44 pt / 48 dp after scaling (S)
 
+### Parity gaps
+Missing items from the parity tables in each design doc, grouped per view. Each task's new public API needs approval before it is built, and each follows "Done for a view or modifier" above.
+
+Text and styling ([parity](docs/design/text-and-styling.md#parity)):
+- [ ] **U-535** Text layout: justified alignment, clipping with no ellipsis and fading at the edge (one line), width of the longest line, a locale per text, shrinking to fit a width, line limit, alignment and truncation for a subtree (M)
+- [ ] **U-536** Text style: letter spacing, line height, text shadow, background colour of a run, font features (tabular digits, small caps), variable font axes (M)
+- [ ] **U-537** A limit on how far text scales with the user's text size, per view and per subtree (S)
+- [ ] **U-538** Inline views in text: icons and images inside a run (L)
+- [ ] **U-539** Gradients: linear, radial and angular, as one fill type (a colour or a gradient) that `background`, `foregroundColor` and shape fills accept, not separate gradient modifiers (M)
+- [ ] **U-540** Transforms: scale, rotation, 3D rotation with perspective, anchor point; scaling a view to fit its frame; quarter-turn rotation that rotates layout. Transforms never change layout, and hit testing follows the transformed shape (M)
+- [ ] **U-541** Borders and corners: per-side borders, dashed and dotted strokes, a radius per corner, continuous corners, `Outline.ellipse` (M)
+- [ ] **U-542** Path outlines: lines, arcs, curves and polygons with stroke caps, joins and dashes, for `Shape` and `clipShape` (L)
+- [ ] **U-543** Background blur behind a view: `UIVisualEffectView`; Android 12 and later a blurred backdrop, a translucent fill before (M)
+- [ ] **U-544** Forcing light or dark for the app or a subtree (S)
+- [ ] **U-545** Colour helpers: HSL and HSV, mixing, luminance and contrast ratio (S)
+
+Controls ([parity](docs/design/controls.md#parity)):
+- [ ] **U-546** Control sizes: small, regular and large for buttons, spinners, segmented pickers and toggles, set for a subtree (S)
+- [ ] **U-547** Long press actions on buttons; menu buttons with any content as their label (`Menu.content`) (S)
+- [ ] **U-548** Mixed-state checkbox; a radio look for pickers (`Style.radio`) (M)
+- [ ] **U-549** Slider: a range with two thumbs, each its own accessibility element with adjustable actions; start of drag; a secondary (buffered) track value (L)
+- [ ] **U-550** Picker options: icons in menu and segmented options, disabled options, several selected values (toggle button rows) (M)
+- [ ] **U-551** Date pickers: date ranges, each end its own accessibility element with adjustable actions; a 24-hour clock regardless of locale, a duration (countdown) picker (L)
+- [ ] **U-552** A preview above iOS context menus (S)
+
+Input ([parity](docs/design/input.md#parity)):
+- [ ] **U-553** Field decorations: leading icon, trailing text or icon, clear button, showing the password on demand (M)
+- [ ] **U-554** Filtering and formatting as the user types (digits only, phone and card masks), in the core before the binding is written (`.inputFilter`). Filters only committed text, never marked (composing) text; tested with an IME (M)
+- [ ] **U-555** Field options: read-only, text alignment, a selection binding and selecting all on focus, caret width and height, signed-number and ASCII keyboards, more return-key labels, suggestions off, smart punctuation (M)
+- [ ] **U-556** Focus: dismissing the keyboard on a tap outside the field, a custom tab-key order (S)
+- [ ] **U-557** Asking the platform to save entered credentials (S)
+- [ ] **U-558** Search fields (`Style.search`) and suggestions under a field (M)
+- [ ] **U-559** Custom edit menu items; images inserted from the keyboard or pasted (M)
+- [ ] **U-560** Form rows with a leading icon, title, subtitle, trailing value and disclosure mark; section headers and footers made of views (M)
+
+Scrolling and layout ([scrolling](docs/design/scrolling-and-lists.md#parity), [layout](docs/design/layout.md#parity)):
+- [ ] **U-561** Paging and snapping to children in scroll views (L)
+- [ ] **U-562** Scroll view options: scrolling to an offset, turning scrolling off, content kept at the end as it grows, scroll phases, the offset kept across rebuilds and tab switches, content drawn outside the bounds (M)
+- [ ] **U-563** Pinch zoom and pan of a scroll view's content (L)
+- [ ] **U-564** Headers pinned while a scroll view scrolls (M)
+- [ ] **U-565** Pull to refresh on scroll views, sharing U-524's refresh view (S)
+- [ ] **U-566** `Wrap`: children flowing onto new lines, with spacing and alignment (M)
+- [ ] **U-567** Grid columns of different widths (fixed, flexible, fitting content) and cells spanning columns (M)
+- [ ] **U-568** Layout extras: children stretched to the tallest sibling, a stack whose axis is data, a stack showing one child and keeping the others alive, divider colour and thickness (M)
+
 ### Privacy
 - [ ] **U-532** Secure field protection, after U-515: copy and cut off, `FLAG_SECURE` on Android while a secure field has focus, the text redacted in DevTools, the headless print, error messages and crash context (blocks 1.0) ([design](docs/design/security.md)) (S)
 - [ ] **U-533** `.sensitive()`: a subtree left out of screen captures (the secure text layer on iOS, `FLAG_SECURE` window-wide on Android) and covered in the app switcher, its text redacted in DevTools; new public API, needs approval ([design](docs/design/security.md)) (M)
@@ -311,6 +356,9 @@ Goal: what apps need from the device, built on the language's standard library w
 - [ ] **U-814** Network security defaults: the template's network security config (no cleartext, system trust anchors, a debug-only exception for the Mac's dev server), ATS left on, both hosts installing the platform's cleartext policy into `vex:http` and `vex:net` (blocks 1.0) ([design](docs/design/security.md)) (M)
 - [ ] **U-815** Safe logging: no app data in release messages and reports, release standard output kept out of logcat unless `[app] release-logs`, a test that a token reaches no log or report (blocks 1.0) ([design](docs/design/security.md)) (S)
 - [ ] **U-816** Privacy declarations: `App.framework`'s privacy manifest merged from the packages' `[privacy.ios]` tables, packages naming the usage strings they need and the build failing without them, the prompt rules in U-804's docs (blocks 1.0) ([design](docs/design/security.md)) (M)
+- [ ] **U-817** System bars: status bar style per screen, Android navigation bar colour, hiding the bars, locking the orientation. The innermost presented screen wins; two screens at the same level asking for different values stop debug builds; iOS uses `setNeedsUpdateOfSupportedInterfaceOrientations` ([parity](docs/design/environment.md#parity)) (M)
+- [ ] **U-818** Environment values: window size, screen reader running, bold text, inverted colours, reduce transparency, high contrast, 24-hour time, system gesture insets ([parity](docs/design/environment.md#parity)) (M)
+- [ ] **U-819** App title and colour in the app switcher ([parity](docs/design/environment.md#parity)) (S)
 
 **Phase 8 done when:** a sample app uses every service on both platforms with passing integration tests.
 
@@ -329,6 +377,10 @@ Goal: interaction and motion that feel native. Animation runs on the platform's 
 - [ ] **U-907** Transitions for inserted and removed views, and page transitions (L)
 - [ ] **U-908** Gesture-driven animation: flings and springs from a gesture's velocity (L)
 - [ ] **U-909** Reduce Motion respected everywhere (S)
+- [ ] **U-910** The platform's press feedback on views with a tap action: a highlight on iOS, a ripple on Android; respects Reduce Motion and never fires for a touch that starts a scroll ([parity](docs/design/events.md#parity)) (S)
+- [ ] **U-911** Raw touches: down, move, up and cancel, with location, pressure and pointer kind ([parity](docs/design/events.md#parity)) (M)
+- [ ] **U-912** Letting touches pass through a view ([parity](docs/design/events.md#parity)) (S)
+- [ ] **U-913** Drag and drop inside the app and between apps ([parity](docs/design/events.md#parity)) (L)
 
 **Phase 9 done when:** a demo of each gesture and animation holds the display's frame rate on a mid-range phone.
 

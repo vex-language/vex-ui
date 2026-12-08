@@ -437,6 +437,102 @@ Menus print their entries in order: `✓` checked, `!` destructive, `~` disabled
 
 A menu button is a pop-up button (iOS `UIAccessibilityTraitButton` with the menu's own announcement; Android the "double tap to open menu" hint of `PopupMenu`); entries are read by the platform's menu. A context menu is offered as an accessibility action. A link has the link trait on iOS and the role description "Link" on Android.
 
+## Parity
+
+Every capability the leading cross-platform framework offers for these controls, compared by what an app can do rather than by name. A look that only belongs to that framework's own design language is not a gap when the platform's own look is drawn instead. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
+
+### Button
+
+| Capability | Status | Notes |
+|---|---|---|
+| Text, tinted, filled, outlined and plain looks | have | `Style` |
+| Icon and title, icon only, any content | have | `icon`, `iconOnly`, `Button.content` |
+| Destructive and cancel roles | have | |
+| Disabled, tint, corner from the theme or a clip | have | |
+| Pressed, focused and disabled states | have | drawn by the platform; per-state colours are left to it |
+| Long press action | missing U-547 | `UILongPressGestureRecognizer` on the button; `setOnLongClickListener` |
+| Sizes: small, regular, large | missing U-546 | `UIButton.Configuration.buttonSize`; text style and padding of the Android looks |
+| A floating action button | not a gap | a filled button placed in a `Stack` |
+| A row of toggle buttons, one or several selected | missing U-550 | as a segmented picker that selects several; composed from tinted buttons on both platforms |
+
+### Toggle
+
+| Capability | Status | Notes |
+|---|---|---|
+| Switch and checkbox, with a title | have | `Style.switch`, `Style.checkbox` |
+| On colour | have | `tint` |
+| Mixed (indeterminate) checkbox | missing U-548 | the iOS checkbox is drawn by the host; an indeterminate button drawable on `CheckBox` |
+| Radio buttons choosing one of several values | missing U-548 | a picker look, `Style.radio`: `RadioGroup` on Android; rows with a check mark, the platform's pattern, on iOS |
+| Images and icons in the switch thumb | not a gap | the other framework's own design language |
+
+### Slider
+
+| Capability | Status | Notes |
+|---|---|---|
+| Value, bounds, steps; continuous writes | have | |
+| End of drag | have | `onRelease` |
+| Start of drag | missing U-549 | `touchDown`, `onStartTrackingTouch` |
+| Secondary (buffered) track value | missing U-549 | `secondaryProgress` on Android; a second track layer under a clear minimum track on iOS |
+| A range with two thumbs | missing U-549 | neither platform has one without AndroidX: a control of the host's own on both, drawn like the platform's slider. Each thumb is its own accessibility element with adjustable actions |
+| A value bubble over the thumb while dragging | infeasible | neither platform's slider has one; the title shows the value |
+| Accessibility value text | planned U-810 | |
+
+### Stepper
+
+| Capability | Status | Notes |
+|---|---|---|
+| Integer value, range, step | have | the other framework has no stepper control; its step-by-step wizard is composed from views |
+
+### Picker
+
+| Capability | Status | Notes |
+|---|---|---|
+| Menu, segmented and wheel looks | have | |
+| An optional value ("none") | have | |
+| Several wheels side by side | have | wheel pickers in a `Row` |
+| Icons in menu and segmented options | missing U-550 | `UIAction.image`, segment images; an icon in the Android menu and segment views. Wheels stay text: `NumberPicker` shows strings only |
+| Disabled options | missing U-550 | `UIAction` attributes, `setEnabled(_:forSegmentAt:)`; adapter `isEnabled` and disabled segment views on Android |
+| Several selected values | missing U-550 | segmented and menu looks; a menu keeps open with checked items |
+| Radio look | missing U-548 | |
+| A menu filtered as the user types | missing U-558 | a field with suggestions, in input |
+
+### Date and time picker
+
+| Capability | Status | Notes |
+|---|---|---|
+| Date, time, both; compact, inline, wheel; bounds | have | |
+| A range of dates | missing U-551 | each end is its own accessibility element with adjustable actions. `UICalendarView` with a selection of the host's own that keeps a start and end; a calendar grid of the host's own on Android, whose `DatePicker` selects one day |
+| 24-hour clock regardless of locale | missing U-551 | the picker's `locale`; `TimePicker.setIs24HourView` |
+| A duration (countdown) picker | missing U-551 | `UIDatePicker` `.countDownTimer`; two `NumberPicker`s on Android |
+| Minute intervals | infeasible | Android's `TimePicker` has none, and a wheel of our own would lose the platform's look |
+| Disabling single days | infeasible | neither `UIDatePicker` nor Android's `DatePicker` takes a per-day rule |
+
+### Progress
+
+| Capability | Status | Notes |
+|---|---|---|
+| Spinner and bar, determinate and indeterminate, tint | have | |
+| Spinner sizes | missing U-546 | `UIActivityIndicatorView.Style.large`; the large and small `ProgressBar` styles |
+| Track colour, thickness, rounded ends | not a gap | drawn by the platform |
+
+### Menus and context menus
+
+| Capability | Status | Notes |
+|---|---|---|
+| Items with icons, sections, submenus, checked, destructive, disabled | have | |
+| Opening on tap or on long press | have | `Menu`, `contextMenu`; a secondary click opens the context menu on both |
+| A menu button with any content as its label | missing U-547 | `Menu.content`, as `Button.content`: a button with `showsMenuAsPrimaryAction`; a `PopupMenu` anchored to the content |
+| A preview above the context menu | missing U-552 | iOS `previewProvider`; Android's floating context menu has none, so it is ignored there |
+| Keyboard shortcuts on items | planned | after 1.0, with pointer and keyboard input on tablets |
+| A desktop menu bar | not a gap | phones and tablets only |
+
+### Link
+
+| Capability | Status | Notes |
+|---|---|---|
+| A tappable link, a link run in text, an app-wide opener | have | the other framework leaves links to a package |
+| Opening in an in-app browser | planned U-803 | |
+
 ## Language features used
 
 - Generic structs as primitives (`Picker<T: Hashable>`), with `T` inferred from arguments; optionals of hashable types as options.
