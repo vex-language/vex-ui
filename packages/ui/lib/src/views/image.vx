@@ -226,7 +226,7 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
             return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
         }
         var own = layout.Size(width: 0, height: 0)
-        if let path, let element = leaf.element {
+        if path != nil, let element = leaf.element {
             let s = imageState(element)
             s.laidOut = s.pixels
             guard let px = s.pixels, scale > 0.0 else {

@@ -1,7 +1,6 @@
 import "../core"
 import "../layout"
 import "../reactive"
-import "../render"
 
 /// Why an image couldn't be shown.
 @nonExhaustive
