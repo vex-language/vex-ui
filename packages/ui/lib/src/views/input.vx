@@ -88,6 +88,96 @@ pub struct ContentType: Equatable {
     pub static let url = ContentType(ios: "url", android: "url")
 }
 
+/// A rule for the text a text input keeps from each edit the user commits.
+///
+/// It runs once for each committed edit, before the binding is written and
+/// before [core.View.maxLength] cuts the text; text an input method is still
+/// composing is left alone until it is committed. A custom rule returns the
+/// text kept when the user changes `old` to `typed`:
+/// `InputFilter(keep: fn(old: string, typed: string) => typed.upper())`.
+pub struct InputFilter: Equatable {
+    /// Returns the text kept when the user changes the first text to the
+    /// second.
+    pub let keep: fn(string, string) -> string
+    /// The characters of a mask, or none for a rule that isn't one.
+    internal let slots: [string] = []
+
+    /// Keeps only the digits 0 to 9.
+    pub static let digits = InputFilter(keep: keepDigits)
+
+    /// Returns a rule that formats what is typed by [pattern], such as
+    /// `"(###) ###-####"` for a phone number or `"#### #### #### ####"` for
+    /// a card: `#` takes a digit, `*` takes any character, and every other
+    /// character is written by the rule once the next one is typed. Text
+    /// that doesn't fit is dropped.
+    pub static fn mask(pattern: string) -> InputFilter {
+        var slots: [string] = []
+        for c in pattern {
+            slots.push(c)
+        }
+        return InputFilter(keep: keepAll, slots: slots)
+    }
+
+    /// Returns the text kept when the user changes [old] to [typed].
+    internal fn apply(old: string, typed: string) -> string => if slots.isEmpty { keep(old, typed) } else { masked(typed, slots: slots) }
+}
+
+/// Returns [typed] with every character but the digits 0 to 9 dropped.
+fn keepDigits(old: string, typed: string) -> string {
+    var clean = true
+    for c in typed {
+        if c < "0" || c > "9" {
+            clean = false
+            break
+        }
+    }
+    if clean {
+        return typed
+    }
+    var out = ""
+    for c in typed {
+        if c >= "0" && c <= "9" {
+            out += c
+        }
+    }
+    return out
+}
+
+/// Returns [typed] as it is.
+fn keepAll(old: string, typed: string) -> string => typed
+
+/// Returns [text] formatted by the mask [slots], as [InputFilter.mask]
+/// describes.
+fn masked(text: string, slots: [string]) -> string {
+    var out = ""
+    // Fixed characters wait for the next character typed.
+    var pending = ""
+    var j = 0
+    for c in text {
+        if j >= slots.len {
+            break
+        }
+        var taken = false
+        while j < slots.len && !taken {
+            let slot = slots[j]
+            if slot == "#" || slot == "*" {
+                if slot == "*" || (c >= "0" && c <= "9") {
+                    out += pending
+                    out += c
+                    pending = ""
+                    j += 1
+                }
+                taken = true
+            } else {
+                pending += slot
+                j += 1
+                taken = c == slot
+            }
+        }
+    }
+    return out
+}
+
 /// An action run when the return key is pressed, compared by identity.
 internal struct SubmitAction: Equatable {
     internal let run: async fn() throws
@@ -105,6 +195,8 @@ internal let capitalizationKey = reactive.EnvironmentKey(0)
 internal let autocorrectionKey = reactive.EnvironmentKey(true)
 /// The most characters text inputs hold, or nil for no limit.
 internal let maxLengthKey = reactive.EnvironmentKey<int?>(nil)
+/// The rule for the text text inputs keep, or nil for none.
+internal let inputFilterKey = reactive.EnvironmentKey<InputFilter?>(nil)
 /// The action of the return key of single-line text inputs.
 internal let submitKey = reactive.EnvironmentKey<SubmitAction?>(nil)
 
@@ -124,6 +216,8 @@ internal struct InputSettings: Equatable {
     internal let autocorrection = true
     /// Whether a return key action is set.
     internal let submits = false
+    /// The rule for the text kept, or nil for none.
+    internal let filter: InputFilter? = nil
 }
 
 /// Returns the input settings of the view being read, as the environment
@@ -143,7 +237,8 @@ internal fn readInput(secure: bool) -> InputSettings {
         contentType: name,
         maxLength: env.value(maxLengthKey) ?? -1,
         autocorrection: env.value(autocorrectionKey),
-        submits: env.value(submitKey) != nil
+        submits: env.value(submitKey) != nil,
+        filter: env.value(inputFilterKey)
     )
 }
 
@@ -241,6 +336,13 @@ pub extension core.View {
     /// binding is written; while an input method composes text, the cut
     /// waits for the composition to end.
     fn maxLength(count: int) -> core.View => reactive.EnvironmentSetter<int?>(content: self, key: maxLengthKey, value: count)
+
+    /// Returns this view with its text inputs keeping, from each edit the
+    /// user commits, the text [filter] returns.
+    ///
+    /// Text an input method is still composing is left alone; the filter
+    /// runs once the composition is committed.
+    fn inputFilter(filter: InputFilter) -> core.View => reactive.EnvironmentSetter<InputFilter?>(content: self, key: inputFilterKey, value: filter)
 
     /// Returns this view running [action] when the return key is pressed in
     /// one of its single-line text inputs.

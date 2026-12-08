@@ -71,7 +71,7 @@ pub struct TextEditor: core.Primitive, core.Located, core.Reading, render.Native
     fn events() -> int => render.event(.textChange) | render.event(.selectionChange) | render.event(.composition)
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
-        handleEdit(event, text: text, element: element, binding: self.text, limit: settings.maxLength)
+        handleEdit(event, text: text, element: element, binding: self.text, settings: settings)
     }
 }
 
