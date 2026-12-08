@@ -392,12 +392,12 @@ Goal: day-to-day work on a par with the best mobile frameworks: create, run, rel
 
 Needs from the language repo: V-500 (hot reload runtime, with the parts listed in the [hot reload design](docs/design/hot-reload.md)), V-513 (device picker in the editor plugins).
 
-- [ ] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex`, help, version, the embedded Vex SDK (M)
+- [x] **U-1001** App commands under `vex`, per U-109: the framework's side of the hand-off from `vex` as the `ui` extension (`packages/ui/extension/`, `vex new --app`, run, build, test, clean, devices, logs), help, version, `tools/install-extension.sh` for development; the embedded Vex SDK is U-1209's (M)
 - [ ] **U-1002** `vex` command for new apps: app, package and native package templates, the app template with its committed iOS and Android projects (U-311) (M)
 - [x] **U-1003** `vex devices` and `vex emulators`: list and launch simulators, emulators and connected phones (M)
 - [ ] **U-1004** `vex run` for apps: debug build, install, launch and logs on any device (L)
 - [ ] **U-1005** Hot reload on simulators, emulators and phones, keeping state; hot restart. Done when U-1015 to U-1019 are ([design](docs/design/hot-reload.md)) (XL)
-- [ ] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
+- [x] **U-1006** `vex doctor` app checks: Xcode, Android Studio, SDK, NDK, devices; says what is missing and how to fix it, never installs it (M)
 - [ ] **U-1007** Icons command: writes the app icons and launch screens of the committed native projects again from one source image and a background colour, on request (M)
 - [ ] **U-1008** DevTools: view tree, layout bounds, environment and logs for a running app. Done when U-1022, U-1023, U-1024 and U-1029 are ([design](docs/design/devtools.md)) (XL)
 - [ ] **U-1009** DevTools: state, rebuild counts, dependency graph and event log with stepping back. Done when U-1026 to U-1028 are ([design](docs/design/devtools.md)) (L)

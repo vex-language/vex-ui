@@ -2,18 +2,17 @@
 
 Status: proposed (2026-12-03). U-1003, U-1004, U-1012.
 
-The machine-readable command line that lists devices, boots them and runs an app on one. The terminal, CI and the editor extensions all use this one implementation; an editor extension is a thin interface over it and never calls `simctl`, `devicectl`, `adb` or `xcodebuild` itself. Once vex-lang's extension commands (V-515) exist these commands are `vex devices`, `vex emulators` and `vex run` ([app commands](tool.md)); until then the same program is `packages/ui/tools/vex-ui`, called with the same arguments. Choices open for review are marked **Proposal**.
+The machine-readable command line that lists devices, boots them and runs an app on one. The terminal, CI and the editor extensions all use this one implementation; an editor extension is a thin interface over it and never calls `simctl`, `devicectl`, `adb` or `xcodebuild` itself. It is the `ui` extension's executable ([app commands](tool.md)): `vex` runs it for `vex devices` and `vex logs` anywhere, and for `vex run`, `vex build`, `vex test` and `vex clean` in projects with `[app]`, so users and editors only ever call `vex`. Choices open for review are marked **Proposal**.
 
 ## Commands
 
 ```sh
-vex-ui version [--json]
-vex-ui devices [--json] [--watch]
-vex-ui devices boot <id> [--json]
-vex-ui emulators launch <avd> [--json]
-vex-ui run --device <id> [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
-vex-ui test --device <id> [-filter text] [-timeout seconds] [--json] [program]
+vex devices [--json] [--watch] [--boot <id or name>]
+vex run [--device <id or name>] [--target ios|android] [--mode debug|profile|release] [--oslog] [--verbose] [--json] [program]
+vex test --device <id or name> [-filter text] [-timeout seconds] [--json] [program]
 ```
+
+`devices boot <id>` and `emulators launch <avd>`, the first spellings, still work after `vex devices`. Without `--device`, `run` takes the only running device, of the `--target` platform when given; `--machine` is `--json`, `--release` and `--debug` set `--mode`.
 
 `test` runs a project's view tests on an iOS simulator, as [testing](testing.md), On the iOS Simulator, describes; `program` may also be one module of the project, such as `packages/ui/lib/testing`.
 
@@ -29,7 +28,7 @@ Every command run with `--json` prints this line first:
 {"protocol":1,"version":"0.1.0","command":"devices"}
 ```
 
-`protocol` is raised only for a change an existing reader can't ignore: a renamed or removed field, an event whose meaning changed. New fields and new events don't raise it, and readers ignore what they don't know. An extension checks `protocol` before reading on and refuses a CLI whose number it doesn't support, naming both. `version` is the framework's version, for messages; `vex-ui version --json` prints only this line.
+`protocol` is raised only for a change an existing reader can't ignore: a renamed or removed field, an event whose meaning changed. New fields and new events don't raise it, and readers ignore what they don't know. An extension checks `protocol` before reading on and refuses a CLI whose number it doesn't support, naming both. `version` is the framework's version, for messages.
 
 Every later line is one JSON object. Strings are UTF-8, with control characters escaped; a line never holds a raw newline. Fields with no value are left out rather than written as `null`.
 
@@ -105,7 +104,7 @@ It runs `xcrun simctl boot <id>`, waits with `xcrun simctl bootstatus <id>` unti
 ## Running
 
 ```sh
-vex-ui run --device 9526FF02-5C4C-475F-8DAF-6CFD3252F865 --mode debug --json examples/hello
+vex run --device 9526FF02-5C4C-475F-8DAF-6CFD3252F865 --mode debug --json examples/hello
 ```
 
 ```json
@@ -168,7 +167,7 @@ A second SIGINT while stopping ends the CLI at once, without waiting for the app
 
 A script that starts the CLI in the background must turn on job control (`set -m`) to be able to stop it with SIGINT: a non-interactive shell starts background jobs with SIGINT ignored, and a signal ignored on entry can't be trapped. Editors start it with the default signal handling and need nothing.
 
-**How it works.** A Vex program can't yet catch a signal (see Language features missing), so `packages/ui/tools/vex-ui` is a short POSIX sh script that does only that part:
+**How it works.** `vex` passes the signals it gets on to the extension's executable, `packages/ui/extension/bin/vex-ui`, a short POSIX sh script that does this part:
 
 - It builds the Vex program on first use (below), starts it in the background with its stdin passed on, and waits for it. A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C in the terminal reaches only the script, not the program or the tools it started.
 - It gives the program a state file in `VEX_UI_STATE`. The program writes to it, replacing it each time, the step it is in: `child <pid>` while a build or install runs, `sim <udid> <appId>`, `phone <udid> <pid>` or `child <pid>` once the app runs.
@@ -190,17 +189,13 @@ A reader may leave stdin open or closed; it is read through a `cat` child, since
 
 ## Finding the CLI
 
-An editor extension and scripts find it in this order:
+An editor extension and scripts run `vex`: the setting `vexui.cli` when the user set it, else the Vex extension's `vex.path`, else `vex` on `PATH`. `vex` finds the `ui` extension in its SDK's `extensions/ui` and runs `bin/vex-ui` with `VEX`, `VEX_SDK` and `VEX_EXTENSION` set.
 
-1. **The setting `vexui.cli`** (the extension's own namespace), when the user set it: a path to the CLI, used as given.
-2. **The app's `ui` dependency.** The extension reads the app's `package.toml`; for `ui = { path = "<dir>" }` the CLI is `<dir>/tools/vex-ui`, `<dir>` taken relative to the folder holding `package.toml`. Path dependencies are how apps use the framework until V-515 ([iOS layer](ios.md), Building an app); for any other kind of dependency the extension asks the user to set `vexui.cli`.
-3. **After V-515**, `vex` itself: the extension runs `vex devices`, `vex run`, and so on, and the setting's default becomes `vex`.
-
-The CLI builds an app with the toolchain its framework pins: when the app's `ui` path dependency sits in a framework checkout, the nearest folder above it with `VEX_COMMIT` and `tools/vex.sh`, the CLI asks `tools/vex.sh --root` for the toolchain built from that commit, which builds it first when missing, and uses its `bin/vex` for every build, restart and headless run. Xcode's "Build Vex" phase runs the toolchain `VEX_ROOT` in `ios/Vex/Generated.xcconfig` names, and that toolchain writes its own folder back there, so before calling xcodebuild the CLI writes `ios/Vex` again with `vex build --xcode` whenever the file is missing or names another toolchain; otherwise a new `VEX_COMMIT` would never reach the app. A build started from Xcode itself uses the pinned toolchain until a CLI run moves it. For any other app the CLI uses `$VEX`, which V-515 sets for extensions and the setting `vex.path` can give, then `vex` on `PATH`, and writes `ios/Vex` with it only when `Generated.xcconfig` is missing, as in a fresh clone. Either way it passes on the `VEX_LINK` of the committed `ios/Vex/<Configuration>.xcconfig`, as Xcode's phase sees it, so the link flags match and the first build links without a second one. A project without the committed `ios/Vex/Debug.xcconfig` builds its Vex code its own way and is left alone. In this repository the check scripts set `VEX=tools/vex.sh`.
+The CLI builds an app with `$VEX`, the `vex` that ran it, whose folder `$VEX_SDK` is, except when the app's `ui` path dependency sits in a framework checkout, the nearest folder above it with `VEX_COMMIT` and `tools/vex.sh`: then it asks `tools/vex.sh --root` for the toolchain built from that commit, which builds it first when missing, and uses its `bin/vex` for every build, restart and headless run. Xcode's "Build Vex" phase runs the toolchain `VEX_ROOT` in `ios/Vex/Generated.xcconfig` names, and that toolchain writes its own folder back there, so before calling xcodebuild the CLI writes `ios/Vex` again with `vex build --xcode` whenever the file is missing or names another toolchain; otherwise a new SDK would never reach the app. A build started from Xcode itself uses the toolchain last written until a CLI run moves it. It passes on the `VEX_LINK` of the committed `ios/Vex/<Configuration>.xcconfig`, as Xcode's phase sees it, so the link flags match and the first build links without a second one. A project without the committed `ios/Vex/Debug.xcconfig` builds its Vex code its own way and is left alone.
 
 ### Building the CLI
 
-The CLI is a Vex program in `packages/ui/tools/cli/` (a project of its own, with its tests in `test/`). The script builds it with `"$VEX" build` into `packages/ui/tools/cli/build/vex-ui` the first time and again whenever a `.vx` file there or `package.toml` is newer than the binary, so the first command takes a few seconds and later ones start at once. `build/` is git-ignored. Once V-515 ships the extension, the binary is built when the SDK is, and the script goes.
+The CLI is a Vex program in `packages/ui/tools/cli/` (a project of its own, with its tests in `test/`). The script builds it with `"$VEX" build` into `cli/build/vex-ui` the first time and again whenever a `.vx` file there or `package.toml` is newer than the binary, so the first command takes a few seconds and later ones start at once. `build/` is git-ignored. A released extension ships the binary built, with no sources, so the script only runs it.
 
 ## Versions
 
@@ -211,14 +206,14 @@ The CLI's `version` is `[package] version` of `packages/ui/package.toml`, compil
 When this is approved, [app commands](tool.md) follows it:
 
 - `vex run --machine` becomes `--json`, with the events above, and `--release` becomes `--mode release` (`--release` stays as its shorthand for people).
-- `vex devices --boot <id>` becomes `vex devices boot <id>`, and `vex emulators launch <avd>` is added (U-1003's original two commands).
+- `vex devices --boot <id>` boots simulators and emulators alike; `vex devices boot <id>` and `vex devices emulators launch <avd>`, U-1003's original two commands, stay as other spellings.
 - Device states are `booted`, `shutdown`, `connected` and `unavailable` with a `reason`, in place of `running`, `off`, `connected` and `unauthorised`.
 - `vex devices --watch --json` prints `added`, `removed` and `changed` events in place of whole lists.
 
 ## Tests
 
 - **Unit tests** in `packages/ui/tools/cli/test/`, run by `tools/check.sh` with every project's tests: the JSON encoding of every event, and the parsing of `simctl list devices -j`, `devicectl list devices` JSON, `adb devices -l`, `emulator -list-avds`, `launchctl list`, the termination log line, and compiler and clang errors, from fixtures captured from the real commands and trimmed.
-- **`tools/cli-check.sh`**, on a Mac with Xcode and a simulator runtime: lists devices, creates an app in a temporary folder (from the app template once it is merged, else the minimal Runner fixture in `packages/ui/tools/cli/test/fixtures/app/`), runs it on a simulator with `--json`, checks for `building`, `installing`, `launching`, `launched` and at least one `log` line, sends SIGINT, and checks for `exited` and that the app is no longer in `launchctl list`. It also checks that a compile error gives an `error` event with its file, line and column, runs a file on the headless device, and checks that shutting the simulator down ends a run with `reason` `device shut down`, booting it again after. It runs only on the simulator named `vex-temp` (an iPhone 16 on the newest iOS runtime), created when it doesn't exist and left booted, or the one `VEXUI_SIMULATOR` names; the app gets a bundle id of its own, `com.example.vexui.cli.<random>`, and is uninstalled at the end. No other device or app is touched. Like `tools/ios-check.sh` it stays out of `tools/check.sh`, which runs on any machine.
+- **`tools/cli-check.sh`**, on a Mac with Xcode and a simulator runtime, through `vex` with this checkout installed as its `ui` extension: lists devices, copies the minimal Runner fixture in `packages/ui/tools/cli/test/fixtures/app/` to a temporary folder, runs it on a simulator with `--json`, checks for `building`, `installing`, `launching`, `launched` and at least one `log` line, sends SIGINT, and checks for `exited` and that the app is no longer in `launchctl list`. It also checks that a compile error gives an `error` event with its file, line and column, runs a file on the headless device, and checks that shutting the simulator down ends a run with `reason` `device shut down`, booting it again after. It runs only on the simulator named `vex-temp` (an iPhone 16 on the newest iOS runtime), created when it doesn't exist and left booted, or the one `VEXUI_SIMULATOR` names; the app gets a bundle id of its own, `com.example.vexui.cli.<random>`, and is uninstalled at the end. No other device or app is touched. Like `tools/ios-check.sh` it stays out of `tools/check.sh`, which runs on any machine.
 
 ## Language features used
 
@@ -238,8 +233,6 @@ When this is approved, [app commands](tool.md) follows it:
       println("cleanup")
   }
   ```
-
-- **Extension commands (V-515).** Until they exist the CLI is `packages/ui/tools/vex-ui`, and editors find it as above.
 
 - **Line-buffered output on pipes, or pseudo-terminals in `vex:process` (new).** A Vex program's stdout is block-buffered when it goes to a pipe (a write to stderr flushes it), so a child started with `stdout: .pipe` delivers its lines only when the buffer fills, it writes to stderr, or it ends; a run on the headless device would show nothing until the program exits. `vex:process` offers no pseudo-terminal, so on macOS the CLI starts the child under `script -q /dev/null`, which merges its stdout and stderr; elsewhere the output stays buffered. Needed: stdout flushed at each newline (as stderr is), at least while `os.isDebug`; or `stdout: .pty` in `process.start`. Minimal repro: build this and run `./child | cat`; both lines appear together after 3 seconds.
 

@@ -15,7 +15,7 @@ When an app runs from the editor, saving a `.vx` file puts the change on screen.
 
 ## Where things stand
 
-- `vex-ui run --device <simulator> --json` builds the app's committed `ios/` project with `xcodebuild`, installs it with `simctl install`, launches it with `simctl launch --console-pty` and streams its log ([devices and run](devices-cli.md)). Its stdin is reserved for `{"command":"reload"}`, `{"command":"restart"}` and `{"command":"stop"}`, none read yet.
+- `vex run --device <simulator> --json` builds the app's committed `ios/` project with `xcodebuild`, installs it with `simctl install`, launches it with `simctl launch --console-pty` and streams its log ([devices and run](devices-cli.md)). Its stdin is reserved for `{"command":"reload"}`, `{"command":"restart"}` and `{"command":"stop"}`, none read yet.
 - The Xcode project's "Build Vex" phase runs `vex build --xcode`, which compiles the whole program, `package:ui`'s Vex code included, into one C file, builds it with `-O3` in debug configurations, and writes `lib<name>.a`. The archive holds the program, the Vex runtime, the package's C runtime (`[c]`) and the iOS layer (`[c.ios]`); the Runner executable links it ([iOS layer](ios.md)).
 - The core and every backend meet only at the C interface of the [platform contract](platform-contract.md): `vxui_attach`, `vxui_send_event`, `vxui_frame`, `vxui_detach` and the backend's function table. `vxui_detach` followed by `vxui_attach` already replays the whole native tree.
 - State lives in `StateBox`es that an element carries from the old view to the new one by field position (V-199, [state core](state-core.md)). Type ids are a hash of the qualified type name (V-198), so they are equal in two builds of the same program.
