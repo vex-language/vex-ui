@@ -1,6 +1,7 @@
 import "vex:os"
 import "../core"
 import "../layout"
+import "../reactive"
 import "../render"
 
 /// How a resizable image is drawn in the size it takes.
@@ -68,7 +69,7 @@ pub enum Interpolation {
 ///
 /// Animated GIF and WebP images play, unless the person asked for reduced
 /// motion; see [Image.animated].
-pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.Spoken {
+pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.Spoken, render.Handler {
     /// The name of the asset shown: its path under `assets/images/` without
     /// the extension or density suffix.
     pub name: string
@@ -78,7 +79,13 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
     /// The address of the image loaded, for [Image.url].
     address: string? = nil
     /// The encoded image shown, for [Image.bytes].
-    data: Bytes? = nil
+    internal data: Bytes? = nil
+    /// The path of the image file shown, for [Image.file].
+    path: string? = nil
+    /// How the image appears once it is decoded.
+    transition: ImageTransition = .none
+    /// Called when the image is drawn, with nil, or fails.
+    internal onLoad: fn(ImagePhase?)? = nil
     /// The pixels per point of [data].
     scale = 1.0
     /// How a resizable image is drawn in the size it takes, or nil for one
@@ -112,9 +119,33 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
     /// Returns an image decoded from [data], such as a photo the app holds:
     /// PNG, JPEG, WebP, HEIC or GIF, at [scale] pixels per point.
     ///
-    /// Data that can't be decoded shows nothing and takes no size.
+    /// Data that can't be decoded shows nothing and takes no size; in a
+    /// [placeholder] it gives the failed phase, [ImageError.decode].
     pub static fn bytes(data: Bytes, scale: float = 1, label: string? = nil) -> Image =>
         Image(name: "", label: label, data: data, scale: scale, origin: nil)
+
+    /// Returns an image decoded from the file at [path] off the main thread,
+    /// at [scale] pixels per point.
+    ///
+    /// [path] is absolute, such as a path under the app's documents or
+    /// caches folder; a relative path is taken from the process's working
+    /// directory, which apps don't control, so don't use one. The image
+    /// takes the size it is offered until the file is decoded, then its own
+    /// size. A missing file or one that isn't an image shows nothing, or the
+    /// failed phase in a [placeholder].
+    pub static fn file(path: string, scale: float = 1, label: string? = nil) -> Image =>
+        Image(name: "", label: label, path: path, scale: scale, origin: nil)
+
+    /// Returns this image showing the view [content] gives in its place
+    /// while it loads and if it fails, for each [ImagePhase].
+    ///
+    /// It returns a view, not an image, so the image's own modifiers, such
+    /// as [resizable] and [loadTransition], go before it:
+    /// `Image.file(path).resizable().placeholder { phase in ... }`.
+    pub fn placeholder(content: fn(ImagePhase) -> core.View) -> core.View => ImagePlaceholder(image: self, content: content)
+
+    /// Returns this image appearing by [transition] once it is decoded.
+    pub fn loadTransition(transition: ImageTransition) -> Image => self.copy(transition: transition)
 
     /// Returns this image taking the size it is offered, drawn in it by
     /// [mode] and placed by [alignment] where it doesn't cover it or
@@ -168,6 +199,26 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
 
     get spokenText -> string => label ?? ""
 
+    fn events() -> int => if path != nil || data != nil { render.event(.imageLoad) } else { 0 }
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        let s = imageState(element)
+        if event.phase == render.Phase.ended.rawValue {
+            s.pixels = layout.Size(width: event.dx, height: event.dy)
+            if let f = onLoad {
+                f(nil)
+            }
+        } else {
+            s.pixels = nil
+            if let f = onLoad {
+                f(.failed(error: loadError(int(event.serial), path ?? "")))
+            }
+        }
+        if path != nil && s.pixels != s.laidOut {
+            reactive.invalidate(element)
+        }
+    }
+
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
         if let address {
@@ -175,7 +226,14 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
             return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
         }
         var own = layout.Size(width: 0, height: 0)
-        if let data {
+        if let path, let element = leaf.element {
+            let s = imageState(element)
+            s.laidOut = s.pixels
+            guard let px = s.pixels, scale > 0.0 else {
+                return ImageLayout(own: own, mode: mode, takesOffer: true, known: false)
+            }
+            own = layout.Size(width: px.width / scale, height: px.height / scale)
+        } else if let data {
             if let px = layout.imagePixelSize(data), scale > 0.0 {
                 own = layout.Size(width: px.width / scale, height: px.height / scale)
             }
@@ -233,6 +291,20 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
         if o?.address != address {
             render.vxui_set_string(out, id, .url, address ?? "")
             resized = true
+        }
+        if o?.path != path {
+            render.vxui_set_string(out, id, .file, path ?? "")
+            if let element = leaf.element {
+                let s = imageState(element)
+                s.path = path ?? ""
+                s.pixels = nil
+            }
+            resized = true
+        } else if path != nil, let element = leaf.element, imageState(element).pixels != imageState(element).laidOut {
+            resized = true
+        }
+        if (o?.transition ?? .none) != transition {
+            render.vxui_set_enum(out, id, .loadTransition, if transition == .fade { render.LoadTransitionCase.fade.rawValue } else { render.LoadTransitionCase.none.rawValue })
         }
         if (o?.scale ?? 1.0) != scale {
             render.vxui_set_float(out, id, .imageScale, scale)
@@ -364,8 +436,14 @@ struct ImageLayout: layout.NodeLayout {
     mode: ImageMode?
     /// Whether the image takes the size it is offered.
     takesOffer = false
+    /// Whether [own] is known; an image whose file isn't decoded yet takes
+    /// the size offered.
+    known = true
 
     fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured {
+        if !known {
+            return layout.Measured(size: layout.Size(width: proposal.width ?? 0, height: proposal.height ?? 0))
+        }
         if !takesOffer && mode == nil {
             return layout.Measured(size: own)
         }
@@ -390,6 +468,6 @@ struct ImageLayout: layout.NodeLayout {
         guard let o = other as? ImageLayout else {
             return false
         }
-        return o.own == own && o.mode == mode && o.takesOffer == takesOffer
+        return o.own == own && o.mode == mode && o.takesOffer == takesOffer && o.known == known
     }
 }

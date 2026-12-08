@@ -292,6 +292,23 @@ static CGBlendMode vxui_blend_mode(uint32_t m) {
     }
 }
 
+// The image reads and decodes started and not yet landed on the main
+// thread.
+static int images_pending;
+
+int vxui_ios_images_pending(void) {
+    return images_pending;
+}
+
+// Runs [block] on the main thread in the run loop's common modes, so the
+// result of an image read or decode lands during scrolling, and in a run
+// loop a test host spins while it waits.
+static void vxui_ios_land(dispatch_block_t block) {
+    CFRunLoopRef main = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(main, kCFRunLoopCommonModes, block);
+    CFRunLoopWakeUp(main);
+}
+
 // The frames of an image decoded from bytes: one for a still image, all of
 // an animation's when they fit in [vxui_frames_cap], else the source to
 // decode each from as it plays.
@@ -498,10 +515,33 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     __weak VXUIImageView *weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       UIImage *blended = vxui_blended(source, color, mode);
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         VXUIImageView *v = weak;
         if (v == nil || v->_blendGeneration != generation) return;
         v->_shown = blended;
+        [v setNeedsLayout];
+      });
+    });
+}
+
+- (void)takeFile:(NSString *)path {
+    self.file = path;
+    [self takeData:nil];
+    if (path.length == 0) return;
+    NSUInteger generation = _generation;
+    __weak VXUIImageView *weak = self;
+    images_pending++;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
+      vxui_ios_land(^{
+        images_pending--;
+        VXUIImageView *v = weak;
+        if (v == nil || v->_generation != generation) return;
+        if (data == nil) {
+            vxui_ios_send_image_load(v, false, 0, 0, 3);
+            return;
+        }
+        v.data = data;
         [v setNeedsLayout];
       });
     });
@@ -582,7 +622,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     __weak VXUIImageView *weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       UIImage *image = [f decode:i];
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
         v->_decodingNext = false;
@@ -605,6 +645,12 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 1;
     bool full = self.tile != VXUI_CASE_tile_none || !UIEdgeInsetsEqualToEdgeInsets(self.capInsets, UIEdgeInsetsZero);
     CGFloat side = full ? CGFLOAT_MAX : MAX(bounds.width, bounds.height) * scale;
+    // A view with no size decodes one pixel's worth, once, so its image
+    // still reports its size or its failure.
+    if (side <= 0 && _decodedSide == 0) {
+        bounds = CGSizeMake(1 / scale, 1 / scale);
+        side = 0.5;
+    }
     if (side <= 0 || side <= _decodedSide) return;
     _decodedSide = side;
     NSData *data = self.data;
@@ -612,17 +658,30 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     uint32_t mode = self.resizable ? self.mode : VXUI_CASE_contentMode_stretch;
     CGFloat dataScale = self.imageScale > 0 ? self.imageScale : 1;
     __weak VXUIImageView *weak = self;
+    images_pending++;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       VXUIImageFrames *frames = vxui_ios_decode(data, bounds, scale, dataScale, mode, full);
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
+        images_pending--;
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
         [v stopFrames];
         v->_frames = frames;
         v->_frameIndex = 0;
+        bool first = v->_natural.width == 0;
         v->_natural = frames != nil ? frames.natural : CGSizeZero;
+        if (first && frames != nil && v.loadTransition == VXUI_CASE_loadTransition_fade &&
+            !UIAccessibilityIsReduceMotionEnabled()) {
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.25;
+            [v.layer addAnimation:fade forKey:@"vxuiLoad"];
+        }
         [v showSource:[frames frame:0]];
         [v playFrames];
+        if (first) {
+            vxui_ios_send_image_load(v, frames != nil, frames.natural.width * dataScale, frames.natural.height * dataScale, 2);
+        }
       });
     });
 }
@@ -1439,6 +1498,12 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
     }
     case VXUI_PROP_url:
         ((VXUIImageView *)v).url = string_of(r);
+        break;
+    case VXUI_PROP_file:
+        [(VXUIImageView *)v takeFile:string_of(r)];
+        break;
+    case VXUI_PROP_loadTransition:
+        ((VXUIImageView *)v).loadTransition = r->as.e;
         break;
     case VXUI_PROP_imageData:
         [(VXUIImageView *)v takeData:[NSData dataWithBytes:r->as.bytes.data length:r->as.bytes.len]];

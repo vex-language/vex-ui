@@ -214,6 +214,9 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
+    /// The images from files and bytes set since the last pump, each with
+    /// its view's id, its file's path or "", and its bytes.
+    loads: [(int, string, Bytes)] = []
     /// The text input with the keyboard focus, if any.
     focused: NativeNode? = nil
     metrics: layout.FixedMetrics = layout.FixedMetrics()
@@ -273,6 +276,7 @@ pub struct HeadlessBackend: TestBackend {
 
     /// Runs a frame if the core asked for one; returns whether it did.
     pub fn pump() -> bool {
+        decodeImages()
         if !vxui_frame_requested() {
             return false
         }
@@ -455,6 +459,13 @@ pub struct HeadlessBackend: TestBackend {
     /// first, through the same event path a platform backend uses.
     ///
     /// Stops the program, naming the view, when it has no menu.
+    /// Reports the images from files and bytes set so far as decoded or
+    /// failed, as [pump] does; always finishes.
+    pub fn waitForImages(seconds: float) -> bool {
+        decodeImages()
+        return true
+    }
+
     pub fn chooseMenu(index: int, id: int) {
         let n = existing(id, op: "chooseMenu")
         if !n.events.contains("menuSelect") {
@@ -464,6 +475,35 @@ pub struct HeadlessBackend: TestBackend {
     }
 
     /// Delivers [event] to the core, with [text] when it carries one.
+    /// Reports each image from a file or bytes set since the last pump as
+    /// decoded, with the pixel size its header gives, or as failed, as a
+    /// platform does once its decode lands.
+    fn decodeImages() {
+        if loads.isEmpty {
+            return
+        }
+        let pending = loads
+        loads = []
+        for (id, path, bytes) in pending {
+            guard let n = node(id), n.events.contains("imageLoad") else {
+                continue
+            }
+            var data = bytes
+            if path != "" {
+                if !fs.exists(path) {
+                    send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.cancelled.rawValue, serial: 3), text: nil)
+                    continue
+                }
+                data = (try? fs.readBytes(path)) ?? Bytes()
+            }
+            if let px = layout.imagePixelSize(data) {
+                send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.ended.rawValue, dx: px.width, dy: px.height), text: nil)
+            } else {
+                send(NativeEvent(id: id, kind: render.EventKind.imageLoad.rawValue, phase: render.Phase.cancelled.rawValue, serial: 2), text: nil)
+            }
+        }
+    }
+
     fn send(event: NativeEvent, text: string?) {
         let len = if let text { text.toBytes().len } else { 0 }
         vxui_headless_send_event(event, text, len)
@@ -568,6 +608,10 @@ pub struct HeadlessBackend: TestBackend {
                 n.options = list
             } else if name == "menu" {
                 n.menuEntries = menuLines(readBytes(r))
+            } else if name == "file" {
+                loads.push((n.id, vxui_reader_string(r), Bytes()))
+            } else if name == "imageData" {
+                loads.push((n.id, "", readBytes(r)))
             }
             var v = value(r, h, prop: name)
             if name == "textSerial" {

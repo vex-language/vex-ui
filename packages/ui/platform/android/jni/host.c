@@ -395,5 +395,6 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     vxui_android_calls.test_choose_menu = method(env, "testChooseMenu", "(II)Z");
     vxui_android_calls.test_read_back = method(env, "testReadBack", "()[B");
     vxui_android_calls.test_opened_urls = method(env, "testOpenedUrls", "()[B");
+    vxui_android_calls.test_images_pending = method(env, "testImagesPending", "()I");
     return JNI_VERSION_1_6;
 }

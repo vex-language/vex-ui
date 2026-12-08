@@ -118,6 +118,9 @@
 // The colour blended over the image, or nil for none.
 @property(nonatomic, strong) UIColor *blendColor;
 @property(nonatomic) CGFloat imageScale;
+@property(nonatomic, copy) NSString *file;
+// The loadTransition case.
+@property(nonatomic) uint32_t loadTransition;
 // The image's own size in points, whatever size it was decoded at.
 @property(nonatomic, readonly) CGSize naturalSize;
 // Draws the symbol again in the font its properties set.
@@ -130,6 +133,8 @@
 - (void)reblend;
 // Takes new bytes to show, dropping any decode still running.
 - (void)takeData:(NSData *)data;
+// Shows the image file at [path], read and decoded off the main thread.
+- (void)takeFile:(NSString *)path;
 // Decodes the bytes again at the next layout.
 - (void)redecode;
 // Stops an animation and plays it again if its settings allow.
@@ -239,6 +244,11 @@ bool vxui_ios_has_menu(UIView *v);
 NSString *vxui_ios_menu_text(UIView *v);
 // Sends the choice of the menu entry [index] of [v], counted depth first.
 void vxui_ios_send_menu(UIView *v, int64_t index);
+// Sends the imageLoad event of the image view [v]: decoded at [width] by
+// [height] pixels, or failed for [why], as the event's serial numbers it.
+void vxui_ios_send_image_load(UIView *v, bool decoded, double width, double height, int64_t why);
+// Returns the number of image reads and decodes started and not landed yet.
+int vxui_ios_images_pending(void);
 // Chooses the menu entry [index] of [v] through the action its menu runs,
 // as a test does; returns false when it is no item that can be chosen.
 bool vxui_ios_choose_menu(UIView *v, NSInteger index);

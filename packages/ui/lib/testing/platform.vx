@@ -36,6 +36,9 @@ extern fn vxui_test_host_choose_menu(id: int, index: int) -> bool
 extern fn vxui_test_host_read_back() -> string
 /// Returns the URLs the platform was asked to open, one per line.
 extern fn vxui_test_host_opened_urls() -> string
+/// Waits up to [seconds] for the platform's image decodes; returns false
+/// when some still run.
+extern fn vxui_test_host_wait_images(seconds: float) -> bool
 
 /// The backend of a platform's test host: the core drives the platform's
 /// own views in the host's window, and the views are read back for the
@@ -99,6 +102,12 @@ struct PlatformBackend: TestBackend {
             panic("{title(n)} takes no value")
         }
         views = nil
+    }
+
+    fn waitForImages(seconds: float) -> bool {
+        let done = vxui_test_host_wait_images(seconds)
+        views = nil
+        return done
     }
 
     fn chooseMenu(index: int, id: int) {

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "../../../lib/testing/platform.h"
 
@@ -208,9 +209,32 @@ static const char *test_opened_urls(void) {
     return opened_text;
 }
 
+static void images_main(void *arg) {
+    JNIEnv *env = vxui_android_env;
+    *(int *)arg = (*env)->CallStaticIntMethod(env, vxui_android_native, vxui_android_calls.test_images_pending);
+    vxui_android_check("Native.testImagesPending");
+}
+
+// Polls the main thread until the image reads and decodes started have
+// landed, delivering the events they sent, for at most [seconds].
+static bool test_wait_images(double seconds) {
+    struct timespec start, now, pause = {0, 10 * 1000 * 1000};
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        int pending = 0;
+        vxui_android_on_main(images_main, &pending);
+        vxui_android_deliver_events();
+        if (pending == 0) return true;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if ((double)(now.tv_sec - start.tv_sec) + (double)(now.tv_nsec - start.tv_nsec) / 1e9 >= seconds) return false;
+        nanosleep(&pause, NULL);
+    }
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
-    test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls};
+    test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
+    test_wait_images};
 
 static int argc_;
 static char **argv_;
