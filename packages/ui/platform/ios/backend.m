@@ -300,6 +300,15 @@ int vxui_ios_images_pending(void) {
     return images_pending;
 }
 
+// Runs [block] on the main thread in the run loop's common modes, so the
+// result of an image read or decode lands during scrolling, and in a run
+// loop a test host spins while it waits.
+static void vxui_ios_land(dispatch_block_t block) {
+    CFRunLoopRef main = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(main, kCFRunLoopCommonModes, block);
+    CFRunLoopWakeUp(main);
+}
+
 // The frames of an image decoded from bytes: one for a still image, all of
 // an animation's when they fit in [vxui_frames_cap], else the source to
 // decode each from as it plays.
@@ -506,7 +515,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     __weak VXUIImageView *weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       UIImage *blended = vxui_blended(source, color, mode);
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         VXUIImageView *v = weak;
         if (v == nil || v->_blendGeneration != generation) return;
         v->_shown = blended;
@@ -524,7 +533,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     images_pending++;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         images_pending--;
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
@@ -613,7 +622,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     __weak VXUIImageView *weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       UIImage *image = [f decode:i];
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
         v->_decodingNext = false;
@@ -652,7 +661,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     images_pending++;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       VXUIImageFrames *frames = vxui_ios_decode(data, bounds, scale, dataScale, mode, full);
-      dispatch_async(dispatch_get_main_queue(), ^{
+      vxui_ios_land(^{
         images_pending--;
         VXUIImageView *v = weak;
         if (v == nil || v->_generation != generation) return;
