@@ -1,6 +1,6 @@
 /// Returns the pixel size of the encoded image [data], read from its header
 /// without decoding it: PNG, JPEG, WebP or HEIC, turned upright as its
-/// orientation says; nil for data in none of these formats.
+/// orientation says, or GIF; nil for data in none of these formats.
 internal fn imagePixelSize(data: Bytes) -> Size? {
     if data.len >= 24 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47 {
         return pixels(bigEndian(data, 16, 4), bigEndian(data, 20, 4))
@@ -10,6 +10,9 @@ internal fn imagePixelSize(data: Bytes) -> Size? {
     }
     if data.len >= 30 && ascii(data, 0, "RIFF") && ascii(data, 8, "WEBP") {
         return webpSize(data)
+    }
+    if data.len >= 10 && ascii(data, 0, "GIF8") {
+        return pixels(littleEndian(data, 6, 2), littleEndian(data, 8, 2))
     }
     if data.len >= 12 && ascii(data, 4, "ftyp") {
         return heifSize(data)

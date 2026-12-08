@@ -56,7 +56,11 @@ test "files written by the platform's encoders read their sizes" {
     }
 }
 
+test "a GIF's size is in its screen descriptor" {
+    expect(imagePixelSize(joined(["GIF89a".toBytes(), Bytes([0x40, 0x01, 0xf0, 0x00])])) == Size(width: 320, height: 240))
+}
+
 test "data in no known format has no size" {
     expect(imagePixelSize(Bytes()) == nil)
-    expect(imagePixelSize("GIF89a".toBytes()) == nil)
+    expect(imagePixelSize("BM".toBytes()) == nil)
 }
