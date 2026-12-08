@@ -40,7 +40,7 @@ Image.bytes(photo.data, label: photo.caption).resizable()
 - **Sizes.** An image takes its own size, in points: its pixel size over the density it was made for. `resizable` makes it take the size offered instead: with `.fit` the largest size with the image's aspect ratio inside the offer, so layout hugs what is drawn; with `.fill` the whole offer, drawn to cover it (clip it to keep it inside). On an axis offered nothing, a resizable image takes its own length there.
 - **Names** are paths under `assets/images/` without the extension or density suffix: `assets/images/onboarding/step1@2x.png` is `Image("onboarding/step1")` (U-529). A name with no asset is a debug-build error naming the view and the name, and an empty image in release builds, reported to the app's error handler.
 - **Labels.** Without a `label` an image is decoration and hidden from assistive technologies, so the accessible choice is explicit; U-811 can flag images in buttons or rows with no label.
-- **Bytes** decode on the platform, at the size the image is drawn (as in U-527); they cross once, when the data changes.
+- **Bytes** decode on the platform, at the size the image is drawn (as in U-527); they cross once, when the data changes. Their own size is their pixel size, read from the header and turned upright by its orientation (EXIF in JPEG, `irot` in HEIC).
 
 ### Platforms
 
@@ -56,7 +56,7 @@ An image measures by description: the backend answers an asset's size in points,
 
 ### Headless
 
-`image (Image) asset=hero contentMode=fill resizable=true 0,0 390x240`. The headless backend measures assets from the files themselves: it reads each image's pixel size from its header in the project's `assets/images/` and divides by its density, so frames in tests are the ones on devices. `label` prints as `accessibilityLabel=Acme`.
+`image (Image) asset="hero" contentMode=fill resizable=true 0,0 390x240`. The headless backend measures assets from the files themselves: it reads each image's pixel size from its header in the project's `assets/images/` and divides by its density, so frames in tests are the ones on devices. `label` prints as `accessibilityLabel="Acme"`.
 
 ### Accessibility
 
@@ -65,6 +65,40 @@ An image with a label is an image element with that label; one without is hidden
 ### Environment
 
 Reads the foreground colour, for template images.
+
+### Parity
+
+What an image can be asked for, checked on both platforms. Items marked proposed need approval before they are built; costs are against the [performance](performance.md) budgets.
+
+| Option | API | iOS | Android | Cost | Task |
+|---|---|---|---|---|---|
+| Asset, with 1x, 2x and 3x variants | `Image(name)` | asset catalogue, `imageNamed:` | density drawables | decoded once by the platform's cache | U-526, U-529 |
+| Bytes | `Image.bytes(data)` | `CGImageSourceCreateThumbnailAtIndex` off the main thread | `ImageDecoder` off the main thread | one decode per data and drawn size | U-526 |
+| Bytes at a density | proposed `Image.bytes(data, scale: 2)` | `imageWithCGImage:scale:` | pixel size over scale in the core | none | U-526 |
+| File | proposed `Image.file(path)` | `CGImageSourceCreateWithURL` off the main thread | `ImageDecoder.createSource(File)` | as bytes, no copy into Vex | U-527 |
+| Network | `Image.url(url)` | as bytes | as bytes | caches as U-527 | U-527 |
+| Package assets | `Image("charts/legend")` | catalogue | drawables | none | U-529 |
+| Own size, or the offer | `resizable()` | frame | frame | none | U-526 |
+| Fit, fill (cover) | `resizable(mode: .fit / .fill)` | `ScaleAspectFit`, `ScaleAspectFill` | `FIT_CENTER`, `CENTER_CROP` | none | U-526 |
+| Stretch, fit width, fit height, original size, scale down | proposed `ImageMode` cases `.stretch`, `.fitWidth`, `.fitHeight`, `.original`, `.scaleDown` | `ScaleToFill`; fit width and height pick fit or fill from the two aspect ratios at layout; `Center`; scale down picks fit or centre | `FIT_XY`; the same choice; `CENTER`; `CENTER_INSIDE` | one comparison per frame change | U-526 |
+| Alignment of the drawn image | proposed `resizable(mode:alignment:)` | an image sublayer framed to the drawn rect, clipped | `ScaleType.MATRIX` set on size change | no allocation; the matrix and rect are reused | U-526 |
+| Repeat (tile) | proposed `.tiled(axes:)` | `resizableImageWithCapInsets:resizingMode:` tile | `BitmapDrawable.setTileModeXY` | none per frame | U-526 |
+| Centre slice (stretchable caps) | proposed `.capInsets(EdgeInsets)` | `resizableImageWithCapInsets:` stretch | a drawable drawing nine slices with preallocated rects | none per frame | U-526 |
+| Template (colour, source-in) | `template()` | `AlwaysTemplate` and `tintColor` | `setImageTintList` | none | U-526 |
+| Colour with another blend mode | proposed `.colorBlend(color, mode:)`, modes both platforms have: multiply, screen, overlay, darken, lighten, sourceAtop | one tinted copy rendered off the main thread per image, colour and mode | `BlendModeColorFilter` (API 29) | iOS: one render per change, held with the decoded image | U-526 |
+| Opacity | `.opacity(...)` | `alpha` | `alpha` | none | built |
+| Filter quality | proposed `.interpolation(.none / .low / .high)` | layer `magnificationFilter`, `minificationFilter` (trilinear for high) | `setFilterBitmap`, mipmaps for high | none | U-526 |
+| Antialiasing | none: the backend turns edge antialiasing on for transformed images | `allowsEdgeAntialiasing` | paint antialias | none | U-526 |
+| Decode size hints | none: always decoded at the drawn pixel size | thumbnail size | `setTargetSize` | the budget's rule | U-526, U-527 |
+| Keeping the old image until the new one is drawn | none: always so | kept until the decode lands | same | none | U-526, U-527 |
+| Fade in once loaded | proposed `.loadTransition(.fade)` | `UIView transition` on set | `ViewPropertyAnimator` alpha | one animation per load | U-527 |
+| Loading progress and failure views | proposed `placeholder { phase in ... }` with `ImagePhase.loading(fraction:)`, `.failed(error:)` | core views | core views | events per load, not per frame | U-527 |
+| Label, or hidden as decoration | `label:` | accessibility element with the image trait | `contentDescription` | none | U-526 |
+| Mirrored in right-to-left layouts | proposed `.flipsForRightToLeft()` | `imageFlippedForRightToLeftLayoutDirection` | `scaleX = -1` on the view | none | U-526 |
+| Animated GIF and WebP | proposed: plays by default, `.animated(false)` for the first frame | `CGAnimateImageDataWithBlock`, frames decoded off the main thread | `AnimatedImageDrawable.start()` | frame decodes off the main thread; paused when hidden or parked | U-526, U-527 |
+| Icons from the shared set | `Icon(.name)` | system symbols | generated drawables | none | U-528 |
+
+Nothing in the list is infeasible on either platform without AndroidX.
 
 ## U-527 Images from URLs
 
