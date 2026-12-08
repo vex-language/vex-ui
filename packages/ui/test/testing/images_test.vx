@@ -1,5 +1,6 @@
 import "package:ui"
 import "vex:fs"
+import "vex:testing" as run
 
 /// A 4 by 2 PNG of red pixels.
 let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802000000f0caea34000000104944415478da63f8cfc000470cc81c006faa07f968ddafa70000000049454e44ae426082") ?? Bytes()
@@ -7,12 +8,34 @@ let redPng = Bytes.fromHex("89504e470d0a1a0a0000000d4948445200000004000000020802
 /// A 4 by 2 GIF of two frames, red then blue, a tenth of a second each.
 let blinkGif = Bytes.fromHex("47494638396104000200810000ff000000000000000000000021ff0b4e45545343415045322e30030100000021f904000a0000002c00000000040002000008070001081c2830200021f904010a0001002c0000000004000200810000ff00000000000000000008070001081c283020003b") ?? Bytes()
 
-/// Returns a headless backend reading the image assets in test/assets.
-fn assetBackend() -> HeadlessBackend => HeadlessBackend(assetsFolder: "test/assets")
+/// The folder of the test assets, beside this file's folder.
+let testAssets = folderOf(run.testFile) + "/../assets"
+
+/// Returns the folder that holds the file at [path].
+fn folderOf(path: string) -> string {
+    if let i = path.lastIndexOf("/") {
+        return path.substring(0, i)
+    }
+    return "."
+}
+
+/// Returns a headless backend reading the image assets in [testAssets].
+fn assetBackend() -> HeadlessBackend => HeadlessBackend(assetsFolder: testAssets)
 
 /// Whether the test assets can be read: on a device the tests run away from
 /// the package, so the tests that read them run headless only.
-fn assetsHere() -> bool => fs.exists("test/assets/images/logo.png")
+fn assetsHere() -> bool => fs.exists("{testAssets}/images/logo.png")
+
+/// Returns whether the line [l] ends in a size within half a point of [w]
+/// by [h], as a device rounds frames to its pixels.
+fn sized(l: string, w: float, h: float) -> bool {
+    let words = l.trim().split(" ")
+    let parts = words[words.len - 1].split("x")
+    guard parts.len == 2, let a = float.parse(parts[0]), let b = float.parse(parts[1]) else {
+        return false
+    }
+    return a - w <= 0.5 && w - a <= 0.5 && b - h <= 0.5 && h - b <= 0.5
+}
 
 /// Returns the lines of [t]'s printout below the window's.
 fn imageLines(t: ViewTester) -> [string] {
@@ -109,9 +132,9 @@ test "an image from bytes takes its pixel size and draws in the mode set" {
     })
     let l = imageLines(t)
     expect(l.len == 3, "{l}")
-    expect(l[0].contains(" imageData=bytes(73) ") && l[0].endsWith(" 4x2"), l[0])
-    expect(l[1].contains(" accessibilityLabel=\"Red\" ") && l[1].contains(" resizable=true ") && l[1].endsWith(" 40x20"), l[1])
-    expect(l[2].contains(" contentMode=fill ") && l[2].endsWith(" 30x30"), l[2])
+    expect(l[0].contains(" imageData=bytes(73) ") && sized(l[0], 4, 2), l[0])
+    expect(l[1].contains(" accessibilityLabel=\"Red\" ") && l[1].contains(" resizable=true ") && sized(l[1], 40, 20), l[1])
+    expect(l[2].contains(" contentMode=fill ") && sized(l[2], 30, 30), l[2])
 }
 
 test "a template image is drawn in the foreground colour" {
@@ -124,7 +147,7 @@ test "a template image is drawn in the foreground colour" {
     expect(l[1].contains(" template=true ") && !l[1].contains(" color="), l[1])
 }
 
-test "every mode prints and sizes as it draws" {
+test "every image mode prints and sizes as it draws" {
     let t = ViewTester(Column(spacing: 0) {
         Image.bytes(redPng).resizable(mode: .stretch).frame(width: 40, height: 10)
         Image.bytes(redPng).resizable(mode: .fitWidth, alignment: .top).frame(width: 40, height: 10)
@@ -133,14 +156,14 @@ test "every mode prints and sizes as it draws" {
         Image.bytes(redPng).resizable(mode: .scaleDown).frame(width: 40, height: 10)
     })
     let l = imageLines(t)
-    expect(l[0].contains(" contentMode=stretch ") && l[0].endsWith(" 40x10"), l[0])
-    expect(l[1].contains(" contentMode=fitWidth imageAlignment=top ") && l[1].endsWith(" 40x10"), l[1])
-    expect(l[2].contains(" contentMode=fitHeight imageAlignment=leading ") && l[2].endsWith(" 40x10"), l[2])
-    expect(l[3].contains(" contentMode=original imageAlignment=bottomTrailing ") && l[3].endsWith(" 40x10"), l[3])
-    expect(l[4].contains(" contentMode=scaleDown ") && l[4].endsWith(" 4x2"), l[4])
+    expect(l[0].contains(" contentMode=stretch ") && sized(l[0], 40, 10), l[0])
+    expect(l[1].contains(" contentMode=fitWidth imageAlignment=top ") && sized(l[1], 40, 10), l[1])
+    expect(l[2].contains(" contentMode=fitHeight imageAlignment=leading ") && sized(l[2], 40, 10), l[2])
+    expect(l[3].contains(" contentMode=original imageAlignment=bottomTrailing ") && sized(l[3], 40, 10), l[3])
+    expect(l[4].contains(" contentMode=scaleDown ") && sized(l[4], 4, 2), l[4])
 }
 
-test "tiles, cap insets, blends, sampling, mirroring and animation print" {
+test "image tiles, cap insets, blends, sampling, mirroring and animation print" {
     let t = ViewTester(Column(spacing: 0) {
         Image.bytes(redPng).tiled(axes: .horizontal).frame(width: 40, height: 10)
         Image.bytes(redPng).capInsets(EdgeInsets(top: 0.5, leading: 1, bottom: 0.5, trailing: 1)).frame(width: 40, height: 10)
@@ -151,13 +174,13 @@ test "tiles, cap insets, blends, sampling, mirroring and animation print" {
         Image.bytes(redPng, scale: 2)
     })
     let l = imageLines(t)
-    expect(l[0].contains(" tile=horizontal ") && l[0].endsWith(" 40x10"), l[0])
-    expect(l[1].contains(" capInsets=0.5,1,0.5,1 ") && l[1].endsWith(" 40x10"), l[1])
+    expect(l[0].contains(" tile=horizontal ") && sized(l[0], 40, 10), l[0])
+    expect(l[1].contains(" capInsets=0.5,1,0.5,1 ") && sized(l[1], 40, 10), l[1])
     expect(l[2].contains(" blendColor=semantic(8) blendMode=screen "), l[2])
     expect(l[3].contains(" interpolation=none "), l[3])
     expect(l[4].contains(" flipsForRightToLeft=true "), l[4])
     expect(l[5].contains(" animation=off "), l[5])
-    expect(l[6].contains(" imageScale=2 ") && l[6].endsWith(" 2x1"), l[6])
+    expect(l[6].contains(" imageScale=2 ") && sized(l[6], 2, 1), l[6])
 }
 
 test "an animated image plays by default and when asked" {
@@ -176,11 +199,11 @@ test "an animated GIF takes its size and prints how it plays" {
         Image.bytes(blinkGif).animated(false)
     })
     let l = imageLines(t)
-    expect(l[0].endsWith(" 4x2") && !l[0].contains("animation="), l[0])
+    expect(sized(l[0], 4, 2) && !l[0].contains("animation="), l[0])
     expect(l[1].contains(" animation=off "), l[1])
 }
 
 test "bytes that aren't an image take no size and stop nothing" {
     let t = ViewTester(Image.bytes("not an image".toBytes()).resizable())
-    expect(imageLines(t)[0].endsWith(" 0x0"), imageLines(t)[0])
+    expect(sized(imageLines(t)[0], 0, 0), imageLines(t)[0])
 }
