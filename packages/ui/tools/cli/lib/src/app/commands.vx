@@ -22,7 +22,8 @@ pub fn flagValue(args: [string], name: string) -> string? {
 
 /// Builds the app as `vex build [args]` asks: `--config-only` writes the
 /// generated files and builds nothing; `--xcode-assets` writes only the
-/// asset catalogue; `--target ios-sim` builds the app for simulators into
+/// asset catalogue; `--xcode-native` sets the packages' entries in the
+/// built Info.plist; `--target ios-sim` builds the app for simulators into
 /// `build/ios-sim`. Returns the exit status.
 pub async fn build(args: [string]) -> int {
     guard let dir = appFolder(args) else {
@@ -37,6 +38,19 @@ pub async fn build(args: [string]) -> int {
         }
         for p in problems {
             os.stderr.writeln("warning: {p}")
+        }
+        return 0
+    }
+    // The Xcode project's "Vex Native" phase, after the Info.plist is built.
+    if args.contains("--xcode-native") {
+        let plist = "{os.env("TARGET_BUILD_DIR") ?? ""}/{os.env("INFOPLIST_PATH") ?? ""}"
+        let info = try await appInfo(dir, vex()) catch e {
+            os.stderr.writeln("error: {e}")
+            return 1
+        }
+        try await mergeInfoPlist(info, plist, fn(name) => os.env(name)) catch e {
+            os.stderr.writeln("error: {e}")
+            return 1
         }
         return 0
     }
@@ -167,4 +181,19 @@ pub async fn logs(args: [string]) -> int {
     setChild(p.pid)
     let status = await p.wait()
     return if status.signal != nil { 0 } else { status.code }
+}
+
+/// Regenerates what the app derives from its packages, as `vex get` asks
+/// after it changes them: the local Swift package of their iOS code.
+/// Returns the exit status.
+pub async fn prepare(args: [string]) -> int {
+    guard let dir = appFolder(args) else {
+        os.stderr.writeln("error: no package.toml here or above")
+        return 1
+    }
+    try await writeNative(dir) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    return 0
 }

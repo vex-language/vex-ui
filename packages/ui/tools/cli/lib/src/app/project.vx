@@ -6,7 +6,7 @@ import "vex:os"
 import "vex:process"
 
 /// The template version this framework's native projects are at.
-pub const templateVersion = 1
+pub const templateVersion = 2
 
 /// Returns the vex command that runs built-ins: `$VEX`, which `vex` sets,
 /// or `vex` on `PATH`.
@@ -102,6 +102,7 @@ pub fn newestVersion(names: [string]) -> string? {
 /// `android/vex.properties`, `android/local.properties` and the Gradle
 /// wrapper.
 pub async fn configure(dir: string) throws {
+    try await writeNative(dir)
     if fs.exists("{dir}/ios/Vex/Debug.xcconfig") {
         for p in try await writeAssetCatalog(dir, vex()) {
             os.stderr.writeln("warning: {p}")
@@ -117,6 +118,29 @@ pub async fn configure(dir: string) throws {
     }
     if fs.isDir("{dir}/android") {
         try await configureAndroid(dir)
+    }
+}
+
+/// Writes the app's local Swift package for its packages' iOS code, from
+/// template version 2, and has Xcode resolve it again when it changed.
+pub async fn writeNative(dir: string) throws {
+    guard fs.exists("{dir}/ios/Vex/Debug.xcconfig") else {
+        return
+    }
+    let committed = try fs.read("{dir}/ios/Vex/Debug.xcconfig") catch { "" }
+    if (int.parse(run.xcconfigValue(committed, "VEX_TEMPLATE_VERSION") ?? "1") ?? 1) < 2 {
+        return
+    }
+    guard let ui = uiFolder(dir) else {
+        throw Error("can't tell where package:ui is: VEX_UI_PACKAGE isn't set")
+    }
+    let info = try await appInfo(dir, vex())
+    let minIos = info.get("ios")?.asString ?? "18.0"
+    if try writeIosPackages(dir, buildPackages(info), "{ui}/platform/ios/VXUIPlatformView.h", minIos) {
+        let r = try await process.output(["xcodebuild", "-resolvePackageDependencies", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner"], dir: dir)
+        if !r.success {
+            throw Error("Xcode can't resolve the packages' Swift packages:\n{(r.stderr + r.stdout).trim()}")
+        }
     }
 }
 

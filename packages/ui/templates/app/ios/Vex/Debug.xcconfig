@@ -4,7 +4,7 @@
 #include? "Generated.xcconfig"
 
 IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
-VEX_TEMPLATE_VERSION = 1
+VEX_TEMPLATE_VERSION = 2
 
 // Runner links the Vex library in its Frameworks phase, so Xcode relinks
 // when the library changes. VEX_LINK asks vex to leave it out of

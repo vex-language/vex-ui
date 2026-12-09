@@ -1,0 +1,69 @@
+import "vex:json"
+
+/// The app info of an app using a maps package and a location package.
+fn sampleInfo() -> json.Json {
+    let text = """
+        \{"sections":\{"google_maps":\{"package":"google_maps","values":\{"ios-key":"from-toml"\}\},"location":\{"package":"location","values":\{"when-in-use":"Finds shops near you"\}\}\},
+         "ios":"18.0",
+         "packages":[
+          \{"name":"google_maps","folder":"/cache/google_maps","owns":["google_maps"],
+           "native":\{"ios":\{"swift-packages":[\{"url":"https://github.com/googlemaps/ios-maps-sdk","version":"10.4.0","products":["GoogleMaps"]\}],
+                          "sources":["platform/ios"],"register":"VXGoogleMapsRegister","frameworks":["CoreLocation"],
+                          "env":\{"VEX_GOOGLE_MAPS_IOS_KEY":"google_maps.ios-key"\}\}\}\},
+          \{"name":"location","folder":"/cache/location","owns":["location"],
+           "native":\{"ios":\{"info-plist":\{"NSLocationWhenInUseUsageDescription":"$\{whenInUse\}"\},"placeholders":\{"whenInUse":"location.when-in-use"\}\}\}\},
+          \{"name":"ui","folder":"/sdk/ui","owns":["assets"]\}
+         ]\}
+        """
+    return try json.parse(text) catch e { panic("{e}") }
+}
+
+test "the packages of the build are read with their native sections" {
+    let packages = buildPackages(sampleInfo())
+    expect(packages.map(fn(p) => p.name) == ["google_maps", "location", "ui"])
+    expect(packages[0].ios != nil && packages[0].android == nil && packages[2].ios == nil)
+}
+
+test "settings come from the app's sections, the environment winning" {
+    let info = sampleInfo()
+    let maps = buildPackages(info)[0]
+    let none = settings(info, maps, maps.ios, fn(name) => nil)
+    expect(none["google_maps.ios-key"] == "from-toml")
+    let env = settings(info, maps, maps.ios, fn(name) => if name == "VEX_GOOGLE_MAPS_IOS_KEY" { "from-env" } else { nil })
+    expect(env["google_maps.ios-key"] == "from-env")
+}
+
+test "placeholders are filled from settings, and an unset one names its key" {
+    let places: [string: json.Json] = ["whenInUse": .text("location.when-in-use"), "key": .text("$MAPS_KEY")]
+    let s = ["location.when-in-use": "Finds shops"]
+    let text = try expand("Why: $\{whenInUse\}.", places, s, fn(name) => nil, owner: "location") catch e { "{e}" }
+    expect(text == "Why: Finds shops.")
+    let missing = try expand("$\{key\}", places, s, fn(name) => nil, owner: "google_maps") catch e { "{e}" }
+    expect(missing.contains("set the environment variable MAPS_KEY"))
+    let unset = try expand("$\{whenInUse\}", places, [:], fn(name) => nil, owner: "location") catch e { "{e}" }
+    expect(unset.contains("set location.when-in-use in the app's package.toml"))
+}
+
+test "the Swift package has a target per package with sources or Swift packages" {
+    let text = packageSwift(buildPackages(sampleInfo()), "18.0")
+    expect(text.contains(".package(url: \"https://github.com/googlemaps/ios-maps-sdk\", exact: \"10.4.0\"),"))
+    expect(text.contains(".target(name: \"VexGoogleMaps\", dependencies: [\"VexUI\", .product(name: \"GoogleMaps\", package: \"ios-maps-sdk\")], path: \"Sources/VexGoogleMaps\", linkerSettings: [.linkedFramework(\"CoreLocation\")]),"))
+    expect(!text.contains("VexLocation"))
+    expect(text.contains(".target(name: \"VexPackages\", dependencies: [\"VexUI\", \"VexGoogleMaps\"], path: \"Sources/VexPackages\"),"))
+    expect(text.contains("platforms: [.iOS(\"18.0\")]"))
+}
+
+test "the registrant calls each register function with the built app's settings" {
+    let text = registrantSource(buildPackages(sampleInfo()))
+    expect(text.contains("void VXGoogleMapsRegister(NSDictionary<NSString *, NSString *> *settings);"))
+    expect(text.contains("objectForInfoDictionaryKey:@\"VexSettings\""))
+    expect(text.contains("    VXGoogleMapsRegister(settings);"))
+    let empty = registrantSource([])
+    expect(empty.contains("void VXRegisterPackages(void) \{\n\}"))
+}
+
+test "names follow Swift Package Manager" {
+    expect(targetName("google_maps") == "VexGoogleMaps")
+    expect(packageIdentity("https://github.com/googlemaps/ios-maps-sdk.git") == "ios-maps-sdk")
+    expect(plutilSet("UIRequiresFullScreen", .boolean(true), nil) == ["-replace", "UIRequiresFullScreen", "-bool", "YES"])
+}

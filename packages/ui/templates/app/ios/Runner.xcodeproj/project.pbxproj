@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -13,6 +13,7 @@
 		5A1E00000000000000000104 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000205 /* PrivacyInfo.xcprivacy */; };
 		5A1E00000000000000000105 /* lib{{name}}.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000209 /* lib{{name}}.a */; };
 		5A1E00000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000020A /* Assets.xcassets */; };
+		5A1E00000000000000000107 /* VexPackages in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E00000000000000000A02 /* VexPackages */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A1E00000000000000000105 /* lib{{name}}.a in Frameworks */,
+				5A1E00000000000000000107 /* VexPackages in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -94,12 +96,16 @@
 				5A1E00000000000000000404 /* Resources */,
 				5A1E00000000000000000406 /* Embed Vex */,
 				5A1E00000000000000000405 /* Set Version */,
+				5A1E00000000000000000408 /* Vex Native */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = Runner;
+			packageProductDependencies = (
+				5A1E00000000000000000A02 /* VexPackages */,
+			);
 			productName = Runner;
 			productReference = 5A1E00000000000000000208 /* Runner.app */;
 			productType = "com.apple.product-type.application";
@@ -119,7 +125,7 @@
 				};
 			};
 			buildConfigurationList = 5A1E00000000000000000801 /* Build configuration list for PBXProject "Runner" */;
-			compatibilityVersion = "Xcode 14.0";
+			compatibilityVersion = "Xcode 15.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -127,6 +133,9 @@
 				Base,
 			);
 			mainGroup = 5A1E00000000000000000501;
+			packageReferences = (
+				5A1E00000000000000000A01 /* XCLocalSwiftPackageReference "Vex/Packages" */,
+			);
 			productRefGroup = 5A1E00000000000000000504 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -182,6 +191,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec \"$VEX_ROOT/bin/vex\" build --xcode-info-plist\n";
+		};
+		5A1E00000000000000000408 /* Vex Native */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Vex Native";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET VEX=\"$VEX_ROOT/bin/vex\" \"$VEX_ROOT/extensions/ui/bin/vex-ui\" build --xcode-native\n";
 		};
 		5A1E00000000000000000406 /* Embed Vex */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -418,6 +443,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5A1E00000000000000000A01 /* XCLocalSwiftPackageReference "Vex/Packages" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vex/Packages;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5A1E00000000000000000A02 /* VexPackages */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VexPackages;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5A1E00000000000000000001 /* Project object */;
 }
