@@ -1,0 +1,6 @@
+pad 6
+ring page2 00ffff 120 60
+at page2 0.125 0.25 ff0000
+at page2 0.375 0.25 ffff00
+at page2 0.625 0.75 ff8000
+at page2 0.875 0.75 8000ff
