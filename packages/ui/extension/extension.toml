@@ -5,7 +5,7 @@
 [extension]
 name = "ui"
 version = "0.1.0"
-vex = "0.1.0-dev.1798"
+vex = "0.1.0-dev.1855"
 description = "Native iOS and Android apps"
 exec = "bin/vex-ui"
 
@@ -20,6 +20,11 @@ summary = "Stream an app's logs from a device"
 [project]
 tables = ["app"]
 commands = ["run", "build", "test", "clean"]
+
+# vex get runs vex-ui prepare, which rewrites the app's local Swift package
+# before Xcode resolves it.
+[hooks]
+after-get = true
 
 [[template]]
 name = "app"

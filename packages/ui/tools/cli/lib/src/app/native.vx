@@ -1,0 +1,446 @@
+/// The native code of an app's packages, from their `[native.ios]` and
+/// `[native.android]` sections as `vex build --print-app-info --json`
+/// lists them: the local Swift package Xcode builds, and the Info.plist
+/// entries and settings the built app carries. Gradle reads the same
+/// listing itself, in the framework's Gradle plugin.
+import "vex:fs"
+import "vex:json"
+import "vex:process"
+
+/// A package of the app's build, as the app info lists it.
+pub struct BuildPackage {
+    /// The package's name.
+    pub name: string
+    /// Its folder, absolute.
+    pub folder: string
+    /// The sections it owns.
+    pub owns: [string]
+    /// Its `[native.ios]` section as checked, or nil.
+    pub ios: json.Json?
+    /// Its `[native.android]` section as checked, or nil.
+    pub android: json.Json?
+}
+
+/// Returns the app info of the project in [dir] as `vex build
+/// --print-app-info --json` prints it.
+pub async fn appInfo(dir: string, vex: string) throws -> json.Json {
+    let r = try await process.output([vex, "build", "--print-app-info", "--json", dir], dir: dir)
+    if !r.success {
+        throw Error("vex build --print-app-info failed:\n{(r.stderr + r.stdout).trim()}")
+    }
+    return try json.parse(r.stdout) catch e { throw Error("vex build --print-app-info printed what isn't JSON: {e}") }
+}
+
+/// Returns the packages [info] lists, by name.
+pub fn buildPackages(info: json.Json) -> [BuildPackage] {
+    var out: [BuildPackage] = []
+    for p in info.get("packages")?.asList ?? [] {
+        var owns: [string] = []
+        for o in p.get("owns")?.asList ?? [] {
+            if let s = o.asString {
+                owns.push(s)
+            }
+        }
+        out.push(BuildPackage(
+            name: p.get("name")?.asString ?? "",
+            folder: p.get("folder")?.asString ?? "",
+            owns: owns,
+            ios: p.get("native")?.get("ios"),
+            android: p.get("native")?.get("android")
+        ))
+    }
+    return out
+}
+
+/// Returns the app's value of [ref], `section.key`, from [info]'s sections,
+/// or nil.
+pub fn sectionValue(info: json.Json, ref: string) -> string? {
+    let dot = ref.indexOf(".") ?? -1
+    if dot <= 0 {
+        return nil
+    }
+    let section = ref.substring(0, dot)
+    let key = ref.substring(dot + 1, ref.len)
+    guard let v = info.get("sections")?.get(section)?.get("values")?.get(key) else {
+        return nil
+    }
+    return v.asString ?? v.toString()
+}
+
+/// Returns the settings [p] gets on [platform]'s section [native]: the
+/// app's values of the sections [p] owns, by `section.key`, each replaced
+/// by the environment variable its `env` maps onto it when that is set.
+pub fn settings(info: json.Json, p: BuildPackage, native: json.Json?, getenv: fn(string) -> string?) -> [string: string] {
+    var out: [string: string] = [:]
+    for section in p.owns {
+        for key, v in info.get("sections")?.get(section)?.get("values")?.asObject ?? [:] {
+            out["{section}.{key}"] = v.asString ?? v.toString()
+        }
+    }
+    for name, ref in native?.get("env")?.asObject ?? [:] {
+        if let r = ref.asString, let value = getenv(name), value != "" {
+            out[r] = value
+        }
+    }
+    return out
+}
+
+/// Returns the value of the placeholder source [source], `section.key` or
+/// `$VARIABLE`, from [settings] or the environment, or nil when unset.
+pub fn placeholderValue(source: string, settings: [string: string], getenv: fn(string) -> string?) -> string? {
+    if source.startsWith("$") {
+        let v = getenv(source.substring(1, source.len))
+        return if v == "" { nil } else { v }
+    }
+    return settings[source]
+}
+
+/// Returns [text] with each `${name}` replaced by the value of
+/// [placeholders]' source for it; throws naming the first that is unset.
+pub fn expand(text: string, placeholders: [string: json.Json], settings: [string: string], getenv: fn(string) -> string?, owner: string) throws -> string {
+    var out = ""
+    var rest = text
+    while let start = rest.indexOf("$\{") {
+        guard let end = rest.substring(start, rest.len).indexOf("\}") else {
+            break
+        }
+        let name = rest.substring(start + 2, start + end)
+        let source = placeholders[name]?.asString ?? ""
+        guard let value = placeholderValue(source, settings, getenv) else {
+            let hint = if source.startsWith("$") { "set the environment variable {source.substring(1, source.len)}" } else { "set {source} in the app's package.toml" }
+            throw Error("{owner}: the placeholder {name} has no value: {hint}")
+        }
+        out += rest.substring(0, start) + value
+        rest = rest.substring(start + end + 1, rest.len)
+    }
+    return out + rest
+}
+
+/// Returns the name of the Swift package target of the package [name]:
+/// `Vex` and its name in upper camel case, `VexGoogleMaps`.
+pub fn targetName(name: string) -> string {
+    var out = "Vex"
+    for part in name.split("_") {
+        if !part.isEmpty {
+            out += part.substring(0, 1).upper() + part.substring(1, part.len)
+        }
+    }
+    return out
+}
+
+/// Returns the identity Swift Package Manager gives the repository [url]:
+/// its last path component without `.git`, in lower case.
+pub fn packageIdentity(url: string) -> string {
+    var last = url.split("/").last ?? url
+    if last.endsWith(".git") {
+        last = last.substring(0, last.len - 4)
+    }
+    return last.lower()
+}
+
+/// Returns the strings of the list [v], or none.
+fn strings(v: json.Json?) -> [string] {
+    var out: [string] = []
+    for x in v?.asList ?? [] {
+        if let s = x.asString {
+            out.push(s)
+        }
+    }
+    return out
+}
+
+/// Returns the Swift string literal of [s].
+fn swiftString(s: string) -> string => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+/// Returns the text of the generated `Package.swift` for [packages], their
+/// iOS sections, building for iOS [minIos].
+pub fn packageSwift(packages: [BuildPackage], minIos: string) -> string {
+    var deps: [string] = []
+    var seen: [string: bool] = [:]
+    var targets: [string] = []
+    var names: [string] = []
+    for p in packages {
+        guard let ios = p.ios, !strings(ios.get("sources")).isEmpty || ios.get("swift-packages") != nil else {
+            continue
+        }
+        let t = targetName(p.name)
+        var products = ["\"VexUI\""]
+        for sp in ios.get("swift-packages")?.asList ?? [] {
+            let url = sp.get("url")?.asString ?? ""
+            let id = packageIdentity(url)
+            if seen[id] == nil {
+                seen[id] = true
+                deps.push("        .package(url: {swiftString(url)}, exact: {swiftString(sp.get("version")?.asString ?? "")}),")
+            }
+            for product in strings(sp.get("products")) {
+                products.push(".product(name: {swiftString(product)}, package: {swiftString(id)})")
+            }
+        }
+        var linker: [string] = []
+        for f in strings(ios.get("frameworks")) {
+            linker.push(".linkedFramework({swiftString(f)})")
+        }
+        let link = if linker.isEmpty { "" } else { ", linkerSettings: [{linker.join(", ")}]" }
+        targets.push("        .target(name: {swiftString(t)}, dependencies: [{products.join(", ")}], path: \"Sources/{t}\"{link}),")
+        names.push(swiftString(t))
+    }
+    var all = ["\"VexUI\""]
+    for n in names {
+        all.push(n)
+    }
+    let header = """
+        // swift-tools-version:5.9
+        // Written by Vex UI from the [native.ios] sections of the app's
+        // packages at every vex run, vex build and vex get; never edit it.
+        import PackageDescription
+
+        let package = Package(
+            name: "VexPackages",
+            platforms: [.iOS({swiftString(minIos)})],
+            products: [.library(name: "VexPackages", targets: ["VexPackages"])],
+            dependencies: [
+        """
+    var lines = [header]
+    for d in deps {
+        lines.push(d)
+    }
+    lines.push("    ],")
+    lines.push("    targets: [")
+    lines.push("        .target(name: \"VexUI\", path: \"Sources/VexUI\"),")
+    for t in targets {
+        lines.push(t)
+    }
+    lines.push("        .target(name: \"VexPackages\", dependencies: [{all.join(", ")}], path: \"Sources/VexPackages\"),")
+    lines.push("    ]")
+    lines.push(")")
+    return lines.join("\n") + "\n"
+}
+
+/// Returns the registrant's source for [packages]: `VXRegisterPackages`
+/// calls each package's iOS `register` function with the app's settings,
+/// which the built Info.plist carries under `VexSettings`.
+pub fn registrantSource(packages: [BuildPackage]) -> string {
+    var decls: [string] = []
+    var calls: [string] = []
+    for p in packages {
+        if let r = p.ios?.get("register")?.asString, r != "" {
+            decls.push("void {r}(NSDictionary<NSString *, NSString *> *settings);")
+            calls.push("    {r}(settings);")
+        }
+    }
+    var lines = [
+        "// Written by Vex UI: registers the native code of the app's packages",
+        "// before the app attaches; never edit it.",
+        "#import <Foundation/Foundation.h>",
+        "#import \"VexPackages.h\"",
+        "",
+    ]
+    for d in decls {
+        lines.push(d)
+    }
+    lines.push("")
+    lines.push("void VXRegisterPackages(void) \{")
+    if calls.isEmpty {
+        lines.push("\}")
+    } else {
+        lines.push("    NSDictionary<NSString *, NSString *> *settings = [NSBundle.mainBundle objectForInfoDictionaryKey:@\"VexSettings\"] ?: @\{\};")
+        for c in calls {
+            lines.push(c)
+        }
+        lines.push("\}")
+    }
+    return lines.join("\n") + "\n"
+}
+
+/// Writes [text] to [path] unless it already holds it; returns whether it
+/// wrote.
+fn writeIfChanged(path: string, text: string) throws -> bool {
+    if let old = try? fs.read(path), old == text {
+        return false
+    }
+    try fs.write(path, text)
+    return true
+}
+
+/// Returns the files [pattern] names in [folder]: a file, every file of a
+/// folder, or a glob whose `*` and `**` match within the folder before its
+/// first wildcard and whose last part gives the extension.
+fn sourceFiles(folder: string, pattern: string) -> [string] {
+    let full = "{folder}/{pattern}"
+    if !pattern.contains("*") {
+        if fs.isDir(full) {
+            return walk(full)
+        }
+        return if fs.exists(full) { [full] } else { [] }
+    }
+    let parts = pattern.split("/")
+    var base = folder
+    for part in parts {
+        if part.contains("*") {
+            break
+        }
+        base += "/{part}"
+    }
+    let last = parts.last ?? ""
+    let ext = if let dot = last.lastIndexOf(".") { last.substring(dot, last.len) } else { "" }
+    let deep = pattern.contains("**")
+    return walk(base).filter(fn(f) => (ext == "" || f.endsWith(ext)) && (deep || !f.substring(base.len + 1, f.len).contains("/")))
+}
+
+/// Returns every file under [dir], sorted.
+fn walk(dir: string) -> [string] {
+    var out: [string] = []
+    for name in try? fs.list(dir) ?? [] {
+        if name.startsWith(".") {
+            continue
+        }
+        let path = "{dir}/{name}"
+        if fs.isDir(path) {
+            for f in walk(path) {
+                out.push(f)
+            }
+        } else {
+            out.push(path)
+        }
+    }
+    out.sort()
+    return out
+}
+
+/// Copies [from] to [to] unless it already holds the same bytes; returns
+/// whether it copied.
+fn copyIfChanged(from: string, to: string) throws -> bool {
+    let data = try fs.readBytes(from)
+    if let old = try? fs.readBytes(to), old == data {
+        return false
+    }
+    let slash = to.lastIndexOf("/") ?? 0
+    try fs.makeDir(to.substring(0, slash))
+    try fs.writeBytes(to, data)
+    return true
+}
+
+/// Writes the app's local Swift package, `ios/Vex/Packages`, for the
+/// [packages] of the build: the manifest, a target of each package's
+/// sources, the header-only VexUI target holding [uiHeader], and the
+/// registrant. Returns whether anything changed, when Xcode must resolve
+/// the package again.
+pub fn writeIosPackages(dir: string, packages: [BuildPackage], uiHeader: string, minIos: string) throws -> bool {
+    let root = "{dir}/ios/Vex/Packages"
+    var changed = false
+    try fs.makeDir("{root}/Sources/VexUI/include")
+    try fs.makeDir("{root}/Sources/VexPackages/include")
+    changed = try writeIfChanged("{root}/Package.swift", packageSwift(packages, minIos)) || changed
+    changed = try copyIfChanged(uiHeader, "{root}/Sources/VexUI/include/VXUIPlatformView.h") || changed
+    changed = try writeIfChanged("{root}/Sources/VexUI/VexUI.m", "// The VexUI target only carries VXUIPlatformView.h; its symbols are in the app.\n") || changed
+    changed = try writeIfChanged("{root}/Sources/VexPackages/include/VexPackages.h", "// Registers the native code of the app's packages.\nvoid VXRegisterPackages(void);\n") || changed
+    changed = try writeIfChanged("{root}/Sources/VexPackages/VexPackages.m", registrantSource(packages)) || changed
+    var kept: [string: bool] = ["VexUI": true, "VexPackages": true]
+    for p in packages {
+        guard let ios = p.ios, !strings(ios.get("sources")).isEmpty || ios.get("swift-packages") != nil else {
+            continue
+        }
+        let t = targetName(p.name)
+        kept[t] = true
+        var wanted: [string: bool] = [:]
+        for pattern in strings(ios.get("sources")) {
+            for f in sourceFiles(p.folder, pattern) {
+                let rel = f.substring(p.folder.len + 1, f.len)
+                let to = "{root}/Sources/{t}/{rel}"
+                wanted[to] = true
+                changed = try copyIfChanged(f, to) || changed
+            }
+        }
+        if wanted.isEmpty {
+            // A target needs a source file, even for a package of Swift
+            // packages alone.
+            let empty = "{root}/Sources/{t}/{t}.m"
+            wanted[empty] = true
+            try fs.makeDir("{root}/Sources/{t}")
+            changed = try writeIfChanged(empty, "// The {p.name} package has no sources of its own.\n") || changed
+        }
+        for f in walk("{root}/Sources/{t}") {
+            if wanted[f] == nil {
+                try fs.remove(f)
+                changed = true
+            }
+        }
+    }
+    for name in try fs.list("{root}/Sources") {
+        if kept[name] == nil {
+            try removeTree("{root}/Sources/{name}")
+            changed = true
+        }
+    }
+    return changed
+}
+
+/// Removes [path] and everything under it.
+fn removeTree(path: string) throws {
+    if fs.isDir(path) {
+        for name in try fs.list(path) {
+            try removeTree("{path}/{name}")
+        }
+    }
+    try fs.remove(path)
+}
+
+/// Returns the `plutil` arguments that set [key] of a plist to [value]:
+/// `-replace key -string value`, or the type JSON gives a number or a
+/// boolean, or `-json` for a list or table.
+pub fn plutilSet(key: string, value: json.Json, text: string?) -> [string] {
+    if let t = text {
+        return ["-replace", key, "-string", t]
+    }
+    if let b = value.asBool {
+        let yes = if b { "YES" } else { "NO" }
+        return ["-replace", key, "-bool", yes]
+    }
+    if let n = value.asInt {
+        return ["-replace", key, "-integer", "{n}"]
+    }
+    if let f = value.asFloat {
+        return ["-replace", key, "-float", "{f}"]
+    }
+    return ["-replace", key, "-json", value.toString()]
+}
+
+/// Sets the Info.plist entries of the build's packages in the built
+/// Info.plist at [plist], with their placeholders filled, and the settings
+/// their registrants read under `VexSettings`.
+pub async fn mergeInfoPlist(info: json.Json, plist: string, getenv: fn(string) -> string?) throws {
+    var all: [string: string] = [:]
+    for p in buildPackages(info) {
+        guard let ios = p.ios else {
+            continue
+        }
+        let s = settings(info, p, ios, getenv)
+        for k, v in s {
+            all[k] = v
+        }
+        let placeholders = ios.get("placeholders")?.asObject ?? [:]
+        for key, value in ios.get("info-plist")?.asObject ?? [:] {
+            var text: string? = nil
+            if let t = value.asString {
+                text = try expand(t, placeholders, s, getenv, owner: "{p.name} [native.ios.info-plist] {key}")
+            }
+            var command = ["plutil"]
+            for a in plutilSet(key, value, text) {
+                command.push(a)
+            }
+            command.push(plist)
+            let r = try await process.output(command)
+            if !r.success {
+                throw Error("can't set {key} in {plist}: {(r.stderr + r.stdout).trim()}")
+            }
+        }
+    }
+    var fields: [string: json.Json] = [:]
+    for k, v in all {
+        fields[k] = .text(v)
+    }
+    let r = try await process.output(["plutil", "-replace", "VexSettings", "-json", json.Json.object(fields).toString(), plist])
+    if !r.success {
+        throw Error("can't set VexSettings in {plist}: {(r.stderr + r.stdout).trim()}")
+    }
+}

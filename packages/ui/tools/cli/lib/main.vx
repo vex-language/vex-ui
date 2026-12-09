@@ -102,6 +102,8 @@ async fn main() {
         os.exit(await app.build(rest))
     } else if command == "clean" {
         os.exit(await app.clean(rest))
+    } else if command == "prepare" {
+        os.exit(await app.prepare(rest))
     } else if command == "logs" {
         os.exit(await app.logs(rest))
     } else if command == "doctor" {

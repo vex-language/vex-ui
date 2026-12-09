@@ -30,6 +30,9 @@ open class VexActivity : Activity() {
         // one window, which the newest activity to show takes over.
         val attachment = Attachment<VexActivity> { Native.detach() }
 
+        // Whether the native packages' registrants ran, once per process.
+        var packagesRegistered = false
+
         // The platform's default size of each text style in sp: display,
         // headline, title, subtitle, body, callout, label, footnote and
         // caption, scaled for the user's text size as the platform scales sp.
@@ -67,6 +70,10 @@ open class VexActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PlatformViews.created(this)
+        if (!packagesRegistered) {
+            packagesRegistered = true
+            PlatformViews.registerPackages(applicationContext)
+        }
         val flags = Native.start(ABI)
         Backend.debug = flags and Native.DEBUG != 0
         testing = flags and Native.TESTS != 0
@@ -140,6 +147,13 @@ open class VexActivity : Activity() {
         PlatformViews.stopped()
         phase = 2
         report()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION")
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        PlatformViews.permissionsAnswered(requestCode)
     }
 
     override fun onLowMemory() {

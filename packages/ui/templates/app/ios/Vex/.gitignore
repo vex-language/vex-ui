@@ -6,3 +6,4 @@
 /Stubs/
 /Assets.xcassets/*
 !/Assets.xcassets/Contents.json
+/Packages/

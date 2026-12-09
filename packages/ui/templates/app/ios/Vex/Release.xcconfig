@@ -5,7 +5,7 @@
 #include? "Generated.xcconfig"
 
 IPHONEOS_DEPLOYMENT_TARGET = $(VEX_IOS_DEPLOYMENT_TARGET)
-VEX_TEMPLATE_VERSION = 1
+VEX_TEMPLATE_VERSION = 2
 
 // The Vex code ships as App.framework, which the "Embed Vex" phase copies
 // into the app, so a .vx change replaces only the framework. The static
