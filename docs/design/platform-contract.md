@@ -20,7 +20,7 @@ A backend is a translator: patch records in, native views out; native callbacks 
 Everything crosses through `runtime/vxui.h`. Numbers for ops, kinds, properties, events and enums come from `runtime/ops.inc`, which also generates the Vex `extern enum`s and the Kotlin constants (U-105).
 
 ```c
-#define VXUI_ABI ((1u << 16) | 0)   // major << 16 | minor, from ops.inc
+#define VXUI_ABI ((2u << 16) | 2)   // major << 16 | minor, from ops.inc
 
 typedef struct { double width, height; } vxui_size;
 
@@ -173,19 +173,23 @@ The backend turns each native callback it was asked for (`event` records switch 
 
 ### Platform view factories
 
-`PlatformView` (U-105) names a factory that each backend registers before `vxui_attach`, from the package's native start-up code (U-1102). Each backend registers in its own language, with the same four operations:
+`PlatformView` names a factory that each backend registers before `vxui_attach`, from the package's native start-up code (U-1102). Each backend registers in its own language (`VXUIRegisterPlatformView` in `VXUIPlatformView.h`, `PlatformViews.register` on Android):
 
 | Operation | iOS (`VXUIPlatformViewFactory`) | Android (`PlatformViewFactory`) |
 |---|---|---|
-| create | `- (UIView *)createWithHost:(VXUIPlatformHost *)host` | `fun create(host: PlatformHost): View` |
+| create | `- (UIView *)createWithHost:(VXUIPlatformHost *)host creation:(NSDictionary *)creation` | `fun create(host: PlatformHost, creation: Map<String, Any?>): View` |
 | set | `- (void)view:(UIView *)v setProperty:(NSString *)name value:(id)value` | `fun set(view: View, name: String, value: Any?)` |
-| measure | `- (CGSize)sizeForProperties:(NSDictionary *)props proposal:(CGSize)p` | `fun measure(props: Map<String, Any?>, w: Float, h: Float): SizeF` |
-| destroy | `- (void)destroyView:(UIView *)v` | `fun destroy(view: View)` |
+| setItem | `- (void)view:setItem:value:inCollection:` (optional) | `fun setItem(view, collection, key, value)` |
+| removeItem | `- (void)view:removeItem:fromCollection:` (optional) | `fun removeItem(view, collection, key)` |
+| destroy | `- (void)destroyView:(UIView *)v` (optional) | `fun destroy(view: View)` |
 
-- Values arrive decoded as platform objects (`NSNumber`, `NSString`, `UIColor`, `NSData`; `Long`, `Double`, `String`, colour ints, `ByteArray`). The host object's `emit(name, value)` sends a `platform` event for that view; it may be called only on the main thread.
-- The headless backend needs no factory: it records the kind and the properties and prints them, and tests emit platform events through the view tester.
-- An unknown factory name at `create` stops debug builds; in release builds the backend creates an empty container in its place and the core reports it to the app's error handler (U-111, `errors.md`).
-- The operations are create, set, event and destroy, plus measure, as the view-model doc and U-105 list them; events go through the host object.
+- **Records (ABI 2.2).** The `create` record of the `platform` kind carries the factory's name; its creation properties follow it as `set` records with the `VXUI_SET_NAMED` and `VXUI_SET_CREATION` flags, and the backend has the factory make the view at the first record that isn't one of them, or at the end of the buffer. The backend's own view is a container the factory's view fills, so frames, paint properties and test ids work as on any view. Other properties are `set` records with `VXUI_SET_NAMED`, whose `arg` is an interned name; a removed property is a `set` with value `none`. `setItem` carries its key (a string payload padded to 8) and then a value payload; `removeItem` carries its key. An `event` record with `VXUI_EVENT_NAMED` switches a named event on or off, and the host sends only those that are on.
+- **Values.** Scalars use the ordinary value kinds. `list` and `record` carry one tagged platform value: a byte tag, a `vxui_value`, then int64, float64, one byte for a boolean, a counted UTF-8 string or bytes, a colour's four float32 and semantic, or a count and that many values (a record's each after its key). The same encoding carries a platform event's value in place of its text, read by the core through `vxui_event_payload_data`. Factories receive platform objects: `NSNull`, `NSNumber`, `NSString`, `UIColor`, `NSData`, `NSArray` and `NSDictionary` on iOS; `null`, `Boolean`, `Long`, `Double`, `String`, an ARGB `Int`, `ByteArray`, `List` and `Map` on Android.
+- **Names.** Property, collection and event names are interned once per backend attachment with the `intern` op, so a frame sends numbers. Item keys travel as strings in their records and are kept in no table, so a map whose marker ids change grows nothing.
+- **The host object** gives a factory `emit(name, value)` and `isListening(name)`, the window's dark mode, layout direction and text scale, and on Android the activity, its context and its lifecycle (`onStart`, `onResume`, `onPause`, `onStop`, `onLowMemory`, `onSaveInstanceState`) through `addLifecycleObserver`, which replays start and resume as far as the activity has come. An `emit` during `apply` is sent after it.
+- **Measuring.** A platform view takes the size it is offered. Measuring through the factory is not built yet; no package needs it.
+- **Headless** needs no factory: it prints the factory name, the properties (creation ones as `create.<name>`), the named events and one `item <collection>/<key> <value>` line per item, and tests send events with `ViewTester.emit`. The test hosts register `test.echo`, whose container reads its values back in the same form.
+- An unknown factory name at `create` stops debug builds; in release builds the container stays empty.
 
 ### Detach, attach and teardown
 

@@ -74,6 +74,7 @@ pub enum PlatformValue {
 - **Measuring.** A factory may answer `measure`; without one the view takes the proposal, as a map does.
 - **Registration.** Each package names a registration function per platform in its `package.toml` (below). The framework generates a registrant that calls every package's function at start-up, before `vxui_attach`, and passes it the values of the package's own section of the app's `package.toml`. Factories live in the host, so they survive a hot reload.
 - **Headless** needs no factory: it prints the kind, properties and items, and tests send events through the view tester (`tester.emit(id, "camera", value)`).
+- **As built (slice 1).** Vex enum cases can't be named after built-in types, so `PlatformValue`'s cases are `none`, `boolValue`, `intValue`, `floatValue`, `stringValue`, `colorValue`, `bytesValue`, `listValue` and `recordValue`, as the enum already had for controls. The accessibility identifier comes from `.testId(...)`, as for every view, rather than an `id` field. Item keys travel as strings rather than interned numbers, so nothing per key is kept. Measuring through the factory is not built, since a map takes the proposal. The [platform contract](platform-contract.md#platform-view-factories) has the records.
 
 ## Native code and dependencies
 

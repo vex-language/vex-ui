@@ -117,6 +117,20 @@ pub struct ViewTester {
         backend.pump()
     }
 
+    /// Sends the event [name] carrying [value] from the platform view
+    /// [finder] finds, as its native view does, and runs the frame it asks
+    /// for.
+    ///
+    /// Stops the program, printing the tree, unless [finder] finds one
+    /// platform view that handles [name].
+    pub fn emit(finder: Finder, name: string, value: ui.PlatformValue = .none) {
+        let n = only(finder, op: "emit")
+        if n.kind != "platform" || !backend.emit(n.id, name: name, value: value) {
+            panic("emit: {title(n)} doesn't handle \"{name}\"\n{printout()}")
+        }
+        backend.pump()
+    }
+
     /// Taps the link span showing [link] in the text [within] finds.
     ///
     /// Stops the program, printing the tree, unless [within] finds one view

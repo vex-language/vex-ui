@@ -16,6 +16,9 @@ pub struct NativeNode {
     pub private(set) props: [string: string] = [:]
     /// The names of the events switched on.
     pub private(set) events: [string] = []
+    /// The items of a platform view, each in its printed form, by
+    /// collection and key: `markers/shop`.
+    pub private(set) items: [string: string] = [:]
     /// The frame relative to the parent, once one is set.
     pub private(set) frame: ui.Rect? = nil
     /// The parent, or nil for the window and a view not inserted yet.
@@ -225,6 +228,8 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
     nodes: [NativeNode?] = []
+    /// The names of platform view properties, items and events, by number.
+    interned: [int: string] = [:]
     /// The images from files and bytes set since the last pump, each with
     /// its view's id, its file's path or "", and its bytes.
     loads: [(int, string, Bytes)] = []
@@ -252,6 +257,7 @@ pub struct HeadlessBackend: TestBackend {
     /// tests in a test host share one process.
     pub fn attach() {
         vxui_detach()
+        interned = [:]
         metrics.assets = assets
         vxui_headless_attach(
             fn(data: Pointer<uint8>, len: int) { apply(data, len) },
@@ -781,6 +787,36 @@ pub struct HeadlessBackend: TestBackend {
             }
             return "{op} {h.id} {h.arg} {anchor}"
         }
+        if op == "set" && (h.flags & 1) != 0 {
+            let n = existing(h.id, op: op)
+            if n.kind != "platform" {
+                panic("headless: named set of {h.id}, which isn't a platform view")
+            }
+            let named = internedName(h.arg)
+            let name = if (h.flags & 2) != 0 { "create.{named}" } else { named }
+            let v = platformValue(r, h)
+            if v == render.PlatformValue.none {
+                n.props.remove(name)
+            } else {
+                n.props[name] = render.printedPlatform(v)
+            }
+            return "set {h.id} {name} {render.printedPlatform(v)}"
+        }
+        if op == "setItem" || op == "removeItem" {
+            let n = existing(h.id, op: op)
+            if n.kind != "platform" {
+                panic("headless: {op} of {h.id}, which isn't a platform view")
+            }
+            if op == "removeItem" {
+                let key = "{internedName(h.arg)}/{vxui_reader_string(r)}"
+                n.items.remove(key)
+                return "removeItem {h.id} {key}"
+            }
+            let key = "{internedName(h.arg)}/{vxui_reader_key(r)}"
+            let v = render.printedPlatform(platformValue(r, h))
+            n.items[key] = v
+            return "setItem {h.id} {key} {v}"
+        }
         if op == "set" {
             let n = existing(h.id, op: op)
             let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
@@ -840,7 +876,7 @@ pub struct HeadlessBackend: TestBackend {
         }
         if op == "event" {
             let n = existing(h.id, op: op)
-            let name = vxui_event_name(h.arg) ?? "{h.arg}"
+            let name = if (h.flags & 2) != 0 { internedName(h.arg) } else { vxui_event_name(h.arg) ?? "{h.arg}" }
             let on = (h.flags & 1) != 0
             n.events.removeWhere { it == name }
             if on {
@@ -849,6 +885,7 @@ pub struct HeadlessBackend: TestBackend {
             return "event {h.id} {name} {if on { "on" } else { "off" }}"
         }
         if op == "intern" {
+            interned[int(h.arg)] = vxui_reader_string(r)
             return "intern {h.arg} {quoted(vxui_reader_string(r))}"
         }
         if op == "command" {
@@ -881,6 +918,51 @@ pub struct HeadlessBackend: TestBackend {
             return if v == "" { "command {h.id} {name}" } else { "command {h.id} {name} {v}{animated}" }
         }
         panic("headless: unknown op {op}")
+    }
+
+    /// Returns the name interned as [number], stopping the program when
+    /// none is.
+    fn internedName(number: int) -> string {
+        guard let name = interned[number] else {
+            panic("headless: name {number} used before it was interned")
+        }
+        return name
+    }
+
+    /// Returns the platform value of the set or setItem record [h] that [r]
+    /// read last.
+    fn platformValue(r: PatchReader, h: PatchRecord) -> render.PlatformValue {
+        let kind = vxui_value_name(h.value) ?? ""
+        return match kind {
+            "none" => render.PlatformValue.none
+            "int" => .intValue(vxui_reader_int(r))
+            "float" => .floatValue(vxui_reader_float(r))
+            "bool" => .boolValue(vxui_reader_bool(r))
+            "string" => .stringValue(vxui_reader_string(r))
+            "bytes" => .bytesValue(readBytes(r))
+            "color" => .colorValue(colorOf(vxui_reader_color(r)))
+            "list" => render.readValue(vxui_reader_value_bytes(r), len: vxui_reader_length(r))
+            "record" => render.readValue(vxui_reader_value_bytes(r), len: vxui_reader_length(r))
+            _ => panic("headless: platform value of kind {kind}")
+        }
+    }
+
+    /// Sends the event [name] of the platform view [id] carrying [value], as
+    /// its factory does; false when the view isn't listening for it.
+    pub fn emit(id: int, name: string, value: render.PlatformValue) -> bool {
+        guard let n = node(id), n.events.contains(name) else {
+            return false
+        }
+        var number = 0
+        for k, v in interned {
+            if v == name {
+                number = k
+            }
+        }
+        let w = render.vxui_pvalue_new()
+        render.writeValue(w, value)
+        vxui_headless_send_payload(NativeEvent(id: id, kind: render.EventKind.platform.rawValue, serial: number), render.vxui_pvalue_data(w), render.vxui_pvalue_size(w))
+        return true
     }
 
     /// Inserts [child] into [parent], or moves it there when [moving], before
@@ -1424,7 +1506,18 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
         line += " 0,0 0x0"
     }
     lines.push(line)
+    var keys: [string] = []
+    for k, _ in n.items {
+        keys.push(k)
+    }
+    keys.sort()
+    for k in keys {
+        lines.push("  ".repeat(depth + 1) + "item {k} {n.items[k] ?? ""}")
+    }
     for c in n.children {
         describe(c, depth: depth + 1, types: types, lines: lines)
     }
 }
+
+/// Returns the colour a platform value carries as [c].
+fn colorOf(c: PatchColor) -> ui.Color => ui.Color(red: float(c.r), green: float(c.g), blue: float(c.b), alpha: float(c.a))

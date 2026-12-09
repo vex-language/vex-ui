@@ -1,0 +1,120 @@
+import "package:ui"
+
+/// Returns the printout's line of the platform view and its item lines,
+/// trimmed, without the frame.
+fn platformLines(t: ViewTester) -> [string] {
+    var out: [string] = []
+    for l in t.printout().lines() {
+        let s = l.trim()
+        if s.startsWith("platform") {
+            let words = s.split(" ")
+            out.push(words.slice(0, words.len - 2).join(" "))
+        } else if s.startsWith("item ") {
+            out.push(s)
+        }
+    }
+    return out
+}
+
+/// Returns the records of [t]'s last frame that change platform views.
+fn platformRecords(t: ViewTester) -> [string] {
+    var out: [string] = []
+    for r in t.backend.lastFrame {
+        if r.startsWith("set ") || r.startsWith("setItem ") || r.startsWith("removeItem ") {
+            let words = r.split(" ")
+            out.push("{words[0]} {words.slice(2, words.len).join(" ")}")
+        }
+    }
+    return out
+}
+
+/// A marker as the echo factory takes it.
+fn pin(title: string, lat: float) -> PlatformValue => .recordValue(["title": .stringValue(title), "position": .listValue([.floatValue(lat), .floatValue(55.27)])])
+
+struct Echo: View {
+    let zoom = State(15)
+    let pins = State(["shop": "Shop", "home": "Home"])
+    let lite = State(false)
+    let seen = State("")
+
+    fn body() -> View {
+        var markers: [string: PlatformValue] = [:]
+        for id, title in pins.value {
+            markers[id] = pin(title, lat: 25.2)
+        }
+        var props: [string: PlatformValue] = ["zoom": .intValue(zoom.value)]
+        if zoom.value > 15 {
+            props["style"] = .stringValue("dark")
+        }
+        return Column {
+            EchoMap(props: props, markers: markers, lite: lite.value, onCamera: fn(v: PlatformValue) { seen.value = printedEvent(v) })
+                .testId("map")
+                .frame(width: 200, height: 100)
+            Text("seen {seen.value}")
+        }
+    }
+}
+
+/// A view of a package around a platform view.
+struct EchoMap: View {
+    let props: [string: PlatformValue]
+    let markers: [string: PlatformValue]
+    let lite: bool
+    let onCamera: fn(PlatformValue)
+
+    fn body() -> View => PlatformView(kind: "test.echo", props: props, items: ["markers": markers], creation: ["lite": .boolValue(lite)], events: ["camera": onCamera])
+}
+
+/// Returns [v] as the test prints it.
+fn printedEvent(v: PlatformValue) -> string {
+    if v case recordValue(m), let z = m["zoom"], z case floatValue(zoom), let t = m["target"], t case listValue(at) {
+        return "zoom {zoom} at {at.len}"
+    }
+    return "?"
+}
+
+test "a platform view sends its kind, creation properties, properties and items" {
+    let t = ViewTester(Echo())
+    expect(platformLines(t) == [
+        "platform (EchoMap) #map create.lite=false factory=\"test.echo\" zoom=15 on=camera",
+        "item markers/home \{position:[25.2,55.27],title:\"Home\"\}",
+        "item markers/shop \{position:[25.2,55.27],title:\"Shop\"\}",
+    ])
+}
+
+test "only changed properties and items of a platform view reach the factory" {
+    let echo = Echo()
+    let t = ViewTester(echo)
+    echo.pins.value = ["shop": "Shop 2", "home": "Home"]
+    t.pump()
+    expect(platformRecords(t) == ["setItem markers/shop \{position:[25.2,55.27],title:\"Shop 2\"\}"])
+    echo.zoom.value = 16
+    t.pump()
+    expect(platformRecords(t) == ["set zoom 16", "set style \"dark\""] || platformRecords(t) == ["set style \"dark\"", "set zoom 16"])
+    echo.zoom.value = 15
+    echo.pins.value = ["shop": "Shop 2"]
+    t.pump()
+    expect(platformRecords(t).sorted() == ["removeItem markers/home", "set style none", "set zoom 15"])
+    expect(platformLines(t) == [
+        "platform (EchoMap) #map create.lite=false factory=\"test.echo\" zoom=15 on=camera",
+        "item markers/shop \{position:[25.2,55.27],title:\"Shop 2\"\}",
+    ])
+    // Nothing changed, so no frame runs.
+    expect(!t.pump())
+}
+
+test "a changed creation property makes the platform view again" {
+    let echo = Echo()
+    let t = ViewTester(echo)
+    echo.lite.value = true
+    t.pump()
+    expect(t.backend.lastFrame.any { it.startsWith("destroy ") })
+    expect(t.backend.lastFrame.any { it.startsWith("create ") && it.endsWith(" platform") })
+    expect(platformLines(t)[0] == "platform (EchoMap) #map create.lite=true factory=\"test.echo\" zoom=15 on=camera")
+}
+
+test "an event of a platform view reaches its handler with its value" {
+    let t = ViewTester(Echo())
+    t.emit(t.find(testId: "map"), "camera", .recordValue(["zoom": .floatValue(12.5), "target": .listValue([.floatValue(1.5), .floatValue(-2)])]))
+    expect(t.find(text: "seen zoom 12.5 at 2").exists)
+}

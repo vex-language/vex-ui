@@ -3,17 +3,32 @@ import "../layout"
 import "../reactive"
 import "vex:os"
 
-/// A value of a native view's property, of one of the kinds a patch record
-/// carries.
-pub enum PlatformValue {
+/// A value a native view's property, a [PlatformView]'s item or one of its
+/// events carries.
+///
+/// Platform views receive it as the platform's own objects: `NSNull`,
+/// `NSNumber`, `NSString`, `UIColor`, `NSData`, `NSArray` and
+/// `NSDictionary` on iOS; `null`, `Boolean`, `Long`, `Double`, `String`, a
+/// colour `Int`, `ByteArray`, `List` and `Map` on Android.
+pub enum PlatformValue: Equatable {
+    /// No value, which removes a property.
+    none
+    /// A boolean.
+    boolValue(value: bool)
     /// A whole number.
     intValue(value: int)
     /// A floating-point number.
     floatValue(value: float)
-    /// A boolean.
-    boolValue(value: bool)
     /// UTF-8 text.
     stringValue(value: string)
+    /// A colour, its light appearance for one that changes with the scheme.
+    colorValue(value: Color)
+    /// Raw bytes.
+    bytesValue(value: Bytes)
+    /// Values in order.
+    listValue(value: [PlatformValue])
+    /// Values by name.
+    recordValue(value: [string: PlatformValue])
 }
 
 /// A primitive shown by a native view of its own.
@@ -183,6 +198,7 @@ struct BackendMeasurer: layout.Measurer {
                 } else {
                     vxui_set_string(scratch, 0, prop, v)
                 }
+                _ => {}
             }
         }
         let offer = NativeSize(width: proposal.width ?? -1.0, height: proposal.height ?? -1.0)
@@ -259,6 +275,18 @@ internal struct Renderer {
     bindBuffer: PatchBuffer = vxui_buffer_new()
     /// The screens whose bar modifiers changed in the frame being recorded.
     barsDirty: [core.Element] = []
+    /// The numbers of the names of platform view properties, items and
+    /// events, from 1.
+    names: [string: int] = [:]
+    /// The names by number, the first at index 0.
+    nameList: [string] = []
+    /// The numbers of the names the attached backend has interned.
+    sentNames: [int: bool] = [:]
+    /// The named events switched on for each platform view, by its id,
+    /// sorted.
+    platformEvents: [int: [string]] = [:]
+    /// The writer platform values are encoded with.
+    valueWriter: PlatformValueWriter = vxui_pvalue_new()
 
     /// Returns a renderer for a window described by [env] and [locale], whose
     /// values the environment takes.
@@ -318,6 +346,8 @@ internal struct Renderer {
     /// detached. Elements, state and tasks stay as they are.
     internal fn replay(env: NativeEnvironment) {
         switchedOn = [:]
+        sentNames = [:]
+        platformEvents = [:]
         styles = [:]
         spoken = [:]
         resize(env)
@@ -353,6 +383,8 @@ internal struct Renderer {
         barsDirty = []
         deferredBinds = []
         switchedOn = [:]
+        sentNames = [:]
+        platformEvents = [:]
         styles = [:]
         spoken = [:]
         queuedCommands = []
@@ -665,9 +697,20 @@ internal struct Renderer {
         let id = vxui_id_alloc(ids)
         e.host = id
         hosts[id] = e
-        vxui_create(buffer, id, kind)
+        createNative(e, id: id, kind: kind)
         sendTestId(e)
         return id
+    }
+
+    /// Appends the create record of [e]'s native view [id] of [kind], with
+    /// a platform view's factory name and creation properties.
+    fn createNative(e: core.Element, id: int, kind: NativeKind) {
+        if let p = e.view as? PlatformLeaf {
+            vxui_create_platform(buffer, id, p.kind)
+            p.sendCreation(self, out: buffer, id: id)
+        } else {
+            vxui_create(buffer, id, kind)
+        }
     }
 
     /// Sets the nearest test id marking [e], whose native view was just
@@ -902,7 +945,7 @@ internal struct Renderer {
         if x.host != 0 {
             inner = x.host
             if let n = x.view as? NativePrimitive {
-                vxui_create(buffer, inner, n.nativeKind)
+                createNative(x, id: inner, kind: n.nativeKind)
                 if n.nativeKind == .navStack {
                     skipAnimation(inner)
                 }
@@ -951,6 +994,7 @@ internal struct Renderer {
             vxui_id_free(ids, e.host)
             hosts.remove(e.host)
             switchedOn.remove(e.host)
+            platformEvents.remove(e.host)
             styles.remove(e.host)
             spoken.remove(e.host)
             e.host = 0

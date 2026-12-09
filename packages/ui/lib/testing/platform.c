@@ -123,3 +123,10 @@ bool vxui_test_host_swipe_back(bool completes) {
 const char *vxui_test_host_opened_urls(void) {
     return host->opened_urls();
 }
+
+// Makes the platform view [id] send its event [name] with the platform value
+// in the [len] bytes at [value]; returns false when it doesn't listen for it.
+bool vxui_test_host_emit(int64_t id, const char *name, const uint8_t *value, int64_t len) {
+    if (host->emit == NULL) return false;
+    return host->emit((uint32_t)id, name, value, len > 0 ? (size_t)len : 0);
+}

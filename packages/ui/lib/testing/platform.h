@@ -75,6 +75,11 @@ typedef struct {
     // below the top one, then completes it when [completes] and abandons it
     // otherwise; returns false when no stack can go back.
     bool (*swipe_back)(bool completes);
+    // Makes the live platform view [id] send its event [name] carrying the
+    // tagged platform value in the [len] bytes at [value], through the host
+    // object its factory was given; returns false when it isn't a platform
+    // view listening for [name].
+    bool (*emit)(uint32_t id, const char *name, const uint8_t *value, size_t len);
 } vxui_test_host;
 
 // Makes [host] the one package:ui/testing drives.

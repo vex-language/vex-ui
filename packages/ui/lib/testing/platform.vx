@@ -1,6 +1,7 @@
 import "vex:math"
 import "vex:runtime"
 import ".." as ui
+import "../src/render"
 
 /// Returns whether a platform's test host registered its test calls.
 extern fn vxui_test_host_present() -> bool
@@ -49,6 +50,10 @@ extern fn vxui_test_host_back() -> bool
 /// Swipes back, completing the gesture when [completes]; false when no
 /// stack can go back.
 extern fn vxui_test_host_swipe_back(completes: bool) -> bool
+
+/// Makes the platform view [id] send its event [name] with the platform
+/// value in the [len] bytes at [value]; false when it doesn't listen for it.
+extern fn vxui_test_host_emit(id: int, name: string, value: Pointer<uint8>, len: int) -> bool
 
 /// The backend of a platform's test host: the core drives the platform's
 /// own views in the host's window, and the views are read back for the
@@ -129,6 +134,20 @@ internal struct PlatformBackend: TestBackend {
         let done = vxui_test_host_wait_images(seconds)
         views = nil
         return done
+    }
+
+    fn emit(id: int, name: string, value: render.PlatformValue) -> bool {
+        let n = existing(id, op: "emit")
+        if !n.events.contains(name) {
+            return false
+        }
+        let w = render.vxui_pvalue_new()
+        render.writeValue(w, value)
+        if !vxui_test_host_emit(id, name, render.vxui_pvalue_data(w), render.vxui_pvalue_size(w)) {
+            panic("{title(n)} didn't send \"{name}\"")
+        }
+        views = nil
+        return true
     }
 
     fn chooseMenu(index: int, id: int) {
@@ -377,6 +396,15 @@ struct PlatformViews {
             var depth = 0
             while depth * 2 < line.len && line.substring(depth * 2, depth * 2 + 2) == "  " {
                 depth += 1
+            }
+            // A platform view's items follow its line, with its id.
+            let content = line.substring(depth * 2, line.len)
+            if content.startsWith("item ") {
+                let parts = content.split(" ", limit: 3)
+                if parts.len == 3, let owner = nodes[id] {
+                    owner.items[parts[1]] = parts[2]
+                }
+                continue
             }
             let n = nodeOf(id, words(line.substring(depth * 2, line.len)))
             nodes[id] = n

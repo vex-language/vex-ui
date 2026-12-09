@@ -154,7 +154,30 @@ pub fn viewTypeName(id: int) -> string? {
         }
         return c.typeId.name
     }
+    if e.view is NamedByWrapper {
+        return wrapperName(e)
+    }
     return e.typeId.name
+}
+
+/// A primitive named, in printouts, by the view of the package that wraps
+/// it, such as a platform view by its map.
+internal interface NamedByWrapper {}
+
+/// Returns the type name of the nearest view above [e] that a package
+/// wrote around it, past keys and `PlatformView`, or `PlatformView`.
+fn wrapperName(e: Element) -> string {
+    var at = e.parent
+    while let a = at {
+        if a.host != 0 || a.children.len != 1 {
+            break
+        }
+        if !(a.view is Primitive) && a.typeId.name != "PlatformView" {
+            return a.typeId.name
+        }
+        at = a.parent
+    }
+    return "PlatformView"
 }
 
 /// Returns the line printed before a runtime error's message when a view's

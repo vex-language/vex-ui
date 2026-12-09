@@ -163,6 +163,13 @@ extern fn vxui_headless_attach(
 )
 /// Delivers [e] to the core with [len] bytes of [text], or none for nil.
 extern fn vxui_headless_send_event(e: NativeEvent, text: string?, len: int)
+/// Returns the bytes of the list or record payload [r] read last, or nil.
+extern fn vxui_reader_value_bytes(r: PatchReader) -> Pointer<uint8>?
+/// Returns the key of the setItem record [r] read last, or "".
+extern fn vxui_reader_key(r: PatchReader) -> string
+/// Delivers the platform view event [e] to the core with the tagged
+/// platform value in the [len] bytes at [data].
+extern fn vxui_headless_send_payload(e: NativeEvent, data: Pointer<uint8>, len: int)
 /// Reports that the platform gave the screen [id] the geometry [g].
 extern fn vxui_headless_screen_changed(id: int, g: NativeScreenGeometry)
 /// Reports [env] and [locale] to the core as a changed environment.

@@ -67,6 +67,12 @@ extension Renderer {
             revealed(e, depth: int(event.value))
             return
         }
+        if kind == .platform {
+            if !dispatchPlatform(event) {
+                droppedEvents += 1
+            }
+            return
+        }
         // The core follows the focus of every text input, which keyboard
         // avoidance scrolls to.
         let focus = kind == .focus && isTextInput(e)
@@ -89,6 +95,9 @@ extension Renderer {
     /// Switches the events of [e]'s native view on or off so they match the
     /// handlers of its current view and of the modifiers folded into it.
     fn syncEvents(e: core.Element) {
+        if let p = e.view as? PlatformLeaf {
+            syncPlatformEvents(e, p)
+        }
         let id = e.host
         let native = if let n = e.view as? NativePrimitive { n.nativeKind } else { NativeKind.container }
         var asked = 0

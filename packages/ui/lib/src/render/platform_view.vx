@@ -1,0 +1,289 @@
+import "../core"
+import "../layout"
+
+/// A native view made by a factory that a package registers with each
+/// backend, such as a map or a camera preview.
+///
+/// A package wraps it in a view of its own, which turns its fields into
+/// [props], [items] and [creation] values and its callbacks into [events].
+/// Only the entries that changed since the previous body reach the factory.
+/// A new [kind], or a change of [creation], makes the native view again.
+///
+/// The view takes the size it is offered. Mark it with [core.View.testId]
+/// to give the native view an accessibility identifier.
+pub struct PlatformView: core.View {
+    /// The factory's name, `<package>.<view>`.
+    pub kind: string
+    /// Properties, compared entry by entry; a removed entry reaches the
+    /// factory as [PlatformValue.none].
+    pub props: [string: PlatformValue] = [:]
+    /// Keyed collections, compared item by item by key, such as markers by
+    /// id.
+    pub items: [string: [string: PlatformValue]] = [:]
+    /// Properties read once, when the native view is made.
+    pub creation: [string: PlatformValue] = [:]
+    /// Handlers of the events the native view sends, by name; the factory
+    /// sends only those that have one.
+    pub events: [string: fn(PlatformValue)] = [:]
+
+    fn body() -> core.View {
+        var key = kind
+        for name in sortedKeys(creation) {
+            key += "\u{1f}{name}={printedPlatform(creation[name] ?? .none)}"
+        }
+        return PlatformLeaf(kind: kind, props: props, items: items, creation: creation, handlers: events).id(key)
+    }
+}
+
+/// The primitive behind a [PlatformView], kept by its kind and creation
+/// properties.
+internal struct PlatformLeaf: core.Primitive, core.NamedByWrapper, NativePrimitive {
+    internal kind: string
+    internal props: [string: PlatformValue]
+    internal items: [string: [string: PlatformValue]]
+    internal creation: [string: PlatformValue]
+    internal handlers: [string: fn(PlatformValue)]
+
+    get nativeKind -> NativeKind => .platform
+
+    fn makeLayout(leaf: Leaf) -> layout.NodeLayout => layout.OfferedLayout()
+
+    fn patch(leaf: Leaf, old: core.View?) -> bool {
+        guard let r = leaf.renderer else {
+            return false
+        }
+        let out = leaf.out
+        let id = leaf.id
+        let was = old as? PlatformLeaf
+        let hadProps = was?.props ?? [:]
+        let hadItems = was?.items ?? [:]
+        let w = r.valueWriter
+        for name, value in props {
+            if hadProps[name] != value {
+                writeValue(w, value)
+                vxui_platform_set(out, id, r.intern(name, into: out), false, w)
+            }
+        }
+        for name, _ in hadProps {
+            if props[name] == nil {
+                writeValue(w, .none)
+                vxui_platform_set(out, id, r.intern(name, into: out), false, w)
+            }
+        }
+        for collection, entries in items {
+            let before = hadItems[collection] ?? [:]
+            var number = 0
+            for key, value in entries {
+                if before[key] != value {
+                    if number == 0 {
+                        number = r.intern(collection, into: out)
+                    }
+                    writeValue(w, value)
+                    vxui_platform_set_item(out, id, number, key, w)
+                }
+            }
+            for key, _ in before {
+                if entries[key] == nil {
+                    if number == 0 {
+                        number = r.intern(collection, into: out)
+                    }
+                    vxui_platform_remove_item(out, id, number, key)
+                }
+            }
+        }
+        for collection, entries in hadItems {
+            if items[collection] == nil {
+                let number = r.intern(collection, into: out)
+                for key, _ in entries {
+                    vxui_platform_remove_item(out, id, number, key)
+                }
+            }
+        }
+        return false
+    }
+
+    /// Appends the creation properties of the view [id], just made, to
+    /// [out].
+    fn sendCreation(r: Renderer, out: PatchBuffer, id: int) {
+        let w = r.valueWriter
+        for name in sortedKeys(creation) {
+            writeValue(w, creation[name] ?? .none)
+            vxui_platform_set(out, id, r.intern(name, into: out), true, w)
+        }
+    }
+}
+
+/// Returns the keys of [m], sorted.
+fn sortedKeys(m: [string: PlatformValue]) -> [string] {
+    var keys: [string] = []
+    for k, _ in m {
+        keys.push(k)
+    }
+    keys.sort()
+    return keys
+}
+
+/// Replaces what [w] holds with [value].
+internal fn writeValue(w: PlatformValueWriter, value: PlatformValue) {
+    vxui_pvalue_reset(w)
+    appendValue(w, value)
+}
+
+/// Appends [value] to [w].
+fn appendValue(w: PlatformValueWriter, value: PlatformValue) {
+    match value {
+        none => vxui_pvalue_none(w)
+        boolValue(v) => vxui_pvalue_bool(w, v)
+        intValue(v) => vxui_pvalue_int(w, v)
+        floatValue(v) => vxui_pvalue_float(w, v)
+        stringValue(v) => vxui_pvalue_string_n(w, v, v.toBytes().len)
+        colorValue(v) => vxui_pvalue_color(w, patchColor(v))
+        bytesValue(v) => vxui_pvalue_bytes(w, v)
+        listValue(list) => {
+            vxui_pvalue_list(w, list.len)
+            for x in list {
+                appendValue(w, x)
+            }
+        }
+        recordValue(m) => {
+            vxui_pvalue_record(w, m.len)
+            for k in sortedKeys(m) {
+                vxui_pvalue_key_n(w, k, k.toBytes().len)
+                appendValue(w, m[k] ?? .none)
+            }
+        }
+    }
+}
+
+/// Returns the platform value in the [len] bytes at [data], or
+/// [PlatformValue.none] when they don't hold one.
+internal fn readValue(data: Pointer<uint8>?, len: int) -> PlatformValue {
+    guard let p = data, len > 0 else {
+        return .none
+    }
+    let r = vxui_pvalue_reader_new(p, len)
+    defer { r.close() }
+    return nextValue(r) ?? .none
+}
+
+/// Reads the next value of [r], or nil on malformed bytes.
+fn nextValue(r: PlatformValueReader) -> PlatformValue? {
+    let tag = vxui_pvalue_next(r)
+    guard tag >= 0, let kind = ValueKind(rawValue: tag) else {
+        return nil
+    }
+    if kind == .listValue {
+        var list: [PlatformValue] = []
+        for _ in 0..vxui_pvalue_get_count(r) {
+            guard let x = nextValue(r) else {
+                return nil
+            }
+            list.push(x)
+        }
+        return .listValue(list)
+    }
+    if kind == .recordValue {
+        var m: [string: PlatformValue] = [:]
+        for _ in 0..vxui_pvalue_get_count(r) {
+            guard let k = vxui_pvalue_next_key(r), let x = nextValue(r) else {
+                return nil
+            }
+            m[k] = x
+        }
+        return .recordValue(m)
+    }
+    return match kind {
+        none => PlatformValue.none
+        boolValue => .boolValue(vxui_pvalue_get_bool(r))
+        intValue => .intValue(vxui_pvalue_get_int(r))
+        floatValue => .floatValue(vxui_pvalue_get_float(r))
+        stringValue => .stringValue(vxui_pvalue_get_string(r))
+        colorValue => .colorValue(colorOf(vxui_pvalue_get_color(r)))
+        bytesValue => .bytesValue(if let b = vxui_pvalue_get_bytes(r) { b.copyBytes(vxui_pvalue_get_count(r)) } else { Bytes() })
+        _ => nil
+    }
+}
+
+/// Returns the colour a platform value carries as [c].
+internal fn colorOf(c: PatchColor) -> Color => Color(red: float(c.r), green: float(c.g), blue: float(c.b), alpha: float(c.a))
+
+/// Returns [v] in the printed form tests read: numbers as layout prints
+/// them, strings quoted, lists in brackets and records in braces, by key.
+internal fn printedPlatform(v: PlatformValue) -> string {
+    return match v {
+        none => "none"
+        boolValue(b) => "{b}"
+        intValue(n) => "{n}"
+        floatValue(f) => printedNumber(f)
+        stringValue(s) => "\"{s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
+        colorValue(c) => "rgba({printedNumber(c.red)},{printedNumber(c.green)},{printedNumber(c.blue)},{printedNumber(c.alpha)})"
+        bytesValue(b) => "bytes({b.len})"
+        listValue(list) => "[" + list.map { printedPlatform(it) }.join(",") + "]"
+        recordValue(m) => "\{" + sortedKeys(m).map { entry(m, it) }.join(",") + "\}"
+    }
+}
+
+/// Returns the entry [key] of [m] in the printed form.
+fn entry(m: [string: PlatformValue], key: string) -> string => "{key}:{printedPlatform(m[key] ?? .none)}"
+
+extension Renderer {
+    /// Returns the number of [name], interning it in [out] the first time
+    /// the attached backend needs it.
+    internal fn intern(name: string, into: PatchBuffer) -> int {
+        var n = names[name] ?? 0
+        if n == 0 {
+            nameList.push(name)
+            n = nameList.len
+            names[name] = n
+        }
+        if sentNames[n] == nil {
+            vxui_intern(into, n, name)
+            sentNames[n] = true
+        }
+        return n
+    }
+
+    /// Switches the named events of [e]'s platform view on or off so they
+    /// match its handlers.
+    fn syncPlatformEvents(e: core.Element, p: PlatformLeaf) {
+        let id = e.host
+        let sent = platformEvents[id] ?? []
+        var wanted: [string] = []
+        for name, _ in p.handlers {
+            wanted.push(name)
+        }
+        wanted.sort()
+        if wanted == sent {
+            return
+        }
+        for name in sent {
+            if !wanted.contains(name) {
+                vxui_platform_event(buffer, id, intern(name, into: buffer), false)
+            }
+        }
+        for name in wanted {
+            if !sent.contains(name) {
+                vxui_platform_event(buffer, id, intern(name, into: buffer), true)
+            }
+        }
+        if wanted.isEmpty {
+            platformEvents.remove(id)
+        } else {
+            platformEvents[id] = wanted
+        }
+    }
+
+    /// Runs the handler of the platform view event [event] names, with the
+    /// value its payload carries; returns false when nothing handles it.
+    fn dispatchPlatform(event: NativeEvent) -> bool {
+        guard let e = hosts[event.id], e.mounted, let p = e.view as? PlatformLeaf else {
+            return false
+        }
+        let n = int(event.serial)
+        guard n >= 1 && n <= nameList.len, let handler = p.handlers[nameList[n - 1]] else {
+            return false
+        }
+        handler(readValue(vxui_event_payload_data(), len: vxui_event_payload_size()))
+        return true
+    }
+}

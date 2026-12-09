@@ -135,6 +135,12 @@ void vxui_headless_send_event(vxui_event e, const char *text, int64_t len) {
     vxui_send_event(&e, text, text != NULL && len > 0 ? (size_t)len : 0);
 }
 
+// Delivers the platform view event [e] as a platform backend does, with the
+// tagged platform value in the [len] bytes at [p].
+void vxui_headless_send_payload(vxui_event e, const uint8_t *p, int64_t len) {
+    vxui_send_event(&e, (const char *)p, len > 0 ? (size_t)len : 0);
+}
+
 // Reports that the platform gave the screen [id] the geometry [g], as a
 // platform backend does.
 void vxui_headless_screen_changed(int64_t id, vxui_screen_geometry g) {

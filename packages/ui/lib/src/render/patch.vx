@@ -302,6 +302,73 @@ extern fn vxui_ids_commit(t: IdTable)
 /// Returns the number of live ids.
 extern fn vxui_ids_live_count(t: IdTable) -> int
 
+/// A writer of tagged platform values in C memory.
+internal extern type PlatformValueWriter as "vxui_pvalue" release "vxui_pvalue_free"
+
+/// A reader over the tagged platform values of a payload.
+extern type PlatformValueReader as "vxui_pvalue_reader" release "vxui_pvalue_reader_free"
+
+/// Returns a new, empty platform value writer.
+internal extern fn vxui_pvalue_new() -> PlatformValueWriter
+/// Empties [w], keeping its memory.
+internal extern fn vxui_pvalue_reset(w: PlatformValueWriter)
+/// Appends nothing's value to [w].
+internal extern fn vxui_pvalue_none(w: PlatformValueWriter)
+/// Appends an integer to [w].
+internal extern fn vxui_pvalue_int(w: PlatformValueWriter, v: int)
+/// Appends a float to [w].
+internal extern fn vxui_pvalue_float(w: PlatformValueWriter, v: float)
+/// Appends a boolean to [w].
+internal extern fn vxui_pvalue_bool(w: PlatformValueWriter, v: bool)
+/// Appends a string to [w].
+internal extern fn vxui_pvalue_string_n(w: PlatformValueWriter, s: string, len: int)
+/// Appends a colour to [w].
+internal extern fn vxui_pvalue_color(w: PlatformValueWriter, c: PatchColor)
+/// Appends bytes to [w].
+internal extern fn vxui_pvalue_bytes(w: PlatformValueWriter, data: Bytes)
+/// Appends the start of a list of [count] values to [w].
+internal extern fn vxui_pvalue_list(w: PlatformValueWriter, count: int)
+/// Appends the start of a record of [count] entries to [w].
+internal extern fn vxui_pvalue_record(w: PlatformValueWriter, count: int)
+/// Appends a record entry's key to [w].
+internal extern fn vxui_pvalue_key_n(w: PlatformValueWriter, key: string, len: int)
+/// Returns the bytes [w] holds.
+internal extern fn vxui_pvalue_data(w: PlatformValueWriter) -> Pointer<uint8>
+/// Returns the number of bytes [w] holds.
+internal extern fn vxui_pvalue_size(w: PlatformValueWriter) -> int
+/// Appends a set of the platform view property named [name] of [id] to the value [w] holds.
+internal extern fn vxui_platform_set(b: PatchBuffer, id: uint32, name: uint32, creation: bool, w: PlatformValueWriter)
+/// Appends a setItem of [key] in the collection named [collection] of [id] to the value [w] holds.
+internal extern fn vxui_platform_set_item(b: PatchBuffer, id: uint32, collection: uint32, key: string, w: PlatformValueWriter)
+/// Appends a removeItem of [key] from the collection named [collection] of [id].
+internal extern fn vxui_platform_remove_item(b: PatchBuffer, id: uint32, collection: uint32, key: string)
+/// Appends a record switching the event named [name] of the platform view [id] on or off.
+internal extern fn vxui_platform_event(b: PatchBuffer, id: uint32, name: uint32, on: bool)
+/// Returns a reader over the [len] bytes at [data].
+extern fn vxui_pvalue_reader_new(data: Pointer<uint8>, len: int) -> PlatformValueReader
+/// Reads the next value; returns its [ValueKind] number, or -1 at the end or on malformed bytes.
+extern fn vxui_pvalue_next(r: PlatformValueReader) -> int32
+/// Reads the next record entry's key, or nil on malformed bytes.
+extern fn vxui_pvalue_next_key(r: PlatformValueReader) -> string?
+/// Returns the integer read last.
+extern fn vxui_pvalue_get_int(r: PlatformValueReader) -> int
+/// Returns the float read last.
+extern fn vxui_pvalue_get_float(r: PlatformValueReader) -> float
+/// Returns the boolean read last.
+extern fn vxui_pvalue_get_bool(r: PlatformValueReader) -> bool
+/// Returns the colour read last.
+extern fn vxui_pvalue_get_color(r: PlatformValueReader) -> PatchColor
+/// Returns the string read last.
+extern fn vxui_pvalue_get_string(r: PlatformValueReader) -> string
+/// Returns the bytes read last.
+extern fn vxui_pvalue_get_bytes(r: PlatformValueReader) -> Pointer<uint8>?
+/// Returns the byte count of the string or bytes, or the count of the list or record, read last.
+extern fn vxui_pvalue_get_count(r: PlatformValueReader) -> int
+/// Returns the bytes of the payload of the event being delivered, or nil.
+internal extern fn vxui_event_payload_data() -> Pointer<uint8>?
+/// Returns the byte count of the payload of the event being delivered.
+internal extern fn vxui_event_payload_size() -> int
+
 /// Registers the closure that runs each frame, releasing the one it replaces.
 internal extern fn vxui_set_frame_handler(handler: fn(float))
 /// Asks the backend for one frame; repeated requests before it runs are dropped.
