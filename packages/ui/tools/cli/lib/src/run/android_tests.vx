@@ -392,10 +392,21 @@ struct AndroidTests {
     /// one or stopped printing for longer than a test may run.
     async fn launch(name: string) throws -> int? {
         let adb = devices.adb()
-        let _ = try? await process.output([adb, "-s", device.id, "logcat", "-c"])
+        // Starts reading at the device's current time instead of clearing
+        // its log, which belongs to the phone's owner.
+        let now = try? await process.output([adb, "-s", device.id, "shell", "date", "+%m-%d %H:%M:%S.000"])
+        let since = now?.stdout?.trim() ?? ""
         // The runtime logs the tests' output under the package's name.
         let tag = packageName(project) ?? "vex"
-        let p = try process.start([adb, "-s", device.id, "logcat", "-v", "raw", "-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"],
+        var cmd = [adb, "-s", device.id, "logcat", "-v", "raw"]
+        if since != "" {
+            cmd.push("-T")
+            cmd.push(since)
+        }
+        for a in ["-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"] {
+            cmd.push(a)
+        }
+        let p = try process.start(cmd,
             stdin: .discard, stdout: .pipe, stderr: .pipe)
         s.out.emit(protocol.event("launching").text("appId", id))
         var args = [adb, "-s", device.id]
