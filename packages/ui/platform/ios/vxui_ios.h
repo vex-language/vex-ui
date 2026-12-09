@@ -182,6 +182,9 @@
 - (void)takeData:(NSData *)data;
 // Shows the image file at [path], read and decoded off the main thread.
 - (void)takeFile:(NSString *)path;
+// Shows the image at [url], loaded through the shared cached session and
+// decoded off the main thread.
+- (void)takeURL:(NSString *)url;
 // Decodes the bytes again at the next layout.
 - (void)redecode;
 // Stops an animation and plays it again if its settings allow.

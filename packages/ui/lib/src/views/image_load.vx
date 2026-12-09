@@ -45,7 +45,7 @@ pub enum ImageTransition {
 /// What an image's element keeps: the pixel size of its file as the
 /// platform reported it, and the size its layout was made with.
 internal struct ImageState: core.NativeState {
-    /// The file the sizes are for.
+    /// The file or address the sizes are for.
     internal path = ""
     /// The pixel size reported, or nil before the file is decoded.
     internal pixels: layout.Size? = nil

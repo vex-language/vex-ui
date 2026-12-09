@@ -113,8 +113,14 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
     /// Where the image was created, or nil for [Image.url] and [Image.bytes].
     internal origin: SourceLocation? = #callerLocation
 
-    /// Returns an image loaded from [url].
-    pub static fn url(url: string) -> Image => Image(name: "", address: url, origin: nil)
+    /// Returns an image loaded from [url], over https.
+    ///
+    /// The image takes the size it is offered until it is decoded, then its
+    /// own size, its pixel size in points; give it a frame or make it
+    /// resizable to keep the layout still. Loads are shared between images
+    /// of one address and cached in memory and on disk. A failed load shows
+    /// nothing, or the failed phase in a [placeholder].
+    pub static fn url(url: string, label: string? = nil) -> Image => Image(name: "", label: label, address: url, origin: nil)
 
     /// Returns an image decoded from [data], such as a photo the app holds:
     /// PNG, JPEG, WebP, HEIC or GIF, at [scale] pixels per point.
@@ -199,7 +205,7 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
 
     get spokenText -> string => label ?? ""
 
-    fn events() -> int => if path != nil || data != nil { render.event(.imageLoad) } else { 0 }
+    fn events() -> int => if path != nil || data != nil || address != nil { render.event(.imageLoad) } else { 0 }
 
     fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
         let s = imageState(element)
@@ -211,22 +217,18 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
         } else {
             s.pixels = nil
             if let f = onLoad {
-                f(.failed(error: loadError(int(event.serial), path ?? "")))
+                f(.failed(error: loadError(int(event.serial), path ?? address ?? "")))
             }
         }
-        if path != nil && s.pixels != s.laidOut {
+        if (path != nil || address != nil) && s.pixels != s.laidOut {
             reactive.invalidate(element)
         }
     }
 
     fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout {
         var props: [render.Prop: render.PlatformValue] = [:]
-        if let address {
-            props[.url] = .stringValue(address)
-            return layout.ControlLayout(kind: .image, props: props, measurer: leaf.measurer)
-        }
         var own = layout.Size(width: 0, height: 0)
-        if path != nil, let element = leaf.element {
+        if path != nil || address != nil, let element = leaf.element {
             let s = imageState(element)
             s.laidOut = s.pixels
             guard let px = s.pixels, scale > 0.0 else {
@@ -290,17 +292,18 @@ pub struct Image: core.Primitive, core.Located, render.NativePrimitive, render.S
         }
         if o?.address != address {
             render.vxui_set_string(out, id, .url, address ?? "")
-            resized = true
         }
-        if o?.path != path {
-            render.vxui_set_string(out, id, .file, path ?? "")
+        if o?.path != path || o?.address != address {
+            if o?.path != path {
+                render.vxui_set_string(out, id, .file, path ?? "")
+            }
             if let element = leaf.element {
                 let s = imageState(element)
-                s.path = path ?? ""
+                s.path = path ?? address ?? ""
                 s.pixels = nil
             }
             resized = true
-        } else if path != nil, let element = leaf.element, imageState(element).pixels != imageState(element).laidOut {
+        } else if path != nil || address != nil, let element = leaf.element, imageState(element).pixels != imageState(element).laidOut {
             resized = true
         }
         if (o?.transition ?? .none) != transition {
