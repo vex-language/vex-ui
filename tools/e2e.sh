@@ -27,6 +27,11 @@
 # Steps, each retried for up to 40 seconds until it can be done:
 #   expect <text>   an element's accessibility label, value or text is <text>
 #   tap <text>      taps the middle of that element
+#   tapat <x> <y> <text>
+#                   taps that element at <x> and <y>, fractions of its
+#                   width and height: 0.92 0.5 is the switch of a row
+#                   with a title, 0.08 0.5 the box of a checkbox, 0.5 0.7
+#                   the row below a wheel's middle
 #   type <text>     types <text> into the focused field
 #   check <file>    a screenshot passes the pixel checks in <file>
 #
@@ -166,7 +171,9 @@ focused() {
 # Taps the point [1], [2]: points on iOS, pixels on Android.
 tap_at() {
 	if [ "$platform" = ios ]; then
-		idb ui tap --udid "$udid" "$1" "$2"
+		# A switch takes no press that ends the instant it starts, as no
+		# finger's does.
+		idb ui tap --udid "$udid" --duration 0.1 "$1" "$2"
 	else
 		focused || {
 			echo "e2e: the app lost focus; no input sent" >&2
@@ -195,13 +202,20 @@ step() {
 	tries=0
 	while :; do
 		case "$1" in
-		expect | tap)
-			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$2"); then
+		expect | tap | tapat)
+			text=$2
+			where="0.5 0.5"
+			if [ "$1" = tapat ]; then
+				where=$(echo "$2" | awk '{ print $1, $2 }')
+				text=$(echo "$2" | sed -E 's/^[^ ]+ +[^ ]+ +//')
+			fi
+			# shellcheck disable=SC2086
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$text" $where); then
 				cp "$work/tree" "$shots/$name-$platform-tree.$ext"
 				[ "$1" = expect ] || tap_at $at || return 1
 				return 0
 			fi
-			why="no element shows \"$2\""
+			why="no element shows \"$text\""
 			;;
 		type)
 			type_text "$2" && return 0

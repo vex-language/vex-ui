@@ -1,0 +1,4 @@
+# The Wi-Fi row in its magenta padding; the switch is on, its track green.
+pad 6
+ring wifi ff00ff 300 28
+at wifi 0.84 0.5 00c000

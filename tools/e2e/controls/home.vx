@@ -1,0 +1,37 @@
+/// A switch, a checkbox, a segmented picker and a wheel picker in a scroll
+/// view on a navigation stack's screen, tapped by tools/e2e.sh. A line of
+/// text and a coloured ring show what each holds.
+import "package:ui"
+
+/// The colour of the switch when on, sampled in its ring.
+let green = Color.hex(0x00C000)
+
+/// The controls and what they hold.
+pub struct Home: View {
+    /// Whether the switch is on.
+    wifi = State(false)
+    /// Whether the checkbox is checked.
+    remember = State(false)
+    /// The segment chosen.
+    size = State(0)
+    /// The row chosen on the wheel.
+    order = State(0)
+
+    fn body() -> View => NavigationStack<int> {
+        ScrollView {
+            Column(spacing: 16) {
+                Text("wifi {wifi.value} remember {remember.value} size {size.value} order {order.value}")
+                Toggle("Wi-Fi", isOn: wifi).tint(green).frame(width: 300).padding(6).background(Color.hex(0xFF00FF))
+                Toggle("Remember me", isOn: remember).style(.checkbox)
+                Picker("Size", selection: size, options: [0, 1, 2], label: sizeLabel).style(.segmented)
+                Picker("Order", selection: order, options: [0, 1, 2, 3, 4], label: orderLabel).style(.wheel)
+            }
+                .padding(16)
+        }
+            .navigationTitle("Controls")
+    }
+}
+
+fn sizeLabel(i: int) -> string => ["Small", "Medium", "Large"][i]
+
+fn orderLabel(i: int) -> string => "Row {i}"

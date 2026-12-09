@@ -14,11 +14,13 @@
 //
 // `find` prints the centre of the first element whose label, value or
 // text is the given text: in points from `idb ui describe-all` (ios), in
-// pixels from `uiautomator dump` (android).
+// pixels from `uiautomator dump` (android). With fractions of its width
+// and height, it prints that point of the element instead.
 //
 // Usage:
 //   e2e_screen pixels <screenshot.png> <spec>   prints each failed check; exits 1 when any fails
-//   e2e_screen find ios|android <tree> <text>    prints "x y"; exits 1 when no element matches
+//   e2e_screen find ios|android <tree> <text> [x y]
+//                                                prints "x y"; exits 1 when no element matches
 import "vex:compress"
 import "vex:fs"
 import "vex:json"
@@ -168,13 +170,15 @@ struct Box {
 
 fn main() {
     let args = os.args()
-    if args.len == 4 && args[0] == "find" {
+    if (args.len == 4 || args.len == 6) && args[0] == "find" {
         let tree = try fs.read(args[2]) catch e {
             os.stderr.writeln("e2e_screen: {e}")
             os.exit(2)
             return
         }
-        let found = if args[1] == "ios" { findIos(tree, args[3]) } else { findAndroid(tree, args[3]) }
+        let fx = if args.len == 6 { float.parse(args[4]) ?? 0.5 } else { 0.5 }
+        let fy = if args.len == 6 { float.parse(args[5]) ?? 0.5 } else { 0.5 }
+        let found = if args[1] == "ios" { findIos(tree, args[3], fx, fy) } else { findAndroid(tree, args[3], fx, fy) }
         guard let at = found else {
             os.exit(1)
             return
@@ -183,7 +187,7 @@ fn main() {
         return
     }
     if args.len != 3 || args[0] != "pixels" {
-        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text>")
+        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y]")
         os.exit(2)
     }
     let failures = try check(args[1], args[2]) catch e {
@@ -197,9 +201,10 @@ fn main() {
     os.exit(if failures.isEmpty { 0 } else { 1 })
 }
 
-/// Returns the centre, in points, of the first element of the
-/// `idb ui describe-all` JSON [tree] labelled or valued [text], as "x y".
-fn findIos(tree: string, text: string) -> string? {
+/// Returns the point [fx] across and [fy] down, in points, of the first
+/// element of the `idb ui describe-all` JSON [tree] labelled or valued
+/// [text], as "x y".
+fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
     guard let all = (try? json.parse(tree))?.asList else {
         return nil
     }
@@ -208,8 +213,8 @@ fn findIos(tree: string, text: string) -> string? {
             guard let f = e.get("frame") else {
                 continue
             }
-            let x = (f.get("x")?.asFloat ?? 0) + (f.get("width")?.asFloat ?? 0) / 2.0
-            let y = (f.get("y")?.asFloat ?? 0) + (f.get("height")?.asFloat ?? 0) / 2.0
+            let x = (f.get("x")?.asFloat ?? 0) + (f.get("width")?.asFloat ?? 0) * fx
+            let y = (f.get("y")?.asFloat ?? 0) + (f.get("height")?.asFloat ?? 0) * fy
             return "{int(x)} {int(y)}"
         }
     }
@@ -229,10 +234,10 @@ fn attribute(node: string, name: string) -> string? {
     return rest.substring(0, end).replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
-/// Returns the centre, in pixels, of the first node of the
-/// `uiautomator dump` XML [tree] whose text or content description is
-/// [text], as "x y".
-fn findAndroid(tree: string, text: string) -> string? {
+/// Returns the point [fx] across and [fy] down, in pixels, of the first
+/// node of the `uiautomator dump` XML [tree] whose text or content
+/// description is [text], as "x y".
+fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
     for chunk in tree.split("<node ") {
         if attribute(chunk, "text") != text && attribute(chunk, "content-desc") != text {
             continue
@@ -242,7 +247,7 @@ fn findAndroid(tree: string, text: string) -> string? {
         }
         let n = b.replace("][", ",").replace("[", "").replace("]", "").split(",").map(fn(v) => int.parse(v) ?? 0)
         if n.len == 4 {
-            return "{(n[0] + n[2]) / 2} {(n[1] + n[3]) / 2}"
+            return "{n[0] + int(float(n[2] - n[0]) * fx)} {n[1] + int(float(n[3] - n[1]) * fy)}"
         }
     }
     return nil
