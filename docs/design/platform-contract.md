@@ -2,7 +2,7 @@
 
 Status: proposed (2026-12-03). U-108.
 
-What every backend (headless, iOS, Android, and any added later) provides, and what it may not do, so that the same patch stream gives the same native tree everywhere. The [render pipeline](render-pipeline.md) (U-105) defines the patch buffer, `ops.def`, ids, the event sink and frame scheduling; this doc turns them into the full interface between the core and a backend, and decides what U-105 left open. The layout model (U-106, `layout.md`) is the consumer of measurement and environment; the event model (U-107, `events.md`) gives events and the run loop their meaning. Choices still open are marked **Proposal**.
+What every backend (headless, iOS, Android, and any added later) provides, and what it may not do, so that the same patch stream gives the same native tree everywhere. The [render pipeline](render-pipeline.md) (U-105) defines the patch buffer, `ops.inc`, ids, the event sink and frame scheduling; this doc turns them into the full interface between the core and a backend, and decides what U-105 left open. The layout model (U-106, `layout.md`) is the consumer of measurement and environment; the event model (U-107, `events.md`) gives events and the run loop their meaning. Choices still open are marked **Proposal**.
 
 ## Roles
 
@@ -17,10 +17,10 @@ A backend is a translator: patch records in, native views out; native callbacks 
 
 ## The C interface
 
-Everything crosses through `runtime/vxui.h`. Numbers for ops, kinds, properties, events and enums come from `runtime/ops.def`, which also generates the Vex `extern enum`s and the Kotlin constants (U-105).
+Everything crosses through `runtime/vxui.h`. Numbers for ops, kinds, properties, events and enums come from `runtime/ops.inc`, which also generates the Vex `extern enum`s and the Kotlin constants (U-105).
 
 ```c
-#define VXUI_ABI ((1u << 16) | 0)   // major << 16 | minor, from ops.def
+#define VXUI_ABI ((1u << 16) | 0)   // major << 16 | minor, from ops.inc
 
 typedef struct { double width, height; } vxui_size;
 
@@ -112,7 +112,7 @@ The runtime forwards each call to a Vex closure the core registered once at star
 - suppresses native callbacks that applying causes, such as a `TextWatcher` firing for `setText` or a scroll delegate firing for a new content size, with a flag set during `apply`;
 - treats id 0 as its root view, the window's content, whose frame it sets itself and the core never sends;
 - places children of a `scroll` relative to its content origin, and takes the content size from the `contentSize` property, which layout sends with the children's frames;
-- in debug builds checks every record: the id is live with that generation (or free, for `create`), the parent of an `insert` or `move` is a kind that takes children, and the property is listed in `ops.def` for that kind with that value kind. A failure stops the program, naming the record and its frame; in release builds it stops too, since the native tree no longer matches the elements (U-111, `errors.md`). A record of an op, kind or property the backend doesn't know is skipped by its `size` in release builds and stops debug builds (U-105).
+- in debug builds checks every record: the id is live with that generation (or free, for `create`), the parent of an `insert` or `move` is a kind that takes children, and the property is listed in `ops.inc` for that kind with that value kind. A failure stops the program, naming the record and its frame; in release builds it stops too, since the native tree no longer matches the elements (U-111, `errors.md`). A record of an op, kind or property the backend doesn't know is skipped by its `size` in release builds and stops debug builds (U-105).
 
 **Proposal:** `PlatformView` property and event names are interned through one more op, `intern`, whose `arg` is the new number and whose payload is the name. It is sent once per name, before the first record that uses it, and the backend keeps the table until `release`. U-105 said names are interned "on first use" without saying how the backend learns them.
 
@@ -125,7 +125,7 @@ The runtime forwards each call to a Vex closure the core registered once at star
 
 ### Property defaults
 
-Every property in `ops.def` has a default, and a freshly created view of every kind must show that default on every backend. A property left at its default is never sent, so "not sent" must mean the same thing on UIKit and Android: a `label` starts with no line limit, natural alignment, the `label` semantic colour and the body font, whatever `UILabel` or `TextView` would do on its own. The backend sets these in `create`.
+Every property in `ops.inc` has a default, and a freshly created view of every kind must show that default on every backend. A property left at its default is never sent, so "not sent" must mean the same thing on UIKit and Android: a `label` starts with no line limit, natural alignment, the `label` semantic colour and the body font, whatever `UILabel` or `TextView` would do on its own. The backend sets these in `create`.
 
 ```c
 // VXUI_PROP(name, number, value kind, native kinds, affects layout, default, since)
@@ -143,7 +143,7 @@ A property that one platform has and another lacks is still listed, with the kin
 Layout runs in Vex before the buffer is committed (U-105, Flush order), and asks the backend only for what Vex can't compute.
 
 - **Text.** `measure_text` takes a request and the UTF-8 text, and returns what the platform's label of that kind draws: the widest line's width, the height, both baselines from the top and the line count. A negative `width` is never sent; `wraps` is 0 for one line per paragraph. The font size is final: the core has applied the text scale (U-501), so the backend measures and draws without scaling again (on iOS fonts are made with a size and `adjustsFontForContentSizeCategory` is off; on Android sizes are set in pixels, size times density, so the system font scale isn't applied twice). Measuring and drawing use the same settings, which U-303 and U-403 check against the drawn views.
-- **Native controls.** **Proposal:** controls are measured by description, not on the live view. `measure_control` takes the kind, the encoded `set` records of that kind's size-affecting properties (those marked "affects layout" in `ops.def`), and a proposal in which a negative length means no proposal on that axis (layout's `nil`). The backend applies them to a sizing instance it keeps per kind, off screen, and measures it. A `PlatformView` is measured the same way through its factory.
+- **Native controls.** **Proposal:** controls are measured by description, not on the live view. `measure_control` takes the kind, the encoded `set` records of that kind's size-affecting properties (those marked "affects layout" in `ops.inc`), and a proposal in which a negative length means no proposal on that axis (layout's `nil`). The backend applies them to a sizing instance it keeps per kind, off screen, and measures it. A `PlatformView` is measured the same way through its factory.
 - Answers are in points or dp, finite and not negative. The core caches them (layout, section 3), so a backend never caches measurements itself.
 
 Measuring the live view instead would need two commits per frame, structure and then frames, and a second crossing on Android. Measuring by description keeps one commit, measures a control that was created in the same frame, and gives the same answer for every instance with the same properties, which the cache wants anyway. The layout doc's `Measurer.control(kind:props:proposal:)` is this call.
@@ -160,7 +160,7 @@ The backend reports a `vxui_environment` and the locale (a BCP 47 tag) in `vxui_
 
 The backend turns each native callback it was asked for (`event` records switch them on and off) into a `vxui_event` and calls `vxui_send_event`, with the text when the event carries one. The record is the event sink's parameter (U-105), with room for locations, phases, velocities and selections; the meaning of each field per kind is the event model's (U-107).
 
-- Only events for views whose kind lists that event in `ops.def`, and only while switched on. Window and app events (back, lifecycle, keyboard) use id 0.
+- Only events for views whose kind lists that event in `ops.inc`, and only while switched on. Window and app events (back, lifecycle, keyboard) use id 0.
 - Never during `apply`, `measure_text` or `measure_control`; an event that arrives while the core runs a frame is queued by the core and delivered after the commit, in order.
 - All text is UTF-8 and every text offset is a UTF-8 byte offset; the backend converts from UTF-16 on both platforms.
 - `PlatformView` events use the `platform` kind, with the interned event name in `serial` and the payload in `value` or the text.
@@ -265,15 +265,15 @@ The contract test suite (U-110) is the definition of "conforms":
 
 - **Coverage.** Structure (create, insert and move with anchors, destroy of subtrees); every property of every kind, at its default and at another value; frames, including inside scroll views; event switches; suppression of events during `apply` (a `set text` that must produce no text event); late events for a destroyed id; unknown records; the version check; `intern` and a test `PlatformView` factory; detach and attach giving the same dump.
 - **Measurement** can't be identical across platforms. The suite checks invariants (finite, baselines within the height, a wrapped width no wider than offered, the ideal width at or above it) and U-303 and U-403 compare each platform's answers with its drawn views.
-- **Gate.** The headless run is part of `tools/check.sh`; the simulator and emulator runs are added with Phases 3 and 4 and gate every change to `platform/`, `runtime/` or `ops.def`. The generator refuses an `ops.def` entry that no contract test names.
+- **Gate.** The headless run is part of `tools/check.sh`; the simulator and emulator runs are added with Phases 3 and 4 and gate every change to `platform/`, `runtime/` or `ops.inc`. The generator refuses an `ops.inc` entry that no contract test names.
 
 ## Versioning and adding an operation
 
-The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. Numbers in `ops.def` are never reused, and removals wait for a major version.
+The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. Numbers in `ops.inc` are never reused, and removals wait for a major version.
 
 To add an operation or property:
 
-1. Add the entry to `ops.def` with its value kind, kinds, layout flag, default and the version it arrives in, and bump the minor version.
+1. Add the entry to `ops.inc` with its value kind, kinds, layout flag, default and the version it arrives in, and bump the minor version.
 2. Regenerate the C header, Vex enums and Kotlin constants.
 3. Implement it in every backend in the same pull request. The SDK ships the core and all backends together, so no backend lags; skipping unknown records only protects against a mismatched build.
 4. Add the diff arm in Vex and the contract tests, with a dump on each backend.
@@ -282,7 +282,7 @@ To add an operation or property:
 
 - `extern struct`s passed and returned by value, with sized numbers (`uint16`, `float64`) and `Pointer<uint8>?` fields; `extern fn` returning them.
 - Plain `fn` callbacks kept by C, taking `extern struct`s and `Pointer<uint8>` with a length and returning an `extern struct`, for the event sink and the headless shim.
-- `extern enum` with `uint16` raw values generated from `ops.def`; `copyString()` on decoded strings.
+- `extern enum` with `uint16` raw values generated from `ops.inc`; `copyString()` on decoded strings.
 - `vex_poll` for the host run loop; `[c]` sources with Objective-C (`.m`) and frameworks.
 
 ## Language features missing

@@ -1,5 +1,5 @@
 // The parts of the C runtime the headless backend uses: the shim that
-// attaches it, the shared decoder and the names ops.def gives to numbers.
+// attaches it, the shared decoder and the names ops.inc gives to numbers.
 
 /// A reader over one patch buffer, which checks every record it returns.
 extern type PatchReader as "vxui_reader" release "vxui_reader_free"
@@ -229,15 +229,15 @@ extern fn vxui_reader_length(r: PatchReader) -> int
 /// Returns why the last read failed.
 extern fn vxui_reader_error(r: PatchReader) -> string
 
-/// Returns the name of the op [op], or nil when ops.def has none.
+/// Returns the name of the op [op], or nil when ops.inc has none.
 extern fn vxui_op_name(op: uint16) -> string?
-/// Returns the name of the value kind [value], or nil when ops.def has none.
+/// Returns the name of the value kind [value], or nil when ops.inc has none.
 extern fn vxui_value_name(value: uint8) -> string?
-/// Returns the name of the native kind [kind], or nil when ops.def has none.
+/// Returns the name of the native kind [kind], or nil when ops.inc has none.
 extern fn vxui_kind_name(kind: uint16) -> string?
-/// Returns the name of the event kind [kind], or nil when ops.def has none.
+/// Returns the name of the event kind [kind], or nil when ops.inc has none.
 extern fn vxui_event_name(kind: uint16) -> string?
-/// Returns the name of the property [prop], or nil when ops.def has none.
+/// Returns the name of the property [prop], or nil when ops.inc has none.
 extern fn vxui_headless_prop_name(prop: uint16) -> string?
 /// Returns the name of the case [c] of the property [prop], or nil.
 extern fn vxui_case_name(prop: uint16, c: uint32) -> string?

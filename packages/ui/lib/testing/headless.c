@@ -122,7 +122,7 @@ void vxui_headless_environment_changed(vxui_environment env, const char *locale)
     vxui_environment_changed(&env, locale);
 }
 
-// Returns the name of the property [prop], or NULL when ops.def has no such
+// Returns the name of the property [prop], or NULL when ops.inc has no such
 // property.
 const char *vxui_headless_prop_name(uint16_t prop) {
     const vxui_prop_info *info = vxui_prop_lookup(prop);

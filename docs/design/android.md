@@ -25,7 +25,7 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `kotlin/org/vexlang/ui/Paint.kt` | U-505, U-506, U-540 | Each view's paint state: fill, border, outline, shadow and transform |
 | `kotlin/org/vexlang/ui/Gradient.kt` | U-539 | Gradients as the records gave them, built into shaders for a size and appearance |
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
-| `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.def` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
+| `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.inc` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |
 | `kotlin/org/vexlang/ui/TestHost.kt` | U-408 | The Kotlin half of the test host: attach, taps, link taps and the read-back |
 | `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, which an app includes as a build from a copy under its `build/android` |
@@ -169,7 +169,7 @@ Everything runs on the main thread, the one that called `vex_start` and the main
 
 The same fields reach the core as on iOS, and the same ones stop there for now: the keyboard overlap, contrast and flags have no getter until the work that uses them (U-518 for the keyboard), and the text scale doesn't scale fonts until U-501.
 
-**Back.** A `back` event kind for id 0 joins `ops.def` (a minor ABI bump), as the [event model](events.md) specifies it. On API 33 and later the host registers one callback with the window's `OnBackInvokedDispatcher` while the core has `back` switched on for id 0, and unregisters it when it goes off, so the platform knows before a predictive back gesture starts whether the app will handle it; on API 34 and later the callback is an `OnBackAnimationCallback`, whose `onBackStarted`, `onBackProgressed` and `onBackCancelled` give the gesture's phases. `onBackInvoked` sends `back` with phase `ended`; the progress and the predictive animations are U-607's. Before API 33 the activity's `onBackPressed` sends `back` while it is on and otherwise calls the platform's, which finishes the activity. The template's manifest sets `android:enableOnBackInvokedCallback="true"`. With no handler, nothing is registered and the system finishes the activity as usual. iOS never sends `back`.
+**Back.** A `back` event kind for id 0 joins `ops.inc` (a minor ABI bump), as the [event model](events.md) specifies it. On API 33 and later the host registers one callback with the window's `OnBackInvokedDispatcher` while the core has `back` switched on for id 0, and unregisters it when it goes off, so the platform knows before a predictive back gesture starts whether the app will handle it; on API 34 and later the callback is an `OnBackAnimationCallback`, whose `onBackStarted`, `onBackProgressed` and `onBackCancelled` give the gesture's phases. `onBackInvoked` sends `back` with phase `ended`; the progress and the predictive animations are U-607's. Before API 33 the activity's `onBackPressed` sends `back` while it is on and otherwise calls the platform's, which finishes the activity. The template's manifest sets `android:enableOnBackInvokedCallback="true"`. With no handler, nothing is registered and the system finishes the activity as usual. iOS never sends `back`.
 
 ## The backend (U-402 to U-404)
 
@@ -192,7 +192,7 @@ Views are created with a `ContextThemeWrapper` over the activity with the platfo
 | `platform` | the registered factory's view (U-1102) | until factories exist, a `create` of it stops the program |
 | `debugBadge` | `VexBadge`, a clipping `FrameLayout` holding a `TextView` rotated 45° as the band ([debug badge](debug-banner.md)) | not clickable or focusable, so touches reach the views below |
 
-Every view gets the defaults `ops.def` lists in `create`. Text sizes are set in pixels (`setTextSize(COMPLEX_UNIT_PX, size * density)`), so the system font scale isn't applied a second time on top of the core's (U-501).
+Every view gets the defaults `ops.inc` lists in `create`. Text sizes are set in pixels (`setTextSize(COMPLEX_UNIT_PX, size * density)`), so the system font scale isn't applied a second time on top of the core's (U-501).
 
 ### Properties
 

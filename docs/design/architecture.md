@@ -18,7 +18,7 @@ How Vex UI is put together: its layers, where each part runs and in which langua
 |---|---|---|
 | App | Vex | Views, state, actions; `fn main() { app(Root()) }` |
 | `package:ui` (the core) | Vex | Views and modifiers, elements, `State` and `Binding`, the scheduler, the diff, layout, the event router, when native ids are allocated and freed, `Environment`; `package:ui/state` and `package:ui/testing` (the view tester and the headless backend) |
-| C runtime (`runtime/`) | C | `vxui.h` and `ops.def`, the patch buffer and its encoder, the shared decoder, forwarding of events, frames and measurements to Vex closures, the frame request flag |
+| C runtime (`runtime/`) | C | `vxui.h` and `ops.inc`, the patch buffer and its encoder, the shared decoder, forwarding of events, frames and measurements to Vex closures, the frame request flag |
 | Platform layers (`platform/ios/`, `platform/android/`) | Objective-C; Kotlin with a C half for JNI | The host (process, window, main run loop), the backend (native views, the id table, measuring, environment, events) |
 | Toolchain and extension | Vex (the `ui` extension), vex-lang (`vex`) | `vex new`, `vex run`, `vex build`, `vex test`, `vex devices`, `vex logs`, `vex doctor` checks; the app template with its committed Xcode and Gradle projects |
 
@@ -28,7 +28,7 @@ How Vex UI is put together: its layers, where each part runs and in which langua
  package:ui (Vex)          views ─► elements ─► diff ─► layout       state, scheduler,
                            router ◄─ events            id allocator    environment
    │  extern fn: vxui_set_*, vxui_commit       ▲ fn callbacks: sink, frame, measure
- C runtime (runtime/)      patch buffer · encoder · decoder · vxui.h · ops.def
+ C runtime (runtime/)      patch buffer · encoder · decoder · vxui.h · ops.inc
    │  vxui_backend.apply(buf)                  ▲ vxui_send_event, vxui_frame
  backends                  headless (Vex)  ·  iOS (Objective-C)  ·  Android (Kotlin + JNI)
    │                                              │                   │
@@ -114,7 +114,7 @@ Elements and native views can't drift: a view never outlives its element by more
 | C | What crosses to the platform: `vxui.h`, the patch buffer and encoder, the decoder shared by headless and iOS, the native id allocator and its generation checks (`ids.c`), forwarding to Vex closures, the headless backend's `vxui_backend` shim, Android's JNI half (frame and event entries, the `timerfd` pump on the `Looper`) |
 | Objective-C | The iOS host (scene, root view controller, run loop observer, pump timer) and backend (UIKit views, sizing instances, `sizeThatFits:`, text measured as `UILabel` draws it, target-action and delegate adaptors, environment from traits and safe areas) |
 | Kotlin | The Android host (`Activity`, `Choreographer` callback, configuration changes) and backend (views, decoding the `ByteBuffer`, a container `ViewGroup` placing children at the frames received, listeners, `InputConnection`, insets and configuration) |
-| Generated | `ops.def` gives the C header, the Vex `extern enum`s and the Kotlin constants, so no number is written by hand twice |
+| Generated | `ops.inc` gives the C header, the Vex `extern enum`s and the Kotlin constants, so no number is written by hand twice |
 
 The diff stays in Vex: views are already Vex values, the comparison is no faster in C, and copying the rebuilt subtree across would cost more than the diff it feeds ([render pipeline](render-pipeline.md), Where the diff runs).
 
@@ -134,12 +134,12 @@ vex-ui/
       state/                package:ui/state (Phase 7)
       testing/              package:ui/testing: view tester, headless backend
     test/                   tests mirroring lib/: src/core/, src/reactive/, ..., testing/
-    runtime/                C: vxui.h, ops.def, buffer, encoder, decoder, shims; tests/
+    runtime/                C: vxui.h, ops.inc, buffer, encoder, decoder, shims; tests/
     platform/ios/           Objective-C host and backend, built through [c] sources
     platform/android/       Kotlin host and backend, and the JNI C half
   packages/ui_tools/        the "ui" extension: extension.toml, bin source, templates
   examples/                 counter, todo: projects depending on packages/ui by path
-  tools/                    check.sh, vex.sh, the ops.def generator
+  tools/                    check.sh, vex.sh, the ops.inc generator
   docs/design/              these docs
 ```
 
@@ -197,7 +197,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | U-102 Conventions | No overloading: the common form is the struct's constructor, other forms are named `static fn`s |
 | U-103 View model | `Primitive` is a sealed interface matched exhaustively; `PlatformView` is the only open primitive |
 | U-104 State core | `State` fields are carried from the old view to the new one by a compiler-derived field list (V-199); no equality cutoff in core |
-| U-105 Render pipeline | The diff runs in Vex; one flat patch buffer in C memory per frame, committed in one call; numbers from one `ops.def` |
+| U-105 Render pipeline | The diff runs in Vex; one flat patch buffer in C memory per frame, committed in one call; numbers from one `ops.inc` |
 | U-106 Layout | Proposals, not constraints; layout primitives have no native view of their own; text and controls measured by description |
 | U-107 Events | The host pumps `vex_poll` from its own run loop; async handlers are tasks tied to the element; a text field is diffed against what it shows |
 | U-108 Platform contract | One `vxui_backend` struct per backend, chosen at run time by `vxui_attach`; headless written in Vex on the shared C decoder |

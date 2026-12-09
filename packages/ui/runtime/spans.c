@@ -1,5 +1,5 @@
 // Encoded spans: the runs of a label's text with styles of their own, as the
-// VXUI_SPAN entries of ops.def lay them out.
+// VXUI_SPAN entries of ops.inc lay them out.
 #include "vxui.h"
 
 #include <stdio.h>
@@ -9,7 +9,7 @@
 enum {
     KNOWN = 0
 #define VXUI_SPAN(name, bit, since) | (1u << (bit))
-#include "ops.def"
+#include "ops.inc"
 };
 
 struct vxui_spans {
