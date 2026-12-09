@@ -217,6 +217,8 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     UIButton *_button;
     UISegmentedControl *_segments;
     UIPickerView *_wheel;
+    // The options the wheel shows, or nil when its rows load again.
+    NSArray<NSString *> *_wheelOptions;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -246,6 +248,7 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     _button = nil;
     _segments = nil;
     _wheel = nil;
+    _wheelOptions = nil;
     if (self.look == VXUI_CASE_pickerStyle_segmented) {
         _segments = [UISegmentedControl new];
         [_segments addTarget:self action:@selector(segmented) forControlEvents:UIControlEventValueChanged];
@@ -279,9 +282,12 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     _label.enabled = self.enabled;
     _label.hidden = ![self titled];
     if (_segments != nil) {
-        [_segments removeAllSegments];
-        for (NSUInteger i = 0; i < self.options.count; i++) {
-            [_segments insertSegmentWithTitle:self.options[i] atIndex:i animated:NO];
+        // Segments made again mid-tap lose the tap, so unchanged ones stay.
+        if (![[self segmentTitles] isEqualToArray:self.options]) {
+            [_segments removeAllSegments];
+            for (NSUInteger i = 0; i < self.options.count; i++) {
+                [_segments insertSegmentWithTitle:self.options[i] atIndex:i animated:NO];
+            }
         }
         _segments.selectedSegmentIndex = self.chosen >= 0 && self.chosen < (NSInteger)self.options.count
                                              ? self.chosen
@@ -291,9 +297,17 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         [_segments setTitleTextAttributes:a forState:UIControlStateNormal];
         _segments.selectedSegmentTintColor = nil;
         _segments.enabled = self.enabled;
+        _segments.accessibilityLabel = self.title;
+        _segments.accessibilityValue = _segments.selectedSegmentIndex == UISegmentedControlNoSegment ? nil : self.options[self.chosen];
     } else if (_wheel != nil) {
-        [_wheel reloadAllComponents];
-        if (self.chosen >= 0 && self.chosen < (NSInteger)self.options.count) {
+        // A wheel loaded or turned again stops where a user's swipe left
+        // it, so it is only when its rows or row change.
+        if (![_wheelOptions isEqualToArray:self.options]) {
+            _wheelOptions = [self.options copy];
+            [_wheel reloadAllComponents];
+        }
+        if (self.chosen >= 0 && self.chosen < (NSInteger)self.options.count &&
+            [_wheel selectedRowInComponent:0] != self.chosen) {
             [_wheel selectRow:self.chosen inComponent:0 animated:NO];
         }
         _wheel.userInteractionEnabled = self.enabled;
@@ -321,6 +335,15 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         _button.enabled = self.enabled;
     }
     [self setNeedsLayout];
+}
+
+// Returns the titles of the segments shown.
+- (NSArray<NSString *> *)segmentTitles {
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (NSUInteger i = 0; i < _segments.numberOfSegments; i++) {
+        [titles addObject:[_segments titleForSegmentAtIndex:i] ?: @""];
+    }
+    return titles;
 }
 
 // Returns the title of the selected option, or "" when none is.
@@ -370,11 +393,13 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
 
 - (void)setTitleColor:(UIColor *)titleColor {
     _titleColor = titleColor;
+    _wheelOptions = nil;
     [self refresh];
 }
 
 - (void)setFont:(UIFont *)font {
     _font = font;
+    _wheelOptions = nil;
     [self refresh];
 }
 
@@ -387,6 +412,29 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
     if (index < 0 || index >= (NSInteger)self.options.count) return;
     self.chosen = index;
     vxui_ios_send_value(self, (double)index, 0);
+}
+
+- (BOOL)touch:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.options.count || !self.enabled) return NO;
+    if (_segments != nil) {
+        CGRect b = _segments.bounds;
+        CGFloat w = b.size.width / (CGFloat)self.options.count;
+        CGFloat x = w * ((CGFloat)index + 0.5);
+        if (right_to_left(self)) x = b.size.width - x;
+        if (!vxui_ios_reaches(_segments, CGPointMake(x, CGRectGetMidY(b)))) return NO;
+        _segments.selectedSegmentIndex = index;
+        [_segments sendActionsForControlEvents:UIControlEventValueChanged];
+        return YES;
+    }
+    UIView *part = _wheel ?: (UIView *)_button;
+    if (!vxui_ios_reaches(part, CGPointMake(CGRectGetMidX(part.bounds), CGRectGetMidY(part.bounds)))) return NO;
+    if (_wheel != nil) {
+        [_wheel selectRow:index inComponent:0 animated:NO];
+        [self pickerView:_wheel didSelectRow:index inComponent:0];
+    } else {
+        [self choose:index];
+    }
+    return YES;
 }
 
 - (void)segmented {
@@ -479,7 +527,7 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
 }
 
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
-    if (_button != nil) return vxui_ios_hit_control(self, _button, p) ?: [super hitTest:p withEvent:event];
+    if (_button != nil) return vxui_ios_hit_control(self, _button, p, event) ?: [super hitTest:p withEvent:event];
     return [super hitTest:p withEvent:event];
 }
 @end

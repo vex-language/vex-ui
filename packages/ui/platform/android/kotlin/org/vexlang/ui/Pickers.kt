@@ -300,6 +300,13 @@ internal class VexPicker(context: Context) : ViewGroup(context), VexView, VexFon
         popup.show()
     }
 
+    // Segments and a wheel are read as a group labelled with the title, as
+    // a menu's button is.
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (contentDescription == null && button == null && title.isNotEmpty()) info.contentDescription = title
+    }
+
     // Chooses option [index] as a user does.
     fun choose(index: Int) {
         if (index !in options.indices) return

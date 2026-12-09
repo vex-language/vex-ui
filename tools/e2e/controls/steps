@@ -1,0 +1,26 @@
+expect wifi false remember false size 0 order 0
+# The wheel first, so a later tap that reset it would show.
+tapat 0.5 0.7 Order
+expect wifi false remember false size 0 order 1
+tapat 0.92 0.5 Wi-Fi
+expect wifi true remember false size 0 order 1
+tapat 0.08 0.5 Remember me
+expect wifi true remember true size 0 order 1
+# The checkbox's title flips it too.
+tapat 0.7 0.5 Remember me
+expect wifi true remember false size 0 order 1
+tapat 0.7 0.5 Remember me
+expect wifi true remember true size 0 order 1
+expect Size = Small
+expect Order = Row 1
+save before-segment
+# The middle of the segments, Medium.
+tapat 0.5 0.5 Size
+expect wifi true remember true size 1 order 1
+expect Size = Medium
+# The wheel keeps its row.
+expect Order = Row 1
+save after-segment
+check checks
+tapat 0.92 0.5 Wi-Fi
+expect wifi false remember true size 1 order 1

@@ -1087,9 +1087,17 @@ bool vxui_ios_in_target(UIView *v, CGPoint p) {
     return CGRectContainsPoint(CGRectInset(b, -dx, -dy), p);
 }
 
-UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p) {
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p, UIEvent *event) {
     if (v.hidden || !v.userInteractionEnabled || v.alpha < 0.01 || control.hidden) return nil;
-    return vxui_ios_in_target(control, [v convertPoint:p toView:control]) ? control : nil;
+    CGPoint q = [v convertPoint:p toView:control];
+    if (!vxui_ios_in_target(control, q)) return nil;
+    // The part of the control at the nearest point within its frame takes
+    // the touch, as it would there: a switch's part has the recognizers
+    // that flip it, and the switch itself has none.
+    CGRect b = control.bounds;
+    CGPoint in = CGPointMake(MIN(MAX(q.x, CGRectGetMinX(b)), CGRectGetMaxX(b) - 0.5),
+                             MIN(MAX(q.y, CGRectGetMinY(b)), CGRectGetMaxY(b) - 0.5));
+    return [control hitTest:in withEvent:event] ?: control;
 }
 
 // The font a label, button or text field shows, as its properties set it.

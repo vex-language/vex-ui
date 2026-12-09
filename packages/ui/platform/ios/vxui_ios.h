@@ -204,6 +204,9 @@
 @property(nonatomic, getter=isOn) BOOL on;
 // Turns it on or off as the user does, sending the change.
 - (void)flip:(BOOL)on;
+// Turns it on or off through the switch or box and its action, as a tap
+// does; returns NO when a tap at its middle wouldn't reach it.
+- (BOOL)touch:(BOOL)on;
 @end
 
 // A slider that keeps the exact values its properties set, which the
@@ -263,6 +266,9 @@
 @property(nonatomic) BOOL showsTitle;
 // Chooses the option [index] as the user does, sending the change.
 - (void)choose:(NSInteger)index;
+// Chooses the option [index] through the segment, wheel or menu and its
+// action, as a tap does; returns NO when a tap wouldn't reach it.
+- (BOOL)touch:(NSInteger)index;
 @end
 
 // A date picker with its title, drawn beside a compact picker.
@@ -496,9 +502,10 @@ void vxui_ios_set_url_handler(void (*handler)(NSString *url));
 // Returns whether [p], in [v]'s space, falls within [v]'s bounds grown
 // evenly to at least [VXUI_IOS_MIN_TARGET] on each side.
 bool vxui_ios_in_target(UIView *v, CGPoint p);
-// Returns [control], a subview of [v], when [p], in [v]'s space, falls
-// within the touch area of [control] and [v] takes touches, or nil.
-UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p);
+// Returns the part of [control], a subview of [v], that takes a touch at
+// [p], in [v]'s space, when [p] falls within the touch area of [control]
+// and [v] takes touches, or nil.
+UIView *vxui_ios_hit_control(UIView *v, UIView *control, CGPoint p, UIEvent *event);
 // Sends the change of the value of the control [v] to [value] in [phase],
 // or 0 for a discrete change, and marks its value as set for reading back.
 void vxui_ios_send_value(UIView *v, double value, uint8_t phase);
@@ -508,6 +515,15 @@ void vxui_ios_mark_set(uint32_t id, uint16_t prop);
 // Changes the value of the control [v] to [value] in [phase] as the user
 // does, as a test does; returns false when it takes no changes.
 bool vxui_ios_change_value(UIView *v, double value, uint8_t phase);
+// Changes the value of the control [v] as [vxui_ios_change_value] does, but
+// a switch, checkbox, segment or wheel only through the view a real touch
+// reaches and the platform control's own action; returns false when a
+// touch wouldn't reach it.
+bool vxui_ios_touch_value(UIView *v, double value, uint8_t phase);
+// Returns whether a touch at [p], in [part]'s space, reaches the view
+// [part] itself hands it to: no other view covers it, and the views
+// holding [part] don't take the touch from the parts handling it.
+bool vxui_ios_reaches(UIView *part, CGPoint p);
 // Replaces the text of the text input [v] with [text], cursor at the end,
 // and reports the edit, as a test does, focusing it first as a user's tap
 // does; returns false when it isn't a text input taking edits.
