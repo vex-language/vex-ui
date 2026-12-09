@@ -172,7 +172,8 @@ run_android() {
 		echo "  fail: installing ${apk:-the APK} failed" >&2
 		return 1
 	}
-	"$adb" -s "$serial" logcat -c
+	# Reads only this run's lines; the phone's own log is never cleared.
+	since=$("$adb" -s "$serial" shell date "+%m-%d %H:%M:%S.000" | tr -d '\r')
 	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
 	status=1
 	tries=0
@@ -196,7 +197,7 @@ run_android() {
 		tries=$((tries + 1))
 		sleep 2
 	done
-	"$adb" -s "$serial" logcat -d >"$out/$1-logcat.txt" 2>/dev/null || true
+	"$adb" -s "$serial" logcat -d -T "$since" >"$out/$1-logcat.txt" 2>/dev/null || true
 	"$adb" -s "$serial" shell am force-stop "$id"
 	if [ $status != 0 ]; then
 		grep -E 'FATAL|unknown property|error' "$out/$1-logcat.txt" | tail -n 5 >&2 || true
