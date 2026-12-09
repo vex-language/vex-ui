@@ -120,10 +120,40 @@ internal object Dump {
         return "rgba(${f(16)},${f(8)},${f(0)},${f(24)})"
     }
 
+    // Returns the printed value of the code field property [prop] of [c], or
+    // null for one it shares with text fields.
+    private fun codeValue(c: VexCodeField, prop: Int): String? {
+        if (prop in Prop.CODE_IDLE_FILL..Prop.CODE_DISABLED_BORDER_WIDTH) {
+            val i = prop - Prop.CODE_IDLE_FILL
+            return when (i % 3) {
+                0 -> c.fills[i / 3]?.print() ?: "?"
+                1 -> c.borders[i / 3]?.print() ?: "?"
+                else -> number(c.widths[i / 3])
+            }
+        }
+        return when (prop) {
+            Prop.CODE_LENGTH -> "${c.length}"
+            Prop.CODE_BOX -> "${number(c.boxWidth)}x${number(c.boxHeight)}"
+            Prop.CODE_SPACING -> number(c.spacing)
+            Prop.OUTLINE -> case(prop, c.outline)
+            Prop.OUTLINE_RADIUS -> number(c.radius)
+            Prop.CODE_CURSOR -> case(prop, c.cursorStyle)
+            Prop.CODE_ENTRY -> case(prop, c.entry)
+            Prop.CODE_ERROR -> bool(c.error)
+            Prop.CODE_ERROR_MESSAGE -> quoted(c.message)
+            Prop.CODE_OBSCURE -> quoted(c.obscure)
+            Prop.CODE_PLACEHOLDER -> quoted(c.hintChar)
+            Prop.CODE_HAPTICS -> bool(c.haptics)
+            Prop.COLOR -> color(c, ColorSlot.COLOR)
+            else -> null
+        }
+    }
+
     // Returns the value of the property [prop] that [v] of [kind] shows, in
     // its printed form.
     private fun value(v: View, kind: Int, prop: Int): String {
         val s = (v as VexView).state
+        if (v is VexCodeField) codeValue(v, prop)?.let { return it }
         return when (prop) {
             Prop.TEXT -> quoted(textOf(v))
             Prop.BACKGROUND -> color(v, ColorSlot.BACKGROUND, (v.background as? VexPaint)?.fill?.takeIf { buttonOf(v) == null && v !is VexShape })

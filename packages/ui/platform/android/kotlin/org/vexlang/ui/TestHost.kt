@@ -104,7 +104,7 @@ internal object TestHost {
         if (!f.isFocused) f.requestFocus()
         VexField.preparing = true
         try {
-            f.setText(text)
+            f.setText(if (f is VexCodeField) f.kept(text) else text)
             f.setSelection(f.text.length)
         } finally {
             VexField.preparing = false

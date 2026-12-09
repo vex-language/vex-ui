@@ -19,7 +19,7 @@ import android.widget.EditText
 // count of the user's edits ([serial]) and the count the core last saw
 // ([textSerial]), so text the core sends never replaces an edit it hasn't
 // seen yet.
-internal class VexField(context: Context, val multiLine: Boolean) : EditText(context), VexView, VexFont, VexControl {
+internal open class VexField(context: Context, val multiLine: Boolean) : EditText(context), VexView, VexFont, VexControl {
     override var vexId = 0
     override val state = ViewState()
     override var fontSize = 16.0
@@ -78,7 +78,7 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
 
     // The user's edit: counted, then reported with the text, the selection
     // and the composition.
-    fun edited() {
+    open fun edited() {
         serial++
         val open = BaseInputConnection.getComposingSpanStart(text) >= 0
         val id = vexId
@@ -215,7 +215,7 @@ internal class VexField(context: Context, val multiLine: Boolean) : EditText(con
     }
 
     // Applies the look, the placeholder and the tint.
-    fun refresh() {
+    open fun refresh() {
         hint = placeholder
         val pad = if (multiLine || look == FieldStyleCase.BORDERLESS) 0 else px(this, 12.0)
         val pv = if (multiLine || look == FieldStyleCase.BORDERLESS) 0 else px(this, 10.0)
