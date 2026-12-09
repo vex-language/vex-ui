@@ -188,6 +188,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Navigation](navigation.md) | U-601 to U-610 | Route values in stores, stacks, tabs, sheets, dialogs, toasts and toolbars, back handling, links and their validation, restoration, ABI 2.0 additions, build slices |
 | [Performance](performance.md) | U-1074 to U-1083 | Principles, frame and scenario budgets, large lists and the Android recycler, animation on the platform, threading, the device benchmark suite and its release gates, comparison runs |
 | [Add to app](add-to-app.md) | U-1218 to U-1233 | Vex screens and apps inside existing UIKit, Android and drawing-engine apps: entries, several roots, the host API, typed messages, `vex build --format package\|xcframework\|aar`, build slices |
+| [Maps and location](maps.md) | P3.19, U-1101 to U-1104, U-1112 | Public platform views and their ABI additions, native sources and Swift and Maven dependencies in packages, `google_maps` with full parity, the API key, `location`, geocoding |
 
 ## Decisions of Phase 1
 
