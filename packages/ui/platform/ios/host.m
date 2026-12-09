@@ -258,9 +258,9 @@ static uint32_t flags(void) {
     return f;
 }
 
-// Returns the environment of the window whose root view is [v], at [size].
-static vxui_environment environment_of(UIView *v, CGSize size) {
-    UITraitCollection *t = v.traitCollection;
+// Returns the environment of the window whose root view is [v], with the
+// traits [t], at [size].
+static vxui_environment environment_of(UIView *v, UITraitCollection *t, CGSize size) {
     UIEdgeInsets safe = v.safeAreaInsets;
     vxui_environment e;
     // Zeroed whole, padding included, so environments compare with memcmp.
@@ -342,7 +342,7 @@ static __weak VXUIViewController *controller;
     }
     controller = self;
     self.attached = YES;
-    reported = environment_of(self.view, self.view.bounds.size);
+    reported = environment_of(self.view, self.traitCollection, self.view.bounds.size);
     reported_locale = locale();
     max_fps = self.view.window.windowScene.screen.maximumFramesPerSecond;
     core->attach(vxui_ios_backend(self.view), &reported, reported_locale.UTF8String);
@@ -361,7 +361,9 @@ static __weak VXUIViewController *controller;
 // Reports the environment at [size] when it or the locale changed.
 - (void)reportAt:(CGSize)size {
     if (!self.attached) return;
-    vxui_environment env = environment_of(self.view, size);
+    // The controller's traits: a trait change reaches it before its view,
+    // whose traits still hold the old values while the change is handled.
+    vxui_environment env = environment_of(self.view, self.traitCollection, size);
     NSString *l = locale();
     if (memcmp(&env, &reported, sizeof env) == 0 && [l isEqualToString:reported_locale]) return;
     reported = env;
@@ -723,7 +725,7 @@ static void test_attach(void (*applied)(const uint8_t *buf, size_t len)) {
     // Tests read the views back at once, so scrolls and stacks land at once.
     vxui_ios_set_scroll_animations(false);
     vxui_ios_set_stack_animations(false);
-    reported = environment_of(root, root.bounds.size);
+    reported = environment_of(root, root.traitCollection, root.bounds.size);
     reported_locale = locale();
     core->attach(&checked_backend, &reported, reported_locale.UTF8String);
     vxui_ios_flush_lists();
@@ -785,7 +787,7 @@ static void test_show_keyboard(double height) {
     keyboard = height;
     core->send_event(&e, NULL, 0);
     UIView *root = controller.view;
-    reported = environment_of(root, root.bounds.size);
+    reported = environment_of(root, root.traitCollection, root.bounds.size);
     core->environment_changed(&reported, reported_locale.UTF8String);
 }
 
