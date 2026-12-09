@@ -1,6 +1,7 @@
 /// Rows and columns of flexed children, grown 1:2, checked by tools/e2e.sh
 /// from their accessibility frames and, inside coloured rings, from the
-/// colours where each child should be.
+/// colours where each child should be. Flexed text and buttons take their
+/// share whatever their content.
 import "package:ui"
 
 let red = Color.hex(0xFF0000)
@@ -50,6 +51,37 @@ pub struct Home: View {
             swatch(blue).flex(grow: 2)
         }
                 .frame(width: 300, height: 40), ring: Color.hex(0xFF8000))
+        Row {
+            Text("One").flex()
+            Text("Two").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Button("Left") {}.flex()
+            Button("Right") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("Mixed").flex()
+            Button("Act") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("Padded").flex().padding(8)
+            Text("Plain").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row(alignment: .top) {
+            Column {
+                Text("Top").flex()
+                Text("Bottom").flex(grow: 2)
+            }
+            Column {
+                Button("Up") {}.flex()
+                Text("Down").flex(grow: 2)
+            }
+        }
+            .frame(height: 180)
     }
         .padding(16)
         .fill(alignment: .top)

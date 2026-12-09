@@ -608,7 +608,7 @@ internal struct Renderer {
             paint(e, p, id: id, old: nil)
             paintFolded(e)
             syncEvents(e)
-            let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
+            let node = layout.LayoutNode(layout: layout.PaintedLayout(), hasNativeView: true)
             node.nativeId = id
             e.node = node
         } else if e.view is layout.SizeReader {
@@ -820,7 +820,7 @@ internal struct Renderer {
         paint(w, p, id: id, old: nil)
         paintFolded(w)
         syncEvents(w)
-        let node = layout.LayoutNode(layout: layout.Stack(children: []), hasNativeView: true)
+        let node = layout.LayoutNode(layout: layout.PaintedLayout(), hasNativeView: true)
         node.nativeId = id
         w.node = node
         restructure(w.parent)

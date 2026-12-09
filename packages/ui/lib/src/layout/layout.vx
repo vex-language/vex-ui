@@ -130,6 +130,8 @@ internal struct LayoutNode: LayoutChild {
     ownPriority: int? = nil
     /// Whether this node is a single-child modifier, which passes on its child's grow and priority; set from [layout].
     isModifier = false
+    /// The axis along which this view takes the whole length offered, because it is flexed in a row or column; set by [attach].
+    stretch: Axis? = nil
     /// The parent node, or `nil` for the root.
     internal private(set) parent: LayoutNode? = nil
     /// The engine, set on the root.
@@ -297,7 +299,11 @@ internal struct LayoutNode: LayoutChild {
         }
         measureCount += 1
         columnWasPlain = false
-        let answer = layout.measure(proposal, handles)
+        var answer = layout.measure(proposal, handles)
+        if let a = stretch, let offered = proposal.length(a), offered > answer.size.length(a) {
+            // A flexed view takes its whole share; its content is aligned inside.
+            answer = answer.resized(Size.make(a, main: offered, cross: answer.size.length(a.cross)))
+        }
         let plain = columnWasPlain
         assert(answer.size.width.isFinite && answer.size.height.isFinite, "an answer must be finite")
         if cachedProposals.len < cacheSize {
@@ -414,15 +420,17 @@ internal struct LayoutNode: LayoutChild {
         nextSlot = 0
     }
 
-    /// Links the children to this node and tells the spacers at or below it which axis they stretch along.
+    /// Links the children to this node and tells the spacers and flexed views at or below it which axis they stretch along.
     fn attach() {
         for c in children { c.parent = self }
         handles = children
         if let s = layout as? Spacer { s.axis = enclosingAxis() }
         if let d = layout as? DividerLayout { d.axis = enclosingAxis() }
+        if !isModifier { setStretch(stretchingAxis()) }
         for c in children {
             var node = c
             while node.isModifier && node.children.len == 1 { node = node.children[0] }
+            node.setStretch(node.stretchingAxis())
             if let s = node.layout as? Spacer { s.axis = node.enclosingAxis() }
             if let d = node.layout as? DividerLayout { d.axis = node.enclosingAxis() }
         }
@@ -438,6 +446,27 @@ internal struct LayoutNode: LayoutChild {
             node = p
         }
         return nil
+    }
+
+    /// Returns the main axis of the row or column this node is a child of when a [FlexLayout] sits between them, looking through single-child modifiers, or `nil` otherwise.
+    fn stretchingAxis() -> Axis? {
+        var node = self
+        var flexed = false
+        while let p = node.parent {
+            if p.layout is Row { return if flexed { .horizontal } else { nil } }
+            if p.layout is Column { return if flexed { .vertical } else { nil } }
+            if !p.isModifier || p.children.len != 1 { return nil }
+            if p.layout is FlexLayout { flexed = true }
+            node = p
+        }
+        return nil
+    }
+
+    /// Sets [stretch], measuring this node again when it changes.
+    fn setStretch(axis: Axis?) {
+        if axis == stretch { return }
+        stretch = axis
+        markDirty()
     }
 
     /// Returns the number of ancestors above this node.

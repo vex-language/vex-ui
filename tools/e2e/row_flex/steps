@@ -1,9 +1,24 @@
-# Flexed text keeps its own width: the cut-to-zero bug showed none.
-size >30 - Alpha
-size >30 - Beta
+# Flexed text takes its share; the cut-to-zero bug showed none.
+size >60 - Alpha
+size >120 - Beta
 size >20 - End
-# A button keeps its own width and the text field takes the rest.
-size >20 - Go
-size >200 - Name
+# A flexed button takes its share beside the text field.
+size >80 - Go
+size >150 - Name
+# Text, buttons and a mix split 300 points 1:2 from their minimums.
+size >95 - One
+size >190 - Two
+size >90 - Left
+size >170 - Right
+size >80 - Mixed
+size >180 - Act
+# Flex holds under a later padding.
+size >80 - Padded
+size >170 - Plain
+# Columns 180 points tall split 1:2 from their one-line minimums.
+size - >50 Top
+size - >100 Bottom
+size - >50 Up
+size - >90 Down
 check checks
 save rows
