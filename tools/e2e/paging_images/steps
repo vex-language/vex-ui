@@ -1,0 +1,5 @@
+expect Page 1
+check page1
+swipe left Page 1
+expect Page 2
+check page2

@@ -1,0 +1,44 @@
+/// Asset images on the pages of a horizontal paging scroll view, each on a
+/// rectangle of its page's colour that tools/e2e.sh finds on the screen.
+import "package:ui"
+
+/// The colour of each page's rectangle.
+let colors = [0xFF00FF, 0x00FFFF]
+
+/// Full-screen pages read through a [SizeReader], with a title over them
+/// that follows the page shown.
+pub struct Home: View {
+    pager = ScrollPosition()
+    page = State(0)
+
+    fn body() -> View => Stack {
+        SizeReader { size in
+            return ScrollView(axes: .horizontal, showsIndicators: false, position: pager) {
+                Row(spacing: 0) {
+                    for i in 0..colors.len {
+                        Page(color: colors[i]).frame(width: size.width, height: size.height).id(i)
+                    }
+                }
+            }.snap(.paging)
+        }
+            .onChange(of: pager.offset.x) { old, new in page.value = if new > 100 { 1 } else { 0 } }
+            .ignoresSafeArea()
+        Column {
+            Text("Page {page.value + 1}").frame(width: 300, height: 80)
+            Spacer()
+        }
+    }
+}
+
+/// A page holding an asset image at a fixed frame, moved by an offset, on
+/// a rectangle of [color] 6 points larger on each side, clipped to the page.
+struct Page: View {
+    color: int
+
+    fn body() -> View => Stack(alignment: .topLeading) {
+        Shape(.rectangle, fill: Color.hex(color)).frame(width: 132, height: 72).offset(x: 74, y: 220)
+        Image("blocks").resizable().frame(width: 120, height: 60).offset(x: 80, y: 226)
+    }
+        .fill(alignment: .topLeading)
+        .clipShape(.rectangle)
+}
