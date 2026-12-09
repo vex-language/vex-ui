@@ -1,0 +1,14 @@
+pad 6
+# Resizable in a 120x60 frame.
+ring stretch 00ffff 120 60
+at stretch 0.125 0.25 ff0000
+at stretch 0.375 0.25 ffff00
+at stretch 0.625 0.75 ff8000
+at stretch 0.875 0.75 8000ff
+# Not resizable: its own size once loaded, 240x120 pixels at one a point.
+ring own ff00ff 240 120
+at own 0.125 0.25 ff0000
+at own 0.875 0.75 8000ff
+# A failed load shows the placeholder of the failed phase.
+ring failed c080c0 60 60
+at failed 0.5 0.5 8000ff

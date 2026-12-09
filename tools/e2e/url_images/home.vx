@@ -1,0 +1,35 @@
+/// Images from a URL the test serves, each in a ring of its own colour that
+/// tools/e2e.sh finds on the screen.
+import "package:ui"
+
+/// The address of the test's server, which tools/e2e.sh writes in.
+let server = "E2E_SERVER"
+
+pub struct Home: View {
+    fn body() -> View => Column(spacing: 10) {
+        Ringed(color: 0x00FFFF) { Image.url("{server}/blocks.png").resizable(mode: .stretch).frame(width: 120, height: 60) }
+        Ringed(color: 0xFF00FF) { Image.url("{server}/blocks.png") }
+        Ringed(color: 0xC080C0) {
+            Image.url("{server}/missing.png").resizable().placeholder { phase in Shown(phase: phase) }.frame(width: 60, height: 60)
+        }
+    }
+}
+
+/// A square whose colour tells [phase]: orange while loading, purple once
+/// loading failed.
+struct Shown: View {
+    phase: ImagePhase
+
+    fn body() -> View => Spacer().frame(width: 60, height: 60).background(match phase {
+        loading(_) => Color.hex(0xFF8000)
+        failed(_) => Color.hex(0x8000FF)
+    })
+}
+
+/// [content] in a 6-point ring of [color].
+struct Ringed: View {
+    color: int
+    content: fn() -> View
+
+    fn body() -> View => content().padding(6).background(Color.hex(color))
+}

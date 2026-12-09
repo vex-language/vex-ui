@@ -1,0 +1,60 @@
+/// Asset images in each mode, each in a ring of its own colour that
+/// tools/e2e.sh finds on the screen.
+import "package:ui"
+
+/// The colour behind each image's frame.
+let gray = Color.hex(0x808080)
+
+/// A button that shows the images, so the test taps a real control first.
+pub struct Home: View {
+    /// Whether the images are shown.
+    shown = State(false)
+
+    fn body() -> View {
+        if !shown.value {
+            return Button("Show images") { shown.value = true }
+        }
+        return Column(spacing: 10) {
+            Text("Images shown")
+            Images()
+        }
+    }
+}
+
+/// The images, one per mode.
+struct Images: View {
+    fn body() -> View => Column(spacing: 10) {
+        Row(spacing: 10) {
+            Ringed(color: 0xFF00FF) { Image("blocks") }
+            Ringed(color: 0x00FFFF) { Framed(width: 90, height: 90) { Image("blocks").resizable(mode: .fit) } }
+            Ringed(color: 0xC0C080) { Image("marks/mark").foregroundColor(Color.hex(0xFF4000)) }
+        }
+        Row(spacing: 10) {
+            Ringed(color: 0xFF0080) { Framed(width: 90, height: 90) { Image("blocks").resizable(mode: .fill) } }
+            Ringed(color: 0x0080FF) { Framed(width: 90, height: 90) { Image("blocks").resizable(mode: .stretch) } }
+            Ringed(color: 0xC080C0) { Framed(width: 90, height: 90) { Image("blocks").resizable(mode: .original) } }
+        }
+        Row(spacing: 10) {
+            Ringed(color: 0x80FF00) { Framed(width: 45, height: 90) { Image("blocks").resizable(mode: .fitWidth) } }
+            Ringed(color: 0x00FF80) { Framed(width: 45, height: 90) { Image("blocks").resizable(mode: .fitHeight) } }
+            Ringed(color: 0x80C0C0) { Framed(width: 150, height: 150) { Image("blocks").resizable(mode: .scaleDown) } }
+        }
+    }
+}
+
+/// [content] in a frame of [width] by [height] points on gray, clipped.
+struct Framed: View {
+    width: float
+    height: float
+    content: fn() -> View
+
+    fn body() -> View => content().frame(width: width, height: height).background(gray).clipShape(.rectangle)
+}
+
+/// [content] in a 6-point ring of [color].
+struct Ringed: View {
+    color: int
+    content: fn() -> View
+
+    fn body() -> View => content().padding(6).background(Color.hex(color))
+}
