@@ -533,6 +533,128 @@ Hidden: a shape is decoration. A shape that means something is given a label wit
 
 Reads the foreground colour, for its default fill, and the theme's palette for semantic colours.
 
+## Text spacing (P3.18, part of U-536)
+
+Status: proposed. The public names below need approval from the vex-lang session.
+
+### API
+
+```swift
+/// How tall each line of a text is.
+pub enum LineHeight {
+    /// The font's own line height.
+    normal
+    /// [factor] times the font size, so 1.5 is one and a half lines.
+    multiple(factor: float)
+    /// [points] points, whatever the font size.
+    fixed(points: float)
+}
+
+extension View {
+    /// Returns this view with the lines of every text input and text below it set to [height].
+    fn lineHeight(height: LineHeight) -> View
+    /// Returns this view with [points] added after each character of every text below it; negative tightens.
+    fn letterSpacing(points: float) -> View
+    /// Returns this view with [points] of space after each paragraph, a paragraph ending at a "\n".
+    fn paragraphSpacing(points: float) -> View
+}
+
+extension Span {
+    /// Returns this run with [points] added after each character.
+    fn letterSpacing(points: float) -> Span
+}
+```
+
+```swift
+Text(body).lineHeight(.multiple(1.4)).paragraphSpacing(8)
+Text("SECTION").font(.caption).letterSpacing(1.2)
+TextEditor(text: notes).lineHeight(.fixed(24))
+Column { ... }.letterSpacing(-0.2)
+```
+
+- **Environment values**, as the font and colour are, so one modifier covers `Text`, `TextField`, `TextEditor` and the text inside controls, and a subtree can restyle itself. `Span.letterSpacing` is the one per-run setting; line height and paragraph spacing belong to a paragraph, so they are not per span.
+- **Which input takes what.** `TextEditor` takes all three. `TextField` takes letter spacing only: a single line has no paragraphs, and its height is the control's, so line height and paragraph spacing are read and ignored there, not an error.
+- **Units.** Points, scaled by the text scale with the font (`relativeTo` as the font's). `multiple` scales with the font size by its nature.
+- **iOS.** `NSAttributedString.Key.kern` for letter spacing; `NSMutableParagraphStyle` with `minimumLineHeight` and `maximumLineHeight` for `multiple` (factor times the font's `lineHeight`) and `fixed`, and `paragraphSpacing`. Lines are given the extra space above, and the baseline offset attribute shifts the glyphs so the text sits centred in the taller line rather than at the bottom. Fields set `defaultTextAttributes` and `typingAttributes`.
+- **Android.** `setLetterSpacing` takes ems, so the core sends the letter spacing in points and the host converts: `ems = points / fontSizeInPoints` (pixels over pixels, the density cancels), recomputed whenever the size changes. Line height is `setLineHeight(px)` from API 28, which is the floor here, so there is no `setLineSpacing` fallback. `multiple` is sent as pixels from the font's metrics, since `setLineSpacing`'s multiplier leaves the first line unchanged and `setLineHeight` does not. Paragraph spacing is a `LineHeightSpan` paragraph span on the last line of each paragraph, adding to the line's descent; an `EditText` keeps it on its `Editable`.
+- **Measurement.** The text request gains `lineHeightKind`, `lineHeight`, `letterSpacing` and `paragraphSpacing` ([views](views.md) ABI rules, minor bump); both backends measure with the same settings they draw with, and the core's line count and baselines use the taller line.
+- **Cost.** Setting spacing builds an attributed string on iOS and spans on Android, so a text with any spacing leaves the plain-label fast path; the setting is part of the text's cache key, and the unset case costs nothing. Checked against [performance](performance.md) with a 1,000-row list of spaced labels before it is built.
+- **Headless.** Printed only when set: `label "..." lineHeight=multiple(1.4) letterSpacing=1.2 paragraphSpacing=8`; measured by the same arithmetic the platforms report.
+
+### Acceptance test
+
+A `tools/e2e` screen with the same paragraph three times (normal; `multiple(2)`, `paragraphSpacing(24)`; `letterSpacing(6)`), a `TextEditor` with `fixed(40)`, and a `TextField` with `letterSpacing(6)`. `tools/e2e.sh` screenshots it on the iOS simulator and the Android phone and checks pixels: the height of the dark-pixel rows of each block against the expected line count times the line height (within 2 px), and the width of the spaced line against the plain one plus the spacing times the characters, on both platforms.
+
+### Parity
+
+| Capability | Status | Notes |
+|---|---|---|
+| Line height as a multiple of the font size | planned P3.18 | `LineHeight.multiple` |
+| Line height as a fixed size | planned P3.18 | `LineHeight.fixed` |
+| Where the extra height goes (above, below, split) | planned P3.18 | always split evenly above and below, so the glyphs sit in the middle of the line, the same on both platforms; the three-way choice would split the API for no common ground |
+| Applying the height to the first line's top and last line's bottom | planned P3.18 | the first and last lines get the height too, as both platforms do; a per-end switch is infeasible on `TextView`, which pads the first line's ascent itself |
+| Letter spacing, any sign | planned P3.18 | `letterSpacing`, `Span.letterSpacing` |
+| Word spacing | infeasible | neither platform's text view has it, as in the style table above |
+| A strut: a minimum line height from its own font size, forced or not | planned P3.18 | `lineHeight(.fixed)` on an input is a forced strut, and an empty input keeps that height; a strut that grows only when the text is taller is infeasible, as `minimumLineHeight` alone has no Android counterpart; its leading is `paragraphSpacing` or `lineHeight` |
+| Paragraph spacing | planned P3.18 | the other framework has none; both platforms can do it, so it is added |
+| Text baseline choice (alphabetic or ideographic) for the line box | infeasible | the line box is the platform's; baselines align in rows by `firstBaseline` and `lastBaseline` already |
+| The same options on a text field and a text editor | planned P3.18 | environment values; letter spacing only on a single line |
+| A per-run line height | infeasible | a paragraph property on both platforms |
+| Scaling spacing with the user's text size | planned P3.18 | with the font's `relativeTo` |
+
+## Continuous corners (P3.18, part of U-541)
+
+Status: proposed. The public names below need approval from the vex-lang session.
+
+### API
+
+The existing `Outline.roundedRectangle(radius:)`, which `Shape` and `clipShape` take, gains a corner style. There is no second outline case and no new modifier: `cornerRadius` was removed by U-505, and `clipShape` is the one way to round corners.
+
+```swift
+/// The curve of a rounded corner.
+pub enum CornerStyle {
+    /// A circular arc, as a quarter of a circle.
+    circular
+    /// A curve that eases into the straight edge, the platform's smooth corner.
+    continuous
+}
+
+pub enum Outline {
+    rectangle
+    roundedRectangle(radius: float, style: CornerStyle = .circular)
+    circle
+    capsule
+}
+```
+
+```swift
+Column { ... }.background(.surface).clipShape(.roundedRectangle(12, style: .continuous))
+Shape(.roundedRectangle(20, style: .continuous), fill: .accent)
+```
+
+- **Existing code is unchanged**: `.roundedRectangle(12)` is circular, as before. If the language can't give an enum payload a default, the case takes both values and `Outline.rounded(_:style:)` is a static function building it; this is noted for `../VEX/BACKLOG.md`, not worked around in the framework.
+- **Theme.** The theme's `radius` values and the button's `buttonRadius` stay circular unless the theme sets `Theme.cornerStyle`, one more field of the existing theme, read where it reads the radius.
+- **Property.** `cornerStyle` (enum: circular, continuous, no layout, default circular) next to `cornerRadius` on the kinds with `clipOutline` and on `shape`, as `outlineStyle`. ABI minor bump.
+- **iOS.** `CALayer.cornerCurve = .continuous` on the view's layer; a shape's `CAShapeLayer` path is the continuous curve built by `UIBezierPath` with the same continuous corner, drawn from the bounds on each frame as the circular one is. No cost over the circular corner.
+- **Android.** `GradientDrawable` and `Outline.setRoundRect` have no continuous corner, so a continuous outline is a `Path` of the superellipse approximation (each corner a pair of cubic curves with the control points the iOS curve uses, reaching about 1.53 times the radius along the edge), built when the size or radius changes and cached with them. It is the view's clip through `Outline.setPath`, which clips from API 30 and, on API 29, only for a convex path through `setConvexPath`; the continuous rounded rectangle is convex, so API 29 is covered. The background is drawn by the host view's `onDraw` with the same path rather than a `GradientDrawable`, and a border strokes it. This costs one path build per resize, not per frame, and one `drawPath` in place of `drawRoundRect` that the GPU draws with the same cost; the shadow follows the outline's path. Checked against [performance](performance.md) in a list of 1,000 continuous rows before it is built; if scroll frames cost more than 2% over circular corners, the corner falls back to circular below the cutoff the benchmark sets and the doc records it.
+- **Headless.** Printed with the outline: `clipOutline=roundedRectangle cornerRadius=12 cornerStyle=continuous`.
+
+### Acceptance test
+
+A `tools/e2e` screen with two 100-point squares filled in a contrasting colour, radius 40, one circular and one continuous, on a plain background. `tools/e2e.sh` screenshots it on the iOS simulator and the Android phone and checks the pixels along each square's top-left corner: the continuous one has background pixels where the circular one has fill, at 45 degrees from the corner, and the same pixels on the straight edges, 4 points in from where the curve starts.
+
+### Parity
+
+| Capability | Status | Notes |
+|---|---|---|
+| A rounded rectangle with circular corners | have | `Outline.roundedRectangle` |
+| Continuous corners with one radius | planned P3.18 | `CornerStyle.continuous`; the corner of the other framework's continuous border has the same intent, a curve easing into the edge |
+| The same on a clip, a background, a border and a shadow | planned P3.18 | all follow the outline |
+| A different radius per corner, continuous or not | missing U-541 | its own task; takes the same style |
+| A radius given as a share of the shorter side | not a gap | `capsule` is half; other shares are a computed radius |
+| A second kind of smooth corner (a superellipse with a chosen exponent) | infeasible | iOS has one continuous curve, so the exponent can't be chosen; Android's approximation matches that one curve |
+| A border on a shape drawn by its own side style | have | `border` and `stroke` follow the outline |
+
 ## Parity
 
 Every capability the leading cross-platform framework offers for text, fonts, colours, themes, visual modifiers and shapes, compared by what an app can do rather than by name. A look that only belongs to that framework's own design language is not a gap when the platform's own look is drawn instead. **have**: built; **missing**: a task in the backlog; **planned**: an existing task; **infeasible**: with the reason. Android is API 29 and later with no AndroidX; iOS is 18 and later.
@@ -569,9 +691,9 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | Fallback families | have | the platform's font cascade |
 | Colour | have | `foregroundColor`, per span |
 | Background colour of a run | missing U-536 | `backgroundColor` attribute, `BackgroundColorSpan` |
-| Letter spacing | missing U-536 | `kern`, `setLetterSpacing` / `LetterSpacingSpan` |
+| Letter spacing | planned P3.18 ([proposal](#text-spacing-p318-part-of-u-536)) | `kern`, `setLetterSpacing` / `LetterSpacingSpan` |
 | Word spacing | infeasible | neither `UILabel` nor `TextView` has a word spacing setting |
-| Line height | missing U-536 | `NSParagraphStyle` minimum and maximum line height, `setLineHeight` / `LineHeightSpan.Standard` |
+| Line height, paragraph spacing | planned P3.18 ([proposal](#text-spacing-p318-part-of-u-536)) | `NSParagraphStyle` minimum and maximum line height, `setLineHeight` / `LineHeightSpan.Standard` |
 | Underline, strikethrough | have | `Span.underline`, `Span.strikethrough` |
 | Overline | infeasible | neither attributed strings nor Android spans draw one |
 | Decoration colour, style (double, dotted, dashed, wavy) and thickness | infeasible | `UnderlineSpan` and `StrikethroughSpan` have no colour, style or thickness; an iOS-only option would split the API |
@@ -631,7 +753,7 @@ Every capability the leading cross-platform framework offers for text, fonts, co
 | Rectangle, rounded rectangle, circle, capsule; fill and stroke | have | `Shape`, `Outline` |
 | Ellipse filling the frame | missing U-541 | `Outline.ellipse` |
 | Different radius per corner | missing U-541 | a path on iOS (`maskedCorners` takes one radius); `setCornerRadii` on Android |
-| Continuous (smooth) corners | missing U-541 | `cornerCurve = .continuous`; the same curve as a path on Android |
+| Continuous (smooth) corners | planned P3.18 ([proposal](#continuous-corners-p318-part-of-u-541)) | `cornerCurve = .continuous`; the same curve as a path on Android |
 | Paths: lines, arcs, curves, polygons; stroke caps, joins, dashes | missing U-542 | `CAShapeLayer` with a `CGPath`; `android.graphics.Path` drawn by the host view |
 | Gradient fills | have | a gradient `Shape.fill`: a `CAGradientLayer` masked to the outline under the stroke; a shader on the fill paint |
 | A free drawing canvas | planned | after 1.0, with the language's graphics roadmap |
