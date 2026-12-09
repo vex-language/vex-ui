@@ -336,6 +336,12 @@ internal struct FlexLayout: ForwardLayout {
     }
 }
 
+/// The layout of a native container that only paints its child, such as a background; it passes on its child's grow and priority as a modifier does.
+internal struct PaintedLayout: ForwardLayout {
+    /// Returns whether [other] is a PaintedLayout.
+    fn sameAs(other: NodeLayout) -> bool => other is PaintedLayout
+}
+
 /// A modifier layout that makes its child shrink after siblings of lower [priority] in a row or column.
 internal struct PriorityLayout: ForwardLayout {
     /// The shrinking order, lowest first.

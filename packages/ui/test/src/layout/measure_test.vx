@@ -114,7 +114,7 @@ test "text in a narrow row wraps and stays on whole numbers" {
     }
     laidOut(topLeading(row), width: 200, height: 400)
     expect(date.windowFrame.size == Size(width: 64, height: 20))
-    expect(title.windowFrame.size.width == 120.0, "wrapped text hugs its lines")
+    expect(title.windowFrame.size.width == 124.0, "flexed text takes its whole share")
     expect(title.windowFrame.size.height == 40.0)
     for f in [title.windowFrame, date.windowFrame] {
         for v in [f.origin.x, f.origin.y, f.size.width, f.size.height] {

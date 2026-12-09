@@ -125,7 +125,7 @@ test "flex, priority and direction act in a row" {
             .fill(alignment: .topLeading))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          label (TestText) "aa" 0,47 16x20
+          label (TestText) "aa" 0,47 84x20
           label (TestText) "bb" 84,47 16x20
           label (TestText) "aa bb" 0,67 16x40
           label (TestText) "cc dd" 16,77 40x20
@@ -161,7 +161,7 @@ test "a modifier can turn into another in an update" {
     let h = attached(Switched(grows: grows))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          label (TestText) "a" 0,47 8x20
+          label (TestText) "a" 0,47 92x20
           label (TestText) "b" 92,47 8x20
         """)
     grows.value = false
@@ -243,11 +243,129 @@ test "flexed text, button, text field and shapes share a row by grow" {
             .fill(alignment: .topLeading))
     expect(h.printout() == """
         window 390x844 scale 1 ltr safe 47,0,34,0
-          label (Text) "One" 0,47 24x20
-          label (Text) "Two" 24,47 24x20
-          button (Button) "Go" traits=button on=tap 0,67 40x36
-          textField (TextField) placeholder="Name" on=composition,focus,selectionChange,textChange 40,67 260x36
+          label (Text) "One" 0,47 75x20
+          label (Text) "Two" 75,47 150x20
+          button (Button) "Go" traits=button on=tap 0,67 127x36
+          textField (TextField) placeholder="Name" on=composition,focus,selectionChange,textChange 127,67 173x36
           shape (Shape) fill=rgba(1,0,0,1) 0,103 100x20
           shape (Shape) fill=rgba(0,0,1,1) 100,103 200x20
-        """, "text and a button grow to their own width and give the rest to their siblings")
+        """, "text and a button take their share from their minimum, whatever their content")
+}
+
+test "flexed text and buttons split a row 1:2" {
+    let h = attached(Column(alignment: .leading) {
+        Row {
+            Text("A long label").flex()
+            Text("B").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Button("Go") {}.flex()
+            Button("Stop") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("Mixed").flex()
+            Button("Go") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "A long label" 0,47 100x20
+          label (Text) "B" 100,47 200x20
+          button (Button) "Go" traits=button on=tap 0,67 108x36
+          button (Button) "Stop" traits=button on=tap 108,67 192x36
+          label (Text) "Mixed" 0,111 87x20
+          button (Button) "Go" traits=button on=tap 87,103 213x36
+        """, "each takes its share from its minimum: text from zero, a button from its own minimum")
+}
+
+test "flexed text and buttons split a column 1:2" {
+    let h = attached(Row(alignment: .top) {
+        Column {
+            Text("A").flex()
+            Text("B").flex(grow: 2)
+        }
+            .frame(height: 300)
+        Column {
+            Button("Go") {}.flex()
+            Text("Mixed").flex(grow: 2)
+        }
+            .frame(height: 300)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "A" 0,47 8x107
+          label (Text) "B" 0,154 8x193
+          button (Button) "Go" traits=button on=tap 8,47 40x117
+          label (Text) "Mixed" 8,164 40x183
+        """, "each takes its share of the height from its one-line minimum")
+}
+
+test "flexed text splits nested rows and columns 1:2" {
+    let h = attached(Row {
+        Column {
+            Text("A").flex()
+            Button("B") {}.flex(grow: 2)
+        }
+            .flex()
+        Text("C").flex(grow: 2)
+    }
+            .frame(width: 300, height: 300)
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "A" 57,47 8x101
+          button (Button) "B" traits=button on=tap 45,148 32x199
+          label (Text) "C" 121,187 179x20
+        """, "the flexed column takes its share from its widest child's minimum, and its children theirs of its height")
+}
+
+test "flex holds before and after padding, frame and background" {
+    let h = attached(Column(alignment: .leading) {
+        Row {
+            Text("A").flex().padding(8)
+            Text("B").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("A").padding(8).flex()
+            Text("B").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("A").flex().frame(height: 30)
+            Text("B").frame(height: 30).flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("A").flex().background(Color(red: 1, green: 0, blue: 0))
+            Text("B").background(Color(red: 0, green: 0, blue: 1)).flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("A").flex().padding(4).background(Color(red: 1, green: 0, blue: 0)).padding(4)
+            Text("B").flex(grow: 2)
+        }
+            .frame(width: 300)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "A" 8,55 95x20
+          label (Text) "B" 111,55 189x20
+          label (Text) "A" 8,91 95x20
+          label (Text) "B" 111,91 189x20
+          label (Text) "A" 0,124 100x20
+          label (Text) "B" 100,124 200x20
+          container (Background) background=rgba(1,0,0,1) 0,149 100x20
+            label (Text) "A" 0,0 100x20
+          label (Text) "B" background=rgba(0,0,1,1) 100,149 200x20
+          container (Background) background=rgba(1,0,0,1) 4,173 103x28
+            label (Text) "A" 4,4 95x20
+          label (Text) "B" 111,177 189x20
+        """, "flex survives later padding, frames and backgrounds, and a flexed view under them gets the share less their insets")
 }
