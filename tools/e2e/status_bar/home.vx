@@ -1,0 +1,39 @@
+/// Two screens, so the test checks the status bar follows the visible one:
+/// a dark root asking for light content, and a white screen above it that
+/// sets nothing and takes the app's default, dark, from package.toml.
+import "package:ui"
+
+/// The routes of the stack.
+enum Route: Hashable {
+    /// The white screen.
+    white
+}
+
+let night = Color.hex(0x1A1A2E)
+let paper = Color.hex(0xFFFFFF)
+
+/// The dark root.
+pub struct Home: View {
+    /// The routes above the root.
+    path = State<[Route]>([])
+
+    fn body() -> View => NavigationStack(path: path, destination: fn(route) => White(path: path)) {
+        Stack {
+            Shape(outline: .rectangle, fill: night).ignoresSafeArea()
+            Button("Open white") { path.value = [.white] }.testId("open-white")
+        }
+            .navigationBarHidden()
+            .statusBar(style: .light)
+    }
+}
+
+/// The white screen, with a button that goes back.
+struct White: View {
+    path: Binding<[Route]>
+
+    fn body() -> View => Stack {
+        Shape(outline: .rectangle, fill: paper).ignoresSafeArea()
+        Button("Go back") { path.value = [] }.testId("go-back")
+    }
+        .navigationBarHidden()
+}

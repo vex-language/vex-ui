@@ -1,0 +1,13 @@
+# The dark root shows light content; the white screen, by the app's
+# default, dark; going back shows light content again.
+expect #open-white
+check dark
+save dark
+tap #open-white
+expect #go-back
+check white
+save white
+tap #go-back
+expect #open-white
+check dark
+save dark-again
