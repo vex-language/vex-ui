@@ -310,7 +310,7 @@ Section titles are headers, so screen-reader users can move between sections. Ro
 
 ## U-569 One-time-code field
 
-Status: proposed, for approval.
+Status: built on headless, iOS and Android; Android awaits its device run.
 
 A row of boxes for a short code sent by SMS or email, one character a box, with a cursor, entry animations, an error shake and the platforms' code autofill. It is a native view, as the switch is: the backend draws the boxes and runs every animation itself, so it needs no general animation API and does no per-frame work in Vex.
 
@@ -367,7 +367,7 @@ OneTimeCodeField(code: code, length: 6) { entered in await verify(entered) }
 ```
 
 - **Reuses what exists.** Digits take `.font` and `.foregroundColor`; the cursor and the focused border take `.tint`; `.disabled()` gives the disabled state; `.keyboard` and `.contentType` apply as to every text input, defaulting here to `.number` and `.oneTimeCode`; the focus binding (`.focused`) and `.onSubmit` work as on `TextField`. Box shapes are `Outline` and colours are `Color`, so no style type is added; the three small enums are the field's own options.
-- **States.** A box is `filled` when it holds a character, `focused` when it takes the next one while the field has focus, `idle` otherwise; `error` and `disabled` apply to every box. Each state starts from `idle`'s look, which starts from the platform's: a clear fill with a separator-coloured 1-point border; focused adds the tint at 2 points; error uses the theme's error colour.
+- **States.** A box is `filled` when it holds a character, `focused` when it takes the next one while the field has focus (the last box once the code is complete), `idle` otherwise; `error` and `disabled` apply to every box. Each state starts from `idle`'s look, which starts from the platform's: a clear fill with a separator-coloured 1-point border; focused adds the tint at 2 points; error uses the theme's error colour.
 - **The binding.** Only the first [length] characters the keyboard allows are kept (digits with `.number`), cut in the core as `maxLength` is. A paste or an autofill of a whole code fills every box in one write. A write from elsewhere (clearing after an error) redraws the boxes without animating them.
 - **Completion.** `onComplete` runs once each time the code reaches [length] characters by the user's edit, not by a write from the app. The field keeps the focus, so the action decides whether the keyboard goes.
 - **Order.** Codes are read left to right in every language, as numbers are, so the first box is on the left in right-to-left layouts too.
@@ -377,32 +377,33 @@ OneTimeCodeField(code: code, length: 6) { entered in await verify(entered) }
 
 One native kind, `codeField`. The view holds the platform's own text input, so the keyboard, autofill, paste, the edit menu and accessibility are the platform's; the boxes are drawn over it.
 
-**iOS.** A `UIView` holding a `UITextField` with clear text and a clear caret (`tintColor` clear) that fills the view and takes the touches, `textContentType = .oneTimeCode`, `keyboardType = .numberPad`. Each box is a `CAShapeLayer` (fill, border, outline path) with a `CATextLayer` for its character and a `CALayer` for the cursor.
+**iOS.** A `UITextField` subclass, so the platform's text plumbing, events and accessibility apply unchanged, with clear text and a clear caret (`tintColor` clear), the insertion point pinned after the last character wherever a tap lands, `textContentType = .oneTimeCode`, `keyboardType = .numberPad`. Each box is a `CAShapeLayer` (fill, border, outline path) with a `CATextLayer` for its character, and one `CATextLayer` is the cursor.
 
-- Cursor: a 450 ms `opacity` `CABasicAnimation` from 1 to 0, `autoreverses`, repeating, on the cursor layer; moved without animation to the next box.
-- Entry: on a new character, a 180 ms ease-in `transform.scale` from 0.6 to 1 or `opacity` from 0 to 1 on its text layer.
+- Cursor: the `|` glyph of the digits' font in the tint (`.bar`) or a 2-point line (`.underline`), shown only while the field has the focus and a box is empty; a linear 450 ms `opacity` `CABasicAnimation` from 0 to 1, `autoreverses`, repeating, restarted when it moves to the next box without animation.
+- Entry: on a new character, a 180 ms ease-in `transform.scale` from 0 to 1 or `opacity` from 0 to 1 on its text layer; a deleted character runs the same in reverse on a copy that is then removed.
 - State changes: the layers' implicit 180 ms actions animate fill, stroke colour and width.
 - Shake: a 400 ms `CAKeyframeAnimation` of `position.x` on the row (0, -10, 10, -6, 6, -2, 0).
-- Haptics: `UISelectionFeedbackGenerator` per character, `UINotificationFeedbackGenerator` `.error` on a shake.
+- Haptics: `UISelectionFeedbackGenerator` on each edit, typing or deleting, `UINotificationFeedbackGenerator` `.error` on a shake.
 - Autofill: the QuickType bar offers the code from Messages and Mail, inserted in one edit; a code with more characters is cut to [length].
 
 **Android.** A subclass of `EditText` drawing its boxes in `onDraw` over a hidden text layer (transparent text and cursor, no background), with `inputType` number, `setAutofillHints("smsOTPCode")` and `IMPORTANT_FOR_AUTOFILL_YES`, no AndroidX.
 
 - Cursor, entry and state changes: one `ValueAnimator` each (450 ms reversing repeat; 180 ms with an `AccelerateInterpolator`; 180 ms colour `ArgbEvaluator`), each calling `invalidate()` only on this view.
 - Shake: an `ObjectAnimator` on `translationX` with the same keyframes.
-- Haptics: `performHapticFeedback(KEYBOARD_TAP)` per character, `REJECT` (API 30, `LONG_PRESS` before) on a shake.
+- Haptics: `performHapticFeedback(KEYBOARD_TAP)` on each edit, typing or deleting, `REJECT` (API 30, `LONG_PRESS` before) on a shake.
 - Autofill: the `smsOTPCode` hint (a plain string; the platform's `AutofillManager` takes any hint) lets the autofill service offer the code, and the keyboard's own code suggestion (Gboard reads codes from Messages) commits the whole code in one `commitText`. Both need nothing in the app.
 - **SMS Retriever and SMS User Consent** read the message in the app without a keyboard step, but both are Google Play services APIs (`play-services-auth-api-phone`) and Retriever needs the app's hash in the SMS. Reading SMS directly needs `READ_SMS`, which Play allows only for default SMS apps. So the core field uses the autofill hint and the keyboard; Retriever is a later opt-in package that adds the Play services dependency and writes the code to the same binding. It is not built here. It is on the first-party packages list as a follow-up. When the error state turns on, the field posts an accessibility announcement of the message (`UIAccessibility.post(.announcement)` on iOS, `announceForAccessibility` on Android), with or without Reduce Motion.
 
 | Property | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|
 | `codeLength` | int | yes | 6 | boxes and text cap | boxes and `InputFilter.LengthFilter` |
-| `codeBox` | width, height, outline | yes | 48, 56, rounded 8 | box layer frames and paths | `onDraw` rects and paths |
+| `codeBox` | width, height; the outline is the shape's `outline` and `outlineRadius` | yes | 48, 56, rounded 8 | box layer frames and paths | `onDraw` rects and paths |
 | `codeSpacing` | float | yes | 8 | box positions | box positions |
-| `codeColors` | per state: fill, border, width | no | platform separator, tint, error | layer colours | `Paint` colours |
+| `codeColors` | per state: fill, border, width, as 15 properties `code<State>Fill`, `code<State>Border`, `code<State>BorderWidth` | no | platform separator, tint, error | layer colours | `Paint` colours |
 | `codeCursor` | enum | no | bar | cursor layer | drawn cursor |
 | `codeEntry` | enum | no | scale | text layer animation | `ValueAnimator` |
-| `codeError` | bool | no | false | error colours; shake on true | same |
+| `codeError` | bool | no | false | error colours; shake and announcement on true | same |
+| `codeErrorMessage` | string | no | `""` | announced when `codeError` turns on; sent before it | same |
 | `codeObscure` | string | no | `""` | text layers show it | `onDraw` shows it |
 | `codePlaceholder` | string | no | `""` | text layers of empty boxes, in the placeholder colour | same, in `onDraw` |
 | `codeHaptics` | bool | no | true | feedback generators | `performHapticFeedback` |
@@ -415,11 +416,11 @@ With Reduce Motion on (`UIAccessibilityIsReduceMotionEnabled`; `ValueAnimator.ar
 
 ### Headless
 
-`codeField (OneTimeCodeField) "123" length=4 box=52x60/rounded12 entry=fade error=true on=complete,focus,textChange 24,300 232x60`. Options at their defaults print nothing. `tester.enterText(finder, "123456")` types into it and runs `onComplete`; `tester.paste(finder, "123456")` sends one edit as a paste or autofill does.
+`codeField (OneTimeCodeField) "123" codeBox=52x60 codeEntry=fade codeError=true codeErrorMessage="Code is incorrect" codeLength=4 outlineRadius=12 on=complete,composition,focus,selectionChange,textChange 79,399 232x60`. Options at their defaults print nothing. `tester.enterText("123456", into: finder)` replaces the text in one edit and `tester.typeText` types one character at a time, each running `onComplete` when it fills the last box; `tester.paste("123456", into: finder)` inserts at the selection in one edit, as a paste or autofill does. The headless backend keeps what the platforms keep: digits with the number keyboard, cut to the boxes.
 
 ### Accessibility
 
-One element, a text field: VoiceOver and TalkBack read the label (default "Verification code"), then "6 digits, 3 entered" and the entered digits one by one ("1, 2, 3"); obscured, the digits are not read. The boxes are not elements. On iOS the inner `UITextField` is the element, with its `accessibilityValue` set to that text; on Android the `EditText` gives `AccessibilityNodeInfo` the same text, `setMaxTextLength(length)` and `setHintText`. Each typed digit is announced by the platform as in any field; completion announces nothing extra.
+One element, a text field: VoiceOver and TalkBack read the label (default "Verification code"), the entered digits one by one ("1, 2, 3"; the value is the text, spelled out) and "6 digits, 3 entered" as the hint; obscured, the digits are not read. The boxes are not elements. On iOS the inner `UITextField` is the element, with its `accessibilityValue` set to that text; on Android the `EditText` gives `AccessibilityNodeInfo` the same text, `setMaxTextLength(length)` and `setHintText`. Each typed digit is announced by the platform as in any field; completion announces nothing extra.
 
 ### Performance
 
@@ -502,23 +503,23 @@ Compared with the most used pin-entry package of the leading cross-platform fram
 
 | Capability | Status | Notes |
 |---|---|---|
-| Length | planned U-569 | `length:` |
-| Box size, gap, radius, border | planned U-569 | `.box`, `spacing:`, `.boxColors` |
-| Styles for default, focused, submitted, error, disabled | planned U-569 | `CodeBoxState`; "submitted" is `filled` |
-| A style for the boxes after the focused one | planned U-569 | `idle` |
+| Length | have | `length:` |
+| Box size, gap, radius, border | have | `.box`, `spacing:`, `.boxColors` |
+| Styles for default, focused, submitted, error, disabled | have | `CodeBoxState`; "submitted" is `filled` |
+| A style for the boxes after the focused one | have | `idle` |
 | Separator views between boxes | infeasible | the boxes are drawn by the platform, not composed; a gap is offered instead |
-| Text style of the digits | planned U-569 | `.font`, `.foregroundColor` |
-| Cursor shape and colour | planned U-569 | `CodeCursor`, `.tint`; a cursor made of any view is infeasible for the same reason as separators |
-| Cursor blink, 450 ms fade repeating in reverse | planned U-569 | |
-| Digit entry: scale, fade, about 180 ms | planned U-569 | slide and rotation are left out: neither platform's own fields use them |
-| Animated state changes | planned U-569 | 180 ms on colours and border width |
-| Error shake | planned U-569 | built in; the package leaves it to the app |
+| Text style of the digits | have | `.font`, `.foregroundColor` |
+| Cursor shape and colour | have | `CodeCursor`, `.tint`; a cursor made of any view is infeasible for the same reason as separators |
+| Cursor blink, 450 ms fade repeating in reverse | have | |
+| Digit entry: scale, fade, about 180 ms | have | slide and rotation are left out: neither platform's own fields use them |
+| Animated state changes | have | 180 ms on colours and border width |
+| Error shake | have | built in; the package leaves it to the app |
 | Error text under the field | have | composed, as in Validation patterns |
-| Haptics per digit | planned U-569 | on or off; the package's five strengths map to two platform feedbacks |
-| Obscuring, custom character | planned U-569 | `.obscured`; obscuring with any view is infeasible, as for separators |
-| A character shown in empty boxes | planned U-569 | `.placeholder` |
-| Paste of a whole code | planned U-569 | the platform's edit menu |
-| One-time-code autofill | planned U-569 | iOS `.oneTimeCode`; Android `smsOTPCode` hint and the keyboard |
+| Haptics per digit | have | on or off; the package's five strengths map to two platform feedbacks |
+| Obscuring, custom character | have | `.obscured`; obscuring with any view is infeasible, as for separators |
+| A character shown in empty boxes | have | `.placeholder` |
+| Paste of a whole code | have | the platform's edit menu |
+| One-time-code autofill | have | iOS `.oneTimeCode`; Android `smsOTPCode` hint and the keyboard |
 | Android SMS Retriever and User Consent | missing | Google Play services only; a later opt-in package |
 | Keyboard type | have | `.keyboard`, default `.number` |
 | Return key action and submit | have | `.submitLabel`, `.onSubmit` |
