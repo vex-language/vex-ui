@@ -243,7 +243,9 @@ internal object Dump {
             Prop.SCROLL_SNAP -> case(prop, if (v is VexListView) v.snap else (v as VexScroll).snap)
             Prop.SNAP_OFFSETS -> (v as VexScroll).snapOffsets.joinToString(",") { number(it) }
             Prop.OPTIONS -> (v as VexPicker).options.joinToString(",", "[", "]") { quoted(it) }
-            Prop.SELECTED_INDEX -> "${(v as VexPicker).chosen}"
+            // As accessibility services read it, so a picker that hides its
+            // choice from them reads back unlike the headless tree.
+            Prop.SELECTED_INDEX -> "${(v as VexPicker).spokenIndex()}"
             Prop.PICKER_STYLE -> case(prop, (v as VexPicker).look)
             Prop.SHOWS_TITLE -> bool((v as VexPicker).showsTitle)
             Prop.DATE -> localIso((v as VexDatePicker).date)
