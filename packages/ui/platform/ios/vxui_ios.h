@@ -476,6 +476,47 @@ bool vxui_ios_prop_set(uint32_t id, uint16_t prop);
 uint32_t vxui_ios_events_on(uint32_t id);
 // Returns the name interned as [number], or nil.
 NSString *vxui_ios_interned(uint32_t number);
+// Returns the number the core interned [name] as, or 0.
+uint32_t vxui_ios_intern_number(NSString *name);
+
+// Returns the container of a new platform view made by the factory
+// registered for [kind], which makes its view at the next flush.
+UIView *vxui_ios_platform_create(NSString *kind);
+// Returns whether [v] is a platform view's container.
+bool vxui_ios_is_platform(UIView *v);
+// Has the factories make the views of the platform views created since the
+// last flush, with their creation properties.
+void vxui_ios_platform_flush(void);
+// Sets the property [name] of the platform view [v], a creation property
+// when [creation].
+void vxui_ios_platform_set(UIView *v, NSString *name, id value, bool creation);
+// Sets or removes the item [key] of the collection [collection] of [v].
+void vxui_ios_platform_set_item(UIView *v, NSString *collection, NSString *key, id value);
+void vxui_ios_platform_remove_item(UIView *v, NSString *collection, NSString *key);
+// Switches the event [name] of the platform view [v] on or off.
+void vxui_ios_platform_listen(UIView *v, NSString *name, bool on);
+// Lets the factory of [v] release its view, which leaves for good.
+void vxui_ios_platform_destroy(UIView *v);
+// Returns the value of the set or setItem record [r] as a platform object.
+id vxui_ios_platform_object(const vxui_decoded *r);
+// Returns the platform value in the [len] bytes at [p], NSNull when
+// malformed, and encodes one.
+id vxui_ios_platform_decode(const uint8_t *p, size_t len);
+NSData *vxui_ios_platform_encode(id value);
+// Returns [value] in the printed form the headless backend gives it.
+NSString *vxui_ios_platform_printed(id value);
+// Returns what the read-back shows of the platform view [v]: its factory,
+// creation properties and properties as name=value, the events it sends,
+// and its item lines.
+NSArray<NSString *> *vxui_ios_platform_dump_props(UIView *v);
+NSArray<NSString *> *vxui_ios_platform_dump_events(UIView *v);
+NSArray<NSString *> *vxui_ios_platform_dump_items(UIView *v);
+// Makes the platform view [v] send its event [name] with the platform value
+// in the [len] bytes at [p], through its host object; false when it isn't
+// listening.
+bool vxui_ios_platform_test_emit(UIView *v, NSString *name, const uint8_t *p, size_t len);
+// Registers the platform view factories the view tests use.
+void vxui_ios_register_test_factories(void);
 // Returns whether a patch buffer is being applied, when callbacks send nothing.
 bool vxui_ios_applying(void);
 

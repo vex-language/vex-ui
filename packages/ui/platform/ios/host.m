@@ -844,10 +844,15 @@ static bool test_swipe_back(bool completes) {
     return vxui_ios_swipe_back(completes);
 }
 
+static bool test_emit(uint32_t id, const char *name, const uint8_t *value, size_t len) {
+    UIView *v = vxui_ios_view(id);
+    return v != nil && id != 0 && vxui_ios_platform_test_emit(v, @(name), value, len);
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,   test_change_value,
     test_focus,  test_submit,        test_show_keyboard, test_scroll,    test_choose_menu, test_read_back, test_opened_urls,
-    test_wait_images, test_pixel, test_back, test_swipe_back};
+    test_wait_images, test_pixel, test_back, test_swipe_back, test_emit};
 
 // Runs the tests once the scene is active, on the main thread with the run
 // loop waiting, so frames run only when a test pumps them. Prints the exit
@@ -859,6 +864,7 @@ static void run_tests(void) {
     // A run loop block rather than the main queue's, so the main queue's
     // work, such as UIKit's transitions, runs while a test spins the loop.
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
+        vxui_ios_register_test_factories();
         core->test_host(&test_host);
         int status = core->test_main(main_argc, main_argv);
         fflush(stdout);

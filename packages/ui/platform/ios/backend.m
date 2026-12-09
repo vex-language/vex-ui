@@ -1061,6 +1061,13 @@ NSString *vxui_ios_interned(uint32_t number) {
     return interned[@(number)];
 }
 
+uint32_t vxui_ios_intern_number(NSString *name) {
+    for (NSNumber *n in interned) {
+        if ([interned[n] isEqualToString:name]) return n.unsignedIntValue;
+    }
+    return 0;
+}
+
 bool vxui_ios_applying(void) {
     return applying;
 }
@@ -2032,6 +2039,7 @@ static void forget(UIView *v) {
     }
     uint32_t i = (uint32_t)v.tag & VXUI_ID_INDEX;
     if (slots[i].kind == VXUI_KIND_navStack || slots[i].kind == VXUI_KIND_screen) vxui_ios_forget_navigation(v);
+    if (slots[i].kind == VXUI_KIND_platform) vxui_ios_platform_destroy(v);
     slots[i] = (slot){0};
     views[i] = [NSNull null];
 }
@@ -2040,8 +2048,9 @@ static void create(const vxui_decoded *r) {
     uint32_t i = r->id & VXUI_ID_INDEX;
     grow(i);
     if (slots[i].id != 0) fail(r, "the id is live");
-    if (r->arg == VXUI_KIND_platform) fail(r, "platform views need a factory, and none is registered");
-    UIView *v = r->arg == VXUI_KIND_listCell ? vxui_ios_claim_cell(r->id) : vxui_ios_make((uint16_t)r->arg);
+    UIView *v = r->arg == VXUI_KIND_platform   ? vxui_ios_platform_create(string_of(r))
+                : r->arg == VXUI_KIND_listCell ? vxui_ios_claim_cell(r->id)
+                                               : vxui_ios_make((uint16_t)r->arg);
     uint16_t kind = (uint16_t)r->arg;
     // A reused cell the core gave a new id leaves its old one.
     slot *old = slot_of((uint32_t)v.tag);
@@ -2091,9 +2100,21 @@ static void place(const vxui_decoded *r) {
     if (vxui_ios_kind(r->arg) == VXUI_KIND_screen) vxui_ios_screen_content_changed(parent);
 }
 
+// Returns the name the core interned as the number in [r]'s arg.
+static NSString *named(const vxui_decoded *r) {
+    NSString *name = interned[@(r->arg)];
+    if (name == nil) fail(r, "name used before it was interned");
+    return name;
+}
+
 static void set(const vxui_decoded *r) {
     UIView *v = live(r, r->id);
     uint16_t kind = vxui_ios_kind(r->id);
+    if (r->flags & VXUI_SET_NAMED) {
+        if (kind != VXUI_KIND_platform) fail(r, "a named property needs a platform view");
+        vxui_ios_platform_set(v, named(r), vxui_ios_platform_object(r), (r->flags & VXUI_SET_CREATION) != 0);
+        return;
+    }
     const vxui_prop_info *info = vxui_prop_lookup((uint16_t)r->arg);
     if (info == NULL) {
         unknown(r, "unknown property");
@@ -2136,6 +2157,11 @@ static void frame_now(UIView *v, vxui_rect f) {
 
 static void event(const vxui_decoded *r) {
     live(r, r->id);
+    if (r->flags & VXUI_EVENT_NAMED) {
+        if (vxui_ios_kind(r->id) != VXUI_KIND_platform) fail(r, "a named event needs a platform view");
+        vxui_ios_platform_listen(vxui_ios_view(r->id), named(r), (r->flags & VXUI_EVENT_ON) != 0);
+        return;
+    }
     uint32_t kinds = vxui_event_kinds((uint16_t)r->arg);
     if (kinds == 0) {
         unknown(r, "unknown event kind");
@@ -2226,6 +2252,8 @@ static void command(const vxui_decoded *r) {
 }
 
 static void apply_record(const vxui_decoded *r) {
+    // A platform view is made once its creation properties are in.
+    if (r->op != VXUI_OP_set || (r->flags & VXUI_SET_CREATION) == 0) vxui_ios_platform_flush();
     switch (r->op) {
     case VXUI_OP_create:
         create(r);
@@ -2274,6 +2302,18 @@ static void apply_record(const vxui_decoded *r) {
     case VXUI_OP_command:
         command(r);
         break;
+    case VXUI_OP_setItem:
+    case VXUI_OP_removeItem: {
+        UIView *v = live(r, r->id);
+        if (vxui_ios_kind(r->id) != VXUI_KIND_platform) fail(r, "items need a platform view");
+        if (r->op == VXUI_OP_setItem) {
+            NSString *key = [[NSString alloc] initWithBytes:r->key length:r->key_len encoding:NSUTF8StringEncoding];
+            vxui_ios_platform_set_item(v, named(r), key ?: @"", vxui_ios_platform_object(r));
+        } else {
+            vxui_ios_platform_remove_item(v, named(r), string_of(r));
+        }
+        break;
+    }
     default:
         unknown(r, "unknown op");
         break;
@@ -2336,6 +2376,7 @@ static void apply(void *ctx, const uint8_t *buf, size_t len) {
             }
             apply_record(&r);
         }
+        vxui_ios_platform_flush();
     };
     if (animated_apply) {
         records();
@@ -2367,6 +2408,7 @@ static void release(void *ctx) {
         if (slots[i].kind == VXUI_KIND_navStack || slots[i].kind == VXUI_KIND_screen) {
             vxui_ios_forget_navigation(views[i]);
         }
+        if (slots[i].kind == VXUI_KIND_platform) vxui_ios_platform_destroy(views[i]);
         if (slots[i].id != 0) [views[i] removeFromSuperview];
     }
     free(slots);

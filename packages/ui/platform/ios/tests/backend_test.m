@@ -1,5 +1,6 @@
 // Tests of the UIKit backend on a simulator: patch buffers encoded with the
 // runtime's writer are committed to a real window, and the views checked.
+#import "../VXUIPlatformView.h"
 #import "../vxui_ios.h"
 
 #include "../../../runtime/tests/check.h"
@@ -444,6 +445,109 @@ static void sink(void *ctx, vxui_event e, const char *text) {
         received_text[received_count] = text != NULL ? @(text) : nil;
         received[received_count++] = e;
     }
+}
+
+// A factory that records every call it gets, for the platform view tests.
+@interface RecordingFactory : NSObject <VXUIPlatformViewFactory>
+@property(nonatomic, strong) NSMutableArray<NSString *> *calls;
+@property(nonatomic, strong) VXUIPlatformHost *host;
+@end
+
+@implementation RecordingFactory
+
+- (UIView *)createWithHost:(VXUIPlatformHost *)host creation:(NSDictionary<NSString *, id> *)creation {
+    self.host = host;
+    [self.calls addObject:[NSString stringWithFormat:@"create %@", vxui_ios_platform_printed(creation)]];
+    return [UILabel new];
+}
+
+- (void)view:(UIView *)view setProperty:(NSString *)name value:(id)value {
+    [self.calls addObject:[NSString stringWithFormat:@"set %@ %@", name, vxui_ios_platform_printed(value)]];
+}
+
+- (void)view:(UIView *)view setItem:(NSString *)key value:(id)value inCollection:(NSString *)collection {
+    [self.calls addObject:[NSString stringWithFormat:@"setItem %@/%@ %@", collection, key, vxui_ios_platform_printed(value)]];
+}
+
+- (void)view:(UIView *)view removeItem:(NSString *)key fromCollection:(NSString *)collection {
+    [self.calls addObject:[NSString stringWithFormat:@"removeItem %@/%@", collection, key]];
+}
+
+- (void)destroyView:(UIView *)view {
+    [self.calls addObject:@"destroy"];
+}
+
+@end
+
+// The payload of the last platform event the sink received.
+static NSData *platform_payload;
+
+static void platform_sink(void *ctx, vxui_event e, const char *text) {
+    sink(ctx, e, text);
+    const uint8_t *p = vxui_event_payload_data();
+    platform_payload = p != NULL ? [NSData dataWithBytes:p length:(size_t)vxui_event_payload_size()] : nil;
+}
+
+static void test_platform_views(void) {
+    RecordingFactory *f = [RecordingFactory new];
+    f.calls = [NSMutableArray array];
+    VXUIRegisterPlatformView(@"test.recorder", f);
+    attach();
+    vxui_set_event_sink(platform_sink, NULL);
+    received_count = 0;
+    vxui_pvalue *w = vxui_pvalue_new();
+    vxui_intern(buf, 1, "lite");
+    vxui_intern(buf, 2, "zoom");
+    vxui_intern(buf, 3, "markers");
+    vxui_intern(buf, 4, "camera");
+    vxui_create_platform(buf, 1, "test.recorder");
+    vxui_pvalue_bool(w, true);
+    vxui_platform_set(buf, 1, 1, true, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_float(w, 15.5);
+    vxui_platform_set(buf, 1, 2, false, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_record(w, 2);
+    vxui_pvalue_key(w, "title");
+    vxui_pvalue_string(w, "Shop");
+    vxui_pvalue_key(w, "at");
+    vxui_pvalue_list(w, 2);
+    vxui_pvalue_float(w, 25.25);
+    vxui_pvalue_int(w, 55);
+    vxui_platform_set_item(buf, 1, 3, "shop", w);
+    vxui_platform_event(buf, 1, 4, true);
+    vxui_insert(buf, 1, 0, 0);
+    vxui_set_frame(buf, 1, 0, 0, 100, 50);
+    vxui_commit(buf);
+    CHECK([f.calls isEqualToArray:(@[ @"create {lite:true}", @"set zoom 15.5", @"setItem markers/shop {at:[25.25,55],title:\"Shop\"}" ])]);
+    CHECK([tree() isEqualToString:@"  platform create.lite=true factory=\"test.recorder\" zoom=15.5 on=camera 0,0 100x50\n"
+                                      @"    item markers/shop {at:[25.25,55],title:\"Shop\"}"]);
+    [vxui_ios_view(1) layoutIfNeeded];
+    UIView *content = vxui_ios_view(1).subviews.firstObject;
+    CHECK([content isKindOfClass:[UILabel class]] && CGRectEqualToRect(content.frame, CGRectMake(0, 0, 100, 50)));
+
+    // The host sends events only while Vex listens, carrying their value.
+    CHECK([f.host isListening:@"camera"] && ![f.host isListening:@"tap"]);
+    [f.host emit:@"camera" value:@{@"zoom" : @12.5, @"moving" : @YES}];
+    [f.host emit:@"tap" value:@1];
+    CHECK(received_count == 1 && received[0].kind == VXUI_EVENT_platform && received[0].serial == 4 && received[0].id == 1);
+    id back = vxui_ios_platform_decode(platform_payload.bytes, platform_payload.length);
+    CHECK([vxui_ios_platform_printed(back) isEqualToString:@"{moving:true,zoom:12.5}"]);
+
+    [f.calls removeAllObjects];
+    vxui_pvalue_reset(w);
+    vxui_pvalue_none(w);
+    vxui_platform_set(buf, 1, 2, false, w);
+    vxui_platform_remove_item(buf, 1, 3, "shop");
+    vxui_platform_event(buf, 1, 4, false);
+    vxui_commit(buf);
+    CHECK([f.calls isEqualToArray:(@[ @"set zoom none", @"removeItem markers/shop" ])]);
+    CHECK(![f.host isListening:@"camera"]);
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    CHECK([f.calls.lastObject isEqualToString:@"destroy"]);
+    vxui_pvalue_free(w);
+    detach();
 }
 
 static void test_button_events(void) {
@@ -2633,6 +2737,7 @@ static void run(void) {
     RUN(test_swipe_back);
     RUN(test_screen_geometry);
     RUN(test_large_title);
+    RUN(test_platform_views);
     exit(finish());
 }
 

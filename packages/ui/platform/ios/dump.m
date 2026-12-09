@@ -563,6 +563,8 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
         CGPoint at = vxui_ios_rest_offset((UIScrollView *)v);
         if (at.x != 0 || at.y != 0) [rest addObject:[NSString stringWithFormat:@"offset=%@,%@", number(at.x), number(at.y)]];
     }
+    bool platform = kind == VXUI_KIND_platform;
+    if (platform) [rest addObjectsFromArray:vxui_ios_platform_dump_props(v)];
     [rest sortUsingSelector:@selector(compare:)];
     for (NSString *s in rest) [line appendFormat:@" %@", s];
     NSMutableArray<NSString *> *events = [NSMutableArray array];
@@ -570,6 +572,7 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     for (uint16_t e = 1; e < 32; e++) {
         if ((on & (1u << e)) && vxui_event_name(e) != NULL) [events addObject:@(vxui_event_name(e))];
     }
+    if (platform) [events addObjectsFromArray:vxui_ios_platform_dump_events(v)];
     [events sortUsingSelector:@selector(compare:)];
     if (events.count > 0) [line appendFormat:@" on=%@", [events componentsJoinedByString:@","]];
     CGSize s = v.bounds.size;
@@ -577,6 +580,15 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     [line appendFormat:@" %@,%@ %@x%@", number(v.center.x - s.width * a.x), number(v.center.y - s.height * a.y),
                        number(s.width), number(s.height)];
     [lines addObject:line];
+    if (platform) {
+        for (NSString *item in vxui_ios_platform_dump_items(v)) {
+            NSMutableString *l = [NSMutableString string];
+            if (ids) [l appendFormat:@"%u\t", id];
+            for (int i = 0; i <= depth; i++) [l appendString:@"  "];
+            [l appendString:item];
+            [lines addObject:l];
+        }
+    }
     for (UIView *child in vxui_ios_children(v)) {
         uint32_t cid = (uint32_t)child.tag;
         if (cid != 0 && vxui_ios_view(cid) == child) describe(child, depth + 1, ids, lines);
