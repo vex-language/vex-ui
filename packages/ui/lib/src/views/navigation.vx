@@ -231,10 +231,13 @@ pub extension core.View {
     /// its content drawn in [style], hidden when [hidden], the change
     /// animated by [animation] when the screen becomes the visible one.
     ///
-    /// The visible screen's values win; a screen that sets none takes
+    /// Between screens, the innermost presented screen wins: the top screen
+    /// of the front stack sets the bar, and a screen that sets nothing takes
     /// `status-bar-style` from the app's `[app]` table, else
-    /// [BarStyle.automatic]. Android draws the bar's own animation. The
-    /// outermost such modifier in a screen wins. [at] is filled in with the
+    /// [BarStyle.automatic]. Within one screen, the outer modifier wins, and
+    /// debug builds warn when two set different values. A hidden bar gives
+    /// its height back to the screen's safe area where the device allows.
+    /// Android draws the bar's own animation. [at] is filled in with the
     /// caller's location; callers don't pass it.
     fn statusBar(style: BarStyle = .automatic, hidden: bool = false, animation: BarAnimation = .fade, internal at: SourceLocation = #callerLocation) -> core.View =>
         BarSetting(
@@ -247,11 +250,12 @@ pub extension core.View {
     /// Returns this view drawing the icons of the system navigation bar in
     /// [style] while the screen it is in is the visible one.
     ///
-    /// Android only: the iOS home indicator has no style. A screen that
-    /// sets none takes `navigation-bar-style` from the app's `[app]` table,
-    /// else [BarStyle.automatic]. The outermost such modifier in a screen
-    /// wins. [at] is filled in with the caller's location; callers don't
-    /// pass it.
+    /// Android only: the colour of the iOS home indicator can't be set.
+    /// Between screens, the innermost presented screen wins, and a screen
+    /// that sets nothing takes `navigation-bar-style` from the app's `[app]`
+    /// table, else [BarStyle.automatic]. Within one screen, the outer
+    /// modifier wins, and debug builds warn when two set different values.
+    /// [at] is filled in with the caller's location; callers don't pass it.
     fn systemNavigationBar(style: BarStyle, internal at: SourceLocation = #callerLocation) -> core.View =>
         BarSetting(content: self, values: render.BarValues(navStyle: style.rawCase), name: "systemNavigationBar", origin: at)
 }
