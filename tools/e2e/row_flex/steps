@@ -1,0 +1,9 @@
+# Flexed text keeps its own width: the cut-to-zero bug showed none.
+size >30 - Alpha
+size >30 - Beta
+size >20 - End
+# A button keeps its own width and the text field takes the rest.
+size >20 - Go
+size >200 - Name
+check checks
+save rows
