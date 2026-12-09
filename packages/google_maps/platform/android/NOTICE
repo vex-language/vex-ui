@@ -1,0 +1,4 @@
+The google_maps package uses Google Play services (play-services-maps),
+which is subject to the Google Maps Platform Terms of Service
+(https://cloud.google.com/maps-platform/terms) and the Android Software
+Development Kit License, with the open source licences of its dependencies.

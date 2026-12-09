@@ -1,0 +1,145 @@
+import "package:ui"
+import "package:ui/state"
+
+/// What a [MapController]'s copies share: the commands waiting for the map
+/// and the callers waiting for their answers.
+struct ControllerCore {
+    /// The commands the map hasn't answered yet, by number.
+    commands: [string: ui.PlatformValue] = [:]
+    /// The answers awaited, by command number.
+    waiting: [string: StreamController<ui.PlatformValue>] = [:]
+    next = 1
+    /// Changes when a command is added or answered, so the map's body runs
+    /// again.
+    version: state.Cell<int> = state.Cell(0)
+
+    /// Returns a copy of the commands waiting for the map, read by its body;
+    /// the map compares it with the copy it sent before.
+    fn pending() -> [string: ui.PlatformValue] {
+        let _ = version.value
+        var out: [string: ui.PlatformValue] = [:]
+        for k, v in commands {
+            out[k] = v
+        }
+        return out
+    }
+
+    /// Takes the map's answer to a command.
+    fn replied(v: ui.PlatformValue) {
+        let n = stringField(v, "id")
+        commands.remove(n)
+        if let w = waiting[n] {
+            waiting.remove(n)
+            w.add(field(v, "value"))
+            w.close()
+        }
+        version.value += 1
+    }
+}
+
+/// Gives code control of a [GoogleMap] for what a binding can't say: fitting
+/// an area, the projection, info windows and snapshots.
+///
+/// Keep it as a field of the view that shows the map and give it to the map
+/// with [GoogleMap.controller]; calls made before the map is shown wait for
+/// it.
+pub struct MapController: ui.AnyState {
+    core: ControllerCore = ControllerCore()
+
+    fn adopt(from: ui.AnyState) {
+        if let c = from as? MapController {
+            core = c.core
+        }
+    }
+
+    /// Queues the command [op] with [args]; returns its answer's stream.
+    fn send(op: string, args: [string: ui.PlatformValue] = [:]) -> StreamController<ui.PlatformValue> {
+        let n = "{core.next}"
+        core.next += 1
+        var r = args
+        r["op"] = .stringValue(op)
+        core.commands[n] = .recordValue(r)
+        let answer = StreamController<ui.PlatformValue>()
+        core.waiting[n] = answer
+        core.version.value += 1
+        return answer
+    }
+
+    /// Returns the answer to the command [op].
+    async fn ask(op: string, args: [string: ui.PlatformValue] = [:]) -> ui.PlatformValue {
+        for await v in send(op, args).stream {
+            return v
+        }
+        return .none
+    }
+
+    /// Moves the camera so [bounds] fits, with [padding] points around it.
+    pub fn fit(bounds: LatLngBounds, padding: float = 0, animation: CameraAnimation = .standard) {
+        let _ = send("fit", ["bounds": boundsValue(bounds), "padding": .floatValue(padding), "animation": animationValue(animation)])
+    }
+
+    /// Zooms in or out by [amount] around [focus], a point in the map, or its
+    /// centre.
+    pub fn zoom(by: float, focus: ui.Point? = nil, animation: CameraAnimation = .standard) {
+        var args: [string: ui.PlatformValue] = ["amount": .floatValue(by), "animation": animationValue(animation)]
+        if let f = focus {
+            args["focus"] = .listValue([.floatValue(f.x), .floatValue(f.y)])
+        }
+        let _ = send("zoomBy", args)
+    }
+
+    /// Moves the camera by [offset] points.
+    pub fn scroll(by: ui.Point, animation: CameraAnimation = .standard) {
+        let _ = send("scrollBy", ["offset": .listValue([.floatValue(by.x), .floatValue(by.y)]), "animation": animationValue(animation)])
+    }
+
+    /// Returns the area the map shows.
+    pub async fn visibleRegion() -> LatLngBounds {
+        let v = await ask("visibleRegion")
+        if v case listValue(xs), xs.len == 2 {
+            return LatLngBounds(southwest: latLngOf(xs[0]), northeast: latLngOf(xs[1]))
+        }
+        return LatLngBounds(southwest: LatLng(latitude: 0, longitude: 0), northeast: LatLng(latitude: 0, longitude: 0))
+    }
+
+    /// Returns the point in the map, in points, of [position].
+    pub async fn screenPoint(of: LatLng) -> ui.Point {
+        let v = await ask("screenPoint", ["position": latLngValue(of)])
+        if v case listValue(xs), xs.len == 2 {
+            return ui.Point(x: numberOf(xs[0]), y: numberOf(xs[1]))
+        }
+        return ui.Point(x: 0, y: 0)
+    }
+
+    /// Returns the position under [point], in points of the map.
+    pub async fn position(at: ui.Point) -> LatLng => latLngOf(await ask("position", ["point": .listValue([.floatValue(at.x), .floatValue(at.y)])]))
+
+    /// Shows the info window of the marker [id].
+    pub fn showInfoWindow(id: string) {
+        let _ = send("showInfoWindow", ["id": .stringValue(id)])
+    }
+
+    /// Hides the info window of the marker [id].
+    pub fn hideInfoWindow(id: string) {
+        let _ = send("hideInfoWindow", ["id": .stringValue(id)])
+    }
+
+    /// Returns whether the info window of the marker [id] is shown.
+    pub async fn isInfoWindowShown(id: string) -> bool => await ask("isInfoWindowShown", ["id": .stringValue(id)]) == .boolValue(true)
+
+    /// Returns a PNG of the map as drawn, or nil before tiles load.
+    pub async fn snapshot() -> Bytes? {
+        if await ask("snapshot") case bytesValue(b) {
+            return b
+        }
+        return nil
+    }
+
+    /// Returns why the JSON style was rejected, or nil.
+    pub async fn styleError() -> string? {
+        if await ask("styleError") case stringValue(s) {
+            return s
+        }
+        return nil
+    }
+}

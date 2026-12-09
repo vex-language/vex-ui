@@ -1,0 +1,374 @@
+import "package:ui"
+import "vex:os"
+
+/// A Google map.
+///
+/// The native map draws itself and handles its gestures; the camera, markers
+/// and shapes reach it as changes only. Gestures write [camera] once the
+/// camera comes to rest, so a pan rebuilds nothing; [onCameraMove] is the
+/// opt-in for each frame.
+///
+/// The map needs the API keys of the app's `[google_maps]` section, or the
+/// environment's `VEX_GOOGLE_MAPS_IOS_KEY` and `VEX_GOOGLE_MAPS_ANDROID_KEY`
+/// at build time; without one, debug builds show which key is missing.
+pub struct GoogleMap: ui.View {
+    /// Where the camera looks; writing it moves the camera with
+    /// [cameraAnimation].
+    pub camera: ui.Binding<CameraPosition>
+    /// How code-driven camera changes move.
+    pub cameraAnimation: CameraAnimation = .standard
+    /// The markers, kept apart by [Marker.id].
+    pub markers: [Marker] = []
+    pub polylines: [Polyline] = []
+    pub polygons: [Polygon] = []
+    pub circles: [Circle] = []
+    pub mapType: MapType = .normal
+    pub style: MapStyle = .standard
+    pub colorScheme: MapColorScheme = .system
+    pub gestures: MapGestures = .all
+    pub controls: MapControls = .standard
+    /// Whether the user's location dot is shown; asks for permission through
+    /// package:location when needed.
+    pub myLocation: bool = false
+    /// Space the map keeps clear of its controls, logo and camera target.
+    /// Google's logo must stay visible.
+    pub padding: ui.EdgeInsets = ui.EdgeInsets()
+    /// The least and greatest zoom the user may reach.
+    pub minZoom: float? = nil
+    pub maxZoom: float? = nil
+    /// The area the camera's target must stay inside.
+    pub bounds: LatLngBounds? = nil
+    pub layers: MapLayers = .standard
+    /// A non-interactive image of the map, for lists; Android only.
+    pub liteMode: bool = false
+    /// What the controller given by [controller] shares with the map.
+    core: ControllerCore? = nil
+    /// Runs when the user taps the map away from markers and shapes.
+    pub onTap: (fn(LatLng))? = nil
+    pub onLongPress: (fn(LatLng))? = nil
+    pub onCameraMoveStart: (fn(CameraMoveReason))? = nil
+    /// Runs for each frame the camera moves; each call is work in Vex.
+    pub onCameraMove: (fn(CameraPosition))? = nil
+    /// Runs when the camera comes to rest.
+    pub onCameraIdle: (fn(CameraPosition))? = nil
+
+    fn body() -> ui.View {
+        let at = camera.value
+        var props: [string: ui.PlatformValue] = [
+            "camera": cameraValue(at, cameraAnimation),
+            "mapType": .stringValue(mapTypeName(mapType)),
+            "colorScheme": .stringValue(schemeName(colorScheme)),
+            "gestures": .recordValue(["scroll": .boolValue(gestures.scroll), "zoom": .boolValue(gestures.zoom), "rotate": .boolValue(gestures.rotate), "tilt": .boolValue(gestures.tilt)]),
+            "controls": .recordValue([
+                "compass": .boolValue(controls.compass),
+                "myLocationButton": .boolValue(controls.myLocationButton),
+                "zoomButtons": .boolValue(controls.zoomButtons),
+                "toolbar": .boolValue(controls.toolbar),
+                "indoorPicker": .boolValue(controls.indoorPicker),
+            ]),
+            "layers": .recordValue(["traffic": .boolValue(layers.traffic), "buildings": .boolValue(layers.buildings), "indoor": .boolValue(layers.indoor)]),
+            "padding": .listValue([.floatValue(padding.top), .floatValue(padding.leading), .floatValue(padding.bottom), .floatValue(padding.trailing)]),
+            "debug": .boolValue(os.isDebug),
+        ]
+        if style case json(text) {
+            props["style"] = .stringValue(text)
+        }
+        if myLocation {
+            props["myLocation"] = .boolValue(true)
+        }
+        if minZoom != nil || maxZoom != nil {
+            props["zoomRange"] = .listValue([.floatValue(minZoom ?? 0), .floatValue(maxZoom ?? 30)])
+        }
+        if let b = bounds {
+            props["bounds"] = boundsValue(b)
+        }
+        var creation: [string: ui.PlatformValue] = [:]
+        if style case cloud(id) {
+            creation["mapId"] = .stringValue(id)
+        }
+        if liteMode {
+            creation["liteMode"] = .boolValue(true)
+        }
+        var items: [string: [string: ui.PlatformValue]] = [
+            "markers": keyed(markers.map(fn(m) => (m.id, markerValue(m)))),
+            "polylines": keyed(polylines.map(fn(p) => (p.id, polylineValue(p)))),
+            "polygons": keyed(polygons.map(fn(p) => (p.id, polygonValue(p)))),
+            "circles": keyed(circles.map(fn(c) => (c.id, circleValue(c)))),
+        ]
+        if let c = core {
+            items["commands"] = c.pending()
+        }
+        var events: [string: fn(ui.PlatformValue)] = [
+            "camera": fn(v: ui.PlatformValue) { cameraIdle(v) },
+        ]
+        if onTap != nil {
+            events["tap"] = fn(v: ui.PlatformValue) { if let f = onTap { f(latLngOf(v)) } }
+        }
+        if onLongPress != nil {
+            events["longPress"] = fn(v: ui.PlatformValue) { if let f = onLongPress { f(latLngOf(v)) } }
+        }
+        if onCameraMoveStart != nil {
+            events["cameraMoveStart"] = fn(v: ui.PlatformValue) { if let f = onCameraMoveStart { f(reasonOf(v)) } }
+        }
+        if onCameraMove != nil {
+            events["cameraMove"] = fn(v: ui.PlatformValue) { if let f = onCameraMove { f(cameraOf(v) ?? camera.value) } }
+        }
+        if markers.any(fn(m) => m.onTap != nil) {
+            events["markerTap"] = fn(v: ui.PlatformValue) { if let f = markerNamed(v)?.onTap { f() } }
+        }
+        if markers.any(fn(m) => m.onInfoWindowTap != nil) {
+            events["infoWindowTap"] = fn(v: ui.PlatformValue) { if let f = markerNamed(v)?.onInfoWindowTap { f() } }
+        }
+        if markers.any(fn(m) => m.draggable) {
+            events["markerDrag"] = fn(v: ui.PlatformValue) { markerDragged(v) }
+        }
+        if polylines.any(fn(p) => p.onTap != nil) || polygons.any(fn(p) => p.onTap != nil) || circles.any(fn(c) => c.onTap != nil) {
+            events["shapeTap"] = fn(v: ui.PlatformValue) { shapeTapped(v) }
+        }
+        if let c = core {
+            events["reply"] = fn(v: ui.PlatformValue) { c.replied(v) }
+        }
+        return ui.PlatformView(kind: "google_maps.map", props: props, items: items, creation: creation, events: events)
+    }
+
+    /// Writes where the camera came to rest into [camera], unless it is
+    /// there already, and runs [onCameraIdle].
+    fn cameraIdle(v: ui.PlatformValue) {
+        guard let at = cameraOf(v) else {
+            return
+        }
+        if camera.value != at {
+            camera.value = at
+        }
+        if let f = onCameraIdle {
+            f(at)
+        }
+    }
+
+    /// Returns the marker an event names by its id.
+    fn markerNamed(v: ui.PlatformValue) -> Marker? {
+        let id = stringField(v, "id")
+        return markers.find(fn(m) => m.id == id)
+    }
+
+    fn markerDragged(v: ui.PlatformValue) {
+        guard let m = markerNamed(v) else {
+            return
+        }
+        let at = latLngOf(v)
+        let phase = stringField(v, "phase")
+        let handler = if phase == "start" { m.onDragStart } else if phase == "end" { m.onDragEnd } else { m.onDrag }
+        if let f = handler {
+            f(at)
+        }
+    }
+
+    fn shapeTapped(v: ui.PlatformValue) {
+        let id = stringField(v, "id")
+        let collection = stringField(v, "collection")
+        var handler: (fn())? = nil
+        if collection == "polylines" {
+            handler = polylines.find(fn(p) => p.id == id)?.onTap
+        } else if collection == "polygons" {
+            handler = polygons.find(fn(p) => p.id == id)?.onTap
+        } else {
+            handler = circles.find(fn(c) => c.id == id)?.onTap
+        }
+        if let f = handler {
+            f()
+        }
+    }
+
+    /// Returns this map controlled by [c], which moves its camera, reads its
+    /// projection and takes snapshots.
+    pub fn controller(c: MapController) -> GoogleMap {
+        core = c.core
+        return self
+    }
+
+    /// Returns whether Google Play services can show maps on this device;
+    /// always true on iOS.
+    pub static fn isAvailable() -> bool => vxgm_available()
+}
+
+/// Returns the entries [pairs] as a map by key.
+fn keyed(pairs: [(string, ui.PlatformValue)]) -> [string: ui.PlatformValue] {
+    var out: [string: ui.PlatformValue] = [:]
+    for (k, v) in pairs {
+        out[k] = v
+    }
+    return out
+}
+
+fn mapTypeName(t: MapType) -> string => match t {
+    normal => "normal"
+    satellite => "satellite"
+    hybrid => "hybrid"
+    terrain => "terrain"
+    none => "none"
+}
+
+fn schemeName(c: MapColorScheme) -> string => match c {
+    system => "system"
+    light => "light"
+    dark => "dark"
+}
+
+fn capName(c: Cap) -> string => match c {
+    butt => "butt"
+    round => "round"
+    square => "square"
+}
+
+fn jointName(j: JointType) -> string => match j {
+    mitered => "mitered"
+    bevel => "bevel"
+    round => "round"
+}
+
+fn latLngValue(p: LatLng) -> ui.PlatformValue => .listValue([.floatValue(p.latitude), .floatValue(p.longitude)])
+
+fn pointsValue(points: [LatLng]) -> ui.PlatformValue => .listValue(points.map(fn(p) => latLngValue(p)))
+
+fn boundsValue(b: LatLngBounds) -> ui.PlatformValue => .listValue([latLngValue(b.southwest), latLngValue(b.northeast)])
+
+fn animationValue(a: CameraAnimation) -> ui.PlatformValue => match a {
+    none => ui.PlatformValue.intValue(0)
+    standard => .intValue(-1)
+    duration(ms) => .intValue(ms)
+}
+
+/// Returns the camera property: where it looks and how it moves there.
+fn cameraValue(c: CameraPosition, a: CameraAnimation) -> ui.PlatformValue => .recordValue([
+    "target": latLngValue(c.target),
+    "zoom": .floatValue(c.zoom),
+    "tilt": .floatValue(c.tilt),
+    "bearing": .floatValue(c.bearing),
+    "animation": animationValue(a),
+])
+
+fn colorValue(c: ui.Color) -> ui.PlatformValue => .colorValue(c)
+
+fn iconValue(i: MarkerIcon) -> ui.PlatformValue => match i {
+    standard => ui.PlatformValue.recordValue(["kind": .stringValue("standard")])
+    hue(d) => .recordValue(["kind": .stringValue("hue"), "hue": .floatValue(d)])
+    asset(name, w, h) => .recordValue(["kind": .stringValue("asset"), "name": .stringValue(name), "width": .floatValue(w ?? 0), "height": .floatValue(h ?? 0)])
+    bytes(data, scale) => .recordValue(["kind": .stringValue("bytes"), "data": .bytesValue(data), "scale": .floatValue(scale)])
+}
+
+/// Returns a marker's record, as the factory reads it.
+fn markerValue(m: Marker) -> ui.PlatformValue {
+    var r: [string: ui.PlatformValue] = [
+        "position": latLngValue(m.position),
+        "icon": iconValue(m.icon),
+        "anchor": .listValue([.floatValue(m.anchor.x), .floatValue(m.anchor.y)]),
+        "infoWindowAnchor": .listValue([.floatValue(m.infoWindowAnchor.x), .floatValue(m.infoWindowAnchor.y)]),
+        "alpha": .floatValue(m.alpha),
+        "rotation": .floatValue(m.rotation),
+        "flat": .boolValue(m.flat),
+        "draggable": .boolValue(m.draggable),
+        "visible": .boolValue(m.visible),
+        "zIndex": .floatValue(m.zIndex),
+    ]
+    if let t = m.title {
+        r["title"] = .stringValue(t)
+    }
+    if let s = m.snippet {
+        r["snippet"] = .stringValue(s)
+    }
+    return .recordValue(r)
+}
+
+fn patternValue(p: PatternItem) -> ui.PlatformValue => match p {
+    dash(l) => ui.PlatformValue.listValue([.stringValue("dash"), .floatValue(l)])
+    gap(l) => .listValue([.stringValue("gap"), .floatValue(l)])
+    dot => .listValue([.stringValue("dot"), .floatValue(0)])
+}
+
+fn polylineValue(p: Polyline) -> ui.PlatformValue => .recordValue([
+    "points": pointsValue(p.points),
+    "color": colorValue(p.color),
+    "width": .floatValue(p.width),
+    "pattern": .listValue(p.pattern.map(fn(x) => patternValue(x))),
+    "startCap": .stringValue(capName(p.startCap)),
+    "endCap": .stringValue(capName(p.endCap)),
+    "joint": .stringValue(jointName(p.joint)),
+    "geodesic": .boolValue(p.geodesic),
+    "visible": .boolValue(p.visible),
+    "zIndex": .floatValue(p.zIndex),
+    "tappable": .boolValue(p.onTap != nil),
+])
+
+fn polygonValue(p: Polygon) -> ui.PlatformValue => .recordValue([
+    "points": pointsValue(p.points),
+    "holes": .listValue(p.holes.map(fn(h) => pointsValue(h))),
+    "fillColor": colorValue(p.fillColor),
+    "strokeColor": colorValue(p.strokeColor),
+    "strokeWidth": .floatValue(p.strokeWidth),
+    "geodesic": .boolValue(p.geodesic),
+    "visible": .boolValue(p.visible),
+    "zIndex": .floatValue(p.zIndex),
+    "tappable": .boolValue(p.onTap != nil),
+])
+
+fn circleValue(c: Circle) -> ui.PlatformValue => .recordValue([
+    "center": latLngValue(c.center),
+    "radius": .floatValue(c.radius),
+    "fillColor": colorValue(c.fillColor),
+    "strokeColor": colorValue(c.strokeColor),
+    "strokeWidth": .floatValue(c.strokeWidth),
+    "visible": .boolValue(c.visible),
+    "zIndex": .floatValue(c.zIndex),
+    "tappable": .boolValue(c.onTap != nil),
+])
+
+/// Returns the field [name] of the record [v], or none.
+fn field(v: ui.PlatformValue, name: string) -> ui.PlatformValue {
+    if v case recordValue(m) {
+        return m[name] ?? .none
+    }
+    return .none
+}
+
+fn numberOf(v: ui.PlatformValue) -> float => match v {
+    floatValue(f) => f
+    intValue(n) => float(n)
+    _ => 0
+}
+
+fn stringField(v: ui.PlatformValue, name: string) -> string {
+    if field(v, name) case stringValue(s) {
+        return s
+    }
+    return ""
+}
+
+/// Returns the position a value carries as `[latitude, longitude]` or in
+/// its `target` field.
+fn latLngOf(v: ui.PlatformValue) -> LatLng {
+    var list = v
+    if v case recordValue(_) {
+        list = field(v, "target")
+    }
+    if list case listValue(xs), xs.len == 2 {
+        return LatLng(latitude: numberOf(xs[0]), longitude: numberOf(xs[1]))
+    }
+    return LatLng(latitude: 0, longitude: 0)
+}
+
+/// Returns the camera position a camera event carries.
+fn cameraOf(v: ui.PlatformValue) -> CameraPosition? {
+    guard v case recordValue(_) else {
+        return nil
+    }
+    return CameraPosition(target: latLngOf(v), zoom: numberOf(field(v, "zoom")), tilt: numberOf(field(v, "tilt")), bearing: numberOf(field(v, "bearing")))
+}
+
+fn reasonOf(v: ui.PlatformValue) -> CameraMoveReason => match stringField(v, "reason") {
+    "gesture" => CameraMoveReason.gesture
+    "animation" => .animation
+    _ => .code
+}
+
+/// Returns whether Google Play services can show maps; 1 on iOS.
+extern fn vxgm_available() -> bool

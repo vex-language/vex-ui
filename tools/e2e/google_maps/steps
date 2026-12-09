@@ -1,0 +1,10 @@
+# The map comes to rest where the binding says, and draws tiles: a map
+# that failed to load is grey or blank, a handful of colours.
+expect camera 25.2048 55.2708
+varied 64 #map
+expect marker-shop
+# Writing the binding moves the camera, which reports where it stopped.
+tap London
+expect camera 51.5007 -0.1246
+varied 64 #map
+save london

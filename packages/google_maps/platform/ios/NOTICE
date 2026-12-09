@@ -1,0 +1,4 @@
+The google_maps package uses the Google Maps SDK for iOS, which is subject
+to the Google Maps Platform Terms of Service
+(https://cloud.google.com/maps-platform/terms) and carries open source
+licences of its own, reported by GMSServices.openSourceLicenseInfo().

@@ -1,0 +1,239 @@
+import "package:ui"
+
+/// A point on the earth, in degrees.
+pub struct LatLng: Equatable {
+    /// Degrees north of the equator, -90 to 90.
+    pub latitude: float
+    /// Degrees east of Greenwich, -180 to 180.
+    pub longitude: float
+}
+
+/// The area between two corners, south-west and north-east.
+pub struct LatLngBounds: Equatable {
+    pub southwest: LatLng
+    pub northeast: LatLng
+}
+
+/// Where a map's camera looks.
+pub struct CameraPosition: Equatable {
+    /// The point at the centre of the map.
+    pub target: LatLng
+    /// The zoom level: 0 shows the whole earth, about 15 a few streets, 21
+    /// single buildings.
+    pub zoom: float = 15
+    /// Degrees the camera leans from straight down, 0 to about 67.
+    pub tilt: float = 0
+    /// Degrees clockwise from north the top of the map points to.
+    pub bearing: float = 0
+}
+
+/// The image a marker shows.
+pub enum MarkerIcon: Equatable {
+    /// The platform's red pin.
+    standard
+    /// The standard pin in another colour, a hue from 0 to 360.
+    hue(degrees: float)
+    /// An image of the app's assets, drawn at [width] by [height] points, or
+    /// its own size for nil.
+    asset(name: string, width: float?, height: float?)
+    /// An image in PNG or JPEG bytes, drawn at [scale] pixels per point.
+    bytes(data: Bytes, scale: float)
+}
+
+/// A piece of a line's pattern.
+pub enum PatternItem: Equatable {
+    /// A dash [length] points long.
+    dash(length: float)
+    /// A gap [length] points long.
+    gap(length: float)
+    /// A dot.
+    dot
+}
+
+/// How a line ends.
+pub enum Cap: Equatable {
+    butt
+    round
+    square
+}
+
+/// How a line turns at its points.
+pub enum JointType: Equatable {
+    mitered
+    bevel
+    round
+}
+
+/// A pin on a map.
+pub struct Marker: Equatable {
+    /// Keeps the marker apart from the others; a new id makes a new marker,
+    /// and the marker's accessibility identifier is `marker-<id>`.
+    pub id: string
+    pub position: LatLng
+    pub icon: MarkerIcon = .standard
+    /// The point of the icon placed at [position], from 0,0 (top left) to
+    /// 1,1.
+    pub anchor: ui.Point = ui.Point(x: 0.5, y: 1)
+    /// The text of the marker's info window, shown when it is tapped.
+    pub title: string? = nil
+    /// The second line of the info window.
+    pub snippet: string? = nil
+    /// The point of the icon the info window points at.
+    pub infoWindowAnchor: ui.Point = ui.Point(x: 0.5, y: 0)
+    pub alpha: float = 1
+    /// Degrees clockwise.
+    pub rotation: float = 0
+    /// Whether the marker lies flat on the map rather than facing the
+    /// camera.
+    pub flat: bool = false
+    pub draggable: bool = false
+    pub visible: bool = true
+    pub zIndex: float = 0
+    pub onTap: (fn())? = nil
+    pub onInfoWindowTap: (fn())? = nil
+    pub onDragStart: (fn(LatLng))? = nil
+    pub onDrag: (fn(LatLng))? = nil
+    pub onDragEnd: (fn(LatLng))? = nil
+}
+
+/// A line through points.
+///
+/// iOS draws only round caps; [startCap] and [endCap] other than round are
+/// drawn butt there.
+pub struct Polyline: Equatable {
+    pub id: string
+    pub points: [LatLng]
+    pub color: ui.Color = ui.Color.black
+    /// Points wide.
+    pub width: float = 4
+    /// Dashes, dots and gaps; empty for a solid line.
+    pub pattern: [PatternItem] = []
+    pub startCap: Cap = .butt
+    pub endCap: Cap = .butt
+    pub joint: JointType = .mitered
+    /// Whether each segment follows the earth's curve.
+    pub geodesic: bool = false
+    pub visible: bool = true
+    pub zIndex: float = 0
+    pub onTap: (fn())? = nil
+}
+
+/// A filled area.
+pub struct Polygon: Equatable {
+    pub id: string
+    pub points: [LatLng]
+    /// Areas cut out of it.
+    pub holes: [[LatLng]] = []
+    pub fillColor: ui.Color = ui.Color.black
+    pub strokeColor: ui.Color = ui.Color.black
+    pub strokeWidth: float = 4
+    pub geodesic: bool = false
+    pub visible: bool = true
+    pub zIndex: float = 0
+    pub onTap: (fn())? = nil
+}
+
+/// A circle on the earth.
+pub struct Circle: Equatable {
+    pub id: string
+    pub center: LatLng
+    /// Metres.
+    pub radius: float
+    pub fillColor: ui.Color = ui.Color.clear
+    pub strokeColor: ui.Color = ui.Color.black
+    pub strokeWidth: float = 4
+    pub visible: bool = true
+    pub zIndex: float = 0
+    pub onTap: (fn())? = nil
+}
+
+/// The kind of map drawn.
+pub enum MapType: Equatable {
+    normal
+    satellite
+    hybrid
+    terrain
+    /// No base map, only markers and shapes.
+    none
+}
+
+/// The look of a map.
+pub enum MapStyle: Equatable {
+    /// Google's own.
+    standard
+    /// A style as JSON, from Google's styling wizard.
+    json(text: string)
+    /// A map id whose style is kept in the Google Cloud console; read when
+    /// the map is made.
+    cloud(mapId: string)
+}
+
+/// Whether a map follows the app's light or dark appearance.
+pub enum MapColorScheme: Equatable {
+    system
+    light
+    dark
+}
+
+/// How code-driven camera changes move.
+pub enum CameraAnimation: Equatable {
+    /// At once.
+    none
+    /// As the platform animates them.
+    standard
+    /// Over [millis] milliseconds.
+    duration(millis: int)
+}
+
+/// What started a camera move.
+pub enum CameraMoveReason: Equatable {
+    /// The user's gesture.
+    gesture
+    /// An animation the map runs itself, such as after a tap on a control.
+    animation
+    /// The app's code.
+    code
+}
+
+/// Which gestures move a map.
+pub struct MapGestures: Equatable {
+    pub scroll = true
+    pub zoom = true
+    pub rotate = true
+    pub tilt = true
+
+    /// Every gesture.
+    pub static let all = MapGestures()
+    /// None: the map stays where the code puts it.
+    pub static let none = MapGestures(scroll: false, zoom: false, rotate: false, tilt: false)
+}
+
+/// Which controls a map shows.
+pub struct MapControls: Equatable {
+    /// The compass, while the map is rotated.
+    pub compass = true
+    /// The button that moves to the user's location, with [GoogleMap]'s
+    /// myLocation.
+    pub myLocationButton = true
+    /// Zoom buttons; Android only.
+    pub zoomButtons = false
+    /// The buttons that open the map in Google Maps; Android only.
+    pub toolbar = true
+    /// The floor picker of indoor maps.
+    pub indoorPicker = true
+
+    /// The platform's own.
+    pub static let standard = MapControls()
+    /// None.
+    pub static let none = MapControls(compass: false, myLocationButton: false, zoomButtons: false, toolbar: false, indoorPicker: false)
+}
+
+/// Extra layers of a map.
+pub struct MapLayers: Equatable {
+    pub traffic = false
+    pub buildings = true
+    pub indoor = true
+
+    /// Buildings and indoor maps, as the platform draws by default.
+    pub static let standard = MapLayers()
+}

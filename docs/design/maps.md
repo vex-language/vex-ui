@@ -352,6 +352,16 @@ struct PickPlace: View {
 }
 ```
 
+### As built (slice 3)
+
+- `GoogleMap` takes every field above as an initializer argument; the controller is given with `.controller(map)`, since a view can't hold another view's state as a field, and the zoom range is `minZoom` and `maxZoom`, since ranges are of integers. `MarkerIcon.asset` and `.bytes` take all their arguments (enum cases have no defaults). `CameraAnimation.default` is `.standard` and `.duration` takes milliseconds.
+- The map is `PlatformView(kind: "google_maps.map")`: `camera` (target, zoom, tilt, bearing and the animation in milliseconds, -1 for the platform's), `mapType`, `style`, `colorScheme`, `gestures`, `controls`, `layers`, `myLocation`, `padding`, `zoomRange`, `bounds` and `debug` as properties; `mapId` and `liteMode` as creation properties; `markers`, `polylines`, `polygons`, `circles` and `commands` as items. Controller calls are items of `commands`, numbered; the factory answers each with a `reply` event and the item goes, so calls made before the map is shown wait.
+- Events: `camera` (at rest, always on, writing the binding unless equal), `cameraMoveStart`, `cameraMove` (only with a handler), `tap`, `longPress`, `markerTap`, `infoWindowTap`, `markerDrag` (with its phase), `shapeTap` and `reply`.
+- The geocoder's key is `[google_maps] geocoding-key`, or `VEX_GOOGLE_MAPS_GEOCODING_KEY` at build time, carried to the app as a setting like the SDK keys. It runs over `NSURLSession` and `HttpURLConnection`.
+- Markers carry `marker-<id>` as their accessibility label on iOS and content description on Android. Without a key, debug builds show a banner labelled `google-maps-missing-key`, naming the platform's key and variable.
+- Pinned: Maps SDK for iOS 11.4.0, `play-services-maps` 20.1.0.
+- iOS draws no line patterns yet: `GMSStyleSpans` measures in metres, not points, so `pattern` is drawn solid there until spans are recomputed on zoom.
+
 ### How the binding behaves
 
 - Gestures write `camera` once, when the camera comes to rest, never per frame, so a pan re-runs no `body`. `onCameraMove` is the opt-in for per-frame positions.
