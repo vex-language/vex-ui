@@ -1,8 +1,8 @@
 #!/bin/sh
-# Checks the app template: installs this checkout as the ui extension of
-# the toolchain VEX_COMMIT names, creates an app with vex new --app, writes
-# its generated files with vex build --config-only, checks the app's
-# formatting, runs its tests and integration tests, builds
+# Checks the app template: installs this checkout as the ui extension of a
+# copy of the toolchain VEX_COMMIT names, creates an app with vex new --app,
+# writes its generated files with vex build --config-only, checks the
+# app's formatting, runs its tests and integration tests, builds
 # its Xcode project for the iOS simulator in Debug and Release, checks that a
 # .vx edit reaches the app in both, builds its Gradle project's debug APK
 # when the Android SDK, an NDK and a vex that builds for Android are there
@@ -17,10 +17,14 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-vex="$root/tools/vex.sh"
-sdk=$("$vex" --root)
 out=$(mktemp -d)
 trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
+# A copy of the shared toolchain, with this checkout as its ui extension,
+# so a worktree removed later leaves no extension link behind in it.
+sdk="$out/sdk"
+cp -R "$("$root/tools/vex.sh" --root)" "$sdk"
+rm -rf "$sdk/extensions/ui"
+vex="$sdk/bin/vex"
 app="$out/template_check"
 failed=
 step() { printf '\n== %s\n' "$*"; }

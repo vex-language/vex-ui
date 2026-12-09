@@ -497,7 +497,8 @@ struct NavPlain: View {
 }
 
 /// Returns the objects allocated by [change] and the frame after it, after
-/// a first round that grows shared tables.
+/// a first round that grows shared tables, less those the platform backend
+/// allocates reading the views back, which apps never do.
 fn navAllocations(tester: ViewTester, change: fn(), undo: fn()) -> int {
     change()
     tester.pump()
@@ -505,20 +506,34 @@ fn navAllocations(tester: ViewTester, change: fn(), undo: fn()) -> int {
     tester.pump()
     runtime.collect()
     let before = runtime.stats()
+    let readBack = readBackAllocations(tester)
     change()
     tester.pump()
-    return runtime.stats().since(before).allocations
+    return runtime.stats().since(before).allocations - (readBackAllocations(tester) - readBack)
 }
 
-test "a push and a pop allocate no more than mounting and removing the screen" {
+/// Returns the objects [tester]'s backend has allocated reading views back.
+fn readBackAllocations(tester: ViewTester) -> int => if let p = tester.backend as? PlatformBackend { p.readBackAllocations } else { 0 }
+
+/// Checks that a push and a pop on [backend], or the default backend for
+/// nil, allocate no more than mounting and removing the screen.
+fn checkNavAllocations(backend: fn() -> TestBackend?) {
     let path = State<[int]>([])
-    let stack = ViewTester(NavPages(path: path))
+    let stack = if let b = backend() { ViewTester(NavPages(path: path), backend: b) } else { ViewTester(NavPages(path: path)) }
     let push = navAllocations(stack, change: fn() { path.value = [1] }, undo: fn() { path.value = [] })
     let pop = navAllocations(stack, change: fn() { path.value = [] }, undo: fn() { path.value = [1] })
     let shown = State(false)
-    let plain = ViewTester(NavPlain(shown: shown))
+    let plain = if let b = backend() { ViewTester(NavPlain(shown: shown), backend: b) } else { ViewTester(NavPlain(shown: shown)) }
     let mount = navAllocations(plain, change: fn() { shown.value = true }, undo: fn() { shown.value = false })
     let remove = navAllocations(plain, change: fn() { shown.value = false }, undo: fn() { shown.value = true })
     expect(push <= mount, "push {push}, mount {mount}")
     expect(pop <= remove, "pop {pop}, remove {remove}")
+}
+
+test "a push and a pop allocate no more than mounting and removing the screen" {
+    checkNavAllocations(backend: fn() -> TestBackend? => nil)
+}
+
+test "a push and a pop allocate no more than mounting and removing the screen on the headless backend" {
+    checkNavAllocations(backend: fn() -> TestBackend? => HeadlessBackend())
 }

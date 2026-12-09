@@ -1,4 +1,5 @@
 import "vex:math"
+import "vex:runtime"
 import ".." as ui
 
 /// Returns whether a platform's test host registered its test calls.
@@ -58,11 +59,14 @@ extern fn vxui_test_host_swipe_back(completes: bool) -> bool
 /// test stops at the first line that differs. The views are read back after
 /// the core's call returns, never while a buffer is applied, since reading
 /// lays lists out and binds their rows.
-struct PlatformBackend: TestBackend {
+internal struct PlatformBackend: TestBackend {
     /// The tree the records describe, fed the same buffers as the views.
     shadow: HeadlessBackend = HeadlessBackend()
     /// The views as last read back, or nil once they may have changed.
     views: PlatformViews? = nil
+    /// The objects allocated reading the views back and comparing them,
+    /// which only tests do, so allocation tests can leave them out.
+    internal readBackAllocations = 0
 
     get frames -> int => shadow.frames
 
@@ -242,9 +246,11 @@ struct PlatformBackend: TestBackend {
         if let v = views {
             return v
         }
+        let before = runtime.stats()
         let v = PlatformViews.parse(vxui_test_host_read_back())
         views = v
         compare(v)
+        readBackAllocations += runtime.stats().since(before).allocations
         return v
     }
 

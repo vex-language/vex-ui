@@ -1,0 +1,2 @@
+# No pixel checks: the steps check the screen through its accessibility
+# tree, and this keeps a screenshot of it.
