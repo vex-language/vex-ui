@@ -1435,6 +1435,10 @@ static void test_touch_targets(void) {
     VXUIToggle *box = (VXUIToggle *)vxui_ios_view(2);
     UIView *hit = [root hitTest:CGPointMake(112, 191) withEvent:nil];
     CHECK([hit isKindOfClass:[UIButton class]] && hit.superview == box);
+    // Its title takes touches too, and a tap there flips it.
+    CHECK([root hitTest:CGPointMake(200, 212) withEvent:nil] == box);
+    UIGestureRecognizer *tap = box.gestureRecognizers.firstObject;
+    CHECK([tap isKindOfClass:[UITapGestureRecognizer class]] && tap.enabled);
     // A slider takes touches above and below its 31 points.
     CHECK([root hitTest:CGPointMake(200, 297) withEvent:nil] == vxui_ios_view(3));
     // A stepper's buttons take touches above them.
@@ -1447,6 +1451,8 @@ static void test_touch_targets(void) {
     hit = [root hitTest:CGPointMake(280, 497) withEvent:nil];
     CHECK([sw isKindOfClass:[UISwitch class]] && [hit isDescendantOfView:sw]);
     CHECK(hit == [sw hitTest:[root convertPoint:CGPointMake(280, 515) toView:sw] withEvent:nil]);
+    // A switch's title doesn't flip it.
+    CHECK(!vxui_ios_view(5).gestureRecognizers.firstObject.enabled);
     // Hidden or untouchable controls take none.
     vxui_set_bool(buf, 1, VXUI_PROP_hidden, true);
     vxui_commit(buf);

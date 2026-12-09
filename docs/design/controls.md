@@ -100,7 +100,7 @@ Toggle("Wi-Fi", isOn: wifi)
 Toggle("Remember me", isOn: remember).style(.checkbox)
 ```
 
-- One view with two looks, the `Style` cases `switch` (a sliding switch after the title, the default on both platforms) and `checkbox` (a box with a check mark before the title), since both edit a `bool` with a title. The switch puts its title on the leading side and the switch at the trailing edge, filling the width offered; the checkbox puts the box first and hugs its title.
+- One view with two looks, the `Style` cases `switch` (a sliding switch after the title, the default on both platforms) and `checkbox` (a box with a check mark before the title), since both edit a `bool` with a title. The switch puts its title on the leading side and the switch at the trailing edge, filling the width offered; the checkbox puts the box first and hugs its title, and a tap on the title flips it as a tap on the box does (iOS: a tap recogniser on the view; Android: the `CheckBox` takes taps on its text). A switch's title flips it only on Android, where `Switch` takes taps on its text too.
 - An empty title draws the control alone; give it a label with U-810 then.
 
 ### Platforms

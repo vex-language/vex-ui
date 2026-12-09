@@ -26,9 +26,14 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     return r;
 }
 
+@interface VXUIToggle () <UIGestureRecognizerDelegate>
+@end
+
 @implementation VXUIToggle {
     UISwitch *_switch;
     UIButton *_box;
+    // Flips a checkbox when its title is tapped.
+    UITapGestureRecognizer *_titleTap;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -48,6 +53,9 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
         [self addSubview:_label];
         [self addSubview:_switch];
         [self addSubview:_box];
+        _titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleTapped)];
+        _titleTap.delegate = self;
+        [self addGestureRecognizer:_titleTap];
         self.isAccessibilityElement = YES;
         [self restyle];
     }
@@ -63,6 +71,7 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     _label.textColor = self.titleColor ?: [UIColor labelColor];
     _switch.hidden = [self checkbox];
     _box.hidden = ![self checkbox];
+    _titleTap.enabled = [self checkbox];
     _switch.on = self.on;
     UIButtonConfiguration *c = _box.configuration;
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:20];
@@ -128,6 +137,14 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
 
 - (void)boxed {
     [self flip:!self.on];
+}
+
+- (void)titleTapped {
+    if (self.enabled) [self flip:!self.on];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    return ![touch.view isDescendantOfView:_box];
 }
 
 - (CGSize)sizeThatFits:(CGSize)size {
@@ -631,6 +648,8 @@ bool vxui_ios_touch_value(UIView *v, double value, uint8_t phase) {
     uint32_t id = (uint32_t)v.tag;
     uint16_t kind = vxui_ios_kind(id);
     if (!(vxui_ios_events_on(id) & (1u << VXUI_EVENT_valueChange))) return false;
+    // A real touch lands only after the views are laid out.
+    [v.window layoutIfNeeded];
     if (kind == VXUI_KIND_toggle) return [(VXUIToggle *)v touch:value != 0];
     if (kind == VXUI_KIND_picker) return [(VXUIPicker *)v touch:(NSInteger)value];
     return vxui_ios_change_value(v, value, phase);
