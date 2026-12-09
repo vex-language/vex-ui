@@ -225,7 +225,7 @@ Column { ... }.background(Color.dynamic(light: .hex(0xFFF7ED), dark: .hex(0x4314
 
 ### Platforms
 
-- **New semantic colours** in `ops.def`, numbered 11 to 14: `fill` (iOS `systemFillColor`), `groupedBackground` (`systemGroupedBackgroundColor`), `groupedSurface` (`secondarySystemGroupedBackgroundColor`), `onAccent` (white). The existing ones map as the [iOS layer](ios.md) lists; on Android every semantic colour resolves through the platform theme's attributes, as the [Android layer](android.md) tables them (Colours).
+- **New semantic colours** in `ops.inc`, numbered 11 to 14: `fill` (iOS `systemFillColor`), `groupedBackground` (`systemGroupedBackgroundColor`), `groupedSurface` (`secondarySystemGroupedBackgroundColor`), `onAccent` (white). The existing ones map as the [iOS layer](ios.md) lists; on Android every semantic colour resolves through the platform theme's attributes, as the [Android layer](android.md) tables them (Colours).
 - **`dynamicColor`** (new value kind): two colours. iOS makes one `UIColor` with `colorWithDynamicProvider:`. Android has no dynamic colour objects, so the backend keeps the views that hold a semantic or dynamic colour and sets them again when the configuration's `uiMode` changes: the one change a backend makes outside `apply`, since the platform changed the appearance, not the app.
 - **Alpha on semantic colours.** The `color` payload's alpha, which semantic colours sent as 1 until now, multiplies the resolved colour's alpha: a meaning added in a minor version, compatible with every buffer sent before.
 
@@ -271,7 +271,7 @@ Shape(.circle, fill: Color.radialGradient(colors: [.white, .clear], endRadius: 4
 
 ### Platforms
 
-- **`gradient`** (new value kind), taken wherever a colour is: a kind, a stop count and four numbers of geometry, then each stop's location and light and dark colours, as `ops.def` lays out.
+- **`gradient`** (new value kind), taken wherever a colour is: a kind, a stop count and four numbers of geometry, then each stop's location and light and dark colours, as `ops.inc` lays out.
 - **iOS**: a background is a `CAGradientLayer` at the bottom of the container's sublayers, sized with its bounds; a shape fill is a `CAGradientLayer` masked to the outline with the stroke drawn over it; text takes a pattern colour of the gradient drawn at the label's size, made again when the size or appearance changes. Radial start radii and angular sweeps map onto the layer's locations, and a sweep that goes back, or a mirrored one, is drawn forward with its stops reversed.
 - **Android**: one `LinearGradient`, `RadialGradient` or `SweepGradient` shader on the fill paint of the background or shape drawable, or on the label's text paint, built again when the bounds, direction or appearance change.
 - Neither builds anything per frame: shaders, layers and patterns are made when a size or appearance changes.

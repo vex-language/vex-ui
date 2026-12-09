@@ -20,7 +20,7 @@ Everything on that path runs on the main thread, synchronously: when `vxui_send_
 
 ## Event kinds
 
-Each kind is a number in `ops.def`, listed with the native kinds that send it. A backend sends an event only while the core has switched it on with an `event` record, which it does exactly when the element's current view has a handler for it (U-105). Window and app events use id 0.
+Each kind is a number in `ops.inc`, listed with the native kinds that send it. A backend sends an event only while the core has switched it on with an `event` record, which it does exactly when the element's current view has a handler for it (U-105). Window and app events use id 0.
 
 | Kind | Sent by | Fields used | Handler in the view |
 |---|---|---|---|

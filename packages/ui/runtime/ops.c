@@ -1,18 +1,18 @@
-// Lookup tables built from ops.def.
+// Lookup tables built from ops.inc.
 #include "vxui.h"
 
 #include <stddef.h>
 
 enum {
 #define VXUI_KIND(name, mask, number, since) mask = 1u << (number),
-#include "ops.def"
+#include "ops.inc"
 };
 
 const char *vxui_op_name(uint16_t op) {
     switch (op) {
 #define VXUI_OP(name, number, payload, since) \
     case (number): return #name;
-#include "ops.def"
+#include "ops.inc"
     default: return NULL;
     }
 }
@@ -21,7 +21,7 @@ int vxui_op_payload(uint16_t op) {
     switch (op) {
 #define VXUI_OP(name, number, payload, since) \
     case (number): return VXUI_PAYLOAD_##payload;
-#include "ops.def"
+#include "ops.inc"
     default: return -1;
     }
 }
@@ -30,7 +30,7 @@ const char *vxui_value_name(uint8_t value) {
     switch (value) {
 #define VXUI_VALUE(name, number, since) \
     case (number): return #name;
-#include "ops.def"
+#include "ops.inc"
     default: return NULL;
     }
 }
@@ -39,7 +39,7 @@ const char *vxui_kind_name(uint16_t kind) {
     switch (kind) {
 #define VXUI_KIND(name, mask, number, since) \
     case (number): return #name;
-#include "ops.def"
+#include "ops.inc"
     default: return NULL;
     }
 }
@@ -48,7 +48,7 @@ const char *vxui_event_name(uint16_t kind) {
     switch (kind) {
 #define VXUI_EVENT(name, number, kinds, since) \
     case (number): return #name;
-#include "ops.def"
+#include "ops.inc"
     default: return NULL;
     }
 }
@@ -57,7 +57,7 @@ uint32_t vxui_event_kinds(uint16_t kind) {
     switch (kind) {
 #define VXUI_EVENT(name, number, kinds, since) \
     case (number): return (kinds);
-#include "ops.def"
+#include "ops.inc"
     default: return 0;
     }
 }
@@ -65,7 +65,7 @@ uint32_t vxui_event_kinds(uint16_t kind) {
 static const vxui_prop_info props[] = {
 #define VXUI_PROP(name, number, value, kinds, layout, initial, since) \
     {#name, (number), VXUI_VALUE_##value, (layout), (kinds), initial, (since)},
-#include "ops.def"
+#include "ops.inc"
 };
 
 const vxui_prop_info *vxui_prop_lookup(uint16_t prop) {
@@ -91,7 +91,7 @@ bool vxui_value_fits(uint8_t prop, uint8_t value) {
 const char *vxui_case_name(uint16_t prop, uint32_t c) {
 #define VXUI_CASE(property, name, number, since) \
     if (prop == VXUI_PROP_##property && c == (number)) return #name;
-#include "ops.def"
+#include "ops.inc"
     return NULL;
 }
 
@@ -99,7 +99,7 @@ const char *vxui_command_name(uint32_t command) {
     switch (command) {
 #define VXUI_COMMAND(name, number, since) \
     case (number): return #name;
-#include "ops.def"
+#include "ops.inc"
     default: return NULL;
     }
 }
