@@ -108,6 +108,20 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
     vxui_ios_send_value(self, on ? 1 : 0, 0);
 }
 
+- (BOOL)touch:(BOOL)on {
+    UIControl *part = [self checkbox] ? _box : _switch;
+    CGPoint middle = CGPointMake(CGRectGetMidX(part.bounds), CGRectGetMidY(part.bounds));
+    if (!self.enabled || !vxui_ios_reaches(part, middle)) return NO;
+    if (on == self.on) return YES;
+    if (part == _switch) {
+        [_switch setOn:on animated:NO];
+        [_switch sendActionsForControlEvents:UIControlEventValueChanged];
+    } else {
+        [_box sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+    }
+    return YES;
+}
+
 - (void)switched {
     [self flip:_switch.on];
 }
@@ -145,7 +159,7 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
 // Gives the switch or box the touches within the smallest touch area
 // around it.
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
-    return vxui_ios_hit_control(self, [self checkbox] ? _box : _switch, p) ?: [super hitTest:p withEvent:event];
+    return vxui_ios_hit_control(self, [self checkbox] ? _box : _switch, p, event) ?: [super hitTest:p withEvent:event];
 }
 
 - (NSString *)accessibilityLabel {
@@ -376,7 +390,7 @@ static CGRect flipped(CGRect r, CGRect bounds, bool rtl) {
 
 // Gives the stepper the touches within the smallest touch area around it.
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
-    return vxui_ios_hit_control(self, _stepper, p) ?: [super hitTest:p withEvent:event];
+    return vxui_ios_hit_control(self, _stepper, p, event) ?: [super hitTest:p withEvent:event];
 }
 
 - (NSString *)accessibilityLabel {
@@ -605,6 +619,22 @@ static NSString *const sweep_name = @"vxui.sweep";
     return [NSNumberFormatter localizedStringFromNumber:@(self.progress) numberStyle:NSNumberFormatterPercentStyle];
 }
 @end
+
+bool vxui_ios_reaches(UIView *part, CGPoint p) {
+    UIWindow *w = part.window;
+    if (w == nil) return false;
+    UIView *own = [part hitTest:p withEvent:nil];
+    return own != nil && [w hitTest:[part convertPoint:p toView:w] withEvent:nil] == own;
+}
+
+bool vxui_ios_touch_value(UIView *v, double value, uint8_t phase) {
+    uint32_t id = (uint32_t)v.tag;
+    uint16_t kind = vxui_ios_kind(id);
+    if (!(vxui_ios_events_on(id) & (1u << VXUI_EVENT_valueChange))) return false;
+    if (kind == VXUI_KIND_toggle) return [(VXUIToggle *)v touch:value != 0];
+    if (kind == VXUI_KIND_picker) return [(VXUIPicker *)v touch:(NSInteger)value];
+    return vxui_ios_change_value(v, value, phase);
+}
 
 bool vxui_ios_change_value(UIView *v, double value, uint8_t phase) {
     uint32_t id = (uint32_t)v.tag;

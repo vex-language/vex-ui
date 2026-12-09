@@ -1439,14 +1439,64 @@ static void test_touch_targets(void) {
     CHECK([root hitTest:CGPointMake(200, 297) withEvent:nil] == vxui_ios_view(3));
     // A stepper's buttons take touches above them.
     VXUIStepper *st = (VXUIStepper *)vxui_ios_view(4);
-    CHECK([root hitTest:CGPointMake(290, 395) withEvent:nil] == st.stepper);
-    // A switch takes touches above it.
+    hit = [root hitTest:CGPointMake(290, 395) withEvent:nil];
+    CHECK(hit == [st.stepper hitTest:[root convertPoint:CGPointMake(290, 400) toView:st.stepper] withEvent:nil]);
+    // A switch takes touches above it, in the part of it that flips it, the
+    // one it picks itself for a touch within its frame.
+    UIView *sw = vxui_ios_view(5).subviews[1];
     hit = [root hitTest:CGPointMake(280, 497) withEvent:nil];
-    CHECK([hit isKindOfClass:[UISwitch class]]);
+    CHECK([sw isKindOfClass:[UISwitch class]] && [hit isDescendantOfView:sw]);
+    CHECK(hit == [sw hitTest:[root convertPoint:CGPointMake(280, 515) toView:sw] withEvent:nil]);
     // Hidden or untouchable controls take none.
     vxui_set_bool(buf, 1, VXUI_PROP_hidden, true);
     vxui_commit(buf);
     CHECK([root hitTest:CGPointMake(110, 110) withEvent:nil] != b);
+    detach();
+}
+
+// A test's change reaches a switch, a checkbox and segments only where a
+// real touch would, and through the platform control's own action.
+static void test_touched_like_a_user(void) {
+    attach();
+    vxui_set_event_sink(sink, NULL);
+    received_count = 0;
+    static const char options[] = "S\0M\0L";
+    vxui_create(buf, 1, VXUI_KIND_toggle);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Wi-Fi");
+    vxui_set_event(buf, 1, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 2, VXUI_KIND_toggle);
+    vxui_set_enum(buf, 2, VXUI_PROP_toggleStyle, VXUI_CASE_toggleStyle_checkbox);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Remember me");
+    vxui_set_event(buf, 2, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 3, VXUI_KIND_picker);
+    vxui_set_enum(buf, 3, VXUI_PROP_pickerStyle, VXUI_CASE_pickerStyle_segmented);
+    vxui_set_strings(buf, 3, VXUI_PROP_options, (const uint8_t *)options, sizeof options);
+    vxui_set_int(buf, 3, VXUI_PROP_selectedIndex, 0);
+    vxui_set_event(buf, 3, VXUI_EVENT_valueChange, true);
+    vxui_create(buf, 4, VXUI_KIND_container);
+    for (uint32_t i = 1; i <= 4; i++) vxui_insert(buf, i, 0, 0);
+    vxui_set_frame(buf, 1, 0, 100, 300, 31);
+    vxui_set_frame(buf, 2, 0, 200, 200, 24);
+    vxui_set_frame(buf, 3, 0, 300, 300, 32);
+    vxui_commit(buf);
+    for (uint32_t i = 1; i <= 3; i++) [vxui_ios_view(i) layoutIfNeeded];
+
+    VXUIToggle *t = (VXUIToggle *)vxui_ios_view(1);
+    CHECK(vxui_ios_touch_value(t, 1, 0));
+    CHECK(t.on && received_count == 1 && received[0].value == 1);
+    CHECK(((UISwitch *)t.subviews[1]).on);
+    CHECK(vxui_ios_touch_value(vxui_ios_view(2), 1, 0) && received_count == 2);
+    VXUIPicker *p = (VXUIPicker *)vxui_ios_view(3);
+    CHECK(vxui_ios_touch_value(p, 2, 0));
+    CHECK(p.chosen == 2 && received_count == 3 && received[2].value == 2);
+    CHECK(vxui_ios_touch_value(p, 1, 0) && p.chosen == 1);
+
+    // A view laid over a control takes the touch, so the change is refused.
+    vxui_set_frame(buf, 4, 0, 90, 320, 260);
+    vxui_commit(buf);
+    CHECK(!vxui_ios_touch_value(t, 0, 0) && t.on);
+    CHECK(!vxui_ios_touch_value(p, 0, 0) && p.chosen == 1);
+    CHECK(received_count == 4);
     detach();
 }
 
@@ -2527,6 +2577,7 @@ static void run(void) {
     RUN(test_pickers_and_menus);
     RUN(test_content_button);
     RUN(test_touch_targets);
+    RUN(test_touched_like_a_user);
     RUN(test_accessibility);
     RUN(test_button_radius);
     RUN(test_input_settings);

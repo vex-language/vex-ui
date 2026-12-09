@@ -747,7 +747,7 @@ static bool test_tap_link(uint32_t id, int64_t index) {
 
 static bool test_change_value(uint32_t id, double value, uint8_t phase) {
     UIView *v = vxui_ios_view(id);
-    return v != nil && id != 0 && vxui_ios_change_value(v, value, phase);
+    return v != nil && id != 0 && vxui_ios_touch_value(v, value, phase);
 }
 
 static bool test_choose_menu(uint32_t id, int64_t index) {

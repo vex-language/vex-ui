@@ -141,6 +141,38 @@ test "flipping a toggle writes its binding" {
     expect(controlLine(t, type: "Toggle").contains(" isOn=false "))
 }
 
+test "a switch, segments and a wheel in a scroll view take a user's changes and keep each other's" {
+    let wifi = State(false)
+    let size = State(0)
+    let order = State(0)
+    let t = ViewTester(ScrollView {
+        Column(spacing: 16) {
+            Toggle("Wi-Fi", isOn: wifi)
+            Picker("Size", selection: size, options: [0, 1, 2], label: fn(i) => "S{i}").style(.segmented)
+            Picker("Order", selection: order, options: [0, 1, 2, 3], label: fn(i) => "R{i}").style(.wheel)
+        }
+            .padding(16)
+    })
+    t.pick("R2", within: t.find(text: "Order"))
+    t.toggle(t.find(text: "Wi-Fi"))
+    t.pick("S1", within: t.find(text: "Size"))
+    expect(wifi.value && size.value == 1 && order.value == 2, "{wifi.value} {size.value} {order.value}")
+    expect(controlLine(t, type: "Picker<int>", text: "Order").contains(" selectedIndex=2 "), t.printout())
+}
+
+test "a switch in a form takes a user's taps" {
+    let on = State(false)
+    let t = ViewTester(Form {
+        Section("Network") {
+            Toggle("Wi-Fi", isOn: on)
+        }
+    })
+    t.toggle(t.find(text: "Wi-Fi"))
+    expect(on.value)
+    t.toggle(t.find(text: "Wi-Fi"))
+    expect(!on.value)
+}
+
 test "a write from elsewhere updates the toggle alone" {
     let on = State(false)
     var builds = 0

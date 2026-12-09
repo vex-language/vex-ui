@@ -15,7 +15,8 @@ extern fn vxui_test_host_enter_text(id: int, text: string, len: int) -> bool
 /// when it has no such link.
 extern fn vxui_test_host_tap_link(id: int, index: int) -> bool
 /// Changes the value of the control [id] to [value] in [phase] as the
-/// platform does; false when it takes no changes.
+/// platform does, a switch, checkbox, segment or wheel only through the
+/// view a real touch reaches; false when it takes no changes.
 extern fn vxui_test_host_change_value(id: int, value: float, phase: int) -> bool
 /// Gives the text input [id] the keyboard focus as a user's tap does;
 /// false when it takes no focus.
@@ -115,7 +116,7 @@ struct PlatformBackend: TestBackend {
         }
         shadow.node(id)?.change(value)
         if !vxui_test_host_change_value(id, value, phase) {
-            panic("{title(n)} takes no value")
+            panic("{title(n)} takes no value: a real touch wouldn't reach it, or it is disabled")
         }
         views = nil
     }
