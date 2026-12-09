@@ -346,8 +346,8 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 // Takes an edit by the user: animates the new characters and taps. Returns
 // whether the edit filled the last box.
 - (BOOL)userEdited;
-// Returns [text] as the field keeps it: digits only with the number
-// keyboard, cut to its boxes.
+// Returns [text] as the field keeps it: the characters of its allowed
+// set, cut to its boxes.
 - (NSString *)kept:(NSString *)text;
 // What the properties set, read back by the dump.
 @property(nonatomic, readonly) NSInteger length;
@@ -361,7 +361,13 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 @property(nonatomic, readonly, copy) NSString *message;
 @property(nonatomic, readonly, copy) NSString *obscure;
 @property(nonatomic, readonly, copy) NSString *hint;
-@property(nonatomic, readonly) BOOL haptics;
+@property(nonatomic, readonly) uint32_t haptics;
+@property(nonatomic, readonly) BOOL dismissOnComplete;
+@property(nonatomic, readonly) uint32_t characters;
+@property(nonatomic, readonly, copy) NSString *customCharacters;
+@property(nonatomic, readonly) BOOL cursorBlinks;
+@property(nonatomic, readonly) BOOL readOnly;
+@property(nonatomic, readonly) UIColor *tint;
 @property(nonatomic, readonly) UIColor *digitColor;
 @property(nonatomic, readonly) UIColor *cursorColor;
 // The fill, border colour and border width of the box state [state], as

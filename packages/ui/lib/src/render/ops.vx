@@ -327,7 +327,7 @@ internal extern enum Prop: uint16 {
     codeBox = 109
     /// The gap between the boxes of a code field.
     codeSpacing = 110
-    /// The cursor of a code field, in the box that takes the next character.
+    /// The shape of a code field's cursor, in the box that takes the next character.
     codeCursor = 111
     /// How a character entered in a code field appears in its box.
     codeEntry = 112
@@ -339,7 +339,7 @@ internal extern enum Prop: uint16 {
     codeObscure = 115
     /// The character a code field shows in each empty box, in the placeholder colour, or "" for none.
     codePlaceholder = 116
-    /// Whether a code field taps for each character and buzzes when it shakes.
+    /// The haptic feedback a code field gives for each edit, of the codeHaptics cases; any but none also buzzes when it shakes.
     codeHaptics = 117
     /// The fill of a code field's boxes in the idle state.
     codeIdleFill = 118
@@ -371,6 +371,18 @@ internal extern enum Prop: uint16 {
     codeDisabledBorder = 131
     /// The border width of a code field's boxes in the disabled state.
     codeDisabledBorderWidth = 132
+    /// Whether a code field gives up the focus, hiding the keyboard, after the user's edit that fills its last box.
+    codeDismissOnComplete = 133
+    /// The characters a code field keeps, of the codeCharacters cases; others in an edit are dropped.
+    codeCharacters = 134
+    /// The characters a code field keeps when codeCharacters is custom.
+    codeCustomCharacters = 135
+    /// The colour of a code field's cursor.
+    codeCursorColor = 136
+    /// Whether a code field's cursor blinks; Reduce Motion stops it either way.
+    codeCursorBlinks = 137
+    /// Whether a code field takes the focus but no edits, showing no keyboard.
+    codeReadOnly = 138
 }
 
 /// A kind of event a backend sends.
@@ -861,6 +873,34 @@ internal extern enum CodeEntryCase: uint32 {
     fade = 1
     /// The character grows from 0.6 of its size.
     scale = 2
+    /// The character slides in from the trailing side of its box.
+    slide = 3
+    /// The character turns once as it appears.
+    rotation = 4
+}
+
+/// The cases of the [Prop.codeHaptics] property.
+internal extern enum CodeHapticsCase: uint32 {
+    /// No feedback.
+    none = 0
+    /// The platform's selection tick.
+    selection = 1
+    /// A light impact.
+    light = 2
+    /// A medium impact.
+    medium = 3
+    /// A heavy impact.
+    heavy = 4
+}
+
+/// The cases of the [Prop.codeCharacters] property.
+internal extern enum CodeCharactersCase: uint32 {
+    /// The digits 0 to 9.
+    digits = 0
+    /// The ASCII letters and digits.
+    alphanumeric = 1
+    /// The characters of codeCustomCharacters.
+    custom = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

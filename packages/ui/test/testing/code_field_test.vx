@@ -29,36 +29,39 @@ struct FailingCode: View {
     code: State<string>
     failed: State<bool>
 
-    fn body() -> View => OneTimeCodeField(code: code).error(failed.value, message: "Wrong code")
+    fn body() -> View => OneTimeCodeField(label: "Code", code: code).error(failed.value, message: "Wrong code")
 }
 
 /// The events every code field takes.
 let edits = "on=complete,composition,focus,selectionChange,textChange"
 
+/// The label every field here is read as.
+let labelled = "accessibilityLabel=\"Code\""
+
 test "code field: at its defaults sends nothing but its events" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code))
-    expect(codeLine(t) == edits, codeLine(t))
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code))
+    expect(codeLine(t) == "{labelled} {edits}", codeLine(t))
     // Six boxes of 48 with gaps of 8.
     expect(codeFrame(t).endsWith(" 328x56"), codeFrame(t))
 }
 
 test "code field: a code field's options print as properties" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4, spacing: 12)
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4, spacing: 12)
             .box(width: 52, height: 60, outline: .roundedRectangle(radius: 12))
             .cursor(.underline)
             .entryAnimation(.fade)
             .obscured("*")
             .placeholder("-")
-            .haptics(false))
-    expect(codeLine(t) == "codeBox=52x60 codeCursor=underline codeEntry=fade codeHaptics=false codeLength=4 codeObscure=\"*\" codePlaceholder=\"-\" codeSpacing=12 outlineRadius=12 {edits}", codeLine(t))
+            .haptics(.heavy))
+    expect(codeLine(t) == "{labelled} codeBox=52x60 codeCursor=underline codeEntry=fade codeHaptics=heavy codeLength=4 codeObscure=\"*\" codePlaceholder=\"-\" codeSpacing=12 outlineRadius=12 {edits}", codeLine(t))
     expect(codeFrame(t).endsWith(" 244x60"), codeFrame(t))
 }
 
 test "code field: box colours start from the idle look and keep the focused and error borders" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4)
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4)
             .boxColors(state: .idle, fill: Color.white, border: Color.black, borderWidth: 1.5)
             .boxColors(state: .focused, borderWidth: 3)
             .boxColors(state: .filled, fill: Color.hex(0xFFF5EF)))
@@ -78,7 +81,7 @@ test "code field: box colours start from the idle look and keep the focused and 
 
 test "code field: the tint colours the focused border" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code).tint(Color.hex(0xFF6B17)))
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code).tint(Color.hex(0xFF6B17)))
     let l = codeLine(t)
     let orange = "rgba(1,0.41960784792900085,0.09019608050584793,1)"
     expect(l.contains("codeFocusedBorder={orange}") && l.contains("tint={orange}"), l)
@@ -87,7 +90,7 @@ test "code field: the tint colours the focused border" {
 test "code field: typing fills the boxes and completes once with the code" {
     let code = State("")
     var done: [string] = []
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4) { entered in done.push(entered) })
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4) { entered in done.push(entered) })
     let field = t.find(type: "OneTimeCodeField")
     t.typeText("123", into: field)
     run(t.settle())
@@ -108,7 +111,7 @@ test "code field: typing fills the boxes and completes once with the code" {
 test "code field: only the boxes' worth of digits is kept" {
     let code = State("")
     var done: [string] = []
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4) { entered in done.push(entered) })
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4) { entered in done.push(entered) })
     t.enterText("1a2-3 456", into: t.find(type: "OneTimeCodeField"))
     run(t.settle())
     expect(code.value == "1234", code.value)
@@ -116,12 +119,66 @@ test "code field: only the boxes' worth of digits is kept" {
     expect(codeLine(t).startsWith("\"1234\" "), codeLine(t))
 }
 
-test "code field: another keyboard lets letters in" {
+test "code field: a keyboard set keeps the digits only" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4).keyboard(.text))
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).keyboard(.text))
     t.enterText("ab12cd", into: t.find(type: "OneTimeCodeField"))
-    expect(code.value == "ab12", code.value)
+    expect(code.value == "12", code.value)
     expect(codeLine(t).contains("keyboardType=text"), codeLine(t))
+}
+
+test "code field: letters and digits with the text keyboard" {
+    let code = State("")
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).allowedCharacters(.alphanumeric))
+    t.enterText("a-B1 2c", into: t.find(type: "OneTimeCodeField"))
+    expect(code.value == "aB12", code.value)
+    let l = codeLine(t)
+    expect(l.contains("codeCharacters=alphanumeric") && l.contains("keyboardType=text"), l)
+}
+
+test "code field: a custom set keeps its characters" {
+    let code = State("")
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).allowedCharacters(.custom(characters: "ABC123")))
+    t.enterText("AxB9C1", into: t.find(type: "OneTimeCodeField"))
+    expect(code.value == "ABC1", code.value)
+    expect(codeLine(t).contains("codeCharacters=custom codeCustomCharacters=\"ABC123\""), codeLine(t))
+}
+
+test "code field: completing gives up the focus unless told not to" {
+    let code = State("")
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 2))
+    let field = t.find(type: "OneTimeCodeField")
+    t.typeText("1", into: field)
+    expect(t.isFocused(field))
+    t.typeText("2", into: field)
+    expect(!t.isFocused(field))
+    let kept = State("")
+    let k = ViewTester(OneTimeCodeField(label: "Code", code: kept, length: 2).dismissesKeyboardOnComplete(false))
+    let other = k.find(type: "OneTimeCodeField")
+    k.typeText("12", into: other)
+    expect(k.isFocused(other))
+    expect(codeLine(k).contains("codeDismissOnComplete=false"), codeLine(k))
+}
+
+test "code field: a read-only field takes the focus but no edits" {
+    let code = State("12")
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).readOnly())
+    let field = t.find(type: "OneTimeCodeField")
+    t.enterText("1234", into: field)
+    expect(code.value == "12" && t.isFocused(field))
+    expect(codeLine(t).contains("codeReadOnly=true"), codeLine(t))
+}
+
+test "code field: the cursor's colour, blink and the entry animations print" {
+    let code = State("")
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code)
+            .cursor(color: Color.black, blinks: false)
+            .entryAnimation(.rotation))
+    let l = codeLine(t)
+    expect(l.contains("codeCursorBlinks=false codeCursorColor=rgba(0,0,0,1)") && l.contains("codeEntry=rotation"), l)
+    // Without a colour the cursor follows the text's.
+    let u = ViewTester(OneTimeCodeField(label: "Code", code: code).entryAnimation(.slide).foregroundColor(Color.white))
+    expect(codeLine(u).contains("codeCursorColor=rgba(1,1,1,1)") && codeLine(u).contains("codeEntry=slide"), codeLine(u))
 }
 
 test "code field: a paste fills every box in one edit" {
@@ -132,7 +189,7 @@ test "code field: a paste fills every box in one edit" {
         writes += 1
         return new
     })
-    let t = ViewTester(OneTimeCodeField(code: counted) { entered in done.push(entered) })
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: counted) { entered in done.push(entered) })
     t.paste("654321", into: t.find(type: "OneTimeCodeField"))
     run(t.settle())
     expect(code.value == "654321")
@@ -143,7 +200,7 @@ test "code field: a paste fills every box in one edit" {
 test "code field: a write from the app redraws without completing" {
     let code = State("")
     var done: [string] = []
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4) { entered in done.push(entered) })
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4) { entered in done.push(entered) })
     code.value = "4321"
     t.pump()
     run(t.settle())
@@ -174,14 +231,14 @@ test "code field: the error state sends its message before turning on" {
 
 test "code field: a disabled code field takes no edits" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code).disabled())
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code).disabled())
     expect(codeLine(t).contains("enabled=false"), codeLine(t))
 }
 
 test "code field: the focus binding moves the focus to a code field" {
     let code = State("")
     let focus = State<int?>(nil)
-    let t = ViewTester(OneTimeCodeField(code: code).focused(focus, equals: 1))
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code).focused(focus, equals: 1))
     let field = t.find(type: "OneTimeCodeField")
     expect(!t.isFocused(field))
     focus.value = 1
@@ -194,7 +251,7 @@ test "code field: the focus binding moves the focus to a code field" {
 test "code field: the return key runs the submit action" {
     let code = State("")
     var submitted = 0
-    let t = ViewTester(OneTimeCodeField(code: code).onSubmit { submitted += 1 })
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code).onSubmit { submitted += 1 })
     t.submit(t.find(type: "OneTimeCodeField"))
     run(t.settle())
     expect(submitted == 1)
@@ -202,7 +259,7 @@ test "code field: the return key runs the submit action" {
 
 test "code field: the boxes keep their order in right-to-left layouts" {
     let code = State("")
-    let t = ViewTester(OneTimeCodeField(code: code, length: 4).layoutDirection(.rightToLeft))
+    let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).layoutDirection(.rightToLeft))
     t.enterText("12", into: t.find(type: "OneTimeCodeField"))
     // The text is sent as typed; the platform draws the first box on the left.
     expect(codeLine(t).startsWith("\"12\" "), codeLine(t))

@@ -227,11 +227,23 @@ static NSString *code_value(VXUICodeField *c, uint16_t prop) {
     case VXUI_PROP_codePlaceholder:
         return quoted(c.hint);
     case VXUI_PROP_codeHaptics:
-        return c.haptics ? @"true" : @"false";
+        return case_name(prop, c.haptics);
+    case VXUI_PROP_codeDismissOnComplete:
+        return c.dismissOnComplete ? @"true" : @"false";
+    case VXUI_PROP_codeCharacters:
+        return case_name(prop, c.characters);
+    case VXUI_PROP_codeCustomCharacters:
+        return quoted(c.customCharacters);
+    case VXUI_PROP_codeCursorColor:
+        return color(c.cursorColor);
+    case VXUI_PROP_codeCursorBlinks:
+        return c.cursorBlinks ? @"true" : @"false";
+    case VXUI_PROP_codeReadOnly:
+        return c.readOnly ? @"true" : @"false";
     case VXUI_PROP_color:
         return color(c.digitColor);
     case VXUI_PROP_tint:
-        return color(c.cursorColor);
+        return color(c.tint);
     default:
         return nil;
     }

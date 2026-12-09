@@ -380,7 +380,7 @@ VXUI_PROP(codeLength, 108, int, CODE_FIELD, 1, "6", 0x20002)
 VXUI_PROP(codeBox, 109, vector, CODE_FIELD, 1, "48x56", 0x20002)
 // The gap between the boxes of a code field.
 VXUI_PROP(codeSpacing, 110, float, CODE_FIELD, 1, "8", 0x20002)
-// The cursor of a code field, in the box that takes the next character.
+// The shape of a code field's cursor, in the box that takes the next character.
 VXUI_PROP(codeCursor, 111, enum, CODE_FIELD, 0, "bar", 0x20002)
 // How a character entered in a code field appears in its box.
 VXUI_PROP(codeEntry, 112, enum, CODE_FIELD, 0, "scale", 0x20002)
@@ -392,8 +392,8 @@ VXUI_PROP(codeErrorMessage, 114, string, CODE_FIELD, 0, "", 0x20002)
 VXUI_PROP(codeObscure, 115, string, CODE_FIELD, 0, "", 0x20002)
 // The character a code field shows in each empty box, in the placeholder colour, or "" for none.
 VXUI_PROP(codePlaceholder, 116, string, CODE_FIELD, 0, "", 0x20002)
-// Whether a code field taps for each character and buzzes when it shakes.
-VXUI_PROP(codeHaptics, 117, bool, CODE_FIELD, 0, "true", 0x20002)
+// The haptic feedback a code field gives for each edit, of the codeHaptics cases; any but none also buzzes when it shakes.
+VXUI_PROP(codeHaptics, 117, enum, CODE_FIELD, 0, "selection", 0x20002)
 // The fill of a code field's boxes in the idle state.
 VXUI_PROP(codeIdleFill, 118, color, CODE_FIELD, 0, "clear", 0x20002)
 // The border colour of a code field's boxes in the idle state.
@@ -424,6 +424,18 @@ VXUI_PROP(codeDisabledFill, 130, color, CODE_FIELD, 0, "clear", 0x20002)
 VXUI_PROP(codeDisabledBorder, 131, color, CODE_FIELD, 0, "separator", 0x20002)
 // The border width of a code field's boxes in the disabled state.
 VXUI_PROP(codeDisabledBorderWidth, 132, float, CODE_FIELD, 0, "1", 0x20002)
+// Whether a code field gives up the focus, hiding the keyboard, after the user's edit that fills its last box.
+VXUI_PROP(codeDismissOnComplete, 133, bool, CODE_FIELD, 0, "true", 0x20002)
+// The characters a code field keeps, of the codeCharacters cases; others in an edit are dropped.
+VXUI_PROP(codeCharacters, 134, enum, CODE_FIELD, 0, "digits", 0x20002)
+// The characters a code field keeps when codeCharacters is custom.
+VXUI_PROP(codeCustomCharacters, 135, string, CODE_FIELD, 0, "", 0x20002)
+// The colour of a code field's cursor.
+VXUI_PROP(codeCursorColor, 136, color, CODE_FIELD, 0, "label", 0x20002)
+// Whether a code field's cursor blinks; Reduce Motion stops it either way.
+VXUI_PROP(codeCursorBlinks, 137, bool, CODE_FIELD, 0, "true", 0x20002)
+// Whether a code field takes the focus but no edits, showing no keyboard.
+VXUI_PROP(codeReadOnly, 138, bool, CODE_FIELD, 0, "false", 0x20002)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -775,6 +787,26 @@ VXUI_CASE(codeEntry, none, 0, 0x20002)
 VXUI_CASE(codeEntry, fade, 1, 0x20002)
 // The character grows from 0.6 of its size.
 VXUI_CASE(codeEntry, scale, 2, 0x20002)
+// The character slides in from the trailing side of its box.
+VXUI_CASE(codeEntry, slide, 3, 0x20002)
+// The character turns once as it appears.
+VXUI_CASE(codeEntry, rotation, 4, 0x20002)
+// No feedback.
+VXUI_CASE(codeHaptics, none, 0, 0x20002)
+// The platform's selection tick.
+VXUI_CASE(codeHaptics, selection, 1, 0x20002)
+// A light impact.
+VXUI_CASE(codeHaptics, light, 2, 0x20002)
+// A medium impact.
+VXUI_CASE(codeHaptics, medium, 3, 0x20002)
+// A heavy impact.
+VXUI_CASE(codeHaptics, heavy, 4, 0x20002)
+// The digits 0 to 9.
+VXUI_CASE(codeCharacters, digits, 0, 0x20002)
+// The ASCII letters and digits.
+VXUI_CASE(codeCharacters, alphanumeric, 1, 0x20002)
+// The characters of codeCustomCharacters.
+VXUI_CASE(codeCharacters, custom, 2, 0x20002)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed

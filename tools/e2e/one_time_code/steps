@@ -2,8 +2,8 @@ expect #code
 check idle
 check rtl
 # Obscured, the hidden field reads no digits.
-absent Verification code = 12
-expect #hidden
+expect Hidden code
+absent Hidden code = 12
 tap #code
 check focused
 # The cursor blinks: only its box changes between two screenshots.
@@ -14,6 +14,8 @@ expect 6 digits, 3 entered
 check three
 type 456
 expect code '123456' done 1 writes 6
+# Complete, the field gives up the focus: every box is filled, none focused.
+check full
 save typed
 shake #code after Fail
 check error

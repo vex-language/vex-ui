@@ -63,9 +63,14 @@ static NSArray<NSString *> *characters(NSString *text) {
     _message = @"";
     _obscure = @"";
     _hint = @"";
-    _haptics = YES;
+    _haptics = VXUI_CASE_codeHaptics_selection;
+    _dismissOnComplete = YES;
+    _characters = VXUI_CASE_codeCharacters_digits;
+    _customCharacters = @"";
+    _cursorBlinks = YES;
     _digitColor = [UIColor labelColor];
-    _cursorColor = [UIColor systemBlueColor];
+    _cursorColor = [UIColor labelColor];
+    _tint = [UIColor systemBlueColor];
     for (int i = 0; i < states; i++) {
         _fills[i] = [UIColor clearColor];
         _borders[i] = [UIColor separatorColor];
@@ -127,7 +132,7 @@ static NSArray<NSString *> *characters(NSString *text) {
 }
 
 - (UIColor *)borderOf:(NSInteger)state {
-    return _borders[state] ?: _cursorColor;
+    return _borders[state] ?: _tint;
 }
 
 - (CGFloat)widthOf:(NSInteger)state {
@@ -154,10 +159,14 @@ static NSArray<NSString *> *characters(NSString *text) {
     [_row addSublayer:_cursor];
 }
 
-// Codes read left to right in every language, so boxes never mirror.
+// Right to left, the row mirrors: the first character is in the rightmost
+// box.
 - (CGRect)frameOf:(NSInteger)i {
-    return CGRectMake(i * (_box.width + _spacing), (self.bounds.size.height - _box.height) / 2, _box.width,
-                      _box.height);
+    CGFloat x = i * (_box.width + _spacing);
+    if (self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
+        x = _length * _box.width + (_length - 1) * _spacing - x - _box.width;
+    }
+    return CGRectMake(x, (self.bounds.size.height - _box.height) / 2, _box.width, _box.height);
 }
 
 - (UIBezierPath *)pathIn:(CGSize)size width:(CGFloat)width {
@@ -287,7 +296,7 @@ static NSArray<NSString *> *characters(NSString *text) {
         _cursor.frame = CGRectMake(f.origin.x, f.origin.y + (f.size.height - line) / 2, f.size.width, line);
     }
     [CATransaction commit];
-    if (reduce_motion()) {
+    if (reduce_motion() || !_cursorBlinks) {
         [_cursor removeAnimationForKey:blink_key];
     } else if (_cursorAt != at || [_cursor animationForKey:blink_key] == nil) {
         CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
@@ -320,10 +329,24 @@ static NSArray<NSString *> *characters(NSString *text) {
         target.opacity = 0;
         [_row addSublayer:target];
     }
-    bool scale = _entry == VXUI_CASE_codeEntry_scale;
-    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:scale ? @"transform.scale" : @"opacity"];
-    a.fromValue = out ? @1 : @0;
-    a.toValue = out ? @0 : @1;
+    NSString *path = @"opacity";
+    NSNumber *start = @0;
+    if (_entry == VXUI_CASE_codeEntry_scale) {
+        path = @"transform.scale";
+    } else if (_entry == VXUI_CASE_codeEntry_slide) {
+        // From 0.8 of the box's width on the trailing side.
+        bool rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+        path = @"transform.translation.x";
+        start = @(layer.bounds.size.width * (rtl ? -0.8 : 0.8));
+    } else if (_entry == VXUI_CASE_codeEntry_rotation) {
+        path = @"transform.rotation.z";
+        start = @(-2 * M_PI);
+    }
+    bool scale = _entry != VXUI_CASE_codeEntry_fade;
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:path];
+    NSNumber *rest = [path isEqualToString:@"opacity"] || [path isEqualToString:@"transform.scale"] ? @1 : @0;
+    a.fromValue = out ? rest : start;
+    a.toValue = out ? start : rest;
     a.duration = change_time;
     a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
     if (out) {
@@ -353,21 +376,49 @@ static NSArray<NSString *> *characters(NSString *text) {
         if (i >= (NSInteger)now.count) [self enter:_texts[i] out:YES gone:was[i]];
     }
     bool changed = ![was isEqualToArray:now];
-    if (changed && _haptics) {
-        if (_tick == nil) _tick = [UISelectionFeedbackGenerator new];
-        [_tick selectionChanged];
-        [_tick prepare];
-    }
+    if (changed) [self tap];
     return changed && (NSInteger)now.count == _length;
 }
 
+// Gives the feedback of an edit.
+- (void)tap {
+    switch (_haptics) {
+    case VXUI_CASE_codeHaptics_none:
+        return;
+    case VXUI_CASE_codeHaptics_selection:
+        if (_tick == nil) _tick = [UISelectionFeedbackGenerator new];
+        [_tick selectionChanged];
+        [_tick prepare];
+        return;
+    default: {
+        UIImpactFeedbackStyle style = _haptics == VXUI_CASE_codeHaptics_light    ? UIImpactFeedbackStyleLight
+                                      : _haptics == VXUI_CASE_codeHaptics_medium ? UIImpactFeedbackStyleMedium
+                                                                                 : UIImpactFeedbackStyleHeavy;
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:style] impactOccurred];
+    }
+    }
+}
+
+// Returns whether the allowed set holds the character [c].
+- (BOOL)allows:(NSString *)c {
+    unichar u = c.length == 1 ? [c characterAtIndex:0] : 0;
+    bool digit = u >= '0' && u <= '9';
+    switch (_characters) {
+    case VXUI_CASE_codeCharacters_digits:
+        return digit;
+    case VXUI_CASE_codeCharacters_alphanumeric:
+        return digit || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
+    default:
+        return [characters(_customCharacters) containsObject:c];
+    }
+}
+
 - (NSString *)kept:(NSString *)text {
-    bool digits = self.keyboardType == UIKeyboardTypeNumberPad;
     NSMutableString *out = [NSMutableString string];
     NSInteger n = 0;
     for (NSString *c in characters(text ?: @"")) {
         if (n >= _length) break;
-        if (digits && !(c.length == 1 && [c characterAtIndex:0] >= '0' && [c characterAtIndex:0] <= '9')) continue;
+        if (![self allows:c]) continue;
         [out appendString:c];
         n++;
     }
@@ -384,7 +435,7 @@ static NSArray<NSString *> *characters(NSString *text) {
         a.duration = 0.4;
         [_row addAnimation:a forKey:shake_key];
     }
-    if (_haptics) {
+    if (_haptics != VXUI_CASE_codeHaptics_none) {
         UINotificationFeedbackGenerator *g = [UINotificationFeedbackGenerator new];
         [g notificationOccurred:UINotificationFeedbackTypeError];
     }
@@ -444,13 +495,34 @@ static NSString *string_of(const vxui_decoded *r) {
         _hint = string_of(r);
         return YES;
     case VXUI_PROP_codeHaptics:
-        _haptics = r->as.b;
+        _haptics = r->as.e;
+        return YES;
+    case VXUI_PROP_codeDismissOnComplete:
+        _dismissOnComplete = r->as.b;
+        return YES;
+    case VXUI_PROP_codeCharacters:
+        _characters = r->as.e;
+        return YES;
+    case VXUI_PROP_codeCustomCharacters:
+        _customCharacters = string_of(r);
+        return YES;
+    case VXUI_PROP_codeCursorColor:
+        _cursorColor = vxui_ios_record_color(r);
+        return YES;
+    case VXUI_PROP_codeCursorBlinks:
+        _cursorBlinks = r->as.b;
+        return YES;
+    case VXUI_PROP_codeReadOnly:
+        _readOnly = r->as.b;
+        // No keyboard comes up for a field that takes no edits.
+        self.inputView = _readOnly ? [[UIView alloc] initWithFrame:CGRectZero] : nil;
+        if (self.isFirstResponder) [self reloadInputViews];
         return YES;
     case VXUI_PROP_color:
         _digitColor = vxui_ios_record_color(r);
         return YES;
     case VXUI_PROP_tint:
-        _cursorColor = vxui_ios_record_color(r);
+        _tint = vxui_ios_record_color(r);
         return YES;
     default:
         return NO;
@@ -465,7 +537,7 @@ static NSString *string_of(const vxui_decoded *r) {
 
 - (BOOL)becomeFirstResponder {
     BOOL on = [super becomeFirstResponder];
-    if (on && _haptics) {
+    if (on && _haptics == VXUI_CASE_codeHaptics_selection) {
         if (_tick == nil) _tick = [UISelectionFeedbackGenerator new];
         [_tick prepare];
     }
@@ -491,6 +563,12 @@ static NSString *string_of(const vxui_decoded *r) {
     return self.endOfDocument;
 }
 
+// A read-only field offers no paste or cut.
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    if (_readOnly && (action == @selector(paste:) || action == @selector(cut:) || action == @selector(delete:))) return NO;
+    return [super canPerformAction:action withSender:sender];
+}
+
 - (CGRect)caretRectForPosition:(UITextPosition *)position {
     (void)position;
     return CGRectZero;
@@ -499,10 +577,6 @@ static NSString *string_of(const vxui_decoded *r) {
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range {
     (void)range;
     return @[];
-}
-
-- (NSString *)accessibilityLabel {
-    return [super accessibilityLabel] ?: @"Verification code";
 }
 
 // The entered characters, each spoken alone, or none while obscured.

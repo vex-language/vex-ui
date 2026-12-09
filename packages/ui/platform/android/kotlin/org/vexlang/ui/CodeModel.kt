@@ -11,6 +11,11 @@ internal object CodeModel {
     const val DISABLED = 4
     const val STATES = 5
 
+    // The character sets, as the codeCharacters cases number them.
+    const val DIGITS = 0
+    const val ALPHANUMERIC = 1
+    const val CUSTOM = 2
+
     // Returns the characters of [text] as the user sees them, each a
     // code point with the combining marks after it.
     fun characters(text: String): List<String> {
@@ -32,18 +37,39 @@ internal object CodeModel {
         return out
     }
 
-    // Returns [text] as a field of [length] boxes keeps it: digits only
-    // when [digitsOnly], cut to its boxes.
-    fun kept(text: String, length: Int, digitsOnly: Boolean): String {
+    // Returns whether the character [c] is in the set [set], a
+    // codeCharacters case: digits, ASCII letters and digits, or the
+    // characters of [custom].
+    fun allows(c: String, set: Int, custom: String): Boolean {
+        val one = if (c.length == 1) c[0] else ' '
+        val digit = c.length == 1 && one in '0'..'9'
+        return when (set) {
+            DIGITS -> digit
+            ALPHANUMERIC -> digit || (c.length == 1 && (one in 'a'..'z' || one in 'A'..'Z'))
+            else -> c in characters(custom)
+        }
+    }
+
+    // Returns [text] as a field of [length] boxes keeps it: the characters
+    // of [set] (and [custom]), cut to its boxes.
+    fun kept(text: String, length: Int, set: Int, custom: String): String {
         val out = StringBuilder()
         var n = 0
         for (c in characters(text)) {
             if (n >= length) break
-            if (digitsOnly && !(c.length == 1 && c[0] in '0'..'9')) continue
+            if (!allows(c, set, custom)) continue
             out.append(c)
             n++
         }
         return out.toString()
+    }
+
+    // Returns the left edge of the box [i] of [length], [width] wide with
+    // [spacing] between, in the same units; mirrored when [rtl], so the
+    // first box is the rightmost.
+    fun boxLeft(i: Int, length: Int, width: Double, spacing: Double, rtl: Boolean): Double {
+        val at = if (rtl) length - 1 - i else i
+        return at * (width + spacing)
     }
 
     // Returns the state the box [index] is drawn in, with [count] of

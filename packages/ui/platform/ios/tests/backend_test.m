@@ -1092,6 +1092,8 @@ static void test_code_field(void) {
     vxui_set_int(buf, 1, VXUI_PROP_codeLength, 4);
     vxui_set_vector(buf, 1, VXUI_PROP_codeBox, 52, 60);
     vxui_set_float(buf, 1, VXUI_PROP_outlineRadius, 12);
+    vxui_set_string(buf, 1, VXUI_PROP_accessibilityLabel, "Code");
+    vxui_set_bool(buf, 1, VXUI_PROP_codeDismissOnComplete, false);
     vxui_set_color(buf, 1, VXUI_PROP_codeFilledFill, (vxui_color){1, 0.5, 0, 1, 0});
     vxui_set_event(buf, 1, VXUI_EVENT_textChange, true);
     vxui_set_event(buf, 1, VXUI_EVENT_complete, true);
@@ -1108,7 +1110,8 @@ static void test_code_field(void) {
     CHECK(CGColorGetAlpha(c.textColor.CGColor) == 0 && CGColorGetAlpha(c.tintColor.CGColor) == 0);
     CHECK(same_rect(c.boxLayers[1].frame, CGRectMake(60, 0, 52, 60)) && c.boxLayers[0].lineWidth == 1);
     CHECK(c.cursorLayer.hidden);
-    CHECK([tree() isEqualToString:@"  codeField codeBox=52x60 codeFilledFill=rgba(1,0.5,0,1) codeLength=4 outlineRadius=12 "
+    CHECK([tree() isEqualToString:@"  codeField accessibilityLabel=\"Code\" codeBox=52x60 codeDismissOnComplete=false "
+                                  @"codeFilledFill=rgba(1,0.5,0,1) codeLength=4 outlineRadius=12 "
                                   @"on=complete,focus,textChange 0,100 232x60"]);
 
     // Typing focuses it, fills the boxes and moves the blinking cursor.
@@ -1122,7 +1125,7 @@ static void test_code_field(void) {
     CHECK([c stateOf:0] == 2 && [c stateOf:2] == 1 && [c stateOf:3] == 0);
     CHECK(c.boxLayers[2].lineWidth == 2);
     // Two digits in, read one by one, with the count as the hint.
-    CHECK([c.accessibilityLabel isEqualToString:@"Verification code"] && [c.accessibilityValue isEqualToString:@"12"]);
+    CHECK([c.accessibilityLabel isEqualToString:@"Code"] && [c.accessibilityValue isEqualToString:@"12"]);
     CHECK([c.accessibilityHint isEqualToString:@"4 digits, 2 entered"]);
 
     // Letters are dropped and the code is cut to the boxes; the edit that
@@ -1171,6 +1174,37 @@ static void test_code_field(void) {
     // A tap anywhere leaves the insertion point after the last digit.
     c.selectedTextRange = [c textRangeFromPosition:c.beginningOfDocument toPosition:c.beginningOfDocument];
     CHECK([c offsetFromPosition:c.beginningOfDocument toPosition:c.selectedTextRange.start] == 2);
+
+    // Letters pass with the alphanumeric set.
+    vxui_set_enum(buf, 1, VXUI_PROP_codeCharacters, VXUI_CASE_codeCharacters_alphanumeric);
+    vxui_commit(buf);
+    CHECK([[c kept:@"a-B12c"] isEqualToString:@"aB12"]);
+    vxui_set_string(buf, 1, VXUI_PROP_codeCustomCharacters, "AB");
+    vxui_set_enum(buf, 1, VXUI_PROP_codeCharacters, VXUI_CASE_codeCharacters_custom);
+    vxui_commit(buf);
+    CHECK([[c kept:@"AxB1A"] isEqualToString:@"ABA"]);
+
+    // Read-only, it keeps the focus but takes no edit and shows no keyboard.
+    vxui_set_bool(buf, 1, VXUI_PROP_codeReadOnly, true);
+    vxui_commit(buf);
+    CHECK(c.inputView != nil && vxui_ios_enter_text(c, @"AB") && [c.text isEqualToString:@"98"]);
+    CHECK(![c.delegate textField:c shouldChangeCharactersInRange:NSMakeRange(2, 0) replacementString:@"A"]);
+    vxui_set_bool(buf, 1, VXUI_PROP_codeReadOnly, false);
+    vxui_commit(buf);
+
+    // Completing gives up the focus when asked to.
+    vxui_set_enum(buf, 1, VXUI_PROP_codeCharacters, VXUI_CASE_codeCharacters_digits);
+    vxui_set_bool(buf, 1, VXUI_PROP_codeDismissOnComplete, true);
+    vxui_commit(buf);
+    CHECK(vxui_ios_enter_text(c, @"9876") && !c.isFirstResponder);
+    CHECK(vxui_ios_enter_text(c, @"98"));
+
+    // Right to left, the first box is the rightmost.
+    c.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    [c setNeedsLayout];
+    [c layoutIfNeeded];
+    CHECK(same_rect(c.boxLayers[0].frame, CGRectMake(180, 0, 52, 60)));
+    c.semanticContentAttribute = UISemanticContentAttributeUnspecified;
 
     // Disabled, every box takes the disabled look and the cursor hides.
     vxui_set_bool(buf, 1, VXUI_PROP_enabled, false);

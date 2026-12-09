@@ -161,21 +161,25 @@ pub struct NativeNode {
     /// Whether this view is a text input.
     internal get isTextInput -> bool => kind == "textField" || kind == "textEditor" || kind == "codeField"
 
-    /// Returns [text] as a code field keeps it: cut to its boxes, and
-    /// digits only with the number keyboard, as the platforms filter an
-    /// edit; other inputs keep it whole.
+    /// Returns [text] as a code field keeps it: the characters of its
+    /// allowed set, cut to its boxes, as the platforms filter an edit;
+    /// other inputs keep it whole.
     internal fn kept(text: string) -> string {
         guard kind == "codeField" else {
             return text
         }
-        var out = ""
-        let digitsOnly = (props["keyboardType"] ?? "number") == "number"
+        let set = props["codeCharacters"] ?? "digits"
+        let listed = unquoted(props["codeCustomCharacters"] ?? "\"\"").graphemes()
         let length = int.parse(props["codeLength"] ?? "6") ?? 6
+        var out = ""
         for c in text.graphemes() {
             if out.graphemeCount >= length {
                 break
             }
-            if !digitsOnly || (c >= "0" && c <= "9") {
+            let digit = c >= "0" && c <= "9"
+            let letter = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+            let ok = if set == "digits" { digit } else if set == "alphanumeric" { digit || letter } else { listed.contains(c) }
+            if ok {
                 out += c
             }
         }
@@ -371,6 +375,10 @@ pub struct HeadlessBackend: TestBackend {
             panic("{title(n)} takes no text")
         }
         moveFocus(n, notify: true)
+        // A read-only code field takes the focus but no edits.
+        if n.props["codeReadOnly"] == "true" {
+            return
+        }
         let was = n.plainText
         let edited = n.kept(text)
         n.edit(edited)
@@ -380,6 +388,9 @@ pub struct HeadlessBackend: TestBackend {
         // A code field reports the edit that fills its last box.
         if n.kind == "codeField" && n.events.contains("complete") && edited != was && edited.graphemeCount == (int.parse(n.props["codeLength"] ?? "6") ?? 6) {
             send(NativeEvent(id: into, kind: render.EventKind.complete.rawValue, serial: n.serial), text: edited)
+            if n.props["codeDismissOnComplete"] != "false" {
+                moveFocus(nil, notify: true)
+            }
         }
     }
 

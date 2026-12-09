@@ -143,7 +143,13 @@ internal object Dump {
             Prop.CODE_ERROR_MESSAGE -> quoted(c.message)
             Prop.CODE_OBSCURE -> quoted(c.obscure)
             Prop.CODE_PLACEHOLDER -> quoted(c.hintChar)
-            Prop.CODE_HAPTICS -> bool(c.haptics)
+            Prop.CODE_HAPTICS -> case(prop, c.haptics)
+            Prop.CODE_DISMISS_ON_COMPLETE -> bool(c.dismisses)
+            Prop.CODE_CHARACTERS -> case(prop, c.characters)
+            Prop.CODE_CUSTOM_CHARACTERS -> quoted(c.custom)
+            Prop.CODE_CURSOR_COLOR -> c.cursorColor?.print() ?: "?"
+            Prop.CODE_CURSOR_BLINKS -> bool(c.blinks)
+            Prop.CODE_READ_ONLY -> bool(c.readOnly)
             Prop.COLOR -> color(c, ColorSlot.COLOR)
             else -> null
         }

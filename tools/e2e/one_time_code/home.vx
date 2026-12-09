@@ -1,5 +1,6 @@
 /// A one-time-code field typed into, pasted into and failed by
-/// tools/e2e.sh, with a second field obscured in a right-to-left layout.
+/// tools/e2e.sh, with a second field obscured in a right-to-left layout,
+/// whose row mirrors.
 /// Each box state has a fill of its own, sampled in the field's ring, and a
 /// line of text shows the code, the completions and the user's writes.
 import "package:ui"
@@ -32,7 +33,7 @@ pub struct Home: View {
         return NavigationStack<int> {
             Column(spacing: 16) {
                 Text("code '{code.value}' done {done.value} writes {writes.value}")
-                coloured(OneTimeCodeField(code: counted) { entered in done.value += 1 }
+                coloured(OneTimeCodeField(label: "Verification code", code: counted) { entered in done.value += 1 }
                         .box(width: 40, height: 48)
                         .error(failed.value, message: "Wrong code"))
                     .testId("code")
@@ -51,7 +52,7 @@ pub struct Home: View {
                         code.value = ""
                     }
                 }
-                coloured(OneTimeCodeField(code: hidden, length: 4).box(width: 40, height: 48).obscured("*"))
+                coloured(OneTimeCodeField(label: "Hidden code", code: hidden, length: 4).box(width: 40, height: 48).obscured("*"))
                     .testId("hidden")
                     .layoutDirection(LayoutDirection.rightToLeft)
                     .background(Color.white)

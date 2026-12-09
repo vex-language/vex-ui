@@ -12,10 +12,20 @@ private fun check(ok: Boolean, what: String) {
 }
 
 fun main() {
-    check(CodeModel.kept("1a2-3 456", 4, true) == "1234", "letters and dashes are dropped and the code cut")
-    check(CodeModel.kept("ab12cd", 4, false) == "ab12", "another keyboard keeps letters")
-    check(CodeModel.kept("12", 6, true) == "12", "a short code is kept whole")
-    check(CodeModel.kept("éxyz", 2, false) == "éx", "a character is counted as the user sees it")
+    val digits = CodeModel.DIGITS
+    val alnum = CodeModel.ALPHANUMERIC
+    val custom = CodeModel.CUSTOM
+    check(CodeModel.kept("1a2-3 456", 4, digits, "") == "1234", "letters and dashes are dropped and the code cut")
+    check(CodeModel.kept("a-B1 2c", 4, alnum, "") == "aB12", "letters and digits are kept")
+    check(CodeModel.kept("\u00e9a1", 4, alnum, "") == "a1", "only ASCII letters are letters")
+    check(CodeModel.kept("AxB9C1", 4, custom, "ABC123") == "ABC1", "a custom set keeps its characters")
+    check(CodeModel.kept("12", 6, digits, "") == "12", "a short code is kept whole")
+    check(CodeModel.kept("e\u0301xyz", 2, custom, "e\u0301xyz") == "e\u0301x", "a character is counted as the user sees it")
+
+    check(CodeModel.DIGITS == 0 && CodeModel.ALPHANUMERIC == 1 && CodeModel.CUSTOM == 2, "the sets are numbered as the cases")
+    check(CodeModel.boxLeft(0, 4, 40.0, 8.0, rtl = false) == 0.0, "the first box is leftmost")
+    check(CodeModel.boxLeft(0, 4, 40.0, 8.0, rtl = true) == 144.0, "right to left, the first box is rightmost")
+    check(CodeModel.boxLeft(3, 4, 40.0, 8.0, rtl = true) == 0.0, "right to left, the last box is leftmost")
 
     val m = CodeModel
     check(m.boxState(2, 2, 4, focused = true, error = false, enabled = true) == m.FOCUSED, "the next box is focused")

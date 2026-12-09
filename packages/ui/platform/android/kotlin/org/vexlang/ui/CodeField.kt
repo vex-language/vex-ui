@@ -18,6 +18,7 @@ import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.LinearInterpolator
 import java.nio.ByteBuffer
@@ -38,7 +39,14 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
     var message = ""
     var obscure = ""
     var hintChar = ""
-    var haptics = true
+    var haptics = CodeHapticsCase.SELECTION
+    var dismisses = true
+    var characters = CodeCharactersCase.DIGITS
+    var custom = ""
+    var readOnly = false
+    var blinks = true
+    // The cursor's colour, null for the label colour.
+    var cursorColor: ColorSource? = null
     // The fill and border colours set for each box state, null for the
     // default, and the border widths.
     val fills = arrayOfNulls<ColorSource>(CodeModel.STATES)
@@ -111,12 +119,14 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
     private fun filter(source: CharSequence, start: Int, end: Int, dest: CharSequence, dstart: Int, dend: Int): CharSequence? {
         val added = source.subSequence(start, end).toString()
         val left = CodeModel.characters(dest.toString()).size - CodeModel.characters(dest.subSequence(dstart, dend).toString()).size
-        val kept = CodeModel.kept(added, maxOf(length - left, 0), keyboard == KeyboardTypeCase.NUMBER)
+        // A read-only field keeps what it has, while the core writes freely.
+        if (readOnly && !Backend.applying) return dest.subSequence(dstart, dend)
+        val kept = CodeModel.kept(added, maxOf(length - left, 0), characters, custom)
         return if (kept == added) null else kept
     }
 
     // Returns [text] as the field keeps it.
-    fun kept(text: String): String = CodeModel.kept(text, length, keyboard == KeyboardTypeCase.NUMBER)
+    fun kept(text: String): String = CodeModel.kept(text, length, characters, custom)
 
     // Sizes the per-box arrays to the number of boxes.
     private fun resize() {
@@ -188,7 +198,7 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
     // box is empty, blinking from clear; a move starts the blink again.
     private fun placeCursor() {
         val at = CodeModel.cursorBox(count(), length, isFocused, isEnabled, cursorStyle != CodeCursorCase.NONE)
-        if (at < 0 || !motion()) {
+        if (at < 0 || !motion() || !blinks) {
             blink?.cancel()
             blink = null
             cursorAlpha = 1f
@@ -222,10 +232,28 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
         while (same < before.size && same < shown.size && before[same] == shown[same]) same++
         for (i in same until minOf(shown.size, length)) enter(i, null)
         for (i in same until minOf(before.size, length)) if (i >= shown.size) enter(i, before[i])
-        if (was != now && haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (composing || !CodeModel.completes(was, now, length) || !Events.live(this, Event.COMPLETE)) return
-        val n = Native.putText(now)
-        Backend.apply(Native.event(vexId, Event.COMPLETE, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, serial, System.nanoTime(), n))
+        if (was != now) tap()
+        if (composing || !CodeModel.completes(was, now, length)) return
+        if (Events.live(this, Event.COMPLETE)) {
+            val n = Native.putText(now)
+            Backend.apply(Native.event(vexId, Event.COMPLETE, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, serial, System.nanoTime(), n))
+        }
+        if (dismisses) {
+            clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    // Gives the haptic feedback of the codeHaptics case set for an edit.
+    private fun tap() {
+        val c = when (haptics) {
+            CodeHapticsCase.SELECTION -> HapticFeedbackConstants.CLOCK_TICK
+            CodeHapticsCase.LIGHT -> HapticFeedbackConstants.VIRTUAL_KEY
+            CodeHapticsCase.MEDIUM -> HapticFeedbackConstants.KEYBOARD_TAP
+            CodeHapticsCase.HEAVY -> HapticFeedbackConstants.CONTEXT_CLICK
+            else -> return
+        }
+        performHapticFeedback(c)
     }
 
     // Runs the entry animation of the box [i] forward, or in reverse with
@@ -266,7 +294,7 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
                 start()
             }
         }
-        if (haptics) {
+        if (haptics != CodeHapticsCase.NONE) {
             performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
         }
         @Suppress("DEPRECATION")
@@ -311,7 +339,16 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
             }
             Prop.CODE_OBSCURE -> obscure = Backend.string(b, at)
             Prop.CODE_PLACEHOLDER -> hintChar = Backend.string(b, at)
-            Prop.CODE_HAPTICS -> haptics = b.getLong(at + 16) != 0L
+            Prop.CODE_HAPTICS -> haptics = b.getInt(at + 16)
+            Prop.CODE_DISMISS_ON_COMPLETE -> dismisses = b.getLong(at + 16) != 0L
+            Prop.CODE_CHARACTERS -> characters = b.getInt(at + 16)
+            Prop.CODE_CUSTOM_CHARACTERS -> custom = Backend.string(b, at)
+            Prop.CODE_CURSOR_COLOR -> cursorColor = (cursorColor ?: ColorSource()).also { it.read(b, at + 16, b.get(at + 2).toInt() and 0xff) }
+            Prop.CODE_CURSOR_BLINKS -> blinks = b.getLong(at + 16) != 0L
+            Prop.CODE_READ_ONLY -> {
+                readOnly = b.getLong(at + 16) != 0L
+                showSoftInputOnFocus = !readOnly
+            }
             // The digits' colour; the field's own text stays clear.
             Prop.COLOR -> state.color(ColorSlot.COLOR).read(b, at + 16, b.get(at + 2).toInt() and 0xff)
             else -> return false
@@ -355,9 +392,10 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
         super.onDetachedFromWindow()
     }
 
-    // Returns the left edge of the box [i] in pixels; codes read left to
-    // right in every language, so boxes never mirror.
-    private fun boxLeft(i: Int) = (i * (boxWidth + spacing) * density).toFloat()
+    // Returns the left edge of the box [i] in pixels; right to left, the
+    // row mirrors, the first character in the rightmost box.
+    private fun boxLeft(i: Int) =
+        (CodeModel.boxLeft(i, length, boxWidth, spacing, layoutDirection == View.LAYOUT_DIRECTION_RTL) * density).toFloat()
 
     private fun drawBox(canvas: Canvas, left: Float, top: Float, w: Float, h: Float, stroke: Float, fill: Int, border: Int) {
         rect.set(left + stroke / 2, top + stroke / 2, left + w - stroke / 2, top + h - stroke / 2)
@@ -423,13 +461,19 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
                 ink.alpha = (ink.alpha * p).toInt()
             } else if (entry == CodeEntryCase.SCALE) {
                 canvas.scale(p, p, left + w / 2, top + h / 2)
+            } else if (entry == CodeEntryCase.SLIDE) {
+                // From 0.8 of the box on its trailing side.
+                val side = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f
+                canvas.translate(side * 0.8f * w * (1f - p), 0f)
+            } else if (entry == CodeEntryCase.ROTATION) {
+                canvas.rotate(360f * p, left + w / 2, top + h / 2)
             }
             canvas.drawText(ch, left + w / 2, baseline, ink)
             canvas.restore()
         }
         if (cursorAt >= 0) {
             val left = boxLeft(cursorAt)
-            val tint = tintOf(this)
+            val tint = cursorColor?.resolve() ?: Backend.semantic(SemanticColor.LABEL)
             val alpha = (((tint ushr 24) and 0xff) * cursorAlpha).toInt()
             if (cursorStyle == CodeCursorCase.UNDERLINE) {
                 boxPaint.style = Paint.Style.FILL
@@ -444,16 +488,19 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
         canvas.restore()
     }
 
-    // One element: the entered digits as its text (none while obscured),
-    // the count as its hint, labelled "Verification code" unless a label
-    // is set.
+    // One element: the entered characters as its text (none while
+    // obscured), the count as its hint, labelled by the label the core sets.
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.text = if (obscure.isNotEmpty()) "" else text.toString()
         info.maxTextLength = length
         info.hintText = CodeModel.hint(length, count())
-        if (contentDescription == null) info.contentDescription = "Verification code"
+        info.isEditable = !readOnly && isEnabled
     }
+
+    // A read-only field offers no paste.
+    override fun onTextContextMenuItem(id: Int): Boolean =
+        if (readOnly && (id == android.R.id.paste || id == android.R.id.pasteAsPlainText)) false else super.onTextContextMenuItem(id)
 
     // The box state [i] is drawn in, for tests and the dump.
     fun stateOf(i: Int) = state(i)
