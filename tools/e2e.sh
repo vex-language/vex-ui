@@ -139,7 +139,10 @@ vex="$work/sdk/bin/vex"
 # Writes a screenshot to the file [1].
 screenshot() {
 	if [ "$platform" = ios ]; then
-		idb screenshot --udid "$udid" "$1" >/dev/null 2>&1
+		# idb's companion sometimes stops capturing; simctl takes the same
+		# picture.
+		idb screenshot --udid "$udid" "$1" >/dev/null 2>&1 ||
+			xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
 	else
 		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
 	fi
@@ -210,7 +213,7 @@ step() {
 				echo "  pass: $shot"
 				return 0
 			fi
-			why="$(grep FAIL "$work/pixels.log" || cat "$work/pixels.log")
+			why="$(grep FAIL "$work/pixels.log" 2>/dev/null || cat "$work/pixels.log" 2>/dev/null || echo "no screenshot")
   screenshot: $shot"
 			;;
 		*)
