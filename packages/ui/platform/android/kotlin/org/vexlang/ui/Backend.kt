@@ -669,6 +669,10 @@ internal object Backend {
             Prop.TITLE -> (v as VexScreen).showTitle(string(b, at))
             Prop.TITLE_DISPLAY -> (v as VexScreen).titleDisplay = b.getInt(at + 16)
             Prop.BAR_HIDDEN -> (v as VexScreen).barHidden = b.getLong(at + 16) != 0L
+            Prop.STATUS_BAR_STYLE -> (v as VexScreen).statusStyle = b.getInt(at + 16)
+            Prop.STATUS_BAR_HIDDEN -> (v as VexScreen).statusHidden = b.getLong(at + 16) != 0L
+            Prop.STATUS_BAR_ANIMATION -> (v as VexScreen).statusAnimation = b.getInt(at + 16)
+            Prop.NAV_BAR_STYLE -> (v as VexScreen).navStyle = b.getInt(at + 16)
             Prop.ICON, Prop.ICON_ONLY, Prop.FLUSH -> {
                 val bt = v as? VexButton ?: return false
                 when (prop) {

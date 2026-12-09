@@ -189,6 +189,7 @@ internal class VexStack(context: Context) : ViewGroup(context), VexView {
             s.importantForAccessibility = if (s === top) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             s.showUp(model.entries.indexOf(s) > 0)
         }
+        SystemBars.update()
     }
 
     // Slides [to] in and [from] out, each fading, forward for a push and
@@ -340,6 +341,25 @@ internal class VexScreen(context: Context) : ViewGroup(context), VexView {
             field = value
             toolbar.visibility = if (value) GONE else VISIBLE
             requestLayout()
+        }
+    // The statusBarStyle, statusBarAnimation and navBarStyle cases set, and
+    // whether the status bar is hidden; the bars follow them while this is
+    // the visible screen.
+    var statusStyle = BarStyle.APP
+        set(value) {
+            field = value
+            SystemBars.update()
+        }
+    var statusHidden = false
+        set(value) {
+            field = value
+            SystemBars.update()
+        }
+    var statusAnimation = 0
+    var navStyle = BarStyle.APP
+        set(value) {
+            field = value
+            SystemBars.update()
         }
     private var up = false
     // The container its stack lays it out in, from [VexStack.container].
