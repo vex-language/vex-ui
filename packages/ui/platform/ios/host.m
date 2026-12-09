@@ -310,6 +310,20 @@ static __weak VXUIViewController *controller;
     self.view.backgroundColor = [UIColor systemBackgroundColor];
 }
 
+// The front stack's navigation controller sets the status bar; without
+// one, the app's default does.
+- (UIViewController *)childViewControllerForStatusBarStyle {
+    return vxui_ios_front_stack_controller(self);
+}
+
+- (UIViewController *)childViewControllerForStatusBarHidden {
+    return vxui_ios_front_stack_controller(self);
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return vxui_ios_status_bar_style(VXUI_CASE_statusBarStyle_app);
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray<UITrait> *traits = @[

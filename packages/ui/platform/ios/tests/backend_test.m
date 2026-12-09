@@ -2585,6 +2585,52 @@ static void test_large_title(void) {
     detach();
 }
 
+// The visible screen sets the status bar through its navigation controller
+// and the window's root, a push and a pop pass it on, and the screen reads
+// its values back.
+static void test_status_bar(void) {
+    attach();
+    vxui_ios_set_stack_animations(false);
+    add_stack();
+    UINavigationController *n = nav_of(1);
+    UIViewController *rootController = (UIViewController *)root.nextResponder;
+    CHECK(vxui_ios_front_stack_controller(rootController) == n);
+    CHECK(n.childViewControllerForStatusBarStyle == n.topViewController);
+    CHECK(n.childViewControllerForStatusBarHidden == n.topViewController);
+    // No [app] default in the test bundle: a screen that sets nothing is
+    // automatic.
+    CHECK(n.topViewController.preferredStatusBarStyle == UIStatusBarStyleDefault);
+    CHECK(![tree() containsString:@"statusBar"]);
+
+    vxui_set_enum(buf, 2, VXUI_PROP_statusBarStyle, VXUI_CASE_statusBarStyle_light);
+    vxui_commit(buf);
+    CHECK(n.topViewController.preferredStatusBarStyle == UIStatusBarStyleLightContent);
+    CHECK([tree() containsString:@" statusBarStyle=light "]);
+
+    push(4, "Detail");
+    vxui_set_enum(buf, 4, VXUI_PROP_statusBarAnimation, VXUI_CASE_statusBarAnimation_slide);
+    vxui_set_enum(buf, 4, VXUI_PROP_statusBarStyle, VXUI_CASE_statusBarStyle_dark);
+    vxui_set_bool(buf, 4, VXUI_PROP_statusBarHidden, true);
+    vxui_set_enum(buf, 4, VXUI_PROP_navBarStyle, VXUI_CASE_navBarStyle_light);
+    vxui_commit(buf);
+    UIViewController *top = n.childViewControllerForStatusBarStyle;
+    CHECK(top.view == vxui_ios_view(4));
+    CHECK(top.preferredStatusBarStyle == UIStatusBarStyleDarkContent && top.prefersStatusBarHidden);
+    CHECK(top.preferredStatusBarUpdateAnimation == UIStatusBarAnimationSlide);
+    CHECK([tree() containsString:@" navBarStyle=light statusBarAnimation=slide statusBarHidden=true statusBarStyle=dark "]);
+
+    vxui_destroy(buf, 4);
+    vxui_commit(buf);
+    CHECK(n.childViewControllerForStatusBarStyle.preferredStatusBarStyle == UIStatusBarStyleLightContent);
+    CHECK(!n.childViewControllerForStatusBarHidden.prefersStatusBarHidden);
+
+    vxui_destroy(buf, 1);
+    vxui_commit(buf);
+    CHECK(vxui_ios_front_stack_controller(rootController) == nil);
+    vxui_ios_set_stack_animations(true);
+    detach();
+}
+
 static void run(void) {
     RUN(test_kinds);
     RUN(test_properties);
@@ -2633,6 +2679,7 @@ static void run(void) {
     RUN(test_swipe_back);
     RUN(test_screen_geometry);
     RUN(test_large_title);
+    RUN(test_status_bar);
     exit(finish());
 }
 
