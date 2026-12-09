@@ -298,6 +298,7 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index) {
         _segments.selectedSegmentTintColor = nil;
         _segments.enabled = self.enabled;
         _segments.accessibilityLabel = self.title;
+        _segments.accessibilityValue = _segments.selectedSegmentIndex == UISegmentedControlNoSegment ? nil : self.options[self.chosen];
     } else if (_wheel != nil) {
         // A wheel loaded or turned again stops where a user's swipe left
         // it, so it is only when its rows or row change.

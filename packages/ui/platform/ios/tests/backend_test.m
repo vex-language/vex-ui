@@ -1245,6 +1245,7 @@ static void test_pickers_and_menus(void) {
     VXUIPicker *segments = (VXUIPicker *)vxui_ios_view(2);
     UISegmentedControl *sc = (UISegmentedControl *)segments.subviews.lastObject;
     CHECK([sc isKindOfClass:[UISegmentedControl class]] && sc.numberOfSegments == 3 && sc.selectedSegmentIndex == 0);
+    CHECK([sc.accessibilityValue isEqualToString:[sc titleForSegmentAtIndex:0]]);
     CHECK(same([segments sizeThatFits:CGSizeMake(390, CGFLOAT_MAX)].width, 390));
     VXUIPicker *wheel = (VXUIPicker *)vxui_ios_view(3);
     CHECK([wheel.subviews.lastObject isKindOfClass:[UIPickerView class]]);
