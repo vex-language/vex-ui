@@ -131,6 +131,7 @@ async fn buildApk(s: Session, opts: Options, device: devices.Device, appDir: str
     if !fs.exists("{appDir}/android/app/build.gradle.kts") {
         throw Error("{appDir}/android/app/build.gradle.kts not found: run from an app's folder, or name it")
     }
+    try checkAndroidIds(appDir)
     guard let ui = uiOf(appDir) else {
         throw Error("can't tell where package:ui is: VEX_UI_PACKAGE isn't set")
     }

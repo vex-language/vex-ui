@@ -57,6 +57,13 @@ pub async fn build(args: [string]) -> int {
         os.stderr.writeln("error: vex build --target {target ?? ""} isn't built yet for apps; --target ios-sim is. Build for devices and the stores from ios/Runner.xcodeproj in Xcode or android/ with Gradle")
         return 2
     }
+    let note = try run.checkIosIds(dir) catch e {
+        os.stderr.writeln("error: {e}")
+        return 1
+    }
+    if let note {
+        println(note)
+    }
     let config = if args.contains("--debug") { "Debug" } else { "Release" }
     println("Building {dir} for iOS simulators ({config})...")
     let xcodebuild = ["xcodebuild", "-project", "ios/Runner.xcodeproj", "-scheme", "Runner", "-configuration", config,
@@ -113,16 +120,7 @@ pub async fn clean(args: [string]) -> int {
 
 /// Returns the value of the quoted Gradle setting [key] in [text], such as
 /// `applicationId = "com.example.app"`, or nil.
-pub fn gradleString(text: string, key: string) -> string? {
-    for line in text.lines() {
-        let kv = line.trim().split("=", limit: 2)
-        if kv.len == 2 && kv[0].trim() == key {
-            let parts = kv[1].split("\"")
-            return if parts.len >= 3 { parts[1] } else { nil }
-        }
-    }
-    return nil
-}
+pub fn gradleString(text: string, key: string) -> string? => run.gradleValue(text, key)
 
 /// Records [pid] as what a stop request ends, for the program's wrapper.
 fn setChild(pid: int) {
