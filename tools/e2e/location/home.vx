@@ -1,0 +1,22 @@
+/// The current location through package:location: a button asks for it and
+/// the text under it shows the position or why there is none.
+import "package:ui"
+import "package:location"
+
+pub struct Home: View {
+    let shown = State("none yet")
+
+    fn body() -> View => Column(spacing: 16) {
+        Button("Locate") {
+            let at = try await location.current(accuracy: .precise) catch e {
+                shown.value = "error {e}"
+                return
+            }
+            shown.value = "at {rounded(at.latitude)} {rounded(at.longitude)}"
+        }
+        Text(shown.value)
+    }
+}
+
+/// Returns [v] with four decimals.
+fn rounded(v: float) -> string => "{v:.4}"

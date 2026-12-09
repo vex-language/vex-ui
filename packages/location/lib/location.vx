@@ -1,0 +1,300 @@
+/// The device's location: permission, accuracy and the current position,
+/// through the platform's own services: Core Location on iOS and
+/// `LocationManager` on Android, with no Google Play services.
+///
+/// The app's `[location]` section gives the text iOS shows when it asks for
+/// permission:
+///
+/// ```toml
+/// [location]
+/// when-in-use = "Shows the shops near you"
+/// ```
+import "vex:datetime"
+import "vex:time" as clock
+
+/// Whether and how the app may read the device's location.
+pub enum LocationPermission: Equatable {
+    /// The user hasn't been asked yet.
+    notDetermined
+    /// The user said no; only the system settings can change it.
+    denied
+    /// A policy, such as parental controls, keeps the app from asking.
+    restricted
+    /// While the app is in use.
+    whileInUse
+    /// Also while the app is in the background.
+    always
+
+    /// Whether the app may read the location now.
+    pub get granted -> bool => self == .whileInUse || self == .always
+}
+
+/// How precisely the app may read the device's location.
+pub enum LocationAccuracy: Equatable {
+    /// Within a few kilometres, as the user may choose on iOS 14 and
+    /// Android 12 and later.
+    reduced
+    /// As precisely as the device can tell.
+    precise
+}
+
+/// A position the device reported.
+pub struct Location: Equatable {
+    /// Degrees north of the equator.
+    pub latitude: float
+    /// Degrees east of Greenwich.
+    pub longitude: float
+    /// The radius in metres the true position lies in, most likely.
+    pub accuracy: float
+    /// Metres above sea level, when the device knows.
+    pub altitude: float? = nil
+    /// Metres per second, when the device knows.
+    pub speed: float? = nil
+    /// Degrees clockwise from true north the device moves in, when it knows.
+    pub heading: float? = nil
+    /// When the device took the position.
+    pub time: datetime.DateTime
+}
+
+/// Why [current] gave no position.
+pub enum LocationError: Equatable {
+    /// The app hasn't permission, with the answer the user gave.
+    notPermitted(permission: LocationPermission)
+    /// Location services are off for the whole device.
+    servicesOff
+    /// No position arrived in time.
+    timedOut
+    /// The platform couldn't tell where the device is.
+    unavailable(message: string)
+
+    pub fn toString() -> string => match self {
+        notPermitted(p) => "the app may not read the location ({p})"
+        servicesOff => "location services are off"
+        timedOut => "no position arrived in time"
+        unavailable(m) => "the location is unavailable: {m}"
+    }
+}
+
+/// What tests make the functions of this module answer in place of the
+/// platform, set with [useFake].
+pub struct FakeLocation {
+    /// The permission the app has.
+    pub permission: LocationPermission = .whileInUse
+    /// The permission the user gives when asked, when it isn't decided yet.
+    pub answer: LocationPermission = .whileInUse
+    /// The accuracy the user allowed.
+    pub accuracy: LocationAccuracy = .precise
+    /// The accuracy the user allows when asked for precise location.
+    pub preciseAnswer: LocationAccuracy = .precise
+    /// The positions [current] gives, one each call, the last one again once
+    /// they run out; none times out.
+    pub positions: [Location] = []
+    /// Whether location services are on.
+    pub servicesOn = true
+    /// The number of times the user was asked for permission.
+    pub asked = 0
+    /// The number of times the settings were opened.
+    pub settingsOpened = 0
+    /// The positions given so far.
+    given = 0
+
+    /// Returns the next position, or nil when there is none.
+    fn next() -> Location? {
+        if positions.isEmpty {
+            return nil
+        }
+        let i = if given < positions.len { given } else { positions.len - 1 }
+        given += 1
+        return positions[i]
+    }
+}
+
+/// The fake answering in place of the platform, if any.
+var fake: FakeLocation? = nil
+
+/// Makes the functions of this module answer from [f] in place of the
+/// platform, or from the platform again for nil; for tests.
+pub fn useFake(f: FakeLocation?) {
+    fake = f
+}
+
+/// Returns the permission the app has.
+pub fn permission() -> LocationPermission {
+    if let f = fake {
+        return f.permission
+    }
+    return permissionOf(vxloc_permission())
+}
+
+/// Asks the user for permission when it isn't decided yet, and returns the
+/// permission the app has then; [always] asks for background use too.
+///
+/// The system asks once; later calls return the answer, and a user who
+/// denied can change it only in the settings ([openSettings]).
+pub async fn requestPermission(always: bool = false) -> LocationPermission {
+    if let f = fake {
+        if f.permission == .notDetermined || (always && f.permission == .whileInUse) {
+            f.asked += 1
+            f.permission = f.answer
+        }
+        return f.permission
+    }
+    let answers = StreamController<int>()
+    vxloc_request_permission(always, fn(status: int) {
+        answers.add(status)
+        answers.close()
+    })
+    for await status in answers.stream {
+        return permissionOf(status)
+    }
+    return permission()
+}
+
+/// Returns the accuracy the user allowed.
+pub fn accuracy() -> LocationAccuracy {
+    if let f = fake {
+        return f.accuracy
+    }
+    return if vxloc_accuracy() == 1 { .precise } else { .reduced }
+}
+
+/// Asks the user once for precise location when they allowed only reduced
+/// accuracy, saying why with [purpose], and returns the accuracy then.
+///
+/// On iOS [purpose] is the key of a text in the app's
+/// `NSLocationTemporaryUsageDescriptionDictionary`. Android has no such
+/// prompt: it asks for precise permission again.
+pub async fn requestPrecise(purpose: string) -> LocationAccuracy {
+    if let f = fake {
+        if f.accuracy == .reduced {
+            f.asked += 1
+            f.accuracy = f.preciseAnswer
+        }
+        return f.accuracy
+    }
+    let answers = StreamController<int>()
+    vxloc_request_precise(purpose, fn(precise: int) {
+        answers.add(precise)
+        answers.close()
+    })
+    for await precise in answers.stream {
+        return if precise == 1 { .precise } else { .reduced }
+    }
+    return accuracy()
+}
+
+/// Returns one fresh position at [accuracy], asking for permission first
+/// when it isn't decided; throws when the app may not read the location,
+/// location services are off, or nothing arrives within [timeout].
+pub async fn current(accuracy: LocationAccuracy = .precise, timeout: datetime.Duration = datetime.Duration.seconds(10)) throws(LocationError) -> Location {
+    var p = permission()
+    if p == .notDetermined {
+        p = await requestPermission()
+    }
+    if !p.granted {
+        throw .notPermitted(permission: p)
+    }
+    if let f = fake {
+        if !f.servicesOn {
+            throw .servicesOff
+        }
+        guard let at = f.next() else {
+            throw .timedOut
+        }
+        return at
+    }
+    let results = StreamController<Reading>()
+    vxloc_current(accuracy == .precise, float(timeout.inMillis) / 1000.0, fn(status: int, latitude: float, longitude: float, radius: float, altitude: float, speed: float, heading: float, unix: float, message: string) {
+        results.add(Reading(status: status, latitude: latitude, longitude: longitude, radius: radius, altitude: altitude, speed: speed, heading: heading, unix: unix, message: message))
+        results.close()
+    })
+    let wait = timeout + datetime.Duration.seconds(1)
+    guard let r = await clock.timeout(first(results), wait.inMillis) else {
+        throw .timedOut
+    }
+    return try r.location()
+}
+
+/// Opens the app's page in the system settings, for a user who denied
+/// permission.
+pub fn openSettings() {
+    if let f = fake {
+        f.settingsOpened += 1
+        return
+    }
+    vxloc_open_settings()
+}
+
+/// A position or failure as the platform reports it.
+struct Reading {
+    /// 0 for a position, 1 not permitted, 2 services off, 3 timed out, 4
+    /// another failure described by [message].
+    status: int
+    latitude: float
+    longitude: float
+    radius: float
+    /// NaN where the device doesn't know.
+    altitude: float
+    speed: float
+    heading: float
+    /// Seconds since 1970 in UTC.
+    unix: float
+    message: string
+
+    /// Returns the position, or throws the failure.
+    fn location() throws(LocationError) -> Location {
+        match status {
+            0 => {}
+            1 => throw .notPermitted(permission: permission())
+            2 => throw .servicesOff
+            3 => throw .timedOut
+            _ => throw .unavailable(message: message)
+        }
+        return Location(
+            latitude: latitude,
+            longitude: longitude,
+            accuracy: radius,
+            altitude: known(altitude),
+            speed: known(speed),
+            heading: known(heading),
+            time: datetime.fromUnixMicros(int(unix * 1000000.0), utc: true)
+        )
+    }
+}
+
+/// Returns [v], or nil for NaN or a negative value, which the platforms use
+/// for unknown.
+fn known(v: float) -> float? => if v.isNaN || v < 0.0 { nil } else { v }
+
+/// Returns the first value of [c]'s stream.
+async fn first(c: StreamController<Reading>) -> Reading {
+    for await r in c.stream {
+        return r
+    }
+    return Reading(status: 4, latitude: 0, longitude: 0, radius: 0, altitude: 0, speed: 0, heading: 0, unix: 0, message: "no result")
+}
+
+/// Returns the permission the platform's number [n] stands for.
+fn permissionOf(n: int) -> LocationPermission => match n {
+    1 => LocationPermission.denied
+    2 => .restricted
+    3 => .whileInUse
+    4 => .always
+    _ => .notDetermined
+}
+
+/// Returns the platform's permission: 0 not determined, 1 denied, 2
+/// restricted, 3 while in use, 4 always.
+extern fn vxloc_permission() -> int
+/// Asks for permission, background use too when [always]; [done] gets the
+/// permission then, as [vxloc_permission] numbers it.
+extern fn vxloc_request_permission(always: bool, done: async fn(int))
+/// Returns 1 for precise accuracy, 0 for reduced.
+extern fn vxloc_accuracy() -> int
+/// Asks for precise accuracy for [purpose]; [done] gets 1 when allowed.
+extern fn vxloc_request_precise(purpose: string, done: async fn(int))
+/// Asks for one position within [timeout] seconds; [done] gets a status, as
+/// [Reading] numbers them, and the position.
+extern fn vxloc_current(precise: bool, timeout: float, done: async fn(int, float, float, float, float, float, float, float, string))
+/// Opens the app's page in the system settings.
+extern fn vxloc_open_settings()

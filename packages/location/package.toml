@@ -1,0 +1,34 @@
+[package]
+name = "location"
+version = "0.1.0"
+owns = ["location"]
+
+[c]
+sources = ["platform/stub.c"]
+
+[c.ios]
+host = ["platform/ios/location.m"]
+frameworks = ["CoreLocation", "UIKit"]
+flags = ["-Wall", "-Wextra", "-Werror", "-fobjc-arc"]
+
+[c.android]
+sources = ["platform/android/jni/location.c"]
+exports = ["Java_org_vexlang_location_LocationNative_init", "Java_org_vexlang_location_LocationNative_permissionResult", "Java_org_vexlang_location_LocationNative_locationResult"]
+flags = ["-Wall", "-Wextra", "-Werror"]
+
+[native.ios.info-plist]
+NSLocationWhenInUseUsageDescription = "${whenInUse}"
+
+[native.ios.placeholders]
+whenInUse = "location.when-in-use"
+
+[native.android]
+sources = ["platform/android/kotlin"]
+register = "org.vexlang.location.Registrant"
+
+[native.android.manifest]
+permissions = ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"]
+
+[platforms]
+ios = "18.0"
+android-min = 29

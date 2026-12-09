@@ -1,0 +1,71 @@
+import "vex:datetime"
+import "package:location"
+
+/// A position at [lat], [lng] with [radius] metres of accuracy.
+fn at(lat: float, lng: float, radius: float = 5) -> location.Location => location.Location(latitude: lat, longitude: lng, accuracy: radius, time: datetime.fromUnix(1700000000, utc: true))
+
+/// Returns the current position, stopping the test on an error.
+fn here() -> location.Location {
+    return try run(location.current()) catch e { panic("current failed: {e}") }
+}
+
+/// Returns why [location.current] failed, or "" when it gave a position.
+fn failure() -> string {
+    let _ = try run(location.current()) catch e { return e.toString() }
+    return ""
+}
+
+test "current asks for permission first, then gives the fake's positions in turn" {
+    let fake = location.FakeLocation(permission: .notDetermined, answer: .whileInUse, positions: [at(25.2, 55.27), at(25.3, 55.3)])
+    location.useFake(fake)
+    defer { location.useFake(nil) }
+    let first = here()
+    expect(fake.asked == 1)
+    expect(first.latitude == 25.2 && first.longitude == 55.27)
+    let second = here()
+    expect(second.latitude == 25.3)
+    // The last one repeats once they run out, and nobody is asked again.
+    let third = here()
+    expect(third.latitude == 25.3 && fake.asked == 1)
+}
+
+test "a denied permission is an error, and the settings can be opened" {
+    let fake = location.FakeLocation(permission: .notDetermined, answer: .denied, positions: [at(1, 2)])
+    location.useFake(fake)
+    defer { location.useFake(nil) }
+    expect(failure().startsWith("the app may not read"))
+    expect(location.permission() == .denied && !location.permission().granted)
+    let again = run(location.requestPermission())
+    expect(again == .denied && fake.asked == 1)
+    location.openSettings()
+    expect(fake.settingsOpened == 1)
+}
+
+test "location services off and no position are errors of their own" {
+    let fake = location.FakeLocation(servicesOn: false, positions: [at(1, 2)])
+    location.useFake(fake)
+    defer { location.useFake(nil) }
+    let off = failure()
+    expect(off == "location services are off")
+    fake.servicesOn = true
+    fake.positions = []
+    let none = failure()
+    expect(none == "no position arrived in time")
+}
+
+test "reduced accuracy can be raised once the user allows it" {
+    let fake = location.FakeLocation(accuracy: .reduced, preciseAnswer: .precise)
+    location.useFake(fake)
+    defer { location.useFake(nil) }
+    expect(location.accuracy() == .reduced)
+    expect(run(location.requestPrecise("Delivery")) == .precise)
+    expect(location.accuracy() == .precise)
+}
+
+test "always asks again when only while-in-use is granted" {
+    let fake = location.FakeLocation(permission: .whileInUse, answer: .always)
+    location.useFake(fake)
+    defer { location.useFake(nil) }
+    expect(run(location.requestPermission()) == .whileInUse && fake.asked == 0)
+    expect(run(location.requestPermission(always: true)) == .always && fake.asked == 1)
+}

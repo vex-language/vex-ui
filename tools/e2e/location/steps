@@ -1,0 +1,8 @@
+# The simulator answers with the position it is given, once the app may ask.
+grant location
+geo 25.2048 55.2708
+tap Locate
+expect at 25.2048 55.2708
+geo 51.5007 -0.1246
+tap Locate
+expect at 51.5007 -0.1246

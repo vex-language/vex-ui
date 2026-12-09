@@ -78,7 +78,7 @@ pub enum PlatformValue {
 
 ## Native code and dependencies
 
-**Proposal:** `package:ui` owns a `[native]` section (`owns = ["assets", "native"]`), which any package depending on it may write for itself:
+Native code is declared in `[native.ios]` and `[native.android]`, sections vex reads itself and checks (P3.19c, vex-lang #361), so any package can write them and `vex bind ios` and `vex bind android` will read the same keys:
 
 ```toml
 [package]
@@ -87,34 +87,40 @@ version = "0.1.0"
 owns = ["google_maps"]
 
 [dependencies]
-ui = { sdk = "ui", version = "0.1" }
 location = { git = "https://github.com/vex-language/vex-ui", path = "packages/location", version = "0.1" }
 
 [native.ios]
+swift-packages = [{ url = "https://github.com/googlemaps/ios-maps-sdk", version = "10.4.0", products = ["GoogleMaps"] }]
 sources = ["platform/ios"]
 register = "VXGoogleMapsRegister"
-swift-packages = [
-    { url = "https://github.com/googlemaps/ios-maps-sdk", exact = "10.4.0", products = ["GoogleMaps"] },
-]
-licences = ["platform/ios/NOTICE"]
+min-ios = "16.0"
+licenses = ["platform/ios/NOTICE"]
+env = { VEX_GOOGLE_MAPS_IOS_KEY = "google_maps.ios-key" }
 
 [native.android]
+dependencies = [{ coordinate = "com.google.android.gms:play-services-maps", version = "19.2.0" }]
 sources = ["platform/android/kotlin"]
 register = "org.vexlang.google_maps.Registrant"
-dependencies = ["com.google.android.gms:play-services-maps:19.2.0"]
-keep-rules = ["platform/android/proguard-rules.pro"]
-licences = ["platform/android/NOTICE"]
+proguard = ["platform/android/proguard-rules.pro"]
+min-sdk = 23
+licenses = ["platform/android/NOTICE"]
+env = { VEX_GOOGLE_MAPS_ANDROID_KEY = "google_maps.android-key" }
 
-[platforms]
-ios = "16.0"
-android-min = 23
+[native.android.manifest]
+features = ["android.hardware.location.gps"]
+
+[native.android.manifest.meta-data]
+"com.google.android.geo.API_KEY" = "${mapsKey}"
+
+[native.android.placeholders]
+mapsKey = "google_maps.android-key"
 ```
 
 Versions are examples; the build slice pins the current releases.
 
 ### iOS
 
-- **One local Swift package for all native packages.** The extension writes `ios/Vex/Packages/` (git-ignored, rewritten when it changes): a `Package.swift` with one target per native package, holding its `sources` (Objective-C or Swift), depending on its `swift-packages` products with `exact:` versions and on a header-only `VexUI` target with the factory protocol, plus a `VexPackages` target whose generated registrant calls each `register` function. Xcode compiles and links it with the app, so the glue sees the SDK's headers and modules the way any Swift package does.
+- **One local Swift package for all native packages.** The extension writes `ios/Vex/Packages/` (git-ignored, rewritten when it changes, from `vex build --print-app-info --json`'s `packages`): a `Package.swift` with one target per native package (`Vex` and its name in upper camel case), holding a copy of its `sources` (Objective-C or Swift, not both), depending on its `swift-packages` products with `exact:` versions and on a header-only `VexUI` target with `VXUIPlatformView.h`, plus a `VexPackages` target whose generated registrant calls each `register` function as `void VXGoogleMapsRegister(NSDictionary<NSString *, NSString *> *settings)`. The settings, the app's values of the package's owned sections with `env` overrides, travel in the built Info.plist under `VexSettings`, written by the "Vex Native" build phase, so keys never land in generated sources. Xcode compiles and links the package with the app, so the glue sees the SDK's headers and modules the way any Swift package does. `vex get` rewrites it through the `after-get` hook (`vex-ui prepare`), and so does every `vex run` and `vex build`.
 - **The Xcode project changes once.** A template patch (`VEX_TEMPLATE_VERSION` 2) adds the local package reference `Vex/Packages` to Runner, links its `VexPackages` product, and adds one line to `main.m`, `VXRegisterPackages();`, before `vxui_ios_main`. After that, adding or removing a package rewrites only the generated `Package.swift`; `project.pbxproj` is never edited by a tool, which fits the rule that committed native files are the user's. An app without native packages gets an empty `VexPackages`.
 - **Pinning.** `exact:` versions in the generated manifest, and Xcode's `Package.resolved` under `Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`, which the template commits. Binary targets carry their checksums in the SDK's own manifest, which Swift Package Manager checks.
 - **Resolving and caching** are Swift Package Manager's, in its shared cache, never in the app or the Vex cache. `vex run` and `vex build` call `xcodebuild -resolvePackageDependencies` when the generated manifest changed, so the first build doesn't stop half-way.
@@ -122,7 +128,7 @@ Versions are examples; the build slice pins the current releases.
 
 ### Android
 
-- **The framework's Gradle plugin reads the packages at configuration time** from `vex build --print-app-info --json` (below), and for each native package adds its `sources` as a Kotlin source folder of the app module, its `dependencies` as `implementation` dependencies with `strictly` versions, and its `keep-rules` to every build type's rules. It writes `build/android/vex-packages/Registrant.kt`, which `VexActivity` calls before attaching.
+- **The framework's Gradle plugin reads the packages at configuration time** from `vex build --print-app-info --json`, and for each native package adds its `sources` as a Kotlin source folder of the app module, its `dependencies` as `implementation` dependencies with `strictly` versions, its `proguard` files to every build type, its `manifest` as a generated manifest merged into the app's, and its `placeholders` as manifest placeholders, read from the app's sections with `env` overrides. It writes `org.vexlang.ui.generated.VexPackages`, which `VexActivity` calls once per process before attaching, calling each `register` object (a `PackageRegistrant`) with its settings.
 - **Pinning.** `strictly` versions, and Gradle dependency locking (`gradle.lockfile` in `android/app/`, committed), which the plugin turns on only when an app has native dependencies. Resolving and caching are Gradle's, from Google's Maven repository, which the template's `settings.gradle.kts` already lists.
 - `play-services-maps` brings `play-services-base` and, through it, a few AndroidX libraries (`fragment`, `core`, `lifecycle`). That is acceptable inside the package's apps only. The map uses the `MapView` class with lifecycle calls forwarded by the host, never `SupportMapFragment`, so the host keeps no AndroidX code of its own.
 - **Play services availability.** Devices without Google Play services (some tablets, Huawei, emulators without Google APIs) get a map that shows the platform's prompt to install or update them; `GoogleMap.isAvailable` lets an app show a fallback.
@@ -471,6 +477,7 @@ pub async fn addresses(at latitude: float, _ longitude: float) throws -> [string
 - Android: `LocationManager` with the fused provider of Android 12 and later (`LocationManager.FUSED_PROVIDER`) and GPS and network below it, so no Play services; `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` merged from the package's manifest, and the runtime request through the host activity.
 - Headless: a `FakeLocation` set by tests, with a permission answer and a list of positions.
 - Background location, geofencing and significant-change updates are Later.
+- **As built (slice 2).** `permission`, `requestPermission`, `accuracy`, `requestPrecise`, `current` (throwing `LocationError`: `notPermitted`, `servicesOff`, `timedOut`, `unavailable`), `openSettings`; `Location.time` is a `datetime.DateTime`. Tests call `useFake(FakeLocation(...))`. iOS code is Objective-C in `[c.ios] host`; Android is Kotlin in `[native.android] sources` with JNI glue in `[c.android]`, the permission prompt going through `PlatformViews.requestPermissions` and the activity. The usage text comes from the app's `[location] when-in-use` through `[native.ios.placeholders]`, an unset value failing the build with its key; an app that asks for `always` adds `NSLocationAlwaysAndWhenInUseUsageDescription` to its own Info.plist. `updates` and `addresses(at:)` follow in the next location slice.
 
 ## Performance
 
@@ -502,7 +509,7 @@ pub async fn addresses(at latitude: float, _ longitude: float) throws -> [string
 ## Build slices
 
 1. `PlatformView` public, ABI additions (`setItem`, `removeItem`, `list`, `record`, creation properties), factory registration and the Android lifecycle on the host; tested with a test factory on all three backends (U-1101).
-2. `[native]` in packages: the generated local Swift package and registrant, the template patch to version 2, the Gradle plugin's sources, dependencies, keep rules and registrant; tested with a package whose native code depends on a small public Swift package and Maven artifact (U-1102, U-1104).
+2. `[native.ios]` and `[native.android]` in packages: the generated local Swift package and registrant, the template patch to version 2, the Gradle plugin's sources, dependencies, keep rules, manifest, placeholders and registrant; tested with a package whose native code depends on a small public Swift package and Maven artifact (U-1102, U-1104).
 3. `location`: permission, current, updates, Info.plist and manifest entries (U-1103).
 4. `google_maps`: key handling, camera, map type, style, dark mode, gestures, controls, padding, callbacks, markers with icons, info windows and drag, shapes, `MapController`, snapshot, lite mode; e2e on both platforms.
 5. `Geocoder`, and the SpareMate screen as the example.
@@ -510,7 +517,7 @@ pub async fn addresses(at latitude: float, _ longitude: float) throws -> [string
 
 ## New public API
 
-`package:ui`: `PlatformView`, `PlatformValue`, the `[native]` section, the factory protocols (`VXUIPlatformViewFactory`, `PlatformViewFactory`) and host objects. `package:google_maps`: `GoogleMap`, `CameraPosition`, `LatLng`, `LatLngBounds`, `Marker`, `MarkerIcon`, `Polyline`, `Polygon`, `Circle`, `PatternItem`, `Cap`, `JointType`, `MapType`, `MapStyle`, `MapColorScheme`, `CameraAnimation`, `CameraMoveReason`, `MapGestures`, `MapControls`, `MapLayers`, `MapController`, `Geocoder`, `Address`, `AddressComponent`, `GoogleMap.isAvailable`, the `[google_maps]` section. `package:location`: the functions and types above and the `[location]` section.
+`package:ui`: `PlatformView`, `PlatformValue`, the factory protocols (`VXUIPlatformViewFactory`, `PlatformViewFactory`) and host objects. `package:google_maps`: `GoogleMap`, `CameraPosition`, `LatLng`, `LatLngBounds`, `Marker`, `MarkerIcon`, `Polyline`, `Polygon`, `Circle`, `PatternItem`, `Cap`, `JointType`, `MapType`, `MapStyle`, `MapColorScheme`, `CameraAnimation`, `CameraMoveReason`, `MapGestures`, `MapControls`, `MapLayers`, `MapController`, `Geocoder`, `Address`, `AddressComponent`, `GoogleMap.isAvailable`, the `[google_maps]` section. `package:location`: the functions and types above and the `[location]` section.
 
 ## Language features used
 
@@ -518,8 +525,4 @@ pub async fn addresses(at latitude: float, _ longitude: float) throws -> [string
 
 ## Language features missing
 
-For `../VEX/BACKLOG.md`:
-
-1. **Sections of every package in `--print-app-info`.** Today it prints the sections the project writes. The framework needs, for each package in the build, its folder and the owned sections it writes for itself (`[native]` of `google_maps`), so the Gradle plugin and the extension find native sources, dependencies and registrants without parsing lock files or the cache layout: `"packages":[{"name":"google_maps","folder":"/…/cache/…","sections":{"native":{…}}}]`.
-2. **A hook that keeps generated native files fresh.** Xcode resolves Swift packages before any build phase, so `ios/Vex/Packages/Package.swift` must be right before Xcode starts. Either `vex get` runs the claiming extension's `prepare` command after it changes `package.lock`, or `vex build --xcode` stops with "native packages changed, build again" when a hash the extension wrote differs, as it does for link flags. **Proposal:** the first; it is one call where the dependency list changes.
-3. **Relation to V-306 and V-405.** Those tasks plan Swift Package Manager and Gradle dependencies in `package.toml` as part of `vex bind ios` and `vex bind android`. This design puts them in `[native]`, owned by `package:ui`, because only the app framework adds them to an app's projects. The language side decides whether `vex bind` reads `[native]` when it lands, or whether the keys move into a language section (`[c.ios] swift-packages`); the framework adapts either way, but the keys should have one home.
+None left. The three this design asked for are delivered by vex-lang #361 (P3.19a, b and c): `packages` in `vex build --print-app-info --json`, with each package's folder, owned sections, `native` sections and own sections; the `[hooks] after-get` step that runs `vex-ui prepare` after `vex get`; and `[native.ios]` and `[native.android]` as sections vex reads itself, which `vex bind` will read too. The framework codes against that schema.

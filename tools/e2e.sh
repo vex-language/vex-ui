@@ -20,6 +20,8 @@
 #                 tools/e2e_screen.vx reads them; other names may be used
 #   assets/       copied into the app's assets/ (optional)
 #   package.toml  lines added to the end of the app's package.toml (optional)
+#   dependencies  lines added to the app's [dependencies], E2E_ROOT in them
+#                 becoming this checkout's folder (optional)
 #   served/       files served over HTTP on 127.0.0.1 while the test runs;
 #                 an Android device reaches them through adb reverse
 #                 (optional)
@@ -41,6 +43,9 @@
 #                   switches the system to light or dark mode
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
+#   grant <service> lets the app use a protected service, such as location,
+#                   without the prompt
+#   geo <lat> <lng> moves the device's simulated position there
 # <text> may be "<label> = <value>": the element labelled <label> holds
 # <value> (on Android, the group described as <label> has the selected
 # node with text <value>).
@@ -247,6 +252,29 @@ filled() {
 	fi
 }
 
+# Lets the app use the service [1] without the prompt.
+grant() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl privacy "$udid" grant "$1" "$id"
+	elif [ "$1" = location ]; then
+		"$adb" -s "$serial" shell pm grant "$id" android.permission.ACCESS_FINE_LOCATION &&
+			"$adb" -s "$serial" shell pm grant "$id" android.permission.ACCESS_COARSE_LOCATION
+	else
+		return 1
+	fi
+}
+
+# Moves the device's simulated position to latitude [1], longitude [2]; on
+# an Android device through a mock location app is needed, so only the
+# simulator moves.
+geo() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl location "$udid" set "$1,$2"
+	else
+		"$adb" -s "$serial" emu geo fix "$2" "$1" >/dev/null 2>&1
+	fi
+}
+
 # Runs the step [1] with the argument [2], retrying it for up to 40
 # seconds; prints why it failed.
 step() {
@@ -296,6 +324,18 @@ step() {
 		appearance)
 			set_appearance "$2" && return 0
 			why="switching to $2 mode failed"
+			;;
+		grant)
+			if grant "$2"; then
+				return 0
+			fi
+			why="granting $2 failed"
+			;;
+		geo)
+			if geo $2; then
+				return 0
+			fi
+			why="moving the position to $2 failed"
 			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then
@@ -418,6 +458,11 @@ for name in $tests; do
 	cp "$dir/home.vx" "$app/lib/screens/home.vx"
 	[ ! -d "$dir/assets" ] || cp -R "$dir/assets/." "$app/assets/"
 	[ ! -f "$dir/package.toml" ] || cat "$dir/package.toml" >>"$app/package.toml"
+	if [ -f "$dir/dependencies" ]; then
+		sed "s|E2E_ROOT|$root|g" "$dir/dependencies" >"$work/dependencies"
+		awk -v file="$work/dependencies" '{ print } /^\[dependencies\]$/ { while ((getline l < file) > 0) print l }' "$app/package.toml" >"$work/package.toml"
+		mv "$work/package.toml" "$app/package.toml"
+	fi
 	port=
 	url=
 	if [ -d "$dir/served" ]; then
