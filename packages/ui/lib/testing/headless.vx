@@ -1376,7 +1376,12 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
         if let name = ui.viewTypeName(n.id) {
             line += " ({name})"
         }
-        for t in core.testIdsOf(n.id) {
+        // The nearest id shows only once the native view has it.
+        let ids = core.testIdsOf(n.id)
+        if let sent = n.props["testId"], sent != "\"\"" {
+            line += " #{unquoted(sent)}"
+        }
+        for t in ids.slice(math.min(1, ids.len), ids.len) {
             line += " #{t}"
         }
     }
@@ -1385,7 +1390,8 @@ fn describe(n: NativeNode, depth: int, types: bool, lines: [string]) {
     }
     var names: [string] = []
     for name in n.props.keys {
-        if name != "text" {
+        // The typed tree shows test ids after the type.
+        if name != "text" && !(types && name == "testId") {
             names.push(name)
         }
     }

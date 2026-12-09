@@ -406,6 +406,14 @@ internal class VexContentButton(context: Context) : VexContainer(context), VexCo
 // that isn't a button.
 internal fun buttonOf(v: View): VexButton? = v as? VexButton ?: (v as? VexContentButton)?.face
 
+// Reports the test id of the view it is set on as its node's resource name.
+internal object TestIdDelegate : View.AccessibilityDelegate() {
+    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        TestId.report((host as? VexView)?.state?.testId) { info.viewIdResourceName = it }
+    }
+}
+
 // Draws the look of the button [v] again.
 internal fun restyleButton(v: View) {
     if (v is VexContentButton) v.restyle() else if (v is VexButton) buttonBackground(v)

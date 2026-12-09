@@ -236,6 +236,8 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return ((UIControl *)v).enabled ? @"true" : @"false";
     case VXUI_PROP_accessibilityLabel:
         return quoted(v.accessibilityLabel);
+    case VXUI_PROP_testId:
+        return quoted(v.accessibilityIdentifier);
     case VXUI_PROP_placeholder:
         if (kind == VXUI_KIND_textEditor) return quoted(((VXUITextView *)v).placeholder);
         return quoted(((UITextField *)v).placeholder);

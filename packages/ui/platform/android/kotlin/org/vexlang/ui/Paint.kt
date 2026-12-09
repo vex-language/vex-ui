@@ -41,6 +41,8 @@ internal class ViewState {
     var tint: Int? = null
     // The view's encoded menu, or null for none.
     var menu: ByteArray? = null
+    // The view's test id, reported as its resource name, or null for none.
+    var testId: String? = null
 
     // Returns the source of the colour in [slot], made on first use.
     fun color(slot: Int): ColorSource = colors[slot] ?: ColorSource().also { colors[slot] = it }
@@ -77,6 +79,7 @@ internal class ViewState {
         shadow = null
         tint = null
         menu = null
+        testId = null
     }
 }
 

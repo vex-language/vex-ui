@@ -1668,6 +1668,12 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
             ((UIControl *)v).enabled = r->as.b;
         }
         break;
+    case VXUI_PROP_testId: {
+        // Automation reads the identifier; VoiceOver never speaks it.
+        NSString *s = string_of(r);
+        v.accessibilityIdentifier = s.length > 0 ? s : nil;
+        break;
+    }
     case VXUI_PROP_accessibilityLabel: {
         NSString *s = string_of(r);
         v.accessibilityLabel = s.length > 0 ? s : nil;

@@ -1,8 +1,9 @@
 expect Start
 expect Depth 0
-tap Open detail
+tap #open-detail
 expect Detail
 expect Detail shown
+expect #detail-text
 check screenshot
 tap Start
 expect Depth 0

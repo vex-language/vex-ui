@@ -27,6 +27,21 @@ struct Page: View {
     }
 }
 
+/// A composed view whose views are marked with test ids, one of them
+/// [label].
+struct MarkedForm: View {
+    label: Binding<string>
+
+    fn body() -> View => Column {
+        Button("Sign up") {}.testId("login-signup")
+        Text("b").testId(label.value).testId("outer")
+        Column {
+            Text("c")
+            Text("d")
+        }.testId("stack")
+    }
+}
+
 /// A composed view with a text field for a name and a greeting.
 struct Greeter: View {
     name: Binding<string>
@@ -102,6 +117,26 @@ test "test ids are printed with their native views" {
     let tester = ViewTester(Page())
     expect(tester.printout().contains("label (Text) #first \"One\""))
     expect(tester.printout().contains("label (Text) #plain \"Two\""))
+}
+
+test "a test id reaches the native view it marks" {
+    let label = State("a")
+    let tester = ViewTester(MarkedForm(label: label))
+    let p = tester.printout()
+    expect(p.contains("button (Button) #login-signup \"Sign up\""), p)
+    expect(p.contains("label (Text) #a #outer \"b\""), p)
+    expect(!p.contains("#stack"), p)
+    label.value = "z"
+    tester.pump()
+    expect(tester.printout().contains("label (Text) #z #outer \"b\""), tester.printout())
+}
+
+test "a test id goes to the container of a paint modifier that can't fold" {
+    let tester = ViewTester(Column {
+        Text("a")
+        Text("b")
+    }.background(Color.accent).testId("card"))
+    expect(tester.printout().contains("container (Background) #card "), tester.printout())
 }
 
 test "a test id changes nothing on screen" {

@@ -770,6 +770,12 @@ internal object Backend {
                 restyleButton(v)
                 if (v is VexStyled) v.restyle()
             }
+            Prop.TEST_ID -> {
+                val had = state.testId != null
+                state.testId = TestId.resourceName(string(b, at))
+                // Only a delegate this backend set is replaced.
+                if (state.testId != null) v.accessibilityDelegate = TestIdDelegate else if (had) v.accessibilityDelegate = null
+            }
             Prop.ACCESSIBILITY_LABEL -> {
                 val label = string(b, at).ifEmpty { null }
                 if (v is VexButton) {

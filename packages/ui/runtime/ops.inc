@@ -64,7 +64,7 @@
 #define VXUI_MENU_FLAG(name, bit, since)
 #endif
 
-VXUI_VERSION(2, 0)
+VXUI_VERSION(2, 1)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -362,6 +362,8 @@ VXUI_PROP(title, 100, string, SCREEN, 1, "", 0x20000)
 VXUI_PROP(titleDisplay, 101, enum, SCREEN, 1, "automatic", 0x20000)
 // Whether a screen hides its bar while it is the top one; its top inset then drops to the status bar.
 VXUI_PROP(barHidden, 102, bool, SCREEN, 1, "false", 0x20000)
+// The id tests and automation tools find a view by, which assistive technologies don't read; empty for none.
+VXUI_PROP(testId, 103, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | TEXT_EDITOR | PICKER | DATE_PICKER | MENU_BUTTON | LIST | LIST_CELL | NAV_STACK | SCREEN, 0, "", 0x20001)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
