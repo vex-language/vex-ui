@@ -11,6 +11,10 @@ import "../layout"
 ///
 /// The view takes the size it is offered. Mark it with [core.View.testId]
 /// to give the native view an accessibility identifier.
+///
+/// The maps and lists given are compared with those of the previous body,
+/// so give new ones each time: one changed in place after it was given
+/// compares equal to itself, and its change is never sent.
 pub struct PlatformView: core.View {
     /// The factory's name, `<package>.<view>`.
     pub kind: string
