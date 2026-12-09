@@ -162,8 +162,8 @@ static void g_inf(uint8_t *r) {
     double v = INFINITY;
     memcpy(r + 40, &v, 8);
 }
-static void g_flags(uint8_t *r) { r[3] = 2; }
-static void g_flag_on_set(uint8_t *r) { r[3] = 1; }
+static void g_flags(uint8_t *r) { r[3] = 8; }
+static void g_flag_on_set(uint8_t *r) { r[3] = 2; }
 static void g_value_on_none(uint8_t *r) { r[2] = VXUI_VALUE_int; }
 static void g_create_int(uint8_t *r) { r[2] = VXUI_VALUE_int; }
 static void g_set_none(uint8_t *r) { r[2] = VXUI_VALUE_none; }

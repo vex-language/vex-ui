@@ -39,7 +39,14 @@ static void test_every_op_round_trips(void) {
     vxui_set_event(b, 3, VXUI_EVENT_tap, false);
     vxui_intern(b, 1, "zoom");
     vxui_command_string(b, 0, VXUI_COMMAND_openUrl, "https://example.com");
-    CHECK(vxui_buffer_count(b) == 18);
+    vxui_pvalue *w = vxui_pvalue_new();
+    vxui_pvalue_record(w, 1);
+    vxui_pvalue_key(w, "title");
+    vxui_pvalue_string(w, "Shop");
+    vxui_platform_set_item(b, 2, 3, "shop", w);
+    vxui_platform_remove_item(b, 2, 3, "old");
+    vxui_pvalue_free(w);
+    CHECK(vxui_buffer_count(b) == 20);
 
     vxui_decoder d;
     CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
@@ -112,6 +119,15 @@ static void test_every_op_round_trips(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
     seen[r.op] = true;
     CHECK(r.op == VXUI_OP_command && r.id == 0 && r.arg == VXUI_COMMAND_openUrl && r.value == VXUI_VALUE_string);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_setItem && r.id == 2 && r.arg == 3 && r.value == VXUI_VALUE_record);
+    CHECK(r.key_len == 4 && strcmp(r.key, "shop") == 0);
+
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    seen[r.op] = true;
+    CHECK(r.op == VXUI_OP_removeItem && r.arg == 3 && strcmp(r.as.str.data, "old") == 0);
 
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
@@ -290,7 +306,7 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(999) == NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
-    CHECK(VXUI_ABI == 0x20001u);
+    CHECK(VXUI_ABI == 0x20002u);
     CHECK(vxui_prop_lookup(VXUI_PROP_testId)->value == VXUI_VALUE_string && vxui_prop_lookup(VXUI_PROP_testId)->since == 0x20001);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->value == VXUI_VALUE_bytes);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->since == 0x20000);
@@ -565,6 +581,92 @@ static void test_spans(void) {
     vxui_spans_free(s);
 }
 
+// Writes a nested platform value and reads it back value by value.
+static void test_platform_values(void) {
+    vxui_pvalue *w = vxui_pvalue_new();
+    vxui_pvalue_record(w, 3);
+    vxui_pvalue_key(w, "target");
+    vxui_pvalue_list(w, 2);
+    vxui_pvalue_float(w, 25.2048);
+    vxui_pvalue_float(w, 55.2708);
+    vxui_pvalue_key(w, "zoom");
+    vxui_pvalue_int(w, 15);
+    vxui_pvalue_key(w, "flat");
+    vxui_pvalue_bool(w, true);
+    const uint8_t *p = vxui_pvalue_data(w);
+    size_t n = (size_t)vxui_pvalue_size(w);
+    CHECK(vxui_pvalue_valid(p, n));
+    CHECK(!vxui_pvalue_valid(p, n - 1));
+
+    vxui_pvalue_reader *r = vxui_pvalue_reader_new(p, (int64_t)n);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_record && vxui_pvalue_get_count(r) == 3);
+    CHECK(strcmp(vxui_pvalue_next_key(r), "target") == 0);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_list && vxui_pvalue_get_count(r) == 2);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_float && vxui_pvalue_get_float(r) == 25.2048);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_float && vxui_pvalue_get_float(r) == 55.2708);
+    CHECK(strcmp(vxui_pvalue_next_key(r), "zoom") == 0);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_int && vxui_pvalue_get_int(r) == 15);
+    CHECK(strcmp(vxui_pvalue_next_key(r), "flat") == 0);
+    CHECK(vxui_pvalue_next(r) == VXUI_VALUE_bool && vxui_pvalue_get_bool(r));
+    CHECK(vxui_pvalue_next(r) == -1);
+    vxui_pvalue_reader_free(r);
+
+    vxui_pvalue_reset(w);
+    vxui_pvalue_string(w, "\xff");
+    CHECK(!vxui_pvalue_valid(vxui_pvalue_data(w), (size_t)vxui_pvalue_size(w)));
+    vxui_pvalue_free(w);
+}
+
+// Writes the records of a platform view and checks how each carries its value.
+static void test_platform_records(void) {
+    vxui_buffer *b = vxui_buffer_new();
+    vxui_pvalue *w = vxui_pvalue_new();
+    vxui_pvalue_bool(w, true);
+    vxui_platform_set(b, 2, 7, true, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_string(w, "hybrid");
+    vxui_platform_set(b, 2, 8, false, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_none(w);
+    vxui_platform_set(b, 2, 8, false, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_list(w, 1);
+    vxui_pvalue_int(w, 4);
+    vxui_platform_set(b, 2, 9, false, w);
+    vxui_pvalue_reset(w);
+    vxui_pvalue_float(w, 1.5);
+    vxui_platform_set_item(b, 2, 10, "a-much-longer-key", w);
+    vxui_platform_event(b, 2, 11, true);
+
+    vxui_decoder d;
+    vxui_decoded r;
+    CHECK(vxui_decoder_init(&d, vxui_buffer_data(b), (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_set && r.flags == (VXUI_SET_NAMED | VXUI_SET_CREATION) && r.value == VXUI_VALUE_bool && r.as.b);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.flags == VXUI_SET_NAMED && r.arg == 8 && strcmp(r.as.str.data, "hybrid") == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.flags == VXUI_SET_NAMED && r.value == VXUI_VALUE_none);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.value == VXUI_VALUE_list && r.as.bytes.len == 14 && r.as.bytes.data[0] == VXUI_VALUE_list);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_setItem && r.value == VXUI_VALUE_float && r.as.f == 1.5);
+    CHECK(strcmp(r.key, "a-much-longer-key") == 0);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_RECORD);
+    CHECK(r.op == VXUI_OP_event && r.flags == (VXUI_EVENT_ON | VXUI_EVENT_NAMED) && r.arg == 11);
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
+
+    // A plain set may not carry none or the creation flag.
+    vxui_buffer_reset(b);
+    vxui_set_int(b, 2, 7, 1);
+    uint8_t *raw = (uint8_t *)vxui_buffer_data(b);
+    raw[sizeof(vxui_buffer_header) + 3] = VXUI_SET_CREATION;
+    CHECK(vxui_decoder_init(&d, raw, (size_t)vxui_buffer_size(b)));
+    CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_ERROR);
+    vxui_pvalue_free(w);
+    vxui_buffer_free(b);
+}
+
 int main(void) {
     RUN(test_every_op_round_trips);
     RUN(test_alignment);
@@ -579,5 +681,7 @@ int main(void) {
     RUN(test_spans);
     RUN(test_strings);
     RUN(test_menus);
+    RUN(test_platform_values);
+    RUN(test_platform_records);
     return finish();
 }

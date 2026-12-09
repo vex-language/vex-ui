@@ -202,9 +202,39 @@ static vxui_decode_status decode_value(vxui_decoder *d, vxui_decoded *r, const u
         r->as.strings.count = count;
         return VXUI_DECODE_RECORD;
     }
+    case VXUI_VALUE_list:
+    case VXUI_VALUE_record: {
+        if (n < 8) return fail(d, "payload shorter than its count");
+        uint32_t count = get32(p);
+        if ((size_t)count > n - 4 || pad8(4 + (size_t)count) != n) return fail(d, "payload size differs from its count");
+        if (!zeroes(p + 4 + count, n - 4 - count)) return fail(d, "padding not 0");
+        if (count == 0 || p[4] != r->value || !vxui_pvalue_valid(p + 4, count)) return fail(d, "malformed platform value");
+        r->as.bytes.data = p + 4;
+        r->as.bytes.len = count;
+        return VXUI_DECODE_RECORD;
+    }
     default:
         return VXUI_DECODE_UNKNOWN;
     }
+}
+
+// Decodes a setItem payload: its key, then a value payload.
+static vxui_decode_status decode_item(vxui_decoder *d, vxui_decoded *r, const uint8_t *p, size_t n) {
+    if (n < 8) return fail(d, "item payload shorter than its key");
+    uint32_t count = get32(p);
+    if ((size_t)count > n - 5) return fail(d, "item key longer than its payload");
+    size_t head = pad8(4 + (size_t)count + 1);
+    if (head > n) return fail(d, "item key longer than its payload");
+    if (!zeroes(p + 4 + count, head - 4 - count)) return fail(d, "padding not 0");
+    if (!valid_utf8(p + 4, count)) return fail(d, "item key not valid UTF-8");
+    r->key = (const char *)(p + 4);
+    r->key_len = count;
+    if (r->value == VXUI_VALUE_dynamicColor || r->value == VXUI_VALUE_gradient || r->value == VXUI_VALUE_enum ||
+        r->value == VXUI_VALUE_range || r->value == VXUI_VALUE_vector || r->value == VXUI_VALUE_insets ||
+        r->value == VXUI_VALUE_strings) {
+        return fail(d, "item of a value kind platform values lack");
+    }
+    return decode_value(d, r, p + head, n - head);
 }
 
 static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const uint8_t *p, size_t n) {
@@ -234,10 +264,15 @@ static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const
         if (r->op == VXUI_OP_create && r->value != VXUI_VALUE_none && r->value != VXUI_VALUE_string) {
             return fail(d, "create with a value other than a factory name");
         }
-        if (r->op == VXUI_OP_set && r->value == VXUI_VALUE_none) return fail(d, "set with no value");
+        if (r->op == VXUI_OP_set && r->value == VXUI_VALUE_none && (r->flags & VXUI_SET_NAMED) == 0) {
+            return fail(d, "set with no value");
+        }
+        if (r->op == VXUI_OP_removeItem && r->value != VXUI_VALUE_string) return fail(d, "removeItem without a key");
         if (r->op == VXUI_OP_intern && r->value != VXUI_VALUE_string) return fail(d, "intern without a name");
         if (r->op == VXUI_OP_command && r->arg == 0) return fail(d, "command 0");
         return decode_value(d, r, p, n);
+    case VXUI_PAYLOAD_ITEM:
+        return decode_item(d, r, p, n);
     default:
         return VXUI_DECODE_UNKNOWN;
     }
@@ -245,7 +280,8 @@ static vxui_decode_status decode_payload(vxui_decoder *d, vxui_decoded *r, const
 
 // Returns the flag bits a record with the header [h] may set.
 static uint8_t known_flags(const vxui_record *h) {
-    if (h->op == VXUI_OP_event) return VXUI_EVENT_ON;
+    if (h->op == VXUI_OP_event) return VXUI_EVENT_ON | VXUI_EVENT_NAMED;
+    if (h->op == VXUI_OP_set) return (h->flags & VXUI_SET_NAMED) != 0 ? VXUI_SET_NAMED | VXUI_SET_CREATION : 0;
     if (h->op != VXUI_OP_command) return 0;
     if (h->arg == VXUI_COMMAND_scrollTo) return VXUI_SCROLL_ANIMATED;
     if (h->arg != VXUI_COMMAND_scrollToItem) return 0;
@@ -288,6 +324,10 @@ vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r) {
         break;
     case VXUI_OP_intern:
         if (h.id != 0 || h.arg == 0) return fail(d, "intern needs id 0 and a nonzero number");
+        break;
+    case VXUI_OP_setItem:
+    case VXUI_OP_removeItem:
+        if (h.id == 0 || h.arg == 0) return fail(d, "item op needs a view and a collection");
         break;
     default:
         break;
@@ -441,8 +481,18 @@ const uint8_t *vxui_reader_bytes(const vxui_reader *r) {
 
 int64_t vxui_reader_length(const vxui_reader *r) {
     if (r->r.value == VXUI_VALUE_string) return r->r.as.str.len;
-    if (r->r.value == VXUI_VALUE_bytes) return r->r.as.bytes.len;
+    if (r->r.value == VXUI_VALUE_bytes || r->r.value == VXUI_VALUE_list || r->r.value == VXUI_VALUE_record) {
+        return r->r.as.bytes.len;
+    }
     return 0;
+}
+
+const uint8_t *vxui_reader_value_bytes(const vxui_reader *r) {
+    return r->r.value == VXUI_VALUE_list || r->r.value == VXUI_VALUE_record ? r->r.as.bytes.data : NULL;
+}
+
+const char *vxui_reader_key(const vxui_reader *r) {
+    return r->r.key != NULL ? r->r.key : "";
 }
 
 const char *vxui_reader_error(const vxui_reader *r) {

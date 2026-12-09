@@ -2,7 +2,7 @@
 package org.vexlang.ui
 
 // The ABI version of the patch buffer, major shl 16 or minor.
-internal const val ABI = 131073
+internal const val ABI = 131074
 
 // A patch operation.
 internal object Op {
@@ -15,6 +15,8 @@ internal object Op {
     const val EVENT = 7
     const val INTERN = 8
     const val COMMAND = 9
+    const val SET_ITEM = 10
+    const val REMOVE_ITEM = 11
 }
 
 // The kind of value a record carries.
@@ -33,6 +35,8 @@ internal object Value {
     const val INSETS = 11
     const val STRINGS = 12
     const val GRADIENT = 13
+    const val LIST = 14
+    const val RECORD = 15
 }
 
 // A kind of native view.

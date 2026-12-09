@@ -278,3 +278,96 @@ void vxui_command_vector(vxui_buffer *b, uint32_t id, uint32_t command, double x
     memcpy(p, &x, 8);
     memcpy(p + 8, &y, 8);
 }
+
+// Returns the payload size of the set record carrying the one tagged value
+// in the [len] bytes at [v], and its value kind in [kind].
+static size_t value_payload_size(const uint8_t *v, size_t len, uint8_t *kind) {
+    if (len == 0 || !vxui_pvalue_valid(v, len)) fail("malformed platform value");
+    *kind = v[0];
+    switch (v[0]) {
+    case VXUI_VALUE_none:
+        return 0;
+    case VXUI_VALUE_int:
+    case VXUI_VALUE_float:
+    case VXUI_VALUE_bool:
+        return 8;
+    case VXUI_VALUE_color:
+        return 20;
+    case VXUI_VALUE_string: {
+        uint32_t n;
+        memcpy(&n, v + 1, 4);
+        return 4 + (size_t)n + 1;
+    }
+    case VXUI_VALUE_bytes: {
+        uint32_t n;
+        memcpy(&n, v + 1, 4);
+        return 4 + (size_t)n;
+    }
+    default:
+        if (len > UINT32_MAX) fail("platform value too long");
+        return 4 + len;
+    }
+}
+
+// Writes the payload of the one tagged value in the [len] bytes at [v] at
+// [p], as [value_payload_size] sized it.
+static void write_value_payload(uint8_t *p, const uint8_t *v, size_t len) {
+    switch (v[0]) {
+    case VXUI_VALUE_none:
+        return;
+    case VXUI_VALUE_int:
+    case VXUI_VALUE_float:
+        memcpy(p, v + 1, 8);
+        return;
+    case VXUI_VALUE_bool: {
+        int64_t n = v[1];
+        memcpy(p, &n, 8);
+        return;
+    }
+    case VXUI_VALUE_color:
+        memcpy(p, v + 1, 20);
+        return;
+    case VXUI_VALUE_string:
+    case VXUI_VALUE_bytes: {
+        uint32_t n;
+        memcpy(&n, v + 1, 4);
+        memcpy(p, v + 1, 4 + (size_t)n);
+        return;
+    }
+    default:
+        put32(p, (uint32_t)len);
+        memcpy(p + 4, v, len);
+        return;
+    }
+}
+
+void vxui_platform_set(vxui_buffer *b, uint32_t id, uint32_t name, bool creation, const vxui_pvalue *w) {
+    const uint8_t *v = vxui_pvalue_data(w);
+    size_t len = (size_t)vxui_pvalue_size(w);
+    uint8_t kind;
+    size_t n = value_payload_size(v, len, &kind);
+    uint8_t flags = VXUI_SET_NAMED | (creation ? VXUI_SET_CREATION : 0);
+    write_value_payload(append(b, VXUI_OP_set, kind, flags, id, name, n), v, len);
+}
+
+void vxui_platform_set_item(vxui_buffer *b, uint32_t id, uint32_t collection, const char *key, const vxui_pvalue *w) {
+    const uint8_t *v = vxui_pvalue_data(w);
+    size_t len = (size_t)vxui_pvalue_size(w);
+    size_t key_len = strlen(key);
+    if (key_len > UINT32_MAX) fail("item key too long");
+    uint8_t kind;
+    size_t n = value_payload_size(v, len, &kind);
+    size_t head = pad8(4 + key_len + 1);
+    uint8_t *p = append(b, VXUI_OP_setItem, kind, 0, id, collection, head + n);
+    put32(p, (uint32_t)key_len);
+    memcpy(p + 4, key, key_len);
+    write_value_payload(p + head, v, len);
+}
+
+void vxui_platform_remove_item(vxui_buffer *b, uint32_t id, uint32_t collection, const char *key) {
+    append_string(b, VXUI_OP_removeItem, id, collection, key, strlen(key));
+}
+
+void vxui_platform_event(vxui_buffer *b, uint32_t id, uint32_t name, bool on) {
+    append(b, VXUI_OP_event, VXUI_VALUE_none, (on ? VXUI_EVENT_ON : 0) | VXUI_EVENT_NAMED, id, name, 0);
+}

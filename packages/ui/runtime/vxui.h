@@ -100,10 +100,20 @@ typedef enum {
     VXUI_PAYLOAD_VALUE,  // one value of the kind in the header's value field
     VXUI_PAYLOAD_ANCHOR, // a uint32 anchor id, padded to 8 bytes
     VXUI_PAYLOAD_RECT,   // x, y, width and height as float64
+    VXUI_PAYLOAD_ITEM,   // a key as a string payload, padded to 8, then one value of the kind in the header's value field
 } vxui_payload;
 
 // The event flag bit of an event record that switches the event on.
 #define VXUI_EVENT_ON 1u
+// The event flag bit of an event record whose arg is the interned name of
+// a platform view's event.
+#define VXUI_EVENT_NAMED 2u
+// The flag bit of a set record whose arg is the interned name of a platform
+// view's property.
+#define VXUI_SET_NAMED 1u
+// The flag bit, with VXUI_SET_NAMED, of a set record of a creation
+// property, which follows the platform view's create.
+#define VXUI_SET_CREATION 2u
 
 // One change of a listUpdate command's payload, which is a uint32 count
 // followed by that many changes. The changes of one payload are a batch:
@@ -373,6 +383,10 @@ typedef struct {
             uint32_t count;
         } strings;
     } as;
+    // The key of a setItem record, NUL-terminated inside the buffer; NULL
+    // for other records.
+    const char *key;
+    uint32_t key_len;
 } vxui_decoded;
 
 // Decoder results.
@@ -397,6 +411,87 @@ typedef struct {
 // Starts [d] on the [len] bytes at [buf]; false, with the reason in [d]'s
 // error, when the buffer header is malformed or of another major version.
 bool vxui_decoder_init(vxui_decoder *d, const uint8_t *buf, size_t len);
+// A writer of platform values, described below.
+typedef struct vxui_pvalue vxui_pvalue;
+
+// Appends a set of the platform view property named [name] of [id] to the
+// one tagged value [w] holds; a creation property when [creation].
+void vxui_platform_set(vxui_buffer *b, uint32_t id, uint32_t name, bool creation, const vxui_pvalue *w);
+// Appends a setItem of [key] in the collection named [collection] of the
+// platform view [id] to the one tagged value [w] holds.
+void vxui_platform_set_item(vxui_buffer *b, uint32_t id, uint32_t collection, const char *key,
+                            const vxui_pvalue *w);
+// Appends a removeItem of [key] from the collection named [collection] of
+// the platform view [id].
+void vxui_platform_remove_item(vxui_buffer *b, uint32_t id, uint32_t collection, const char *key);
+// Appends a record switching the event named [name] of the platform view
+// [id] on or off.
+void vxui_platform_event(vxui_buffer *b, uint32_t id, uint32_t name, bool on);
+
+// Platform values: the tagged encoding of list and record payloads and of
+// platform view events. Each value is a byte tag, a vxui_value, followed
+// by none: nothing; int: int64; float: float64; bool: one byte, 0 or 1;
+// string and bytes: a uint32 byte count and the bytes; color: four float32
+// and a uint32 semantic colour; list: a uint32 count and that many values;
+// record: a uint32 count and that many entries, each a key as a string
+// without its tag and a value. Numbers are little-endian and unaligned.
+// Returns a new, empty platform value writer.
+vxui_pvalue *vxui_pvalue_new(void);
+// Frees [w].
+void vxui_pvalue_free(vxui_pvalue *w);
+// Empties [w], keeping its memory.
+void vxui_pvalue_reset(vxui_pvalue *w);
+// Appends a value of each kind to [w]; a list or record is followed by its
+// [count] values, a record's each after its key.
+void vxui_pvalue_none(vxui_pvalue *w);
+void vxui_pvalue_int(vxui_pvalue *w, int64_t v);
+void vxui_pvalue_float(vxui_pvalue *w, double v);
+void vxui_pvalue_bool(vxui_pvalue *w, bool v);
+void vxui_pvalue_string(vxui_pvalue *w, const char *s);
+void vxui_pvalue_string_n(vxui_pvalue *w, const char *s, size_t len);
+void vxui_pvalue_color(vxui_pvalue *w, vxui_color c);
+void vxui_pvalue_bytes(vxui_pvalue *w, const uint8_t *p, int64_t len);
+void vxui_pvalue_list(vxui_pvalue *w, int64_t count);
+void vxui_pvalue_record(vxui_pvalue *w, int64_t count);
+// Appends a record entry's key to [w].
+void vxui_pvalue_key(vxui_pvalue *w, const char *key);
+void vxui_pvalue_key_n(vxui_pvalue *w, const char *key, size_t len);
+// Returns the bytes [w] holds, valid until its next write.
+const uint8_t *vxui_pvalue_data(const vxui_pvalue *w);
+// Returns the number of bytes [w] holds.
+int64_t vxui_pvalue_size(const vxui_pvalue *w);
+// Returns whether the [len] bytes at [p] hold exactly one well-formed
+// platform value, its strings and keys valid UTF-8.
+bool vxui_pvalue_valid(const uint8_t *p, size_t len);
+
+// A reader over the platform values of a payload, for callers that walk
+// them one at a time, such as Vex.
+typedef struct vxui_pvalue_reader vxui_pvalue_reader;
+
+// Returns a reader over the [len] bytes at [p], which must outlive it.
+vxui_pvalue_reader *vxui_pvalue_reader_new(const uint8_t *p, int64_t len);
+// Frees [r].
+void vxui_pvalue_reader_free(vxui_pvalue_reader *r);
+// Reads the next value's tag and scalar; returns the tag, or -1 at the end
+// or on malformed bytes.
+int32_t vxui_pvalue_next(vxui_pvalue_reader *r);
+// Reads the next record entry's key, NUL-terminated, valid until the next
+// read; NULL on malformed bytes.
+const char *vxui_pvalue_next_key(vxui_pvalue_reader *r);
+// Returns the scalar of the value read last.
+int64_t vxui_pvalue_get_int(const vxui_pvalue_reader *r);
+double vxui_pvalue_get_float(const vxui_pvalue_reader *r);
+bool vxui_pvalue_get_bool(const vxui_pvalue_reader *r);
+vxui_color vxui_pvalue_get_color(const vxui_pvalue_reader *r);
+// Returns the string of the value read last, NUL-terminated, valid until
+// the next read.
+const char *vxui_pvalue_get_string(const vxui_pvalue_reader *r);
+// Returns the bytes of the value read last, valid while the payload is.
+const uint8_t *vxui_pvalue_get_bytes(const vxui_pvalue_reader *r);
+// Returns the byte count of the string or bytes, or the count of the list
+// or record, read last.
+int64_t vxui_pvalue_get_count(const vxui_pvalue_reader *r);
+
 // Reads the next record of [d] into [r]. After an error every later call
 // returns the error again.
 vxui_decode_status vxui_decode_next(vxui_decoder *d, vxui_decoded *r);
@@ -459,8 +554,13 @@ const uint8_t *vxui_reader_bytes(const vxui_reader *r);
 int64_t vxui_reader_strings_count(const vxui_reader *r);
 // Returns string [i] of the strings payload read last, or "".
 const char *vxui_reader_strings_at(const vxui_reader *r, int64_t i);
-// Returns the byte count of the string or bytes payload read last.
+// Returns the byte count of the string, bytes, list or record payload read
+// last; a list or record payload's bytes are one tagged platform value.
 int64_t vxui_reader_length(const vxui_reader *r);
+// Returns the bytes of the list or record payload read last, or NULL.
+const uint8_t *vxui_reader_value_bytes(const vxui_reader *r);
+// Returns the key of the setItem record read last, or "".
+const char *vxui_reader_key(const vxui_reader *r);
 // Returns why the last read failed, or "" when it didn't.
 const char *vxui_reader_error(const vxui_reader *r);
 
@@ -642,8 +742,15 @@ void vxui_attach(const vxui_backend *b, const vxui_environment *env, const char 
 // Reports a new environment or locale.
 void vxui_environment_changed(const vxui_environment *env, const char *locale);
 // Delivers an event, with [len] bytes of UTF-8 [text] or NULL; an event that
-// arrives during a frame is queued and delivered after it, in order.
+// arrives during a frame is queued and delivered after it, in order. A
+// platform view's event carries one tagged platform value in place of the
+// text.
 void vxui_send_event(const vxui_event *e, const char *text, size_t len);
+// Returns the bytes of the text or platform value of the event being
+// delivered, or NULL, valid while the core handles it.
+const uint8_t *vxui_event_payload_data(void);
+// Returns the byte count of the event payload being delivered.
+int64_t vxui_event_payload_size(void);
 // Runs the frame the core requested.
 void vxui_frame(double time);
 

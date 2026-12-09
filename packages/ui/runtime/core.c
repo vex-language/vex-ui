@@ -115,6 +115,11 @@ static void release(void) {
     if (b->release != NULL) b->release(b->ctx);
 }
 
+// The payload of the event being delivered, for platform values that the
+// NUL-terminated text can't carry.
+static const uint8_t *payload;
+static size_t payload_len;
+
 CALLS_CORE static void deliver(const vxui_event *e, const char *text, size_t len) {
     if (sink == NULL) return;
     const char *s = NULL;
@@ -124,7 +129,19 @@ CALLS_CORE static void deliver(const vxui_event *e, const char *text, size_t len
         scratch[len] = '\0';
         s = scratch;
     }
+    payload = (const uint8_t *)s;
+    payload_len = s != NULL ? len : 0;
     sink(sink_ctx, *e, s);
+    payload = NULL;
+    payload_len = 0;
+}
+
+const uint8_t *vxui_event_payload_data(void) {
+    return payload;
+}
+
+int64_t vxui_event_payload_size(void) {
+    return (int64_t)payload_len;
 }
 
 CALLS_CORE static void deliver_screen(uint32_t id, vxui_screen_geometry g) {

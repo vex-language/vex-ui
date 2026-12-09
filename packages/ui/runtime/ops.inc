@@ -64,7 +64,7 @@
 #define VXUI_MENU_FLAG(name, bit, since)
 #endif
 
-VXUI_VERSION(2, 1)
+VXUI_VERSION(2, 2)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -74,16 +74,20 @@ VXUI_OP(destroy, 2, NONE, 0x10000)
 VXUI_OP(insert, 3, ANCHOR, 0x10000)
 // Moves the view [id] within the parent in [arg], before the anchor in the payload, or last for anchor 0.
 VXUI_OP(move, 4, ANCHOR, 0x10000)
-// Sets the property in [arg] of the view [id] to the value in the payload.
+// Sets the property in [arg] of the view [id] to the value in the payload; with bit 0 of the flags, [arg] is the interned name of a platform view's property, which a none value removes, and with bit 1 as well it is a creation property, sent right after the create.
 VXUI_OP(set, 5, VALUE, 0x10000)
 // Sets the frame of the view [id]: x, y, width and height, relative to its nearest native ancestor.
 VXUI_OP(frame, 6, RECT, 0x10000)
-// Switches the event kind in [arg] of the view [id] on or off, by bit 0 of the flags.
+// Switches the event kind in [arg] of the view [id] on or off, by bit 0 of the flags; with bit 1, [arg] is the interned name of a platform view's event.
 VXUI_OP(event, 7, NONE, 0x10000)
 // Interns the string payload as the name numbered [arg], for platform view properties and events.
 VXUI_OP(intern, 8, VALUE, 0x10000)
 // Runs the one-off action in [arg] on the view [id], or on the window for id 0, with the value in the payload.
 VXUI_OP(command, 9, VALUE, 0x20000)
+// Sets the item keyed by the payload's key in the collection named [arg] of the platform view [id] to the value after the key.
+VXUI_OP(setItem, 10, ITEM, 0x20002)
+// Removes the item keyed by the string payload from the collection named [arg] of the platform view [id].
+VXUI_OP(removeItem, 11, VALUE, 0x20002)
 
 // No payload.
 VXUI_VALUE(none, 0, 0x10000)
@@ -113,6 +117,10 @@ VXUI_VALUE(insets, 11, 0x20000)
 VXUI_VALUE(strings, 12, 0x20000)
 // A gradient, taken by background, fill and a label's color wherever a color is: a 32-bit kind (0 linear, 1 radial, 2 angular), a 32-bit stop count, four 32-bit floats (linear: start x and y, end x and y as fractions of the frame from its top-left corner; radial: centre x and y, start and end radius in points or dp, a negative end radius reaching half the shorter side; angular: centre x and y, start and end angle in degrees clockwise from the right), mirrored in right-to-left layouts, then each stop: its 32-bit float location from 0 to 1, its light and dark colours as color payloads without their padding, and 4 bytes of padding.
 VXUI_VALUE(gradient, 13, 0x20000)
+// A list of platform values: a 32-bit byte count, then that many bytes holding the list as a tagged platform value.
+VXUI_VALUE(list, 14, 0x20002)
+// Platform values by string key: a 32-bit byte count, then that many bytes holding the record as a tagged platform value.
+VXUI_VALUE(record, 15, 0x20002)
 
 // A plain view that holds children.
 VXUI_KIND(container, CONTAINER, 1, 0x10000)
