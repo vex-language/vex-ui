@@ -49,4 +49,6 @@ test("checks app names and ids", () => {
   assert.equal(appIdError("com.example.my_app"), undefined);
   assert.ok(appIdError("myapp"));
   assert.ok(appIdError("com..x"));
+  assert.ok(appIdError("com.example.my-app"));
+  assert.ok(appIdError("com.example.2app"));
 });
