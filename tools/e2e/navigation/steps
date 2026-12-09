@@ -1,0 +1,8 @@
+expect Start
+expect Depth 0
+tap Open detail
+expect Detail
+expect Detail shown
+tap Start
+expect Depth 0
+expect Start

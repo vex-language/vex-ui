@@ -20,10 +20,14 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-sdk=$("$root/tools/vex.sh" --root)
+out=$(mktemp -d)
+# A copy of the shared toolchain, with this checkout as its ui extension,
+# so a worktree removed later leaves no extension link behind in it.
+sdk="$out/sdk"
+cp -R "$("$root/tools/vex.sh" --root)" "$sdk"
+rm -rf "$sdk/extensions/ui"
 "$root/tools/install-extension.sh" "$sdk" >/dev/null
 cli="$sdk/bin/vex"
-out=$(mktemp -d)
 app="$out/app"
 appid="com.example.vexui.cli.$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 restartid="com.example.vexui.hotreload$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')"

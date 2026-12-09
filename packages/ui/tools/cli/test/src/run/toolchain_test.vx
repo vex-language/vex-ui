@@ -1,5 +1,6 @@
 import "vex:fs"
 import "vex:os"
+import "vex:time"
 
 test "the ui path dependency is read from package.toml" {
     let text = """
@@ -33,4 +34,16 @@ test "paths lose their . and .. parts" {
     expect(normalize("/a/app/../packages/./ui") == "/a/packages/ui")
     expect(normalize("/a/b/") == "/a/b")
     expect(normalize("/..") == "/")
+}
+
+test "a ui extension linked to a removed checkout counts as missing" {
+    let dir = "{os.env("TMPDIR") ?? "/tmp"}/vexui-toolchain-test-{time.nanos()}"
+    let ext = "{dir}/extensions/ui"
+    expect(!hasExtension(dir))
+    try os.run("mkdir -p '{ext}/bin' '{dir}/checkout/bin' && touch '{dir}/checkout/bin/vex-ui'") catch {}
+    try os.run("ln -s '{dir}/checkout/bin/vex-ui' '{ext}/bin/vex-ui' && ln -s '{dir}/checkout' '{ext}/package'") catch {}
+    expect(hasExtension(dir))
+    try os.run("rm -rf '{dir}/checkout'") catch {}
+    expect(!hasExtension(dir))
+    try os.run("rm -rf '{dir}'") catch {}
 }

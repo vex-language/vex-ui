@@ -91,5 +91,23 @@ pub async fn toolchainFor(dir: string) throws -> Toolchain {
         }
         throw Error(message)
     }
+    try await linkExtension(root, framework: framework)
     return Toolchain(vex: "{root}/bin/vex", root: root)
+}
+
+/// Returns whether the toolchain [root] has a ui extension whose links
+/// lead to a checkout.
+pub fn hasExtension(root: string) -> bool => fs.exists("{root}/extensions/ui/bin/vex-ui") && fs.exists("{root}/extensions/ui/package")
+
+/// Installs [framework] as the ui extension of the toolchain [root] when
+/// it has none, or its links lead to a checkout since removed, since apps'
+/// Xcode builds run the extension of the toolchain they build with.
+pub async fn linkExtension(root: string, framework: string) throws {
+    if hasExtension(root) {
+        return
+    }
+    let r = try await process.output(["sh", "{framework}/tools/install-extension.sh", root])
+    if !r.success {
+        throw Error("installing {framework} as the ui extension of {root} failed:\n{r.stderr.trim()}")
+    }
 }
