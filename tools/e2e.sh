@@ -26,6 +26,10 @@
 #
 # Steps, each retried for up to 40 seconds until it can be done:
 #   expect <text>   an element's accessibility label, value or text is <text>
+#   expect <text> selected
+#                   the item named <text> (its text, label or resource id)
+#                   is read by accessibility as selected; on iOS also a
+#                   segmented control or wheel showing <text>
 #   tap <text>      taps the middle of that element
 #   tapat <x> <y> <text>
 #                   taps that element at <x> and <y>, fractions of its
@@ -33,6 +37,10 @@
 #                   with a title, 0.08 0.5 the box of a checkbox, 0.5 0.7
 #                   the row below a wheel's middle
 #   type <text>     types <text> into the focused field
+#   back            goes back: the system back key on Android, the
+#                   navigation bar's back button on iOS
+#   back up         taps the navigation bar's back button, "Navigate up"
+#                   on Android
 #   size <w> <h> <text>
 #                   that element is <w> by <h> points, give or take one;
 #                   >n means more than n, and a dash skips that length
@@ -43,7 +51,8 @@
 # <value> (on Android, the group described as <label> has the selected
 # node with text <value>).
 # <text> may be "#<id>": the element marked .testId("<id>"), found by
-# its AXUniqueId on iOS and its resource-id on Android.
+# its AXUniqueId on iOS and its resource-id on Android, bare or as
+# <package>:id/<id>.
 #
 # Before the first step the app's accessibility tree must fill in, more
 # than the application's own node, within 60 seconds; a tree that stays
@@ -197,6 +206,15 @@ tap_at() {
 	fi
 }
 
+# Sends the Android device's back key.
+press_back() {
+	focused || {
+		echo "e2e: the app lost focus; no input sent" >&2
+		return 1
+	}
+	"$adb" -s "$serial" shell input keyevent KEYCODE_BACK
+}
+
 # Types the text [1] into the focused field.
 type_text() {
 	if [ "$platform" = ios ]; then
@@ -243,6 +261,23 @@ step() {
 		case "$1" in
 		expect | tap | tapat)
 			text=$2
+			case "$1 $2" in
+			"expect "*" selected")
+				text=${2% selected}
+				if tree "$work/tree" && "$work/screen" selected "$platform" "$work/tree" "$text"; then
+					cp "$work/tree" "$shots/$name-$platform-tree.$ext"
+					return 0
+				fi
+				why="\"$text\" isn't read as selected"
+				tries=$((tries + 1))
+				if [ "$tries" -ge 20 ]; then
+					echo "$why" >&2
+					return 1
+				fi
+				sleep 2
+				continue
+				;;
+			esac
 			where="0.5 0.5"
 			if [ "$1" = tapat ]; then
 				where=$(echo "$2" | awk '{ print $1, $2 }')
@@ -276,6 +311,17 @@ step() {
 			else
 				why="no element shows \"$text\""
 			fi
+			;;
+		back)
+			if [ "$platform" = android ] && [ "$2" != up ]; then
+				press_back && return 0
+				return 1
+			fi
+			if tree "$work/tree" && at=$("$work/screen" up "$platform" "$work/tree"); then
+				tap_at $at || return 1
+				return 0
+			fi
+			why="no back button"
 			;;
 		type)
 			type_text "$2" && return 0
@@ -326,7 +372,8 @@ run_steps() {
 		set -- $line
 		[ $# -gt 0 ] || continue
 		verb=$1
-		arg=$(echo "$line" | sed -E 's/^[[:space:]]*[a-z]+[[:space:]]+//; s/[[:space:]]+$//')
+		arg=
+		[ $# -lt 2 ] || arg=$(echo "$line" | sed -E 's/^[[:space:]]*[a-z]+[[:space:]]+//; s/[[:space:]]+$//')
 		[ "$verb" != check ] || checks=$((checks + 1))
 		echo "  $verb $arg"
 		step "$verb" "$arg" </dev/null || return 1

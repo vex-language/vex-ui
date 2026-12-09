@@ -4,8 +4,16 @@ tap #open-detail
 expect Detail
 expect Detail shown
 expect #detail-text
+# The full resource id form names the same view.
+expect #org.vexlang.e2e.navigation:id/detail-text
 check screenshot
-tap Start
+back
 expect Depth 0
 expect Start
 check screenshot
+# The navigation bar's own back button pops it too.
+tap #open-detail
+expect Detail shown
+back up
+expect Depth 0
+expect Start

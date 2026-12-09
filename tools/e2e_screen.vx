@@ -21,13 +21,17 @@
 // form "<label> = <value>" finds the element labelled <label> whose value
 // is <value>; on Android, the group with that description holding a
 // selected node with that text. Text of the form "#<id>" finds the element
-// whose test id is <id>: its AXUniqueId on iOS, its resource-id on Android.
+// whose test id is <id>: its AXUniqueId on iOS, its resource-id on Android,
+// bare or as `<package>:id/<id>`.
 //
 // Usage:
 //   e2e_screen pixels <screenshot.png> <spec>   prints each failed check; exits 1 when any fails
 //   e2e_screen find ios|android <tree> <text> [x y]
 //                                                prints "x y"; exits 1 when no element matches
 //   e2e_screen size ios|android <tree> <text>    prints "w h"; exits 1 when no element matches
+//   e2e_screen selected ios|android <tree> <text>
+//                                                exits 1 unless an element named <text> is selected
+//   e2e_screen up ios|android <tree>             prints "x y" of the navigation bar's back or up button
 import "vex:compress"
 import "vex:fs"
 import "vex:json"
@@ -193,6 +197,25 @@ fn main() {
         println(at)
         return
     }
+    if (args.len == 4 && args[0] == "selected") || (args.len == 3 && args[0] == "up") {
+        let tree = try fs.read(args[2]) catch e {
+            os.stderr.writeln("e2e_screen: {e}")
+            os.exit(2)
+            return
+        }
+        let ios = args[1] == "ios"
+        if args[0] == "selected" {
+            os.exit(if (if ios { selectedIos(tree, args[3]) } else { selectedAndroid(tree, args[3]) }) { 0 } else { 1 })
+            return
+        }
+        let found = if ios { upIos(tree) } else { findAndroid(tree, "Navigate up", 0.5, 0.5) }
+        guard let at = found else {
+            os.exit(1)
+            return
+        }
+        println(at)
+        return
+    }
     if args.len == 4 && args[0] == "size" {
         let tree = try fs.read(args[2]) catch e {
             os.stderr.writeln("e2e_screen: {e}")
@@ -243,7 +266,7 @@ fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
         let label = e.get("AXLabel")?.asString
         let value = e.get("AXValue")?.asString
         let hit = if let id {
-            e.get("AXUniqueId")?.asString == id
+            sameId(e.get("AXUniqueId")?.asString ?? "", id)
         } else if pair.len == 2 {
             label == pair[0] && value == pair[1]
         } else {
@@ -259,6 +282,70 @@ fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
         }
     }
     return nil
+}
+
+/// Returns whether an element of the `idb ui describe-all` JSON [tree]
+/// labelled or identified [text] has the selected trait, or a segmented
+/// control or wheel shows [text] as its value: idb lists no segments or
+/// rows of their own.
+fn selectedIos(tree: string, text: string) -> bool {
+    guard let all = (try? json.parse(tree))?.asList else {
+        return false
+    }
+    for e in all {
+        let traits = (e.get("traits")?.asList ?? []).map(fn(t) => t.asString ?? "")
+        let named = e.get("AXLabel")?.asString == text || sameId(e.get("AXUniqueId")?.asString ?? "", testId(text) ?? text)
+        if named && traits.contains("Selected") {
+            return true
+        }
+        let group = e.get("type")?.asString == "TabGroup" || traits.contains("Adjustable")
+        if group && e.get("AXValue")?.asString == text {
+            return true
+        }
+    }
+    return false
+}
+
+/// Returns the centre, in points, of the back button of the navigation bar
+/// in the `idb ui describe-all` JSON [tree]: its first button near the
+/// top left corner, as "x y".
+fn upIos(tree: string) -> string? {
+    guard let all = (try? json.parse(tree))?.asList else {
+        return nil
+    }
+    for e in all {
+        guard e.get("type")?.asString == "Button", let f = e.get("frame") else {
+            continue
+        }
+        let x = f.get("x")?.asFloat ?? 0
+        let y = f.get("y")?.asFloat ?? 0
+        if x < 60 && y < 140 {
+            return "{int(x + (f.get("width")?.asFloat ?? 0) / 2)} {int(y + (f.get("height")?.asFloat ?? 0) / 2)}"
+        }
+    }
+    return nil
+}
+
+/// Returns whether the resource id [rid] and the test id [id] name the same
+/// view, either in the full form `<package>:id/<name>` or as the bare name.
+fn sameId(rid: string, id: string) -> bool {
+    if rid == "" || id == "" {
+        return false
+    }
+    return rid == id || rid.endsWith(":id/{id}") || id.endsWith(":id/{rid}")
+}
+
+/// Returns whether a node of the `uiautomator dump` XML [tree] whose text,
+/// content description or resource id is [text] is selected.
+fn selectedAndroid(tree: string, text: string) -> bool {
+    for chunk in tree.split("<node ") {
+        let id = attribute(chunk, "resource-id") ?? ""
+        let named = attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text || sameId(id, testId(text) ?? text)
+        if named && attribute(chunk, "selected") == "true" {
+            return true
+        }
+    }
+    return false
 }
 
 /// Returns the value of the attribute [name] in the XML element text [node].
@@ -284,7 +371,7 @@ fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
     }
     let id = testId(text)
     for chunk in tree.split("<node ") {
-        let hit = if let id { attribute(chunk, "resource-id") == id } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text }
+        let hit = if let id { sameId(attribute(chunk, "resource-id") ?? "", id) } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text }
         if !hit {
             continue
         }
