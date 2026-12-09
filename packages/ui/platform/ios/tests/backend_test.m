@@ -1405,6 +1405,34 @@ static void test_content_button(void) {
     detach();
 }
 
+static void test_test_ids(void) {
+    attach();
+    vxui_create(buf, 1, VXUI_KIND_button);
+    vxui_set_string(buf, 1, VXUI_PROP_text, "Sign up");
+    vxui_set_string(buf, 1, VXUI_PROP_testId, "login-signup");
+    vxui_create(buf, 2, VXUI_KIND_label);
+    vxui_set_string(buf, 2, VXUI_PROP_text, "Welcome");
+    vxui_set_string(buf, 2, VXUI_PROP_accessibilityLabel, "Hello");
+    vxui_set_string(buf, 2, VXUI_PROP_testId, "greeting");
+    vxui_insert(buf, 1, 0, 0);
+    vxui_insert(buf, 2, 0, 0);
+    vxui_commit(buf);
+
+    UIButton *b = (UIButton *)vxui_ios_view(1);
+    UIView *l = vxui_ios_view(2);
+    CHECK([b.accessibilityIdentifier isEqualToString:@"login-signup"]);
+    // VoiceOver reads the title and label as before.
+    CHECK([b.accessibilityLabel isEqualToString:@"Sign up"]);
+    CHECK([l.accessibilityIdentifier isEqualToString:@"greeting"] && [l.accessibilityLabel isEqualToString:@"Hello"]);
+    CHECK([tree() isEqualToString:@"  button \"Sign up\" testId=\"login-signup\" traits=button 0,0 0x0\n"
+                                  @"  label \"Welcome\" accessibilityLabel=\"Hello\" testId=\"greeting\" 0,0 0x0"]);
+
+    vxui_set_string(buf, 1, VXUI_PROP_testId, "");
+    vxui_commit(buf);
+    CHECK(b.accessibilityIdentifier == nil && [b.accessibilityLabel isEqualToString:@"Sign up"]);
+    detach();
+}
+
 static void test_touch_targets(void) {
     attach();
     vxui_create(buf, 1, VXUI_KIND_button);
@@ -2583,6 +2611,7 @@ static void run(void) {
     RUN(test_progress_and_icons);
     RUN(test_pickers_and_menus);
     RUN(test_content_button);
+    RUN(test_test_ids);
     RUN(test_touch_targets);
     RUN(test_touched_like_a_user);
     RUN(test_accessibility);

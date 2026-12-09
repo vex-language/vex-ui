@@ -666,7 +666,30 @@ internal struct Renderer {
         e.host = id
         hosts[id] = e
         vxui_create(buffer, id, kind)
+        sendTestId(e)
         return id
+    }
+
+    /// Sets the nearest test id marking [e], whose native view was just
+    /// made, on that view, when one marks it.
+    fn sendTestId(e: core.Element) {
+        let ids = core.testIds(e)
+        if !ids.isEmpty {
+            vxui_set_string(buffer, e.host, .testId, ids[0])
+        }
+    }
+
+    /// Sets the test id marking the native view below [e], a changed
+    /// [core.TestIdentified], on it again.
+    fn resendTestId(e: core.Element) {
+        var at = e
+        while at.host == 0 && at.children.len == 1 {
+            at = at.children[0]
+        }
+        if at.host != 0 {
+            let ids = core.testIds(at)
+            vxui_set_string(buffer, at.host, .testId, if ids.isEmpty { "" } else { ids[0] })
+        }
     }
 
     /// Points [leaf] at [e], with the style it inherits now and [sent], the
@@ -719,6 +742,10 @@ internal struct Renderer {
             } else if e.placement == .placed {
                 // It changed to something the native view below can't take.
                 promote(e)
+            }
+        } else if let t = e.view as? core.TestIdentified, let was = old as? core.TestIdentified {
+            if t.testId != was.testId {
+                resendTestId(e)
             }
         } else if let node = e.node, let l = layoutOf(e.view), !l.sameAs(node.layout) {
             node.update(l)
@@ -889,6 +916,7 @@ internal struct Renderer {
                 vxui_create(buffer, inner, .container)
                 paint(x, p, id: inner, old: nil)
             }
+            sendTestId(x)
             paintFolded(x)
             syncEvents(x)
             x.node?.resendFrame()

@@ -255,6 +255,7 @@ internal object Dump {
             Prop.TITLE -> quoted((v as VexScreen).title)
             Prop.TITLE_DISPLAY -> case(prop, (v as VexScreen).titleDisplay)
             Prop.BAR_HIDDEN -> bool((v as VexScreen).barHidden)
+            Prop.TEST_ID -> quoted(v.createAccessibilityNodeInfo().viewIdResourceName)
             else -> "?"
         }
     }
