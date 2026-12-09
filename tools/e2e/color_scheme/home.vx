@@ -1,0 +1,28 @@
+/// The colour scheme as the app reads it, checked by tools/e2e.sh after
+/// each change of the system's appearance: the text names the scheme, and
+/// inside the ring a colour picked from it sits beside a dynamic colour
+/// the platform resolves, both red in light mode and blue in dark mode.
+import "package:ui"
+
+let red = Color.hex(0xFF0000)
+let blue = Color.hex(0x0000FF)
+
+/// A shape filled with [color].
+fn swatch(color: Color) -> Shape => Shape(outline: .rectangle, fill: color)
+
+/// The scheme's text and swatches.
+pub struct Home: View {
+    fn body() -> View {
+        let scheme = Environment.current().colorScheme
+        return Column(spacing: 12) {
+            Text("scheme {scheme}")
+            Row {
+                swatch(if scheme == .dark { blue } else { red }).flex()
+                swatch(Color.dynamic(light: red, dark: blue)).flex()
+            }
+                .frame(width: 200, height: 40)
+                .padding(6)
+                .background(Color.hex(0xFF00FF))
+        }
+    }
+}
