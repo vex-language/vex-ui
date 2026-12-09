@@ -5,7 +5,7 @@
 [extension]
 name = "ui"
 version = "0.1.0"
-vex = "0.1.0-dev.1798"
+vex = "0.1.0-dev.1851"
 description = "Native iOS and Android apps"
 exec = "bin/vex-ui"
 
