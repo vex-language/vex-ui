@@ -14,6 +14,7 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -111,6 +112,14 @@ class VexPlugin : Plugin<Project> {
                         symbols.set(File(vex.ui, "platform/android/icons/symbols.txt"))
                     }
                     res.addGeneratedSourceDirectory(icons, VexIconsTask::outputDir)
+                    val assets = project.tasks.register("vexAssets$name", VexAssetsTask::class.java) {
+                        description = "Writes the drawables of the app's assets/images for the ${variant.name} variant."
+                        images.from(File(app, "assets/images"))
+                        manifest.set(File(app, "package.toml"))
+                        this.vex.set(File(vex.sdk, "bin/vex").path)
+                        this.app.set(app.path)
+                    }
+                    res.addGeneratedSourceDirectory(assets, VexAssetsTask::outputDir)
                 }
                 (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
             }
@@ -256,5 +265,192 @@ abstract class VexIconsTask : DefaultTask() {
             |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/vxi_*" />
             |""".trimMargin(),
         )
+    }
+}
+
+// The density folder of each scale suffix of an image asset.
+private val densities = mapOf("" to "drawable-mdpi", "@1x" to "drawable-mdpi", "@2x" to "drawable-xhdpi", "@3x" to "drawable-xxhdpi")
+
+// The file types Android decodes as drawables.
+private val drawableTypes = setOf("png", "jpg", "jpeg", "webp", "gif")
+
+// Returns the resource name of the asset [name]: vx_ and the FNV-1a hash
+// of its UTF-8 bytes in hex, as the backend computes it.
+internal fun assetResourceName(name: String): String {
+    var h = -0x340d631b7bdddcdbL
+    for (b in name.toByteArray(Charsets.UTF_8)) {
+        h = h xor (b.toLong() and 0xff)
+        h *= 0x100000001b3L
+    }
+    return "vx_" + java.lang.Long.toHexString(h).padStart(16, '0')
+}
+
+// Writes a drawable for each density of each image under the app's
+// assets/images, named by [assetResourceName] of its asset name, the
+// names bundled as templates by package.toml's [assets] table, and a keep
+// file for the resource shrinker, since the backend finds them by name.
+abstract class VexAssetsTask @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val images: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Internal
+    abstract val vex: Property<String>
+
+    @get:Internal
+    abstract val app: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val out = outputDir.get().asFile
+        out.listFiles()?.forEach { it.deleteRecursively() }
+        val seen = HashMap<String, File>()
+        var count = 0
+        for (root in images.files.filter { it.isDirectory }) {
+            for (f in root.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.sortedBy { it.path }) {
+                val ext = f.extension.lowercase()
+                val rel = f.relativeTo(root).invariantSeparatorsPath.substringBeforeLast('.')
+                val suffix = Regex("@[123]x$").find(rel)?.value ?: ""
+                val name = rel.removeSuffix(suffix)
+                if (ext !in drawableTypes) {
+                    logger.warn("vex: assets/images/${f.relativeTo(root).invariantSeparatorsPath} isn't bundled on Android: it takes PNG, JPEG, WebP and GIF images")
+                    continue
+                }
+                val key = "$name$suffix".let { if (suffix == "@1x") name else it }
+                seen[key]?.let { throw GradleException("assets/images has two images named $name at one density: ${it.name} and ${f.name}") }
+                seen[key] = f
+                val dir = File(out, densities.getValue(suffix))
+                dir.mkdirs()
+                f.copyTo(File(dir, "${assetResourceName(name)}.$ext"), overwrite = true)
+                count++
+            }
+        }
+        val templates = templateNames()
+        if (count == 0 && templates.isEmpty()) return
+        File(out, "raw").mkdirs()
+        File(out, "raw/vex_assets_keep.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/vx_*,@array/vx_template_assets" />
+            |""".trimMargin(),
+        )
+        if (templates.isEmpty()) return
+        File(out, "values").mkdirs()
+        val items = templates.sorted().joinToString("\n") { "        <item>${xmlText(it)}</item>" }
+        File(out, "values/vx_assets.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources>
+            |    <string-array name="vx_template_assets" translatable="false">
+            |$items
+            |    </string-array>
+            |</resources>
+            |""".trimMargin(),
+        )
+    }
+
+    // Returns the image names package.toml's [assets] table bundles as
+    // templates, read from vex's app info, which checks the table.
+    private fun templateNames(): Set<String> {
+        val toml = manifest.get().asFile
+        if (!toml.isFile || toml.readLines().none { it.trim() == "[assets]" }) return emptySet()
+        val output = java.io.ByteArrayOutputStream()
+        exec.exec {
+            executable = vex.get()
+            args("build", "--print-app-info", "--json", app.get())
+            standardOutput = output
+        }
+        val info = Json(output.toString(Charsets.UTF_8)).value() as? Map<*, *> ?: return emptySet()
+        val values = ((info["sections"] as? Map<*, *>)?.get("assets") as? Map<*, *>)?.get("values") as? Map<*, *> ?: return emptySet()
+        return values.entries.filter { (k, v) -> (k as String).startsWith("images/") && (v as? Map<*, *>)?.get("template") == true }
+            .map { (k, _) -> (k as String).removePrefix("images/") }.toSet()
+    }
+}
+
+private fun xmlText(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "\\'").replace("\"", "\\\"")
+
+// A reader of the JSON vex prints: objects as maps, arrays as lists,
+// strings, numbers as doubles, booleans and null.
+private class Json(private val s: String) {
+    private var i = 0
+
+    fun value(): Any? {
+        space()
+        return when (val c = s[i]) {
+            '{' -> {
+                i++
+                val m = LinkedHashMap<String, Any?>()
+                space()
+                if (s[i] == '}') i++ else while (true) {
+                    space()
+                    val k = string()
+                    space()
+                    i++ // ':'
+                    m[k] = value()
+                    space()
+                    if (s[i++] == '}') break
+                }
+                m
+            }
+            '[' -> {
+                i++
+                val l = ArrayList<Any?>()
+                space()
+                if (s[i] == ']') i++ else while (true) {
+                    l += value()
+                    space()
+                    if (s[i++] == ']') break
+                }
+                l
+            }
+            '"' -> string()
+            't' -> { i += 4; true }
+            'f' -> { i += 5; false }
+            'n' -> { i += 4; null }
+            else -> {
+                val start = i
+                while (i < s.length && (s[i].isDigit() || s[i] in "+-.eE")) i++
+                if (start == i) throw GradleException("unexpected '$c' in vex's app info")
+                s.substring(start, i).toDouble()
+            }
+        }
+    }
+
+    private fun space() {
+        while (i < s.length && s[i].isWhitespace()) i++
+    }
+
+    private fun string(): String {
+        val b = StringBuilder()
+        i++
+        while (s[i] != '"') {
+            if (s[i] == '\\') {
+                i++
+                when (val e = s[i]) {
+                    'n' -> b.append('\n')
+                    't' -> b.append('\t')
+                    'r' -> b.append('\r')
+                    'b' -> b.append('\b')
+                    'f' -> b.append('\u000c')
+                    'u' -> {
+                        b.append(s.substring(i + 1, i + 5).toInt(16).toChar())
+                        i += 4
+                    }
+                    else -> b.append(e)
+                }
+            } else {
+                b.append(s[i])
+            }
+            i++
+        }
+        i++
+        return b.toString()
     }
 }

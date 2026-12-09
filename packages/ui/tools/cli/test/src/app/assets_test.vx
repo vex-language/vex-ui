@@ -1,0 +1,44 @@
+/// Returns the name and scale [imageName] gives [rel], as `name@scale`.
+fn named(rel: string) -> string {
+    guard let n = imageName(rel) else {
+        return "none"
+    }
+    let (name, scale) = n
+    return "{name}@{scale}"
+}
+
+test "an image file's name drops its extension and density suffix" {
+    expect(named("logo.png") == "logo@1")
+    expect(named("onboarding/step1@2x.PNG") == "onboarding/step1@2")
+    expect(named("hero@3x.jpg") == "hero@3")
+    expect(named("map.pdf") == "map@0")
+    expect(named("notes.txt") == "none")
+    expect(named("noext") == "none")
+}
+
+test "image files gather into one asset per name with its densities" {
+    let found = collectImages(["a/b.png", "a/b@2x.png", "a/b@3x.png", "badge@2x.png", "readme.md"], ["badge"])
+    expect(found.assets.len == 2)
+    expect(found.assets[0].name == "a/b")
+    expect(found.assets[0].files[2] == "a/b@2x.png")
+    expect(!found.assets[0].template)
+    expect(found.assets[1].template)
+    expect(found.problems == ["assets/images/readme.md isn't bundled on iOS: it takes PNG, JPEG, HEIC, PDF and SVG images"])
+}
+
+test "two files of one name and density are reported" {
+    let found = collectImages(["logo.png", "logo.jpg"], [])
+    expect(found.assets.len == 1)
+    expect(found.problems == ["assets/images has two images named logo at one density: logo.png and logo.jpg"])
+}
+
+test "an image set lists each density and a template's rendering" {
+    let set = imageSetContents(ImageAsset(name: "a/b", files: [1: "a/b.png", 2: "a/b@2x.png"], template: true))
+    expect(set.contains("\"filename\": \"b@2x.png\""))
+    expect(set.contains("\"scale\": \"2x\""))
+    expect(set.contains("\"template-rendering-intent\": \"template\""))
+    expect(!set.contains("preserves-vector-representation"))
+    let vector = imageSetContents(ImageAsset(name: "map", files: [0: "map.pdf"]))
+    expect(vector.contains("\"preserves-vector-representation\": true"))
+    expect(!vector.contains("scale"))
+}

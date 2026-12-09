@@ -437,6 +437,8 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     var flips = false
     var animation = AnimationCase.AUTOMATIC
     var imageScale = 1.0
+    // Whether the asset shown was bundled as a template.
+    private var assetTemplate = false
     // Whether the first decode of the image shown waits for layout.
     private var awaiting = false
     var data: ByteArray? = null
@@ -478,7 +480,7 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
         imageTintList = null
         val blend = state.colorOrNull(ColorSlot.BLEND)?.takeIf { !it.isClear }
         val filter = when {
-            templated -> BlendModeColorFilter(inkOf(this), BlendMode.SRC_IN)
+            templated || (assetTemplate && asset.isNotEmpty()) -> BlendModeColorFilter(inkOf(this), BlendMode.SRC_IN)
             blend != null -> BlendModeColorFilter(blend.resolve(), blendOf(blendMode))
             else -> null
         }
@@ -491,6 +493,11 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
     fun showAsset(name: String) {
         val res = drawableId(context, name)
         if (res != 0) setImageResource(res) else setImageDrawable(null)
+        val template = name.isNotEmpty() && name in templateAssets(context)
+        if (template != assetTemplate) {
+            assetTemplate = template
+            refreshTint()
+        }
         val d = resources.displayMetrics.density
         naturalW = (drawable?.intrinsicWidth ?: 0).coerceAtLeast(0) / d.toDouble()
         naturalH = (drawable?.intrinsicHeight ?: 0).coerceAtLeast(0) / d.toDouble()
@@ -502,6 +509,26 @@ internal class VexImage(context: Context) : ImageView(context), VexView, VexFont
         takeData(null)
         file = path
         if (path.isNotEmpty()) await()
+    }
+
+    // Shows the image at [address], loaded through the shared cached loader
+    // and decoded off the main thread at the drawn size.
+    fun takeUrl(address: String) {
+        takeData(null)
+        url = address
+        if (address.isEmpty()) return
+        val gen = generation
+        imagesPending++
+        UrlImages.load(context, address) { bytes ->
+            imagesPending--
+            if (gen != generation) return@load
+            if (bytes == null) {
+                sendImageLoad(this, false, 0.0, 0.0, 1)
+            } else {
+                data = bytes
+                await()
+            }
+        }
     }
 
     // Takes new bytes to show, dropping any decode still running.
@@ -774,6 +801,73 @@ internal val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 // The threads that decode images from bytes.
 internal val imageDecoder: java.util.concurrent.ExecutorService by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) }
 
+// Loads the bytes of images from URLs: one download per address however
+// many images wait for it, the bytes kept in memory (32 MB, least recently
+// used out first) and in the HTTP cache on disk (200 MB, honouring the
+// server's caching headers). Its callbacks run on the main thread.
+internal object UrlImages {
+    private val memory = object : android.util.LruCache<String, ByteArray>(32 shl 20) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+    }
+    private val waiting = HashMap<String, MutableList<(ByteArray?) -> Unit>>()
+    private val network: java.util.concurrent.ExecutorService by lazy { java.util.concurrent.Executors.newFixedThreadPool(4) }
+    private var cacheDir: java.io.File? = null
+    private val diskCache by lazy {
+        cacheDir?.let {
+            android.net.http.HttpResponseCache.getInstalled()
+                ?: try {
+                    android.net.http.HttpResponseCache.install(java.io.File(it, "vex-images"), 200L shl 20)
+                } catch (e: java.io.IOException) {
+                    null
+                }
+        }
+    }
+
+    // Calls [done] with the bytes at [url], or with null when loading fails
+    // or the server answers with an error.
+    fun load(context: Context, url: String, done: (ByteArray?) -> Unit) {
+        memory.get(url)?.let {
+            done(it)
+            return
+        }
+        waiting[url]?.let {
+            it += done
+            return
+        }
+        waiting[url] = mutableListOf(done)
+        if (cacheDir == null) cacheDir = context.applicationContext.cacheDir
+        network.execute {
+            val bytes = fetch(url)
+            mainHandler.post {
+                if (bytes != null) memory.put(url, bytes)
+                waiting.remove(url)?.forEach { it(bytes) }
+            }
+        }
+    }
+
+    // Clears the bytes kept in memory, as the system asks when it runs low.
+    fun trim() = memory.evictAll()
+
+    private fun fetch(url: String): ByteArray? = try {
+        diskCache
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15_000
+        c.readTimeout = 30_000
+        c.useCaches = true
+        try {
+            if (c.responseCode !in 200..299) null else c.inputStream.use { it.readBytes() }.takeIf { it.isNotEmpty() }
+        } finally {
+            c.disconnect()
+        }
+    } catch (e: java.io.IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+}
+
 // The outline a view is clipped to: a clipOutline case and the radius of
 // its rounded rectangle, in pixels, and as set in dp.
 internal class VexOutline(var shape: Int, var radius: Float) : ViewOutlineProvider() {
@@ -996,17 +1090,50 @@ internal fun setStateDescription(v: View, state: CharSequence?) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) v.stateDescription = state
 }
 
-// Returns the drawable resource of the app named [name], or 0: the name
-// as it is, else lowercased with characters a resource name can't hold as
-// underscores, so VexMark finds vexmark.
+// The drawable resource found for each asset name looked up.
+private val drawableIds = HashMap<String, Int>()
+
+// Returns the drawable resource of the app named [name], or 0: the one the
+// Gradle plugin made from assets/images, else the name as it is, else
+// lowercased with characters a resource name can't hold as underscores, so
+// VexMark finds vexmark.
 @SuppressLint("DiscouragedApi")
 internal fun drawableId(context: Context, name: String): Int {
     if (name.isEmpty()) return 0
+    drawableIds[name]?.let { return it }
     val res = context.resources
-    val id = res.getIdentifier(name, "drawable", context.packageName)
-    if (id != 0) return id
-    val normal = name.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-    return res.getIdentifier(normal, "drawable", context.packageName)
+    var id = res.getIdentifier(assetResourceName(name), "drawable", context.packageName)
+    if (id == 0) id = res.getIdentifier(name, "drawable", context.packageName)
+    if (id == 0) id = res.getIdentifier(name.lowercase().replace(Regex("[^a-z0-9_]"), "_"), "drawable", context.packageName)
+    drawableIds[name] = id
+    return id
+}
+
+// Returns the resource name the Gradle plugin gives the asset [name]: vx_
+// and the FNV-1a hash of its UTF-8 bytes in hex, since resource names hold
+// only lower-case letters, digits and underscores.
+internal fun assetResourceName(name: String): String {
+    var h = -0x340d631b7bdddcdbL
+    for (b in name.toByteArray(Charsets.UTF_8)) {
+        h = h xor (b.toLong() and 0xff)
+        h *= 0x100000001b3L
+    }
+    return "vx_" + java.lang.Long.toHexString(h).padStart(16, '0')
+}
+
+// The names of the assets bundled as templates, from package.toml's
+// [assets] table, read once.
+private var templateNames: Set<String>? = null
+
+// Returns the names of the assets bundled as templates.
+@SuppressLint("DiscouragedApi")
+internal fun templateAssets(context: Context): Set<String> {
+    templateNames?.let { return it }
+    val res = context.resources
+    val id = res.getIdentifier("vx_template_assets", "array", context.packageName)
+    val names = if (id == 0) emptySet() else res.getStringArray(id).toHashSet()
+    templateNames = names
+    return names
 }
 
 // The band reading DEBUG across the top trailing corner of its bounds,

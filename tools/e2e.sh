@@ -1,0 +1,351 @@
+#!/bin/sh
+# Runs the end-to-end tests of real apps. For each test in tools/e2e/ it
+# makes a fresh app with vex new --app, puts the test's screen, assets and
+# package.toml lines into it, builds it, installs and launches it on an iOS
+# simulator (through idb) and on an Android device (through adb), runs the
+# test's steps there and uninstalls it. Screenshots stay in
+# build/e2e/<test>-<platform>-<n>.png, and the last accessibility tree
+# read in build/e2e/<test>-<platform>-tree.json (iOS) or .xml (Android).
+#
+# The apps are made with a copy of the toolchain VEX_COMMIT names, with
+# this checkout installed as its ui extension, so the run never changes the
+# toolchain other worktrees share.
+#
+# A test folder holds:
+#   home.vx       replaces the app's lib/screens/home.vx; E2E_SERVER in it
+#                 becomes the address of served/
+#   steps         what to do and check, one step a line, the same on both
+#                 platforms (default: check checks)
+#   checks        rings and colours the screen must show, as
+#                 tools/e2e_screen.vx reads them; other names may be used
+#   assets/       copied into the app's assets/ (optional)
+#   package.toml  lines added to the end of the app's package.toml (optional)
+#   served/       files served over HTTP on 127.0.0.1 while the test runs;
+#                 an Android device reaches them through adb reverse
+#                 (optional)
+#
+# Steps, each retried for up to 40 seconds until it can be done:
+#   expect <text>   an element's accessibility label, value or text is <text>
+#   tap <text>      taps the middle of that element
+#   type <text>     types <text> into the focused field
+#   check <file>    a screenshot passes the pixel checks in <file>
+#
+# Usage: tools/e2e.sh [--ios] [--android] [test...]
+#   --ios, --android  run on that platform only; both by default
+#   E2E_SIMULATOR     the simulator's UDID; default the booted one
+#   E2E_ANDROID       the Android device's serial; default the only one adb
+#                     lists
+# Needs Xcode and idb (idb and idb_companion on PATH or in ~/.local/bin);
+# Android needs the Android SDK with an NDK and JDK 17 or later (JAVA_HOME
+# when it is one, else the newest from java_home). Input reaches an Android device only
+# while the test's app has focus.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tools/simulator-lock.sh
+. "$root/tools/simulator-lock.sh"
+
+ios=
+android=
+tests=
+for a in "$@"; do
+	case "$a" in
+	--ios) ios=1 ;;
+	--android) android=1 ;;
+	-*)
+		echo "e2e: unknown flag $a" >&2
+		exit 2
+		;;
+	*) tests="$tests $a" ;;
+	esac
+done
+if [ -z "$ios" ] && [ -z "$android" ]; then
+	ios=1
+	android=1
+fi
+if [ -z "$tests" ]; then
+	for d in "$root"/tools/e2e/*/; do
+		tests="$tests $(basename "$d")"
+	done
+fi
+
+asdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+adb="$asdk/platform-tools/adb"
+udid=
+serial=
+if [ -n "$ios" ]; then
+	PATH="$PATH:$HOME/.local/bin"
+	if ! command -v idb >/dev/null || ! command -v idb_companion >/dev/null; then
+		echo "e2e: the iOS tests need idb and idb_companion, on PATH or in ~/.local/bin:" >&2
+		echo "  brew install facebook/fb/idb-companion && pip3 install --user fb-idb" >&2
+		echo "or run only the Android tests with --android." >&2
+		exit 1
+	fi
+	udid=${E2E_SIMULATOR:-$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -n 1)}
+	[ -n "$udid" ] || {
+		echo "e2e: no simulator is booted; boot one or set E2E_SIMULATOR" >&2
+		exit 1
+	}
+	xcrun simctl bootstatus "$udid" -b >/dev/null
+fi
+if [ -n "$android" ]; then
+	serial=${E2E_ANDROID:-}
+	if [ -z "$serial" ]; then
+		devices=$("$adb" devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+		[ "$(echo "$devices" | grep -c .)" = 1 ] || {
+			echo "e2e: set E2E_ANDROID to one of the Android devices adb lists: $devices" >&2
+			exit 1
+		}
+		serial=$devices
+	fi
+	# Gradle needs JDK 17 or later; an older JAVA_HOME is passed over.
+	jdk=$("${JAVA_HOME:-/usr}/bin/java" -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1)
+	if [ -z "${JAVA_HOME:-}" ] || [ "${jdk:-0}" -lt 17 ]; then
+		JAVA_HOME=$(/usr/libexec/java_home -v 17+) || {
+			echo "e2e: the Android tests need JDK 17 or later" >&2
+			exit 1
+		}
+	fi
+	export JAVA_HOME
+	GRADLE_OPTS=${GRADLE_OPTS:--Dorg.gradle.daemon=false}
+	export GRADLE_OPTS
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/vex-e2e.XXXXXX")
+shots="$root/build/e2e"
+mkdir -p "$shots" "$work/apps"
+server=
+cleanup() {
+	[ -n "$server" ] && kill "$server" 2>/dev/null
+	unlock_simulator
+	chmod -R u+w "$work" 2>/dev/null
+	rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+echo "== toolchain"
+sdk=$("$root/tools/vex.sh" --root)
+cp -R "$sdk" "$work/sdk"
+rm -rf "$work/sdk/extensions/ui"
+"$root/tools/install-extension.sh" "$work/sdk" >/dev/null
+vex="$work/sdk/bin/vex"
+"$root/tools/vex.sh" build -o "$work/screen" "$root/tools/e2e_screen.vx" >/dev/null
+
+# The platform drivers: the same operations on the simulator through idb
+# and on the Android device through adb. [$platform] picks one; [$id] is
+# the app's id.
+
+# Writes a screenshot to the file [1].
+screenshot() {
+	if [ "$platform" = ios ]; then
+		# idb's companion sometimes stops capturing; simctl takes the same
+		# picture.
+		idb screenshot --udid "$udid" "$1" >/dev/null 2>&1 ||
+			xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
+	else
+		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
+	fi
+}
+
+# Writes the accessibility tree to the file [1].
+tree() {
+	if [ "$platform" = ios ]; then
+		idb ui describe-all --udid "$udid" >"$1" 2>/dev/null
+	else
+		"$adb" -s "$serial" shell uiautomator dump /sdcard/vex-e2e.xml >/dev/null 2>&1 &&
+			"$adb" -s "$serial" exec-out cat /sdcard/vex-e2e.xml >"$1" 2>/dev/null
+	fi
+}
+
+# Returns whether the test's app has the Android device's focus.
+focused() {
+	"$adb" -s "$serial" shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' | grep -q "$id/"
+}
+
+# Taps the point [1], [2]: points on iOS, pixels on Android.
+tap_at() {
+	if [ "$platform" = ios ]; then
+		idb ui tap --udid "$udid" "$1" "$2"
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input tap "$1" "$2"
+	fi
+}
+
+# Types the text [1] into the focused field.
+type_text() {
+	if [ "$platform" = ios ]; then
+		idb ui text --udid "$udid" "$1"
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input text "$(printf '%s' "$1" | sed 's/ /%s/g')"
+	fi
+}
+
+# Runs the step [1] with the argument [2], retrying it for up to 40
+# seconds; prints why it failed.
+step() {
+	tries=0
+	while :; do
+		case "$1" in
+		expect | tap)
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$2"); then
+				cp "$work/tree" "$shots/$name-$platform-tree.$ext"
+				[ "$1" = expect ] || tap_at $at || return 1
+				return 0
+			fi
+			why="no element shows \"$2\""
+			;;
+		type)
+			type_text "$2" && return 0
+			why="typing failed"
+			;;
+		check)
+			shot="$shots/$name-$platform-$checks.png"
+			if screenshot "$shot" && "$work/screen" pixels "$shot" "$dir/$2" >"$work/pixels.log" 2>&1; then
+				echo "  pass: $shot"
+				return 0
+			fi
+			why="$(grep FAIL "$work/pixels.log" 2>/dev/null || cat "$work/pixels.log" 2>/dev/null || echo "no screenshot")
+  screenshot: $shot"
+			;;
+		*)
+			echo "e2e: unknown step $1" >&2
+			return 1
+			;;
+		esac
+		tries=$((tries + 1))
+		if [ "$tries" -ge 20 ]; then
+			echo "$why" >&2
+			return 1
+		fi
+		sleep 2
+	done
+}
+
+# Runs the test's steps on [$platform].
+run_steps() {
+	checks=0
+	ext=json
+	[ "$platform" = ios ] || ext=xml
+	steps="$dir/steps"
+	[ -f "$steps" ] || {
+		steps="$work/steps"
+		echo "check checks" >"$steps"
+	}
+	while IFS= read -r line || [ -n "$line" ]; do
+		line=${line%%#*}
+		set -- $line
+		[ $# -gt 0 ] || continue
+		verb=$1
+		arg=$(echo "$line" | sed -E 's/^[[:space:]]*[a-z]+[[:space:]]+//; s/[[:space:]]+$//')
+		[ "$verb" != check ] || checks=$((checks + 1))
+		echo "  $verb $arg"
+		step "$verb" "$arg" </dev/null || return 1
+	done <"$steps"
+}
+
+# Builds the app in [$app] for the simulator, runs the steps there and
+# uninstalls it.
+run_ios() {
+	platform=ios
+	if ! (cd "$app" && "$vex" build --target ios-sim --debug) >"$work/ios-build.log" 2>&1; then
+		tail -n 30 "$work/ios-build.log" >&2
+		return 1
+	fi
+	bundle="$app/build/ios-sim/Runner.app"
+	id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")
+	lock_simulator "$udid"
+	# The app's lifecycle goes through simctl, which never waits on idb's
+	# companion; idb reads, drives and captures the screen.
+	xcrun simctl install "$udid" "$bundle"
+	xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+	status=0
+	run_steps || status=1
+	xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+	xcrun simctl uninstall "$udid" "$id"
+	unlock_simulator
+	return $status
+}
+
+# Builds the app in [$app] for the device's ABI, runs the steps there and
+# uninstalls it.
+run_android() {
+	platform=android
+	id="org.vexlang.e2e.$name"
+	abi=$("$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
+	# The test's server speaks plain HTTP, which apps refuse by default.
+	if [ -n "$port" ]; then
+		perl -pi -e 's|<application$|<application android:usesCleartextTraffic="true"|' "$app/android/app/src/main/AndroidManifest.xml"
+	fi
+	if ! (cd "$app/android" && ./gradlew -q assembleDebug "-Pandroid.injected.build.abi=$abi") >"$work/android-build.log" 2>&1; then
+		grep -E '^e: |error:|What went wrong' -A 5 "$work/android-build.log" >&2 || tail -n 30 "$work/android-build.log" >&2
+		return 1
+	fi
+	apk=$(find "$app/build/android/app" -name '*debug*.apk' | head -n 1)
+	[ -n "$apk" ] && "$adb" -s "$serial" install -r -t "$apk" >/dev/null || {
+		echo "e2e: installing ${apk:-the APK} failed" >&2
+		return 1
+	}
+	[ -z "$port" ] || "$adb" -s "$serial" reverse "tcp:$port" "tcp:$port" >/dev/null
+	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	status=0
+	run_steps || status=1
+	"$adb" -s "$serial" shell am force-stop "$id"
+	"$adb" -s "$serial" uninstall "$id" >/dev/null
+	"$adb" -s "$serial" shell rm -f /sdcard/vex-e2e.xml
+	[ -z "$port" ] || "$adb" -s "$serial" reverse --remove "tcp:$port" >/dev/null
+	return $status
+}
+
+failed=
+for name in $tests; do
+	dir="$root/tools/e2e/$name"
+	echo "== $name"
+	[ -f "$dir/home.vx" ] || {
+		echo "e2e: $dir has no home.vx" >&2
+		failed="$failed $name"
+		continue
+	}
+	app="$work/apps/e2e_$name"
+	(cd "$work/apps" && "$vex" new --app "e2e_$name" --id "org.vexlang.e2e.$name" >/dev/null)
+	cp "$dir/home.vx" "$app/lib/screens/home.vx"
+	[ ! -d "$dir/assets" ] || cp -R "$dir/assets/." "$app/assets/"
+	[ ! -f "$dir/package.toml" ] || cat "$dir/package.toml" >>"$app/package.toml"
+	port=
+	url=
+	if [ -d "$dir/served" ]; then
+		port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+		python3 -m http.server "$port" --bind 127.0.0.1 --directory "$dir/served" >/dev/null 2>&1 &
+		server=$!
+		url="http://127.0.0.1:$port"
+		until curl -sf -o /dev/null "$url/"; do sleep 0.2; done
+	fi
+	perl -pi -e "s|E2E_SERVER|$url|g" "$app/lib/screens/home.vx"
+	(cd "$app" && "$vex" build --config-only >/dev/null)
+	if [ -n "$ios" ]; then
+		echo " ios"
+		run_ios || failed="$failed $name-ios"
+	fi
+	if [ -n "$android" ]; then
+		echo " android"
+		run_android || failed="$failed $name-android"
+	fi
+	if [ -n "$server" ]; then
+		kill "$server" 2>/dev/null || true
+		server=
+	fi
+done
+
+if [ -n "$failed" ]; then
+	printf '\nFailed:%s\nScreenshots: %s\n' "$failed" "$shots" >&2
+	exit 1
+fi
+printf '\nThe end-to-end tests passed. Screenshots: %s\n' "$shots"

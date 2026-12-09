@@ -1,0 +1,49 @@
+pad 6
+# Not resizable: its own size, 240x120 pixels at 2x.
+ring own ff00ff 120 60
+at own 0.125 0.25 ff0000
+at own 0.375 0.25 ffff00
+at own 0.625 0.75 ff8000
+at own 0.875 0.75 8000ff
+# fit: 90x45 in the middle of 90x90.
+ring fit 00ffff 90 90
+at fit 0.5 0.1 808080
+at fit 0.125 0.375 ff0000
+at fit 0.875 0.625 8000ff
+at fit 0.5 0.9 808080
+# A template from [assets], in its foreground colour.
+ring template c0c080 20 20
+at template 0.5 0.5 ff4000
+# fill: 180x90, its middle two columns showing.
+ring fill ff0080 90 90
+at fill 0.05 0.05 ffff00
+at fill 0.25 0.25 ffff00
+at fill 0.75 0.75 ff8000
+at fill 0.95 0.95 ff8000
+# stretch: all four columns, both rows.
+ring stretch 0080ff 90 90
+at stretch 0.125 0.25 ff0000
+at stretch 0.375 0.05 ffff00
+at stretch 0.875 0.75 8000ff
+# original: 120x60 in the middle, clipped at the sides.
+ring original c080c0 90 90
+at original 0.5 0.08 808080
+at original 0.08 0.3 ff0000
+at original 0.3 0.3 ffff00
+at original 0.92 0.7 8000ff
+# fitWidth: 45x22.5 across the middle of 45x90.
+ring fitWidth 80ff00 45 90
+at fitWidth 0.5 0.2 808080
+at fitWidth 0.125 0.45 ff0000
+at fitWidth 0.875 0.55 8000ff
+at fitWidth 0.5 0.8 808080
+# fitHeight: 180x90, its middle two columns showing.
+ring fitHeight 00ff80 45 90
+at fitHeight 0.25 0.25 ffff00
+at fitHeight 0.75 0.75 ff8000
+# scaleDown: never larger than its own 120x60.
+ring scaleDown 80c0c0 150 150
+at scaleDown 0.05 0.5 808080
+at scaleDown 0.15 0.35 ff0000
+at scaleDown 0.85 0.65 8000ff
+at scaleDown 0.5 0.2 808080

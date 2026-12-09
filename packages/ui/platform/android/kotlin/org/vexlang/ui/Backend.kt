@@ -785,7 +785,7 @@ internal object Backend {
                 v.asset = string(b, at)
                 v.showAsset(v.asset)
             } else return false
-            Prop.URL -> if (v is VexImage) v.url = string(b, at) else return false
+            Prop.URL -> if (v is VexImage) v.takeUrl(string(b, at)) else return false
             Prop.FILE -> (v as VexImage).takeFile(string(b, at))
             Prop.LOAD_TRANSITION -> (v as VexImage).loadTransition = b.getInt(at + 16)
             Prop.IMAGE_DATA -> (v as VexImage).takeData(if (b.getInt(at + 16) > 0) byteArray(b, at) else null)

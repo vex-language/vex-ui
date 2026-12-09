@@ -1,0 +1,4 @@
+expect Show images
+tap Show images
+expect Images shown
+check checks

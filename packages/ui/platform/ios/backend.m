@@ -357,6 +357,61 @@ static void vxui_ios_land(dispatch_block_t block) {
     CFRunLoopWakeUp(main);
 }
 
+// The session images from URLs load with: its cache keeps encoded bytes,
+// 32 MB in memory and 200 MB on disk, and honours the server's caching
+// headers.
+static NSURLSession *vxui_image_session(void) {
+    static NSURLSession *session;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      NSURLSessionConfiguration *c = [NSURLSessionConfiguration defaultSessionConfiguration];
+      c.URLCache = [[NSURLCache alloc] initWithMemoryCapacity:32 << 20
+                                                 diskCapacity:200 << 20
+                                                 directoryURL:[[NSFileManager.defaultManager
+                                                                  URLsForDirectory:NSCachesDirectory
+                                                                         inDomains:NSUserDomainMask]
+                                                                      .firstObject URLByAppendingPathComponent:@"vex-images"]];
+      c.requestCachePolicy = NSURLRequestUseProtocolCachePolicy;
+      c.HTTPMaximumConnectionsPerHost = 6;
+      session = [NSURLSession sessionWithConfiguration:c];
+    });
+    return session;
+}
+
+// The callbacks waiting for each URL being loaded, touched on the main
+// thread only, so images of one address share one download.
+static NSMutableDictionary<NSString *, NSMutableArray<void (^)(NSData *)> *> *vxui_url_waiters;
+
+// Loads the bytes at [url] and calls [done] on the main thread with them,
+// or with nil when the load fails or the server answers with an error.
+static void vxui_load_url(NSString *url, void (^done)(NSData *)) {
+    if (vxui_url_waiters == nil) vxui_url_waiters = [NSMutableDictionary dictionary];
+    NSMutableArray *waiting = vxui_url_waiters[url];
+    if (waiting != nil) {
+        [waiting addObject:[done copy]];
+        return;
+    }
+    NSURL *address = [NSURL URLWithString:url];
+    if (address == nil) {
+        done(nil);
+        return;
+    }
+    vxui_url_waiters[url] = [NSMutableArray arrayWithObject:[done copy]];
+    NSURLSessionDataTask *task = [vxui_image_session()
+          dataTaskWithURL:address
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+          NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+          NSData *got = error == nil && status >= 200 && status < 300 && data.length > 0 ? data : nil;
+          vxui_ios_land(^{
+            NSArray *callbacks = vxui_url_waiters[url];
+            [vxui_url_waiters removeObjectForKey:url];
+            for (void (^callback)(NSData *) in callbacks) callback(got);
+          });
+        }];
+    task.priority = NSURLSessionTaskPriorityHigh;
+    [task resume];
+}
+
 // The frames of an image decoded from bytes: one for a still image, all of
 // an animation's when they fit in [vxui_frames_cap], else the source to
 // decode each from as it plays.
@@ -502,6 +557,8 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     bool _decodingNext;
     NSUInteger _generation;
     NSUInteger _blendGeneration;
+    // Whether the asset shown was bundled as a template.
+    bool _assetTemplate;
     CGFloat _decodedSide;
 }
 
@@ -540,6 +597,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
 - (void)showAsset:(NSString *)name {
     UIImage *image = name.length > 0 ? [UIImage imageNamed:name] : nil;
     _natural = image != nil ? image.size : CGSizeZero;
+    _assetTemplate = image.renderingMode == UIImageRenderingModeAlwaysTemplate;
     [self showSource:image];
 }
 
@@ -592,6 +650,27 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
         v.data = data;
         [v setNeedsLayout];
       });
+    });
+}
+
+- (void)takeURL:(NSString *)url {
+    self.file = nil;
+    [self takeData:nil];
+    self.url = url;
+    if (url.length == 0) return;
+    NSUInteger generation = _generation;
+    __weak VXUIImageView *weak = self;
+    images_pending++;
+    vxui_load_url(url, ^(NSData *data) {
+      images_pending--;
+      VXUIImageView *v = weak;
+      if (v == nil || v->_generation != generation) return;
+      if (data == nil) {
+          vxui_ios_send_image_load(v, false, 0, 0, 1);
+          return;
+      }
+      v.data = data;
+      [v setNeedsLayout];
     });
 }
 
@@ -750,7 +829,8 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     _content.hidden = NO;
     UIImage *image = _shown;
     CALayer *carrier = _content;
-    if (self.templated) {
+    bool templated = self.templated || (_assetTemplate && self.asset.length > 0);
+    if (templated) {
         if (_mask == nil) _mask = [CALayer layer];
         _content.mask = _mask;
         _content.backgroundColor = [(self.symbolColor ?: [UIColor labelColor])
@@ -769,7 +849,7 @@ static UIImage *vxui_blended(UIImage *source, UIColor *color, uint32_t mode) {
     carrier.backgroundColor = nil;
     carrier.contentsCenter = CGRectMake(0, 0, 1, 1);
     if (image == nil) {
-        if (self.templated) _content.backgroundColor = nil;
+        if (templated) _content.backgroundColor = nil;
     } else if (self.tile != VXUI_CASE_tile_none) {
         if (self.tile == VXUI_CASE_tile_horizontal) r.size.height = MIN(b.size.height, natural.height);
         if (self.tile == VXUI_CASE_tile_vertical) r.size.width = MIN(b.size.width, natural.width);
@@ -1609,7 +1689,7 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         break;
     }
     case VXUI_PROP_url:
-        ((VXUIImageView *)v).url = string_of(r);
+        [(VXUIImageView *)v takeURL:string_of(r)];
         break;
     case VXUI_PROP_file:
         [(VXUIImageView *)v takeFile:string_of(r)];
