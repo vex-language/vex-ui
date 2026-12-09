@@ -7,10 +7,11 @@
 # stopped by tools/watchdog.sh, which names it and its processes.
 #
 # Usage: tools/vex-test.sh [vex test arguments]
+#   VEX  the vex to run; else tools/vex.sh
 set -u
 
 tools=$(dirname "$0")
-"$tools/watchdog.sh" 1800 "$tools/vex.sh" test "$@"
+"$tools/watchdog.sh" 1800 "${VEX:-$tools/vex.sh}" test "$@"
 status=$?
 if [ "$status" -eq 124 ]; then
 	echo "vex test $*: stopped after 30 minutes" >&2
