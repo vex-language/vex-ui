@@ -64,7 +64,7 @@
 #define VXUI_MENU_FLAG(name, bit, since)
 #endif
 
-VXUI_VERSION(2, 1)
+VXUI_VERSION(2, 2)
 
 // Creates the view [id] of the native kind in [arg]; a platform view carries its factory name as a string.
 VXUI_OP(create, 1, VALUE, 0x10000)
@@ -364,6 +364,14 @@ VXUI_PROP(titleDisplay, 101, enum, SCREEN, 1, "automatic", 0x20000)
 VXUI_PROP(barHidden, 102, bool, SCREEN, 1, "false", 0x20000)
 // The id tests and automation tools find a view by, which assistive technologies don't read; empty for none.
 VXUI_PROP(testId, 103, string, CONTAINER | LABEL | BUTTON | IMAGE | TEXT_FIELD | SCROLL | PLATFORM | SHAPE | TOGGLE | SLIDER | STEPPER | PROGRESS | TEXT_EDITOR | PICKER | DATE_PICKER | MENU_BUTTON | LIST | LIST_CELL | NAV_STACK | SCREEN, 0, "", 0x20001)
+// The colour of the status bar's content while a screen is the visible one, of the statusBarStyle cases.
+VXUI_PROP(statusBarStyle, 104, enum, SCREEN, 0, "app", 0x20002)
+// Whether the status bar is hidden while a screen is the visible one; the platform reports the safe area that gives back.
+VXUI_PROP(statusBarHidden, 105, bool, SCREEN, 0, "false", 0x20002)
+// How the status bar changes when a screen becomes the visible one or changes its values, of the statusBarAnimation cases.
+VXUI_PROP(statusBarAnimation, 106, enum, SCREEN, 0, "fade", 0x20002)
+// The colour of the system navigation bar's icons while a screen is the visible one, of the navBarStyle cases; Android only.
+VXUI_PROP(navBarStyle, 107, enum, SCREEN, 0, "app", 0x20002)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)
@@ -679,6 +687,28 @@ VXUI_CASE(titleDisplay, automatic, 0, 0x20000)
 VXUI_CASE(titleDisplay, large, 1, 0x20000)
 // In the bar.
 VXUI_CASE(titleDisplay, inline, 2, 0x20000)
+// The app's default, from the [app] table, else automatic.
+VXUI_CASE(statusBarStyle, app, 0, 0x20002)
+// Follows the colour scheme: light content in dark mode, dark in light.
+VXUI_CASE(statusBarStyle, automatic, 1, 0x20002)
+// Light content, for dark backgrounds.
+VXUI_CASE(statusBarStyle, light, 2, 0x20002)
+// Dark content, for light backgrounds.
+VXUI_CASE(statusBarStyle, dark, 3, 0x20002)
+// The app's default, from the [app] table, else automatic.
+VXUI_CASE(navBarStyle, app, 0, 0x20002)
+// Follows the colour scheme: light icons in dark mode, dark in light.
+VXUI_CASE(navBarStyle, automatic, 1, 0x20002)
+// Light icons, for dark backgrounds.
+VXUI_CASE(navBarStyle, light, 2, 0x20002)
+// Dark icons, for light backgrounds.
+VXUI_CASE(navBarStyle, dark, 3, 0x20002)
+// Fades the bar in or out.
+VXUI_CASE(statusBarAnimation, fade, 0, 0x20002)
+// Changes the bar at once.
+VXUI_CASE(statusBarAnimation, none, 1, 0x20002)
+// Slides the bar off or onto the top edge.
+VXUI_CASE(statusBarAnimation, slide, 2, 0x20002)
 
 // Encoded spans are a 32-bit count, then for each span its start and end as
 // UTF-8 offsets and the bits of the attributes it sets, all 32-bit, followed
