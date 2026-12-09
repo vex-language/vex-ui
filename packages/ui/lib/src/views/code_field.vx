@@ -219,7 +219,8 @@ pub struct OneTimeCodeField: core.Primitive, core.Located, core.Reading, render.
             render.vxui_set_bool(out, id, .codeHaptics, feedback)
         }
         patchInput(leaf, shown, next: settings)
-        patchText(leaf, shown, value: value, first: o == nil)
+        // The platform keeps the insertion point after the last character.
+        patchText(leaf, shown, value: value, first: o == nil, atEnd: true)
         // The message goes first, so the platform announces the new one.
         let failedWas = o?.failed ?? false
         if failed && (!failedWas || o?.failure != failure) {

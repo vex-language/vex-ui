@@ -149,12 +149,12 @@ fn patchInput(leaf: render.Leaf, shown: FieldState, next: InputSettings) {
 
 /// Appends to [Leaf.out] [value] as the text of a text input when it
 /// differs from what [shown] says the input shows, with the cursor moved by
-/// the rule of [moveCursor] unless the input is new, [first]; returns
-/// whether it did.
+/// the rule of [moveCursor], or to the end when [atEnd], unless the input is
+/// new, [first]; returns whether it did.
 ///
 /// Replacing text under an open composition would cancel it, so a change
 /// waits until the composition ends.
-fn patchText(leaf: render.Leaf, shown: FieldState, value: string, first: bool) -> bool {
+fn patchText(leaf: render.Leaf, shown: FieldState, value: string, first: bool, atEnd: bool = false) -> bool {
     if value == shown.text || shown.composing {
         return false
     }
@@ -166,7 +166,7 @@ fn patchText(leaf: render.Leaf, shown: FieldState, value: string, first: bool) -
     }
     render.vxui_set_string(out, id, .text, value)
     if !first {
-        let cursor = moveCursor(shown.text, next: value, cursor: shown.end)
+        let cursor = if atEnd { value.toBytes().len } else { moveCursor(shown.text, next: value, cursor: shown.end) }
         render.vxui_set_range(out, id, .selection, cursor, cursor)
         shown.start = cursor
         shown.end = cursor
