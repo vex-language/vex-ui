@@ -42,6 +42,8 @@
 # <text> may be "<label> = <value>": the element labelled <label> holds
 # <value> (on Android, the group described as <label> has the selected
 # node with text <value>).
+# <text> may be "#<id>": the element marked .testId("<id>"), found by
+# its AXUniqueId on iOS and its resource-id on Android.
 #
 # Before the first step the app's accessibility tree must fill in, more
 # than the application's own node, within 60 seconds; a tree that stays
@@ -319,7 +321,8 @@ run_steps() {
 		echo "check checks" >"$steps"
 	}
 	while IFS= read -r line || [ -n "$line" ]; do
-		line=${line%%#*}
+		# A comment fills the line or follows " # "; #<id> names a test id.
+		line=$(printf '%s\n' "$line" | sed -E 's/^[[:space:]]*#.*//; s/[[:space:]]+#([[:space:]].*)?$//')
 		set -- $line
 		[ $# -gt 0 ] || continue
 		verb=$1

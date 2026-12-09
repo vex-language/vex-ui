@@ -20,7 +20,8 @@
 // and height, it prints that point of the element instead. Text of the
 // form "<label> = <value>" finds the element labelled <label> whose value
 // is <value>; on Android, the group with that description holding a
-// selected node with that text.
+// selected node with that text. Text of the form "#<id>" finds the element
+// whose test id is <id>: its AXUniqueId on iOS, its resource-id on Android.
 //
 // Usage:
 //   e2e_screen pixels <screenshot.png> <spec>   prints each failed check; exits 1 when any fails
@@ -225,18 +226,29 @@ fn main() {
     os.exit(if failures.isEmpty { 0 } else { 1 })
 }
 
+/// Returns the test id that [text] names as "#<id>", or nil when it names
+/// a label or value.
+fn testId(text: string) -> string? => if text.len > 1 && text.substring(0, 1) == "#" { text.substring(1, text.len) } else { nil }
+
 /// Returns the point [fx] across and [fy] down, in points, of the first
-/// element of the `idb ui describe-all` JSON [tree] labelled or valued
-/// [text], as "x y".
+/// element of the `idb ui describe-all` JSON [tree] labelled, valued or
+/// marked with the test id [text], as "x y".
 fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
     guard let all = (try? json.parse(tree))?.asList else {
         return nil
     }
     let pair = text.split(" = ")
+    let id = testId(text)
     for e in all {
         let label = e.get("AXLabel")?.asString
         let value = e.get("AXValue")?.asString
-        let hit = if pair.len == 2 { label == pair[0] && value == pair[1] } else { label == text || value == text }
+        let hit = if let id {
+            e.get("AXUniqueId")?.asString == id
+        } else if pair.len == 2 {
+            label == pair[0] && value == pair[1]
+        } else {
+            label == text || value == text
+        }
         if hit {
             guard let f = e.get("frame") else {
                 continue
@@ -263,15 +275,17 @@ fn attribute(node: string, name: string) -> string? {
 }
 
 /// Returns the point [fx] across and [fy] down, in pixels, of the first
-/// node of the `uiautomator dump` XML [tree] whose text or content
-/// description is [text], as "x y".
+/// node of the `uiautomator dump` XML [tree] whose text, content
+/// description or test id is [text], as "x y".
 fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
     let pair = text.split(" = ")
     if pair.len == 2 {
         return findAndroidValue(tree, pair[0], pair[1], fx, fy)
     }
+    let id = testId(text)
     for chunk in tree.split("<node ") {
-        if attribute(chunk, "text") != text && attribute(chunk, "content-desc") != text {
+        let hit = if let id { attribute(chunk, "resource-id") == id } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text }
+        if !hit {
             continue
         }
         if let at = point(chunk, fx, fy) {

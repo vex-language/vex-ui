@@ -1,5 +1,5 @@
-/// A stack with one pushed screen, so the test pushes it with a button and
-/// pops it with the platform's back button.
+/// A stack with one pushed screen, so the test pushes it with a button,
+/// found by its test id, and pops it with the platform's back button.
 import "package:ui"
 
 /// The routes of the stack.
@@ -16,7 +16,7 @@ pub struct Home: View {
     fn body() -> View => NavigationStack(path: path, destination: fn(route) => Detail()) {
         Column(spacing: 10) {
             Text("Depth {path.value.len}")
-            Button("Open detail") { path.value = [.detail] }
+            Button("Open detail") { path.value = [.detail] }.testId("open-detail")
         }
             .navigationTitle("Start")
     }
@@ -24,5 +24,5 @@ pub struct Home: View {
 
 /// The pushed screen.
 struct Detail: View {
-    fn body() -> View => Text("Detail shown").navigationTitle("Detail")
+    fn body() -> View => Text("Detail shown").testId("detail-text").navigationTitle("Detail")
 }
