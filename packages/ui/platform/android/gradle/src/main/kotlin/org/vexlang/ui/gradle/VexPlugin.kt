@@ -83,6 +83,9 @@ class VexPlugin : Plugin<Project> {
                 ?.split(',')?.map { it.trim() }?.filter { it in targets }.orEmpty()
             val abis = injected.ifEmpty { targets }
             val host = File(vex.ui, "platform/android/kotlin").path
+            val native = NativePackages.read(project, File(vex.sdk, "bin/vex").path, app)
+            native.configure(project, android)
+            val generated = File(project.layout.buildDirectory.get().asFile, "vex-packages")
 
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
             components.onVariants { variant ->
@@ -122,6 +125,7 @@ class VexPlugin : Plugin<Project> {
                     res.addGeneratedSourceDirectory(assets, VexAssetsTask::outputDir)
                 }
                 (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
+                native.addTo(variant, generated)
             }
         }
     }
@@ -378,7 +382,7 @@ private fun xmlText(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").re
 
 // A reader of the JSON vex prints: objects as maps, arrays as lists,
 // strings, numbers as doubles, booleans and null.
-private class Json(private val s: String) {
+internal class Json(private val s: String) {
     private var i = 0
 
     fun value(): Any? {

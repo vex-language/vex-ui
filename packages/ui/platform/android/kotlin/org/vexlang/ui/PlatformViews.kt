@@ -99,6 +99,14 @@ class PlatformHost internal constructor(private val container: VexPlatform) {
     }
 }
 
+// What a package with native Android code names in `register` of its
+// `[native.android]` section: an object the app calls at launch, before it
+// attaches, with the values of the package's own sections in the app's
+// package.toml, by "section.key", the environment's where `env` names one.
+interface PackageRegistrant {
+    fun register(context: Context, settings: Map<String, String>)
+}
+
 // The factories packages register, and the activity's lifecycle passed on
 // to their views.
 object PlatformViews {
@@ -165,6 +173,36 @@ object PlatformViews {
 
     internal fun destroyed(a: Activity) {
         if (activity === a) activity = null
+    }
+
+    private val permissionCallbacks = HashMap<Int, () -> Unit>()
+    private var nextRequest = 0x5600
+
+    // Asks the user for the runtime [permissions] through the activity, and
+    // calls [done] once they answered; false, calling nothing, without an
+    // activity.
+    @JvmStatic
+    fun requestPermissions(permissions: Array<String>, done: () -> Unit): Boolean {
+        val a = activity ?: return false
+        val code = nextRequest++
+        permissionCallbacks[code] = done
+        a.requestPermissions(permissions, code)
+        return true
+    }
+
+    internal fun permissionsAnswered(code: Int) {
+        permissionCallbacks.remove(code)?.invoke()
+    }
+
+    // Calls the registrants of the app's native packages, which the Gradle
+    // plugin generates as org.vexlang.ui.generated.VexPackages.
+    internal fun registerPackages(context: Context) {
+        val c = try {
+            Class.forName("org.vexlang.ui.generated.VexPackages")
+        } catch (_: ClassNotFoundException) {
+            return
+        }
+        c.getMethod("register", Context::class.java).invoke(null, context)
     }
 }
 
