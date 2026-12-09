@@ -1,0 +1,20 @@
+# Changes of appearance from light; the text and both swatches
+# follow each one; the last change leaves the system light again.
+appearance light
+expect scheme ColorScheme.light
+check light
+save light
+appearance dark
+expect scheme ColorScheme.dark
+check dark
+save dark-1
+appearance light
+expect scheme ColorScheme.light
+check light
+save light-1
+appearance dark
+expect scheme ColorScheme.dark
+check dark
+save dark-2
+appearance light
+expect scheme ColorScheme.light

@@ -1,0 +1,5 @@
+# The swatch picked from the scheme, then the dynamic one, both light.
+pad 6
+ring scheme ff00ff 200 40
+at scheme 0.25 0.5 ff0000
+at scheme 0.75 0.5 ff0000

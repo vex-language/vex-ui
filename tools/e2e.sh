@@ -37,6 +37,8 @@
 #                   that element is <w> by <h> points, give or take one;
 #                   >n means more than n, and a dash skips that length
 #   check <file>    a screenshot passes the pixel checks in <file>
+#   appearance light|dark
+#                   switches the system to light or dark mode
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
@@ -210,6 +212,16 @@ type_text() {
 	fi
 }
 
+# Switches the system to the appearance [1], light or dark.
+set_appearance() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl ui "$udid" appearance "$1"
+	else
+		[ "$1" = dark ] && night=yes || night=no
+		"$adb" -s "$serial" shell cmd uimode night "$night" >/dev/null
+	fi
+}
+
 # Waits up to 60 seconds for the app's accessibility tree to list more
 # than the application itself; fails, keeping the last tree, when it
 # never does.
@@ -280,6 +292,10 @@ step() {
 		type)
 			type_text "$2" && return 0
 			why="typing failed"
+			;;
+		appearance)
+			set_appearance "$2" && return 0
+			why="switching to $2 mode failed"
 			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then
