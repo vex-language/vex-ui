@@ -1506,7 +1506,9 @@ void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
         return;
     }
     if (kind == VXUI_KIND_screen &&
-        (r->arg == VXUI_PROP_title || r->arg == VXUI_PROP_titleDisplay || r->arg == VXUI_PROP_barHidden)) {
+        (r->arg == VXUI_PROP_title || r->arg == VXUI_PROP_titleDisplay || r->arg == VXUI_PROP_barHidden ||
+         r->arg == VXUI_PROP_statusBarStyle || r->arg == VXUI_PROP_statusBarHidden ||
+         r->arg == VXUI_PROP_statusBarAnimation || r->arg == VXUI_PROP_navBarStyle)) {
         vxui_ios_set_screen(v, r);
         return;
     }

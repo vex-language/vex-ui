@@ -14,6 +14,12 @@
 // The titleDisplay case set.
 @property(nonatomic) uint32_t display;
 @property(nonatomic) BOOL barHidden;
+// The statusBarStyle, statusBarAnimation and navBarStyle cases set, and
+// whether the status bar is hidden.
+@property(nonatomic) uint32_t statusStyle;
+@property(nonatomic) uint32_t statusAnimation;
+@property(nonatomic) uint32_t navStyle;
+@property(nonatomic) BOOL statusHidden;
 @property(nonatomic, weak) VXUIStackView *stack;
 // The geometry last reported, valid while [hasReported].
 @property(nonatomic) vxui_screen_geometry reported;
@@ -41,6 +47,20 @@
 - (void)flush;
 - (void)checkPop;
 - (void)fitScreens;
+@end
+
+// A navigation controller whose top screen sets the status bar.
+@interface VXUINavigationController : UINavigationController
+@end
+
+@implementation VXUINavigationController
+- (UIViewController *)childViewControllerForStatusBarStyle {
+    return self.topViewController;
+}
+
+- (UIViewController *)childViewControllerForStatusBarHidden {
+    return self.topViewController;
+}
 @end
 
 // The animation of a swipe back a test drives: the top screen slides out
@@ -188,6 +208,18 @@ vxui_screen_geometry vxui_ios_measure_screen(void *ctx, uint16_t kind, const uin
     return self;
 }
 
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return vxui_ios_status_bar_style(self.statusStyle);
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return self.statusHidden;
+}
+
+- (UIStatusBarAnimation)preferredStatusBarUpdateAnimation {
+    return vxui_ios_status_bar_animation(self.statusAnimation);
+}
+
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
     [self report];
@@ -299,7 +331,7 @@ static void send(VXUIStackView *s, uint16_t kind, double value) {
     if (self) {
         _screens = [NSMutableArray array];
         _applied = @[];
-        _controller = [UINavigationController new];
+        _controller = [VXUINavigationController new];
         _controller.navigationBar.prefersLargeTitles = YES;
         _controller.delegate = self;
         _controller.view.frame = self.bounds;
@@ -366,6 +398,7 @@ static void send(VXUIStackView *s, uint16_t kind, double value) {
             // UIKit starts the change at its next layout; it starts now, so
             // a transition shows from this frame and another change waits.
             if (self.window != nil) [n.view layoutIfNeeded];
+            if (want.lastObject != nil) vxui_ios_status_bar_changed(want.lastObject.statusAnimation);
         }
     }
     VXUIScreenController *top = want.lastObject;
@@ -431,9 +464,11 @@ static void send(VXUIStackView *s, uint16_t kind, double value) {
        didShowViewController:(UIViewController *)vc
                     animated:(BOOL)animated {
     (void)n;
-    (void)vc;
     (void)animated;
     [self checkPop];
+    if ([vc isKindOfClass:[VXUIScreenController class]]) {
+        vxui_ios_status_bar_changed(((VXUIScreenController *)vc).statusAnimation);
+    }
 }
 
 - (id<UIViewControllerAnimatedTransitioning>)navigationController:(UINavigationController *)n
@@ -486,6 +521,18 @@ void vxui_ios_set_screen(UIView *v, const vxui_decoded *r) {
     case VXUI_PROP_barHidden:
         c.barHidden = r->as.b;
         break;
+    case VXUI_PROP_statusBarStyle:
+    case VXUI_PROP_statusBarHidden:
+    case VXUI_PROP_statusBarAnimation:
+    case VXUI_PROP_navBarStyle:
+        if (r->arg == VXUI_PROP_statusBarStyle) c.statusStyle = r->as.e;
+        if (r->arg == VXUI_PROP_statusBarHidden) c.statusHidden = r->as.b;
+        if (r->arg == VXUI_PROP_statusBarAnimation) c.statusAnimation = r->as.e;
+        if (r->arg == VXUI_PROP_navBarStyle) c.navStyle = r->as.e;
+        // The bar follows the visible screen alone, with no new geometry
+        // until the platform reports one.
+        if (r->arg != VXUI_PROP_navBarStyle) vxui_ios_status_bar_changed(c.statusAnimation);
+        return;
     default:
         return;
     }
@@ -504,6 +551,22 @@ uint32_t vxui_ios_screen_display(UIView *v) {
 
 bool vxui_ios_screen_bar_hidden(UIView *v) {
     return screen_of(v).barHidden;
+}
+
+uint32_t vxui_ios_screen_status(UIView *v, uint16_t prop) {
+    VXUIScreenController *c = screen_of(v);
+    switch (prop) {
+    case VXUI_PROP_statusBarStyle:
+        return c.statusStyle;
+    case VXUI_PROP_statusBarHidden:
+        return c.statusHidden;
+    case VXUI_PROP_statusBarAnimation:
+        return c.statusAnimation;
+    case VXUI_PROP_navBarStyle:
+        return c.navStyle;
+    default:
+        return 0;
+    }
 }
 
 bool vxui_ios_place_screen(UIView *stack, UIView *screen, UIView *anchor, bool move) {
@@ -656,4 +719,63 @@ bool vxui_ios_swipe_back(bool completes) {
     [s checkPop];
     [s fitScreens];
     return true;
+}
+
+UIViewController *vxui_ios_front_stack_controller(UIViewController *root) {
+    for (UIViewController *c in root.childViewControllers.reverseObjectEnumerator) {
+        if ([c isKindOfClass:[VXUINavigationController class]] && c.viewIfLoaded.window != nil && !c.view.hidden) return c;
+    }
+    return nil;
+}
+
+// The statusBarStyle case of the app's default, read once from the bundle's
+// VexApp data asset that the build writes from the [app] table.
+static uint32_t app_status_style(void) {
+    static uint32_t style;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        style = VXUI_CASE_statusBarStyle_automatic;
+        NSData *data = [[NSDataAsset alloc] initWithName:@"VexApp"].data;
+        NSDictionary *app = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        id v = [app isKindOfClass:[NSDictionary class]] ? app[@"status-bar-style"] : nil;
+        if ([v isEqual:@"light"]) style = VXUI_CASE_statusBarStyle_light;
+        if ([v isEqual:@"dark"]) style = VXUI_CASE_statusBarStyle_dark;
+    });
+    return style;
+}
+
+UIStatusBarStyle vxui_ios_status_bar_style(uint32_t c) {
+    if (c == VXUI_CASE_statusBarStyle_app) c = app_status_style();
+    switch (c) {
+    case VXUI_CASE_statusBarStyle_light:
+        return UIStatusBarStyleLightContent;
+    case VXUI_CASE_statusBarStyle_dark:
+        return UIStatusBarStyleDarkContent;
+    default:
+        return UIStatusBarStyleDefault;
+    }
+}
+
+UIStatusBarAnimation vxui_ios_status_bar_animation(uint32_t c) {
+    switch (c) {
+    case VXUI_CASE_statusBarAnimation_none:
+        return UIStatusBarAnimationNone;
+    case VXUI_CASE_statusBarAnimation_slide:
+        return UIStatusBarAnimationSlide;
+    default:
+        return UIStatusBarAnimationFade;
+    }
+}
+
+void vxui_ios_status_bar_changed(uint32_t c) {
+    UIViewController *root = vxui_ios_view(0).window.rootViewController;
+    if (root == nil) return;
+    if (c == VXUI_CASE_statusBarAnimation_none || !animations) {
+        [root setNeedsStatusBarAppearanceUpdate];
+        return;
+    }
+    [UIView animateWithDuration:0.25
+                     animations:^{
+                         [root setNeedsStatusBarAppearanceUpdate];
+                     }];
 }

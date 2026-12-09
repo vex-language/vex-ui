@@ -1,0 +1,118 @@
+import "package:ui"
+import "test/support"
+
+enum BarRoute: Hashable {
+    white
+}
+
+/// A dark root with light status bar content that pushes a white screen
+/// with dark content.
+struct BarApp: View {
+    path: Binding<[BarRoute]>
+
+    fn body() -> View => NavigationStack(path: path, destination: fn(route) => support.TestText("white").statusBar(style: .dark)) {
+        support.TestText("dark").statusBar(style: .light)
+    }
+}
+
+test "a screen that sets nothing leaves the status bar to the app's default" {
+    let tester = ViewTester(NavigationStack { support.TestText("plain") }, backend: HeadlessBackend())
+    expect(tester.statusBar.style == nil)
+    expect(!tester.statusBar.hidden)
+    expect(tester.systemNavigationBar == nil)
+    expect(!tester.printout().contains("statusBar"))
+}
+
+test "the top screen's status bar style wins and a pop restores the one below" {
+    let path = State<[BarRoute]>([])
+    let tester = ViewTester(BarApp(path: path), backend: HeadlessBackend())
+    expect(tester.statusBar.style == .light)
+    path.value = [.white]
+    tester.pump()
+    expect(tester.statusBar.style == .dark)
+    expect(tester.printout().contains("statusBarStyle=dark"))
+    tester.back()
+    expect(tester.statusBar.style == .light)
+}
+
+test "a hidden status bar and its animation reach the screen" {
+    let tester = ViewTester(NavigationStack { support.TestText("bare").statusBar(hidden: true, animation: .slide) }, backend: HeadlessBackend())
+    expect(tester.statusBar.hidden)
+    expect(tester.statusBar.animation == .slide)
+    expect(tester.statusBar.style == .automatic)
+    expect(tester.printout().contains("screen (TestText) safe=96,0,34,0 statusBarAnimation=slide statusBarHidden=true statusBarStyle=automatic "))
+}
+
+test "the system navigation bar style reaches the screen" {
+    let tester = ViewTester(NavigationStack { support.TestText("nav").systemNavigationBar(style: .light) }, backend: HeadlessBackend())
+    expect(tester.systemNavigationBar == .light)
+    expect(tester.statusBar.style == nil)
+    expect(tester.printout().contains("navBarStyle=light"))
+}
+
+/// A screen setting the status bar twice, the outer one dark.
+struct BarTwice: View {
+    fn body() -> View => Column {
+        support.TestText("inner").statusBar(style: .light)
+    }
+        .statusBar(style: .dark)
+}
+
+test "the outermost status bar modifier in a screen wins" {
+    let tester = ViewTester(NavigationStack { BarTwice() }, backend: HeadlessBackend())
+    expect(tester.statusBar.style == .dark)
+}
+
+/// A screen whose status bar follows [dark].
+struct BarToggle: View {
+    dark: Binding<bool>
+
+    fn body() -> View => support.TestText("toggle").statusBar(style: if dark.value { .light } else { .dark }, hidden: !dark.value)
+}
+
+test "a change while the screen is visible applies at once" {
+    let dark = State(true)
+    let tester = ViewTester(NavigationStack { BarToggle(dark: dark) }, backend: HeadlessBackend())
+    expect(tester.statusBar.style == .light && !tester.statusBar.hidden)
+    dark.value = false
+    tester.pump()
+    expect(tester.statusBar.style == .dark && tester.statusBar.hidden)
+    expect(tester.backend.lastFrame.any { it.contains("statusBarStyle") })
+}
+
+/// A screen without a bar whose status bar hides when [hidden] says.
+struct BarHiding: View {
+    hidden: Binding<bool>
+
+    fn body() -> View => support.TestText("top").navigationBarHidden().statusBar(hidden: hidden.value)
+}
+
+/// Returns where the label reading "top" sits, as the printout gives it.
+fn topPlace(tester: ViewTester) -> string {
+    for line in tester.printout().lines() {
+        if line.contains("label (TestText) \"top\"") {
+            let words = line.trim().split(" ")
+            return words[words.len - 2]
+        }
+    }
+    return ""
+}
+
+test "content moves up into the safe area a hidden status bar gives back" {
+    let hidden = State(false)
+    let tester = ViewTester(NavigationStack { BarHiding(hidden: hidden) }, backend: HeadlessBackend())
+    expect(tester.printout().contains("safe=47,0,34,0"))
+    let shown = topPlace(tester)
+    hidden.value = true
+    tester.pump()
+    tester.pump()
+    expect(tester.printout().contains("safe=0,0,34,0"))
+    let up = topPlace(tester)
+    let upY = int.parse(up.split(",")[1]) ?? 0
+    let shownY = int.parse(shown.split(",")[1]) ?? 0
+    expect(upY < shownY)
+    hidden.value = false
+    tester.pump()
+    tester.pump()
+    expect(topPlace(tester) == shown)
+}

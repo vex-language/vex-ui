@@ -262,9 +262,11 @@ vex = "0.9"
 [dependencies]
 ui = { sdk = "ui", version = "0.3" }
 
-[app]                        # makes it an app; keys only to raise the SDK's platform levels
-ios = "26.0"
+[app]                        # makes it an app
+ios = "26.0"                 # raises the SDK's platform levels
 android-min = 31
+status-bar-style = "dark"    # auto, light or dark: every screen's default (environment.md)
+navigation-bar-style = "auto"
 ```
 
 ### Versions and platform levels

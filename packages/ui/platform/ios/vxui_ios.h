@@ -604,6 +604,20 @@ void vxui_ios_set_screen(UIView *v, const vxui_decoded *r);
 NSString *vxui_ios_screen_title(UIView *v);
 uint32_t vxui_ios_screen_display(UIView *v);
 bool vxui_ios_screen_bar_hidden(UIView *v);
+// Returns the statusBarStyle, statusBarHidden, statusBarAnimation or
+// navBarStyle value of the screen [v].
+uint32_t vxui_ios_screen_status(UIView *v, uint16_t prop);
+// Returns the status bar style of the statusBarStyle case [c], the app
+// case taking the app's default.
+UIStatusBarStyle vxui_ios_status_bar_style(uint32_t c);
+// Returns the status bar animation of the statusBarAnimation case [c].
+UIStatusBarAnimation vxui_ios_status_bar_animation(uint32_t c);
+// Returns the navigation controller of the front stack among [root]'s
+// children, which sets the status bar, or nil when no stack shows.
+UIViewController *vxui_ios_front_stack_controller(UIViewController *root);
+// Asks the window to read the visible screen's status bar again, animated
+// as the statusBarAnimation case [c] says.
+void vxui_ios_status_bar_changed(uint32_t c);
 // Inserts the screen [screen] into the stack [stack] before [anchor], or
 // last for nil, or moves it there when [move]; returns false when the
 // record is malformed. The stack shows its screens once the buffer is

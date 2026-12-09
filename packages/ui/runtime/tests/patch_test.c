@@ -290,7 +290,11 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(999) == NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
-    CHECK(VXUI_ABI == 0x20001u);
+    CHECK(VXUI_ABI == 0x20002u);
+    CHECK(vxui_prop_lookup(VXUI_PROP_statusBarStyle)->value == VXUI_VALUE_enum &&
+          vxui_prop_lookup(VXUI_PROP_statusBarStyle)->since == 0x20002 &&
+          vxui_prop_lookup(VXUI_PROP_statusBarStyle)->layout == 0);
+    CHECK(strcmp(vxui_case_name(VXUI_PROP_navBarStyle, VXUI_CASE_navBarStyle_dark), "dark") == 0);
     CHECK(vxui_prop_lookup(VXUI_PROP_testId)->value == VXUI_VALUE_string && vxui_prop_lookup(VXUI_PROP_testId)->since == 0x20001);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->value == VXUI_VALUE_bytes);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->since == 0x20000);

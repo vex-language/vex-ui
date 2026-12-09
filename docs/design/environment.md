@@ -123,7 +123,7 @@ Every capability the leading cross-platform framework offers for the app object 
 | A theme, light and dark | have | `.theme`, dynamic colours |
 | Forcing light or dark | missing U-544 | |
 | Title and colour in the app switcher | missing U-819 | the display name on iOS; `setTaskDescription` |
-| Status bar style per screen, Android navigation bar icon style, hiding the status bar | planned P3.16 ([proposal](#system-bar-style-p316-part-of-u-817)), U-817 | `preferredStatusBarStyle`, `prefersStatusBarHidden`; `WindowInsetsController` appearance and `hide`. The innermost presented screen wins; two screens at the same level asking for different values stop debug builds |
+| Status bar style per screen, Android navigation bar icon style, hiding the status bar | have P3.16 ([design](#system-bar-style-p316-part-of-u-817)) | `preferredStatusBarStyle`, `prefersStatusBarHidden`; `WindowInsetsController` appearance and `hide`. The visible screen wins |
 | Locking the orientation | missing U-817 | `supportedInterfaceOrientations` with `setNeedsUpdateOfSupportedInterfaceOrientations`; `setRequestedOrientation`. Resolved like the status bar: the innermost presented screen wins, a conflict at one level stops debug builds |
 | Translations and locale lists | planned U-807 | |
 | Routes and navigation | planned U-602, U-608 | |
@@ -150,7 +150,7 @@ Every capability the leading cross-platform framework offers for the app object 
 
 ## System bar style (P3.16, part of U-817)
 
-Status: proposed. The public names below need approval from the vex-lang session.
+Status: built (P3.16), approved in vex-ui #205. Sheets, covers and tabs don't exist yet; when they come, their screens join the rule below.
 
 ### API
 
@@ -185,35 +185,38 @@ status-bar-style = "auto"        # auto, light or dark; the default of every scr
 navigation-bar-style = "auto"
 ```
 
-- **Per screen.** The modifiers go on the root view of a `NavigationStack` screen or of a sheet, and set that screen's values; on any other view they are a debug error naming the view. A screen that sets nothing takes the app default from `[app]`, and an app that sets nothing there is `automatic`.
-- **The innermost visible screen wins.** The visible screen is the top of the innermost stack of the topmost presented sheet or cover, else of the window's stack. A tab's value counts while it is selected. Two modifiers on one screen are a debug error; release builds take the last. Changes made while the screen is visible apply at once.
-- **`hidden`** hides the bar and gives its height back to the screen's safe area; `slide` moves it off the edge, `fade` fades it, `none` cuts. iOS ignores `slide` on devices with a notch or island, where the bar is not hidden at all, and uses `fade`.
-- **iOS.** Each screen's view controller overrides `preferredStatusBarStyle`, `prefersStatusBarHidden` and `preferredStatusBarUpdateAnimation`; the navigation controller and the sheet's presented controller return the visible screen from `childForStatusBarStyle` and `childForStatusBarHidden`, and a screen's change calls `setNeedsStatusBarAppearanceUpdate` inside an animation block. The host's Info.plist sets `UIViewControllerBasedStatusBarAppearance` to true. `automatic` is `.default`, `light` is `.lightContent` and `dark` is `.darkContent`. The navigation bar style has no iOS counterpart (the home indicator has no style) and is ignored there.
-- **Android.** `Window.getInsetsController().setSystemBarsAppearance(flags, mask)` with `APPEARANCE_LIGHT_STATUS_BARS` and `APPEARANCE_LIGHT_NAVIGATION_BARS` from API 30; API 29 sets `View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR` and `SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR` on the decor view's `systemUiVisibility` instead. `WindowInsetsControllerCompat` is not used. A dark-content bar is "light" in the platform's flag, so the mapping is inverted and tested on the host. Hiding uses `WindowInsetsController.hide(statusBars())` from API 30, `SYSTEM_UI_FLAG_FULLSCREEN` before; Android has no animation setting for it, so `BarAnimation` is the platform's own and the parameter is ignored. The bars are transparent over the app's edge-to-edge window, so the style is the icon colour only, never a background.
+- **Per screen.** The modifiers go anywhere in a `NavigationStack` screen, as `navigationTitle` does, and set that screen's values; outside any screen they do nothing and debug builds print a warning naming the modifier. A screen that sets nothing takes the app default from `[app]`, and an app that sets nothing there is `automatic`. Outside any stack the app default applies.
+- **The innermost visible screen wins.** The visible screen is the top of the front stack (stacks don't nest). When sheets, covers and tabs come, the top of the topmost presented one wins, and a tab's value counts while it is selected. Two modifiers in one screen setting different values print a debug warning and the outer one wins, as for the bar's other modifiers. Changes made while the screen is visible apply at once.
+- **`hidden`** hides the bar and gives its height back to the screen's safe area where the device has no sensor housing; on a notch or island iPhone the safe area keeps the housing's inset (62 points on the e2e simulator before and after), so content doesn't move there. The platform reports the new safe area and layout follows it; headless models a window whose whole top inset is status bar; `slide` moves it off the edge, `fade` fades it, `none` cuts. iOS ignores `slide` on devices with a notch or island, where the bar is not hidden at all, and uses `fade`.
+- **iOS.** Each screen's view controller overrides `preferredStatusBarStyle`, `prefersStatusBarHidden` and `preferredStatusBarUpdateAnimation`; the stack's navigation controller returns its top screen from `childForStatusBarStyle` and `childForStatusBarHidden`, and the root controller returns the front stack's navigation controller, or the app default without one. A screen's change, a push and a pop call `setNeedsStatusBarAppearanceUpdate`, inside an animation block unless the animation is `none`. `UIViewControllerBasedStatusBarAppearance` is left at its default, true. `automatic` is `.default`, `light` is `.lightContent` and `dark` is `.darkContent`. The navigation bar style has no iOS counterpart and is ignored there: the home indicator's colour can't be set on iOS, which picks it from the content behind it.
+- **App default.** The `[app]` keys reach each platform as a build product: `vex-ui build --xcode-assets` writes them into the app's asset catalogue as the `VexApp` data set (`app.json`), which the root controller reads once; the Gradle plugin writes them as the string resources `vx_status_bar_style` and `vx_navigation_bar_style`, kept from the shrinker. A value other than `auto`, `light` or `dark` is reported by the iOS build and taken as `auto`.
+- **Android.** `Window.getInsetsController().setSystemBarsAppearance(flags, mask)` with `APPEARANCE_LIGHT_STATUS_BARS` and `APPEARANCE_LIGHT_NAVIGATION_BARS` from API 30; API 29 sets `View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR` and `SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR` on the decor view's `systemUiVisibility` instead. `WindowInsetsControllerCompat` is not used. A dark-content bar is "light" in the platform's flag, so the mapping is inverted and tested on the host. Hiding uses `WindowInsetsController.hide(statusBars())` from API 30, `SYSTEM_UI_FLAG_FULLSCREEN` before; Android has no animation setting for it, so `BarAnimation` is the platform's own and the parameter is ignored. A hidden status bar comes back for a while on a swipe from the edge (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`). The bars are transparent over the app's edge-to-edge window, so the style is the icon colour only, never a background. The window applies the visible screen's values after each stack change and each colour-scheme change, and only when they differ from those applied.
 - **Cost.** One property change on the screen record per screen change; no layout, no per-frame work. Resolved when the visible screen changes and on a colour-scheme change, never during a `body`.
-- **Properties.** `statusBarStyle` (enum), `statusBarHidden` (bool, layout, because the safe area changes) and `statusBarAnimation` (enum) on `screen` and `sheet`; `navBarStyle` (enum) likewise. ABI minor bump.
-- **Headless.** Printed on the screen: `screen "Detail" statusBarStyle=light statusBarHidden=true`. `ViewTester` reads the resolved values with `tester.statusBar`, so tests check the innermost-wins rule.
+- **Properties.** `statusBarStyle` and `navBarStyle` (enums whose case 0, `app`, is the app default, then `automatic`, `light`, `dark`), `statusBarHidden` (bool) and `statusBarAnimation` (enum: `fade`, `none`, `slide`) on `screen`. `statusBarHidden` doesn't affect layout: the platform reports the screen's new safe area itself. ABI 2.2.
+- **Headless.** Printed on the screen: `screen (Detail) ... statusBarHidden=true statusBarStyle=light`. `ViewTester.statusBar` (a `SystemBar` with `style`, nil for the app default, `hidden` and `animation`) and `ViewTester.systemNavigationBar` read the visible screen's values, so tests check the visible-screen rule.
 
 ### Acceptance test
 
-A `tools/e2e` test app with two screens: a root with a dark background and `statusBar(style: .light)`, pushes a second with a white background and `.dark`, then presents a sheet with `statusBar(hidden: true)`. On iOS (simulator) and Android (the phone), `tools/e2e.sh` takes a screenshot of each state and checks pixels in the status bar's clock or icon area: light pixels on the dark screen, dark on the white one, and a strip of the screen's own background where the hidden bar was. The app default is checked by a fourth screen that sets nothing under `status-bar-style = "dark"`.
+`tools/e2e/status_bar`: a root with a dark background and `statusBar(style: .light)` pushes a white screen that sets nothing, under `status-bar-style = "dark"` in `[app]`, so it also checks the app default, then pops back. `tools/e2e.sh` takes a screenshot of each state and checks the pixels of the status bar's clock (`statusbar light|dark|hidden <background>` in `tools/e2e_screen.vx`): light on the dark screen, dark on the white one, light again after the pop, none once the root hides its bar, and light when it shows it again. The hidden bar is checked by the iOS backend test and headless; a sheet joins the e2e test when sheets exist.
 
 ### Parity
 
 | Capability | Status | Notes |
 |---|---|---|
-| Light or dark icons | planned P3.16 | `BarStyle`; iOS `preferredStatusBarStyle`; Android appearance flags |
+| Light or dark icons | have P3.16 | `BarStyle`; iOS `preferredStatusBarStyle`; Android appearance flags. One style covers what the other framework splits into an iOS brightness and an Android icon brightness |
 | Status bar background colour | infeasible | iOS has none; on Android 15 and later the bar is always transparent and the window draws behind it, so the screen's own background shows |
-| Navigation bar icon style | planned P3.16 | Android only; the iOS home indicator has no style |
+| Navigation bar icon style | have P3.16 | Android only; the iOS home indicator's colour can't be set |
 | Navigation bar colour and divider colour | infeasible | `setNavigationBarColor` is ignored once the window is edge-to-edge (API 35), and iOS has no bar; the screen draws behind it |
 | Navigation bar contrast enforcement | infeasible | the platform's scrim setting, API 29 and later, can't be set without a theme attribute; the apps' templates turn it off, so the bar is never scrimmed |
 | Status bar contrast enforcement | infeasible | same reason; no effect on iOS |
-| Hiding the status bar | planned P3.16 | `hidden`; iOS `prefersStatusBarHidden`; Android `hide(statusBars())` |
-| Animated change | planned P3.16 | `BarAnimation`; iOS honours it, Android's is the platform's |
-| Full-screen modes (edge to edge, immersive, sticky immersive, lean back) | planned | edge to edge is the default already; hiding both bars is a later `systemBars(hidden:)` with U-817 |
-| Style set for a subtree or screen, innermost wins | planned P3.16 | resolved by the core from the visible screen, not by layer ancestry; a style set on a view that is not a screen is a debug error |
-| Several overlays at the same level | planned P3.16 | a debug error, not an order of painting |
-| App default | planned P3.16 | `[app] status-bar-style`, `navigation-bar-style` |
+| Hiding the status bar | have P3.16 | `hidden`; iOS `prefersStatusBarHidden`; Android `hide(statusBars())` |
+| Animated change | have P3.16 | `BarAnimation`; iOS honours it, Android's is the platform's |
+| Full-screen modes (edge to edge, immersive, sticky immersive, lean back) | missing U-817 | edge to edge is the default already; hiding both bars, with the iOS home indicator hidden through `prefersHomeIndicatorAutoHidden`, is a later `systemBars(hidden:)` |
+| Told when the system shows or hides the bars | missing U-817 | a callback after the user swipes hidden bars back; `WindowInsets` visibility on Android, nothing to report on iOS |
+| Restoring the bars after the system changed them | have | the window applies the visible screen's values again after each change |
+| Style set for a subtree or screen, innermost wins | have P3.16 | each screen's values resolved by the core, the visible screen's applied by the platform, not by layer ancestry; a style set outside any screen is a debug warning |
+| Several overlays at the same level | have P3.16 | two modifiers in one screen: a debug warning, the outer one wins |
+| App default | have P3.16 | `[app] status-bar-style`, `navigation-bar-style` |
 
 ## Alternatives
 

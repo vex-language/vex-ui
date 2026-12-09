@@ -42,3 +42,22 @@ test "an image set lists each density and a template's rendering" {
     expect(vector.contains("\"preserves-vector-representation\": true"))
     expect(!vector.contains("scale"))
 }
+
+test "the [app] table's run-time settings are read and the rest ignored" {
+    let text = """
+        [package]
+        name = "a"
+        status-bar-style = "light"
+
+        [app]
+        ios = "26.0"
+        status-bar-style = "dark"   # dark icons
+        "navigation-bar-style" = "light"
+
+        [app.ios]
+        status-bar-style = "auto"
+        """
+    let s = appSettings(text)
+    expect(s.len == 2 && s["status-bar-style"] == "dark" && s["navigation-bar-style"] == "light")
+    expect(appSettings("[app]\n").isEmpty)
+}

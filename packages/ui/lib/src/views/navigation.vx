@@ -140,6 +140,40 @@ pub enum TitleDisplay {
     inline
 }
 
+/// The colour of the content a system bar draws.
+pub enum BarStyle {
+    /// Follows the colour scheme: light content in dark mode, dark in light.
+    automatic
+    /// Light content, for dark backgrounds.
+    light
+    /// Dark content, for light backgrounds.
+    dark
+
+    /// The case of the statusBarStyle and navBarStyle properties.
+    internal get rawCase -> int => match self {
+        automatic => int(render.StatusBarStyleCase.automatic.rawValue)
+        light => int(render.StatusBarStyleCase.light.rawValue)
+        dark => int(render.StatusBarStyleCase.dark.rawValue)
+    }
+}
+
+/// How a system bar changes when the visible screen changes.
+pub enum BarAnimation {
+    /// Changes at once.
+    none
+    /// Fades in or out.
+    fade
+    /// Slides off or onto the edge.
+    slide
+
+    /// The case of the statusBarAnimation property.
+    internal get rawCase -> int => match self {
+        none => int(render.StatusBarAnimationCase.none.rawValue)
+        fade => int(render.StatusBarAnimationCase.fade.rawValue)
+        slide => int(render.StatusBarAnimationCase.slide.rawValue)
+    }
+}
+
 /// A modifier that sets values of the bar of the screen it is in.
 struct BarSetting: core.Primitive, core.Parent, core.Located, render.BarModifier {
     /// The view the modifier is applied to.
@@ -192,4 +226,36 @@ pub extension core.View {
     /// the caller's location; callers don't pass it.
     fn navigationBarHidden(hidden: bool = true, internal at: SourceLocation = #callerLocation) -> core.View =>
         BarSetting(content: self, values: render.BarValues(hidden: hidden), name: "navigationBarHidden", origin: at)
+
+    /// Returns this view setting the status bar of the screen it is in:
+    /// its content drawn in [style], hidden when [hidden], the change
+    /// animated by [animation] when the screen becomes the visible one.
+    ///
+    /// Between screens, the innermost presented screen wins: the top screen
+    /// of the front stack sets the bar, and a screen that sets nothing takes
+    /// `status-bar-style` from the app's `[app]` table, else
+    /// [BarStyle.automatic]. Within one screen, the outer modifier wins, and
+    /// debug builds warn when two set different values. A hidden bar gives
+    /// its height back to the screen's safe area where the device allows.
+    /// Android draws the bar's own animation. [at] is filled in with the
+    /// caller's location; callers don't pass it.
+    fn statusBar(style: BarStyle = .automatic, hidden: bool = false, animation: BarAnimation = .fade, internal at: SourceLocation = #callerLocation) -> core.View =>
+        BarSetting(
+            content: self,
+            values: render.BarValues(statusStyle: style.rawCase, statusHidden: hidden, statusAnimation: animation.rawCase),
+            name: "statusBar",
+            origin: at
+        )
+
+    /// Returns this view drawing the icons of the system navigation bar in
+    /// [style] while the screen it is in is the visible one.
+    ///
+    /// Android only: the colour of the iOS home indicator can't be set.
+    /// Between screens, the innermost presented screen wins, and a screen
+    /// that sets nothing takes `navigation-bar-style` from the app's `[app]`
+    /// table, else [BarStyle.automatic]. Within one screen, the outer
+    /// modifier wins, and debug builds warn when two set different values.
+    /// [at] is filled in with the caller's location; callers don't pass it.
+    fn systemNavigationBar(style: BarStyle, internal at: SourceLocation = #callerLocation) -> core.View =>
+        BarSetting(content: self, values: render.BarValues(navStyle: style.rawCase), name: "systemNavigationBar", origin: at)
 }
