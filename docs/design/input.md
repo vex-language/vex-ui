@@ -335,8 +335,8 @@ pub struct OneTimeCodeField: View {
     /// Returns this field showing each new character with [animation].
     pub fn entryAnimation(animation: CodeEntryAnimation) -> OneTimeCodeField
     /// Returns this field drawn in its error state while [on] is true; it
-    /// shakes when [on] becomes true.
-    pub fn error(on: bool = true) -> OneTimeCodeField
+    /// shakes when [on] becomes true and screen readers announce [message].
+    pub fn error(on: bool = true, message: string = "Code is incorrect") -> OneTimeCodeField
     /// Returns this field showing [character] in place of each entered one.
     pub fn obscured(character: string = "•") -> OneTimeCodeField
     /// Returns this field showing [character] in each empty box.
@@ -392,7 +392,7 @@ One native kind, `codeField`. The view holds the platform's own text input, so t
 - Shake: an `ObjectAnimator` on `translationX` with the same keyframes.
 - Haptics: `performHapticFeedback(KEYBOARD_TAP)` per character, `REJECT` (API 30, `LONG_PRESS` before) on a shake.
 - Autofill: the `smsOTPCode` hint (a plain string; the platform's `AutofillManager` takes any hint) lets the autofill service offer the code, and the keyboard's own code suggestion (Gboard reads codes from Messages) commits the whole code in one `commitText`. Both need nothing in the app.
-- **SMS Retriever and SMS User Consent** read the message in the app without a keyboard step, but both are Google Play services APIs (`play-services-auth-api-phone`) and Retriever needs the app's hash in the SMS. Reading SMS directly needs `READ_SMS`, which Play allows only for default SMS apps. So the core field uses the autofill hint and the keyboard; Retriever is a later opt-in package that adds the Play services dependency and writes the code to the same binding. It is not built here.
+- **SMS Retriever and SMS User Consent** read the message in the app without a keyboard step, but both are Google Play services APIs (`play-services-auth-api-phone`) and Retriever needs the app's hash in the SMS. Reading SMS directly needs `READ_SMS`, which Play allows only for default SMS apps. So the core field uses the autofill hint and the keyboard; Retriever is a later opt-in package that adds the Play services dependency and writes the code to the same binding. It is not built here. It is on the first-party packages list as a follow-up. When the error state turns on, the field posts an accessibility announcement of the message (`UIAccessibility.post(.announcement)` on iOS, `announceForAccessibility` on Android), with or without Reduce Motion.
 
 | Property | Value | Layout | Default | iOS | Android |
 |---|---|---|---|---|---|
