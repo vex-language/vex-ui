@@ -33,6 +33,9 @@
 #                   with a title, 0.08 0.5 the box of a checkbox, 0.5 0.7
 #                   the row below a wheel's middle
 #   type <text>     types <text> into the focused field
+#   size <w> <h> <text>
+#                   that element is <w> by <h> points, give or take one;
+#                   >n means more than n, and a dash skips that length
 #   check <file>    a screenshot passes the pixel checks in <file>
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
@@ -250,6 +253,27 @@ step() {
 				return 0
 			fi
 			why="no element shows \"$text\""
+			;;
+		size)
+			want=$(echo "$2" | awk '{ print $1, $2 }')
+			text=$(echo "$2" | sed -E 's/^[^ ]+ +[^ ]+ +//')
+			if tree "$work/tree" && got=$("$work/screen" size "$platform" "$work/tree" "$text"); then
+				cp "$work/tree" "$shots/$name-$platform-tree.$ext"
+				per=1
+				if [ "$platform" = android ]; then
+					per=$("$adb" -s "$serial" shell wm density | awk '{ d = $NF } END { print d / 160 }')
+				fi
+				echo "$got $want $per" | awk '
+					function fits(v, w) {
+						if (w == "-") return 1
+						if (substr(w, 1, 1) == ">") return v > substr(w, 2) + 0
+						return v - w <= 1 && w - v <= 1
+					}
+					{ exit !(fits($1 / $5, $3) && fits($2 / $5, $4)) }' && return 0
+				why="\"$text\" is $got (pixels per point $per), not $want"
+			else
+				why="no element shows \"$text\""
+			fi
 			;;
 		type)
 			type_text "$2" && return 0

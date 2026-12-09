@@ -12,6 +12,8 @@
 //   ring fit 00ffff 90 90       # name, colour, box width and height in points
 //   at fit 0.125 0.375 ff0000   # name, x and y fractions, colour
 //
+// `size` prints the width and height of that element, in the same units.
+//
 // `find` prints the centre of the first element whose label, value or
 // text is the given text: in points from `idb ui describe-all` (ios), in
 // pixels from `uiautomator dump` (android). With fractions of its width
@@ -24,6 +26,7 @@
 //   e2e_screen pixels <screenshot.png> <spec>   prints each failed check; exits 1 when any fails
 //   e2e_screen find ios|android <tree> <text> [x y]
 //                                                prints "x y"; exits 1 when no element matches
+//   e2e_screen size ios|android <tree> <text>    prints "w h"; exits 1 when no element matches
 import "vex:compress"
 import "vex:fs"
 import "vex:json"
@@ -189,8 +192,26 @@ fn main() {
         println(at)
         return
     }
+    if args.len == 4 && args[0] == "size" {
+        let tree = try fs.read(args[2]) catch e {
+            os.stderr.writeln("e2e_screen: {e}")
+            os.exit(2)
+            return
+        }
+        let ios = args[1] == "ios"
+        let first = if ios { findIos(tree, args[3], 0, 0) } else { findAndroid(tree, args[3], 0, 0) }
+        let last = if ios { findIos(tree, args[3], 1, 1) } else { findAndroid(tree, args[3], 1, 1) }
+        guard let a = first, let b = last else {
+            os.exit(1)
+            return
+        }
+        let p = a.split(" ").map(fn(v) => int.parse(v) ?? 0)
+        let q = b.split(" ").map(fn(v) => int.parse(v) ?? 0)
+        println("{q[0] - p[0]} {q[1] - p[1]}")
+        return
+    }
     if args.len != 3 || args[0] != "pixels" {
-        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y]")
+        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y] | size ios|android <tree> <text>")
         os.exit(2)
     }
     let failures = try check(args[1], args[2]) catch e {

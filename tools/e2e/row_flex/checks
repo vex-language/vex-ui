@@ -1,0 +1,18 @@
+# Each ring holds a 300-point row or column grown 1:2: the first child
+# fills the first third, the second the rest.
+pad 6
+ring row ff00ff 300 40
+at row 0.15 0.5 ff0000
+at row 0.32 0.5 ff0000
+at row 0.35 0.5 0000ff
+at row 0.95 0.5 0000ff
+ring column 00ffff 300 90
+at column 0.5 0.15 ff0000
+at column 0.5 0.32 ff0000
+at column 0.5 0.35 0000ff
+at column 0.5 0.95 0000ff
+# A column grown 1 holds green over red; beside it blue grown 2.
+ring nested ff8000 300 40
+at nested 0.15 0.2 00c000
+at nested 0.15 0.8 ff0000
+at nested 0.5 0.5 0000ff
