@@ -219,3 +219,35 @@ test "a modifier over a view that shows nothing from the start takes no space" {
     h.pump()
     expect(h.printout().contains("label (Text) \"here\""))
 }
+
+test "flexed text, button, text field and shapes share a row by grow" {
+    let name = State("")
+    let h = attached(Column(alignment: .leading) {
+        Row {
+            Text("One").flex()
+            Text("Two").flex(grow: 2)
+            Spacer().flex()
+        }
+            .frame(width: 300)
+        Row {
+            Button("Go") {}.flex()
+            TextField("Name", text: name).flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Shape(outline: .rectangle, fill: Color(red: 1, green: 0, blue: 0)).frame(height: 20).flex()
+            Shape(outline: .rectangle, fill: Color(red: 0, green: 0, blue: 1)).frame(height: 20).flex(grow: 2)
+        }
+            .frame(width: 300)
+    }
+            .fill(alignment: .topLeading))
+    expect(h.printout() == """
+        window 390x844 scale 1 ltr safe 47,0,34,0
+          label (Text) "One" 0,47 24x20
+          label (Text) "Two" 24,47 24x20
+          button (Button) "Go" traits=button on=tap 0,67 40x36
+          textField (TextField) placeholder="Name" on=composition,focus,selectionChange,textChange 40,67 260x36
+          shape (Shape) fill=rgba(1,0,0,1) 0,103 100x20
+          shape (Shape) fill=rgba(0,0,1,1) 100,103 200x20
+        """, "text and a button grow to their own width and give the rest to their siblings")
+}
