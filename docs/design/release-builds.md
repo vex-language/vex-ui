@@ -50,7 +50,7 @@ vex build --target ios-sim  [--release | --debug]               (exists: a simul
 
 ### Identity: where each value lives
 
-The owner's decision of 2026-12-03 (tool.md, Versions and platform levels) keeps one place per value: the version in `package.toml`, platform floors from the SDK with `[app]` overrides, and every native setting in the user-owned `ios/` and `android/`. Release builds read them there; they add no `[app]` identity keys.
+The owner's decision of 2026-12-03 (tool.md, Versions and platform levels) keeps one place per value: the version in `package.toml`, platform floors from the SDK with `[app]` overrides, and every native setting in the user-owned `ios/` and `android/`. Release builds read them there; they add no `[app]` identity keys. The version and build number stay in `package.toml`'s `[app]` and are written into both native projects at build time; the bundle and application id, display name, icon and launch screen are edited only in `ios/` and `android/`.
 
 | Value | iOS source | Android source |
 |---|---|---|
@@ -137,7 +137,7 @@ In release builds the app's standard output and error go nowhere unless `[app] r
 
 ## Uploading (brief; full docs are P4.4)
 
-- **App Store.** Upload the IPA with Apple's Transporter app, or `xcrun altool --upload-app -f <ipa> -t ios --apiKey <id> --apiIssuer <issuer>`. TestFlight picks it up after processing.
+- **App Store.** Upload the IPA with Apple's Transporter app, or `xcrun altool --upload-app -f <ipa> -t ios --apiKey <id> --apiIssuer <issuer>`. TestFlight picks it up after processing. The API key and issuer come from the environment (`VEX_ASC_KEY_PATH`, `VEX_ASC_KEY_ID`, `VEX_ASC_ISSUER_ID`), never from the repo, and `vex` never prints them.
 - **Play Store.** Create the app in the Play Console, enrol in Play App Signing, keep the keystore above as the upload key, and upload the `.aab` with its mapping and symbols to a testing track, then production. The APK is for side-loading and other stores.
 
 ## Acceptance tests
@@ -156,4 +156,3 @@ Run from `tools/e2e/release/` with a fresh `vex new --app` project, the owner's 
 ## Open for approval
 
 - New flags and variables above (`--team`, `--export-method`, `--provisioning-profile`, `--sign-identity`, `--format`, `--abis`, `--keystore`, `--key-alias`, `VEX_IOS_*`, `VEX_ASC_*`, `VEX_ANDROID_*`) and the `release-logs` key on iOS.
-- Keeping identity in the native projects rather than `[app]`, as above.
