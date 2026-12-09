@@ -34,6 +34,15 @@
 #                   the row below a wheel's middle
 #   type <text>     types <text> into the focused field
 #   check <file>    a screenshot passes the pixel checks in <file>
+#   save <tag>      keeps the screenshot and accessibility tree as
+#                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
+# <text> may be "<label> = <value>": the element labelled <label> holds
+# <value> (on Android, the group described as <label> has the selected
+# node with text <value>).
+#
+# Before the first step the app's accessibility tree must fill in, more
+# than the application's own node, within 60 seconds; a tree that stays
+# empty fails the test.
 #
 # Usage: tools/e2e.sh [--ios] [--android] [test...]
 #   --ios, --android  run on that platform only; both by default
@@ -196,6 +205,31 @@ type_text() {
 	fi
 }
 
+# Waits up to 60 seconds for the app's accessibility tree to list more
+# than the application itself; fails, keeping the last tree, when it
+# never does.
+wait_tree() {
+	tries=0
+	until tree "$work/tree" && filled "$work/tree"; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 30 ]; then
+			cp "$work/tree" "$shots/$name-$platform-tree.$ext" 2>/dev/null || true
+			echo "e2e: the accessibility tree stayed empty: $shots/$name-$platform-tree.$ext" >&2
+			return 1
+		fi
+		sleep 2
+	done
+}
+
+# Returns whether the tree in the file [1] lists the app's elements.
+filled() {
+	if [ "$platform" = ios ]; then
+		python3 -c 'import json, sys; t = json.load(open(sys.argv[1])); sys.exit(0 if len([e for e in t if e.get("type") != "Application"]) > 0 else 1)' "$1" 2>/dev/null
+	else
+		[ "$(grep -o "package=\"$id\"" "$1" | wc -l)" -gt 1 ]
+	fi
+}
+
 # Runs the step [1] with the argument [2], retrying it for up to 40
 # seconds; prints why it failed.
 step() {
@@ -220,6 +254,13 @@ step() {
 		type)
 			type_text "$2" && return 0
 			why="typing failed"
+			;;
+		save)
+			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then
+				cp "$work/tree" "$shots/$name-$platform-$2.$ext"
+				return 0
+			fi
+			why="no tree or screenshot to save"
 			;;
 		check)
 			shot="$shots/$name-$platform-$checks.png"
@@ -247,8 +288,7 @@ step() {
 # Runs the test's steps on [$platform].
 run_steps() {
 	checks=0
-	ext=json
-	[ "$platform" = ios ] || ext=xml
+	wait_tree || return 1
 	steps="$dir/steps"
 	[ -f "$steps" ] || {
 		steps="$work/steps"
@@ -270,6 +310,7 @@ run_steps() {
 # uninstalls it.
 run_ios() {
 	platform=ios
+	ext=json
 	if ! (cd "$app" && "$vex" build --target ios-sim --debug) >"$work/ios-build.log" 2>&1; then
 		tail -n 30 "$work/ios-build.log" >&2
 		return 1
@@ -293,6 +334,7 @@ run_ios() {
 # uninstalls it.
 run_android() {
 	platform=android
+	ext=xml
 	id="org.vexlang.e2e.$name"
 	abi=$("$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
 	# The test's server speaks plain HTTP, which apps refuse by default.

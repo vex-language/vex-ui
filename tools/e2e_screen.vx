@@ -15,7 +15,10 @@
 // `find` prints the centre of the first element whose label, value or
 // text is the given text: in points from `idb ui describe-all` (ios), in
 // pixels from `uiautomator dump` (android). With fractions of its width
-// and height, it prints that point of the element instead.
+// and height, it prints that point of the element instead. Text of the
+// form "<label> = <value>" finds the element labelled <label> whose value
+// is <value>; on Android, the group with that description holding a
+// selected node with that text.
 //
 // Usage:
 //   e2e_screen pixels <screenshot.png> <spec>   prints each failed check; exits 1 when any fails
@@ -208,8 +211,12 @@ fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
     guard let all = (try? json.parse(tree))?.asList else {
         return nil
     }
+    let pair = text.split(" = ")
     for e in all {
-        if e.get("AXLabel")?.asString == text || e.get("AXValue")?.asString == text {
+        let label = e.get("AXLabel")?.asString
+        let value = e.get("AXValue")?.asString
+        let hit = if pair.len == 2 { label == pair[0] && value == pair[1] } else { label == text || value == text }
+        if hit {
             guard let f = e.get("frame") else {
                 continue
             }
@@ -238,19 +245,59 @@ fn attribute(node: string, name: string) -> string? {
 /// node of the `uiautomator dump` XML [tree] whose text or content
 /// description is [text], as "x y".
 fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
+    let pair = text.split(" = ")
+    if pair.len == 2 {
+        return findAndroidValue(tree, pair[0], pair[1], fx, fy)
+    }
     for chunk in tree.split("<node ") {
         if attribute(chunk, "text") != text && attribute(chunk, "content-desc") != text {
             continue
         }
-        guard let b = attribute(chunk, "bounds") else {
-            continue
-        }
-        let n = b.replace("][", ",").replace("[", "").replace("]", "").split(",").map(fn(v) => int.parse(v) ?? 0)
-        if n.len == 4 {
-            return "{n[0] + int(float(n[2] - n[0]) * fx)} {n[1] + int(float(n[3] - n[1]) * fy)}"
+        if let at = point(chunk, fx, fy) {
+            return at
         }
     }
     return nil
+}
+
+/// Returns the point [fx] across and [fy] down, in pixels, of the first
+/// node of the `uiautomator dump` XML [tree] described as [label] that
+/// holds a selected node whose text is [value], as "x y".
+fn findAndroidValue(tree: string, label: string, value: string, fx: float, fy: float) -> string? {
+    var group: string? = nil
+    var depth = 0
+    for chunk in tree.split("<node ") {
+        if let g = group {
+            if depth <= 0 {
+                group = nil
+            } else if attribute(chunk, "text") == value && attribute(chunk, "selected") == "true" {
+                return point(g, fx, fy)
+            }
+        }
+        if group == nil && attribute(chunk, "content-desc") == label {
+            group = chunk
+            depth = 0
+        }
+        if group != nil {
+            let gt = chunk.indexOf(">") ?? 0
+            let leaf = gt > 0 && chunk.substring(gt - 1, gt) == "/"
+            depth = depth + 1 - (chunk.split("</node>").len - 1) - (if leaf { 1 } else { 0 })
+        }
+    }
+    return nil
+}
+
+/// Returns the point [fx] across and [fy] down, in pixels, of the
+/// `uiautomator dump` node text [chunk], as "x y".
+fn point(chunk: string, fx: float, fy: float) -> string? {
+    guard let b = attribute(chunk, "bounds") else {
+        return nil
+    }
+    let n = b.replace("][", ",").replace("[", "").replace("]", "").split(",").map(fn(v) => int.parse(v) ?? 0)
+    if n.len != 4 {
+        return nil
+    }
+    return "{n[0] + int(float(n[2] - n[0]) * fx)} {n[1] + int(float(n[3] - n[1]) * fy)}"
 }
 
 /// Returns the checks of the spec at [specPath] that the screenshot at
