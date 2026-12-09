@@ -12,9 +12,9 @@
 //   ring fit 00ffff 90 90       # name, colour, box width and height in points
 //   at fit 0.125 0.375 ff0000   # name, x and y fractions, colour
 //
-// `statusbar light|dark <colour>` checks the status bar's clock, at the
-// top leading corner of a screen whose background is that colour: its
-// pixels away from the background are mostly light, or mostly dark.
+// `statusbar light|dark|hidden <colour>` checks the status bar's clock, at
+// the top leading corner of a screen whose background is that colour: its
+// pixels away from the background are mostly light, mostly dark, or none.
 //
 // `size` prints the width and height of that element, in the same units.
 //
@@ -415,6 +415,16 @@ fn check(png: string, specPath: string) throws -> [string] {
                 failures.push("{line}: {x},{y} is off the screen")
             } else if distance(pic, x, y, c) > tolerance {
                 failures.push("{line}: pixel {x},{y} is {hexAt(pic, x, y)}, want {f[4]}")
+            }
+        } else if f[0] == "statusbar" && f.len == 3 && f[1] == "hidden" {
+            let bg = try colour(f[2]) catch e {
+                failures.push("{line}: {e}")
+                continue
+            }
+            let (light, dark) = barPixels(pic, bg)
+            println("statusbar: {light} light and {dark} dark pixels over {f[2]}")
+            if light + dark > 20 {
+                failures.push("{line}: the status bar's clock still shows {light} light and {dark} dark pixels")
             }
         } else if f[0] == "statusbar" && f.len == 3 && (f[1] == "light" || f[1] == "dark") {
             let bg = try colour(f[2]) catch e {

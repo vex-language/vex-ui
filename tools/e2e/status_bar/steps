@@ -1,5 +1,6 @@
 # The dark root shows light content; the white screen, by the app's
-# default, dark; going back shows light content again.
+# default, dark; going back shows light content again. The root then
+# hides its bar and shows it again.
 expect #open-white
 check dark
 save dark
@@ -11,3 +12,8 @@ tap #go-back
 expect #open-white
 check dark
 save dark-again
+tap #hide-bar
+check hidden
+save hidden
+tap #hide-bar
+check dark
