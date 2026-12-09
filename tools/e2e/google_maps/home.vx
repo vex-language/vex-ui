@@ -1,0 +1,24 @@
+/// A Google map with a marker, a button that moves the camera and the
+/// camera's resting place written under it.
+import "package:ui"
+import "package:google_maps"
+
+let dubai = google_maps.LatLng(latitude: 25.2048, longitude: 55.2708)
+let london = google_maps.LatLng(latitude: 51.5007, longitude: -0.1246)
+
+pub struct Home: View {
+    let camera = State(google_maps.CameraPosition(target: dubai, zoom: 12))
+    let idle = State("not idle yet")
+
+    fn body() -> View => Column(spacing: 12) {
+        google_maps.GoogleMap(
+            camera: camera,
+            markers: [google_maps.Marker(id: "shop", position: dubai, title: "Shop")],
+            onCameraIdle: fn(p: google_maps.CameraPosition) { idle.value = "camera {p.target.latitude:.4} {p.target.longitude:.4}" }
+        )
+            .testId("map")
+            .frame(height: 420)
+        Button("London") { camera.value = google_maps.CameraPosition(target: london, zoom: 12) }
+        Text(idle.value)
+    }
+}

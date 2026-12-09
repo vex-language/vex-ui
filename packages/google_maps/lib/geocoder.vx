@@ -1,0 +1,136 @@
+import "vex:json"
+
+/// A part of an address, such as the street number or the country.
+pub struct AddressComponent: Equatable {
+    pub longName: string
+    pub shortName: string
+    /// What the part is: `street_number`, `route`, `locality`, `country`,
+    /// `postal_code` and the other types of the Geocoding API.
+    pub types: [string]
+}
+
+/// An address the geocoder found.
+pub struct Address: Equatable {
+    pub formatted: string
+    pub position: LatLng
+    pub placeId: string
+    pub components: [AddressComponent]
+}
+
+/// Why a geocoder lookup failed.
+pub enum GeocoderError: Equatable {
+    /// No Geocoding API key: the app's `[google_maps] geocoding-key` or the
+    /// environment's `VEX_GOOGLE_MAPS_GEOCODING_KEY` at build time.
+    noKey
+    /// The request didn't reach the service.
+    network(message: string)
+    /// The service refused it, with its status and message, such as
+    /// `REQUEST_DENIED` for a key restricted against this app.
+    refused(status: string, message: string)
+
+    pub fn toString() -> string => match self {
+        noKey => "no Geocoding API key: set [google_maps] geocoding-key or VEX_GOOGLE_MAPS_GEOCODING_KEY"
+        network(m) => "the geocoder can't be reached: {m}"
+        refused(s, m) => "the geocoder refused the request: {s} {m}"
+    }
+}
+
+/// Looks up addresses with the Google Geocoding API, over HTTPS through the
+/// platform.
+pub struct Geocoder {
+    /// The Geocoding API key; nil for the app's.
+    pub key: string? = nil
+    /// The language of the results, such as `en` or `ar`.
+    pub language: string? = nil
+    /// The region the results lean towards, such as `ae`.
+    pub region: string? = nil
+
+    /// Returns the addresses at [position], best first.
+    pub async fn addresses(at: LatLng) throws(GeocoderError) -> [Address] => try await lookup("latlng={at.latitude},{at.longitude}")
+
+    /// Returns the places matching [query], best first.
+    pub async fn places(matching: string) throws(GeocoderError) -> [Address] => try await lookup("address={escaped(matching)}")
+
+    async fn lookup(query: string) throws(GeocoderError) -> [Address] {
+        let k = key ?? vxgm_setting("google_maps.geocoding-key")
+        if k == "" {
+            throw .noKey
+        }
+        var url = "https://maps.googleapis.com/maps/api/geocode/json?{query}&key={escaped(k)}"
+        if let l = language {
+            url += "&language={escaped(l)}"
+        }
+        if let r = region {
+            url += "&region={escaped(r)}"
+        }
+        let answers = StreamController<(int, string)>()
+        vxgm_fetch(url, fn(status: int, body: string) {
+            answers.add((status, body))
+            answers.close()
+        })
+        var got = (0, "no answer")
+        for await a in answers.stream {
+            got = a
+            break
+        }
+        let (status, body) = got
+        if status != 200 {
+            throw .network(message: if status == 0 { body } else { "HTTP {status}" })
+        }
+        return try parseAddresses(body)
+    }
+}
+
+/// Returns the addresses of a Geocoding API answer.
+fn parseAddresses(body: string) throws(GeocoderError) -> [Address] {
+    let doc = try json.parse(body) catch e { throw .refused(status: "INVALID_RESPONSE", message: "{e}") }
+    let status = doc.get("status")?.asString ?? ""
+    if status == "ZERO_RESULTS" {
+        return []
+    }
+    if status != "OK" {
+        throw .refused(status: status, message: doc.get("error_message")?.asString ?? "")
+    }
+    var out: [Address] = []
+    for r in doc.get("results")?.asList ?? [] {
+        let loc = r.get("geometry")?.get("location")
+        var parts: [AddressComponent] = []
+        for c in r.get("address_components")?.asList ?? [] {
+            var types: [string] = []
+            for t in c.get("types")?.asList ?? [] {
+                types.push(t.asString ?? "")
+            }
+            parts.push(AddressComponent(longName: c.get("long_name")?.asString ?? "", shortName: c.get("short_name")?.asString ?? "", types: types))
+        }
+        out.push(Address(
+            formatted: r.get("formatted_address")?.asString ?? "",
+            position: LatLng(latitude: loc?.get("lat")?.asFloat ?? 0, longitude: loc?.get("lng")?.asFloat ?? 0),
+            placeId: r.get("place_id")?.asString ?? "",
+            components: parts
+        ))
+    }
+    return out
+}
+
+/// Returns [s] escaped for a URL query.
+fn escaped(s: string) -> string {
+    var out = ""
+    for b in s.toBytes() {
+        let c = int(b)
+        let plain = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95 || c == 126
+        if plain {
+            out += Bytes([c]).decodeUtf8() ?? ""
+        } else {
+            let hex = "0123456789ABCDEF"
+            out += "%" + hex.substring(c / 16, c / 16 + 1) + hex.substring(c % 16, c % 16 + 1)
+        }
+    }
+    return out
+}
+
+/// Fetches [url] with the platform's HTTPS stack; [done] gets the HTTP
+/// status, or 0 and why it failed, and the body.
+extern fn vxgm_fetch(url: string, done: async fn(int, string))
+/// Returns the app's setting [name], `section.key`, as its registrant got
+/// it, or "".
+extern fn vxgm_setting(name: string) -> string

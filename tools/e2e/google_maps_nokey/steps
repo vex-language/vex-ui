@@ -1,0 +1,5 @@
+# Built without a key, a debug build says which key is missing over the
+# map, and the camera still reports where it rests.
+expect google-maps-missing-key
+expect camera 25.2048 55.2708
+save banner

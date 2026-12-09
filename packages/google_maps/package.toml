@@ -1,0 +1,47 @@
+[package]
+name = "google_maps"
+version = "0.1.0"
+owns = ["google_maps"]
+
+[dependencies]
+ui = { path = "../ui" }
+location = { path = "../location" }
+
+[c]
+sources = ["platform/stub.c"]
+
+[c.ios]
+host = ["platform/host/google_maps_host.m"]
+flags = ["-Wall", "-Wextra", "-Werror", "-fobjc-arc"]
+
+[c.android]
+sources = ["platform/android/jni/google_maps.c"]
+exports = ["Java_org_vexlang_google_1maps_MapsNative_init", "Java_org_vexlang_google_1maps_MapsNative_fetched"]
+flags = ["-Wall", "-Wextra", "-Werror"]
+
+[native.ios]
+swift-packages = [{ url = "https://github.com/googlemaps/ios-maps-sdk", version = "11.4.0", products = ["GoogleMaps"] }]
+sources = ["platform/ios/*.m"]
+register = "VXGoogleMapsRegister"
+min-ios = "16.0"
+licenses = ["platform/ios/NOTICE"]
+env = { VEX_GOOGLE_MAPS_IOS_KEY = "google_maps.ios-key", VEX_GOOGLE_MAPS_GEOCODING_KEY = "google_maps.geocoding-key" }
+
+[native.android]
+dependencies = [{ coordinate = "com.google.android.gms:play-services-maps", version = "20.1.0" }]
+sources = ["platform/android/kotlin"]
+register = "org.vexlang.google_maps.Registrant"
+proguard = ["platform/android/proguard-rules.pro"]
+min-sdk = 23
+licenses = ["platform/android/NOTICE"]
+env = { VEX_GOOGLE_MAPS_ANDROID_KEY = "google_maps.android-key", VEX_GOOGLE_MAPS_GEOCODING_KEY = "google_maps.geocoding-key" }
+
+[native.android.manifest.meta-data]
+"com.google.android.geo.API_KEY" = "${mapsKey}"
+
+[native.android.placeholders]
+mapsKey = "google_maps.android-key"
+
+[platforms]
+ios = "18.0"
+android-min = 29

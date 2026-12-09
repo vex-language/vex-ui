@@ -1,0 +1,117 @@
+import "package:ui"
+import "package:ui/testing"
+import "package:google_maps"
+
+/// Returns the map's line and its item lines of [t]'s printout, trimmed,
+/// without the frame.
+fn mapLines(t: ViewTester) -> [string] {
+    var out: [string] = []
+    for l in t.printout().lines() {
+        let s = l.trim()
+        if s.startsWith("platform") {
+            let words = s.split(" ")
+            out.push(words.slice(0, words.len - 2).join(" "))
+        } else if s.startsWith("item ") {
+            out.push(s)
+        }
+    }
+    return out
+}
+
+/// Returns the item records of [t]'s last frame.
+fn itemRecords(t: ViewTester) -> [string] => t.backend.lastFrame.filter(fn(r: string) => r.startsWith("setItem ") || r.startsWith("removeItem "))
+
+let dubai = google_maps.LatLng(latitude: 25.2048, longitude: 55.2708)
+
+struct Shops: View {
+    let camera = State(google_maps.CameraPosition(target: dubai, zoom: 12))
+    let names = State(["shop": "Shop", "home": "Home"])
+    let idles = State(0)
+    let taps = State("")
+    let map = google_maps.MapController()
+    builds = 0
+
+    fn body() -> View {
+        builds += 1
+        var markers: [google_maps.Marker] = []
+        for id in ["home", "shop"] {
+            if let title = names.value[id] {
+                markers.push(google_maps.Marker(id: id, position: dubai, title: title, onTap: fn() { taps.value = id }))
+            }
+        }
+        return Column {
+            google_maps.GoogleMap(camera: camera, markers: markers, controls: .none, onCameraIdle: fn(p: google_maps.CameraPosition) { idles.value += 1 })
+                .controller(map)
+                .testId("map")
+                .frame(width: 300, height: 200)
+            Text("idle {idles.value} tapped {taps.value}")
+        }
+    }
+}
+
+test "the map prints its camera, settings and markers" {
+    let t = ViewTester(Shops())
+    let lines = mapLines(t)
+    expect(lines[0].startsWith("platform (GoogleMap) #map camera=\{animation:-1,bearing:0,target:[25.2048,55.2708],tilt:0,zoom:12\}"))
+    expect(lines[0].contains("controls=\{compass:false,indoorPicker:false,myLocationButton:false,toolbar:false,zoomButtons:false\}"))
+    expect(lines[0].contains("factory=\"google_maps.map\" gestures=\{rotate:true,scroll:true,tilt:true,zoom:true\}"))
+    expect(lines[0].contains("mapType=\"normal\""))
+    expect(lines[0].endsWith("on=camera,markerTap,reply"))
+    expect(lines.filter(fn(l) => l.startsWith("item markers/")).len == 2)
+    expect(lines.any(fn(l) => l.startsWith("item markers/shop \{alpha:1,anchor:[0.5,1],draggable:false,flat:false,icon:\{kind:\"standard\"\}")))
+}
+
+test "a changed marker sends one item and a removed one one removal" {
+    let shops = Shops()
+    let t = ViewTester(shops)
+    shops.names.value = ["shop": "Shop 2", "home": "Home"]
+    t.pump()
+    let changed = itemRecords(t)
+    expect(changed.len == 1 && changed[0].contains("markers/shop") && changed[0].contains("title:\"Shop 2\""))
+    shops.names.value = ["shop": "Shop 2"]
+    t.pump()
+    let removed = itemRecords(t)
+    expect(removed.len == 1 && removed[0].endsWith("removeItem markers/home") || (removed.len == 1 && removed[0].contains("markers/home")))
+}
+
+test "the camera's rest writes the binding once and pans rebuild nothing" {
+    let shops = Shops()
+    let t = ViewTester(shops)
+    let before = shops.builds
+    let at: PlatformValue = .recordValue(["target": .listValue([.floatValue(51.5), .floatValue(-0.12)]), "zoom": .floatValue(14), "tilt": .floatValue(0), "bearing": .floatValue(0)])
+    t.emit(t.find(testId: "map"), "camera", at)
+    expect(shops.camera.value.target.latitude == 51.5 && shops.camera.value.zoom == 14)
+    expect(t.find(text: "idle 1 tapped ").exists)
+    // The map is where the binding says, so writing it back sends a camera
+    // the factory ignores, and nothing else.
+    let records = t.backend.lastFrame.filter(fn(r: string) => r.startsWith("set ") && r.contains("\{"))
+    expect(records.all(fn(r: string) => r.contains(" camera ")))
+    expect(shops.builds == before + 1)
+}
+
+test "a tap on a marker runs its handler" {
+    let t = ViewTester(Shops())
+    t.emit(t.find(testId: "map"), "markerTap", PlatformValue.recordValue(["id": .stringValue("shop")]))
+    expect(t.find(text: "idle 0 tapped shop").exists)
+}
+
+test "controller calls wait for the map's answer" {
+    let shops = Shops()
+    let t = ViewTester(shops)
+    shops.map.fit(google_maps.LatLngBounds(southwest: dubai, northeast: google_maps.LatLng(latitude: 25.3, longitude: 55.4)), padding: 20)
+    t.pump()
+    let sent = itemRecords(t)
+    expect(sent.len == 1 && sent[0].contains("commands/1") && sent[0].contains("op:\"fit\"") && sent[0].contains("padding:20"))
+    t.emit(t.find(testId: "map"), "reply", PlatformValue.recordValue(["id": .stringValue("1"), "value": .none]))
+    expect(itemRecords(t).any(fn(r: string) => r.contains("removeItem") && r.contains("commands/1")))
+}
+
+test "the geocoder needs a key" {
+    expect(geocoderFailure() == "no Geocoding API key: set [google_maps] geocoding-key or VEX_GOOGLE_MAPS_GEOCODING_KEY")
+}
+
+/// Returns why looking up the addresses at Dubai failed, or "".
+fn geocoderFailure() -> string {
+    let _ = try run(google_maps.Geocoder().addresses(at: dubai)) catch e { return e.toString() }
+    return ""
+}
