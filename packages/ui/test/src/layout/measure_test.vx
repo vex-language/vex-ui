@@ -24,7 +24,7 @@ test "fixed metrics break lines at spaces" {
     expect(wrapped.lastBaseline == 36.0)
     let narrowest = fm.text(TextRequest(text: "Buy milk and eggs", width: 0))
     expect(narrowest.lineCount == 4)
-    expect(narrowest.size.width == 32.0, "the widest word")
+    expect(narrowest.size.width == 0.0, "never wider than the width offered")
     let paragraphs = fm.text(TextRequest(text: "one\ntwo words"))
     expect(paragraphs.lineCount == 2)
     expect(paragraphs.size.width == 72.0)
@@ -114,7 +114,7 @@ test "text in a narrow row wraps and stays on whole numbers" {
     }
     laidOut(topLeading(row), width: 200, height: 400)
     expect(date.windowFrame.size == Size(width: 64, height: 20))
-    expect(title.windowFrame.size.width == 120.0, "wrapped text hugs its lines")
+    expect(title.windowFrame.size.width == 124.0, "flexed text takes its whole share")
     expect(title.windowFrame.size.height == 40.0)
     for f in [title.windowFrame, date.windowFrame] {
         for v in [f.origin.x, f.origin.y, f.size.width, f.size.height] {
@@ -144,4 +144,51 @@ test "a font is a value struct, made and changed without allocating" {
     }
     expect(runtime.stats().since(before).allocations == 0)
     expect(sum == 12500.0)
+}
+
+test "a line cut to the width offered isn't reused as the text's ideal" {
+    let cache = headless()
+    expect(cache.measure(TextRequest(text: "Buy", width: 0)).size.width == 0.0)
+    expect(cache.measure(TextRequest(text: "Buy", width: 100)).size.width == 24.0)
+    expect(cache.measure(TextRequest(text: "Buy")).size.width == 24.0)
+}
+
+test "flex text shares a row with boxes by grow" {
+    let cache = headless()
+    let a = label("One", cache: cache).growing()
+    let b = label("Two", cache: cache).growing(2)
+    let fixed = box(30, height: 10)
+    let red = LayoutNode(layout: GreedyLayout()).growing()
+    let blue = LayoutNode(layout: GreedyLayout()).growing(2)
+    let row = LayoutNode(layout: Row(children: [])) {
+        a
+        b
+        fixed
+    }
+    laidOut(topLeading(row), width: 330, height: 100)
+    expect(widths([a, b, fixed]) == [24.0, 24.0, 30.0], "text grows to its ideal width and no further")
+    let boxes = LayoutNode(layout: Row(children: [])) {
+        red
+        blue
+    }
+    laidOut(topLeading(boxes), width: 300, height: 100)
+    expect(widths([red, blue]) == [100.0, 200.0])
+}
+
+test "flex text keeps its width in columns and nested rows" {
+    let cache = headless()
+    let a = label("Alpha", cache: cache).growing()
+    let top = LayoutNode(layout: GreedyLayout()).growing()
+    let bottom = LayoutNode(layout: GreedyLayout()).growing(2)
+    let row = LayoutNode(layout: Row(children: [])) { a }
+    let column = LayoutNode(layout: Column(children: [])) {
+        top
+        row.growing()
+        bottom
+    }
+    laidOut(topLeading(column), width: 200, height: 320)
+    expect(a.windowFrame.size.width == 40.0, "flex text in a row in a column isn't cut")
+    expect(a.windowFrame.size.height == 20.0)
+    expect(top.windowFrame.size.height == 100.0)
+    expect(bottom.windowFrame.size.height == 200.0)
 }

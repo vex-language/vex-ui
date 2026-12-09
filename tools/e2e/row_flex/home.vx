@@ -1,0 +1,88 @@
+/// Rows and columns of flexed children, grown 1:2, checked by tools/e2e.sh
+/// from their accessibility frames and, inside coloured rings, from the
+/// colours where each child should be. Flexed text and buttons take their
+/// share whatever their content.
+import "package:ui"
+
+let red = Color.hex(0xFF0000)
+let blue = Color.hex(0x0000FF)
+let green = Color.hex(0x00C000)
+
+/// Returns [content] in a ring of [ring], six points wide.
+fn ringed(content: View, ring: Color) -> View => content.padding(6).background(ring)
+
+/// A shape filled with [color].
+fn swatch(color: Color) -> Shape => Shape(outline: .rectangle, fill: color)
+
+/// The flexed rows and columns.
+pub struct Home: View {
+    /// The text field's text.
+    name = State("")
+
+    fn body() -> View => Column(spacing: 12) {
+        Row {
+            Text("Alpha").flex()
+            Text("Beta").flex(grow: 2)
+            Spacer().flex()
+            Text("End")
+        }
+            .frame(width: 300)
+        Row {
+            Button("Go") {}.flex()
+            TextField("Name", text: name).flex(grow: 2)
+        }
+            .frame(width: 300)
+        ringed(Row {
+            swatch(red).flex()
+            swatch(blue).flex(grow: 2)
+        }
+                .frame(width: 300, height: 40), ring: Color.hex(0xFF00FF))
+        ringed(Column {
+            swatch(red).flex()
+            swatch(blue).flex(grow: 2)
+        }
+                .frame(width: 300, height: 90), ring: Color.hex(0x00FFFF))
+        ringed(Row {
+            Column {
+                swatch(green).flex()
+                swatch(red).flex()
+            }
+                .flex()
+            swatch(blue).flex(grow: 2)
+        }
+                .frame(width: 300, height: 40), ring: Color.hex(0xFF8000))
+        Row {
+            Text("One").flex()
+            Text("Two").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Button("Left") {}.flex()
+            Button("Right") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("Mixed").flex()
+            Button("Act") {}.flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row {
+            Text("Padded").flex().padding(8)
+            Text("Plain").flex(grow: 2)
+        }
+            .frame(width: 300)
+        Row(alignment: .top) {
+            Column {
+                Text("Top").flex()
+                Text("Bottom").flex(grow: 2)
+            }
+            Column {
+                Button("Up") {}.flex()
+                Text("Down").flex(grow: 2)
+            }
+        }
+            .frame(height: 180)
+    }
+        .padding(16)
+        .fill(alignment: .top)
+}

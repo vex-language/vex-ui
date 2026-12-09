@@ -253,19 +253,28 @@ pub interface Measurer {
 
 /// The headless backend's measurer, with fixed metrics so that frames are whole numbers on every machine.
 ///
-/// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, and lines break at spaces.
+/// Each character advances half the font size, a line is 1.25 times the font size, the first baseline sits one font size below the top, lines break at spaces, and text is never wider than the width offered, as on a platform.
 ///
 /// Controls have fixed sizes, their text measured in their font size: a button is its title's line with 12 added on each side and 8 above and below, 24 wider with an icon, and 44 square showing only its icon; a switch takes the width offered, or its title's width plus 59, and is 31 tall; a checkbox is its title's width plus 32 by 24; a slider takes the width offered, or 200, and is 31 tall; a stepper takes the width offered, or its title's width plus 102, and is 32 tall; a spinner is 20 square and a bar takes the width offered, or 200, and is 4 tall; a picker drawn as a menu is its widest option plus 40 by 36, as segments the widest option plus 24 for each option by 32, or the width offered when wider, and as a wheel the width offered, or 320, by 216; a compact date picker takes the width offered, or its title's width plus 128, and is 36 tall, an inline one the width offered, or 320, by 330 for dates, 216 for times and 376 for both, and wheels the width offered, or 320, by 216; a menu button measures as a button; an icon is a square of its font's line height; a text field takes the width offered, or its text's or placeholder's width plus 8 on each side when offered none, and its line's height plus 8 above and below; an image is the size of its asset in [assets], or for an image from a url, the size offered.
 internal struct FixedMetrics: Measurer {
     /// The size of each image asset, by name; an asset not listed measures zero.
     internal assets: [string: Size] = [:]
 
-    /// Returns the fixed metrics of [request].
+    /// Returns the fixed metrics of [request], never wider than its width, as a platform answers.
+    internal fn text(request: TextRequest) -> TextMetrics {
+        let m = unclamped(request)
+        guard let width = request.width, m.size.width > width else {
+            return m
+        }
+        return TextMetrics(size: Size(width: width, height: m.size.height), firstBaseline: m.firstBaseline, lastBaseline: m.lastBaseline, lineCount: m.lineCount)
+    }
+
+    /// Returns the fixed metrics of [request], as wide as its longest line.
     ///
     /// A character of a span that sets a size advances half that size, and
     /// a line is 1.25 times its largest character, its baseline that size
     /// below its top.
-    internal fn text(request: TextRequest) -> TextMetrics {
+    fn unclamped(request: TextRequest) -> TextMetrics {
         if request.spans == nil {
             return plainText(request)
         }
@@ -571,7 +580,7 @@ internal struct ControlLayout: NodeLayout {
 
 /// A cache of text measurements keyed by request, least recently used out first, so a repeated string never reaches the [Measurer] twice.
 ///
-/// Once a text's ideal width is known, any request at that width or more returns the ideal answer; a request answered with one unwrapped line gives the ideal width too. Answers are rounded up to the pixel grid.
+/// Once a text's ideal width is known, any request at that width or more returns the ideal answer; a request answered with one unwrapped line narrower than the width offered gives the ideal width too. Answers are rounded up to the pixel grid.
 internal struct TextCache {
     /// The measurer asked on a miss.
     internal measurer: Measurer
@@ -608,8 +617,9 @@ internal struct TextCache {
         entries[request] = rounded
         // One line that fit without wrapping is the text's ideal answer
         // too, which serves every wider request; a limit of one line could
-        // have cut it short.
-        if let width = request.width, rounded.lineCount == 1, request.lineLimit != 1, m.size.width <= width {
+        // have cut it short, and a platform answers a line too long for the
+        // width offered, such as any text at width zero, with that width.
+        if let width = request.width, rounded.lineCount == 1, request.lineLimit != 1, m.size.width < width {
             entries[request.copy(width: nil)] = rounded
         }
         while entries.len > capacity {
