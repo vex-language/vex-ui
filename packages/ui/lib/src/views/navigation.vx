@@ -20,7 +20,7 @@ import "../render"
 ///     TaskListScreen(router: router)
 /// }
 /// ```
-pub struct NavigationStack<R: Hashable>: core.Primitive, core.Located, core.Reading, core.Stacked, render.NativePrimitive, render.Handler {
+pub struct NavigationStack<R: Hashable = NoRoute>: core.Primitive, core.Located, core.Reading, core.Stacked, render.NativePrimitive, render.Handler {
     /// The routes of the screens above [root], bottom first; nil for a
     /// stack that shows [root] alone, for its bar.
     pub path: reactive.Binding<[R]>? = nil
@@ -76,6 +76,12 @@ pub struct NavigationStack<R: Hashable>: core.Primitive, core.Located, core.Read
             reactive.invalidate(element)
         }
     }
+}
+
+/// The route type of a stack that shows its root alone, which needs none.
+pub enum NoRoute: Hashable {
+    /// A route no screen is pushed for.
+    none
 }
 
 /// The key of a screen above a stack's root: its depth and its route.
