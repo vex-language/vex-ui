@@ -278,6 +278,7 @@ Scrolling and layout ([scrolling](docs/design/scrolling-and-lists.md#parity), [l
 - [x] **U-566** `Wrap`: children flowing onto new lines, with spacing and alignment (M)
 - [ ] **U-567** Grid columns of different widths (fixed, flexible, fitting content) and cells spanning columns (M)
 - [ ] **U-568** Layout extras: children stretched to the tallest sibling, a stack whose axis is data, a stack showing one child and keeping the others alive, divider colour and thickness (M)
+- [ ] **U-569** `OneTimeCodeField`: a native row of code boxes with cursor, entry and error animations, code autofill and paste, read as one field; new public API, needs approval ([design](docs/design/input.md)) (L)
 
 ### Privacy
 - [ ] **U-532** Secure field protection, after U-515: copy and cut off, `FLAG_SECURE` on Android while a secure field has focus, the text redacted in DevTools, the headless print, error messages and crash context (blocks 1.0) ([design](docs/design/security.md)) (S)
