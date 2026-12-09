@@ -3,6 +3,8 @@ expect Depth 0
 tap Open detail
 expect Detail
 expect Detail shown
+check screenshot
 tap Start
 expect Depth 0
 expect Start
+check screenshot
