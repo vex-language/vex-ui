@@ -985,7 +985,7 @@ typedef struct {
     uint16_t kind;
     uint32_t events;
     // Bit (p % 64) of word (p / 64) for each property p set.
-    uint64_t props[2];
+    uint64_t props[3];
 } slot;
 
 static UIView *root;
@@ -1044,12 +1044,12 @@ uint16_t vxui_ios_kind(uint32_t id) {
 
 bool vxui_ios_prop_set(uint32_t id, uint16_t prop) {
     slot *s = slot_of(id);
-    return s != NULL && prop < 128 && (s->props[prop / 64] & (1ull << (prop % 64)));
+    return s != NULL && prop < 192 && (s->props[prop / 64] & (1ull << (prop % 64)));
 }
 
 void vxui_ios_mark_set(uint32_t id, uint16_t prop) {
     slot *s = slot_of(id);
-    if (s != NULL && prop < 128) s->props[prop / 64] |= 1ull << (prop % 64);
+    if (s != NULL && prop < 192) s->props[prop / 64] |= 1ull << (prop % 64);
 }
 
 uint32_t vxui_ios_events_on(uint32_t id) {
@@ -1277,6 +1277,8 @@ UIView *vxui_ios_make(uint16_t kind) {
         f.textColor = [UIColor labelColor];
         return f;
     }
+    case VXUI_KIND_codeField:
+        return [VXUICodeField new];
     case VXUI_KIND_scroll: {
         UIScrollView *s = [VXUIScrollView new];
         s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -1442,6 +1444,10 @@ static void set_selection(UIView<UITextInput> *f, vxui_range r) {
     if (from != nil && to != nil) f.selectedTextRange = [f textRangeFromPosition:from toPosition:to];
 }
 
+UIColor *vxui_ios_record_color(const vxui_decoded *r) {
+    return color_of(r);
+}
+
 static NSString *string_of(const vxui_decoded *r) {
     return [[NSString alloc] initWithBytes:r->as.str.data length:r->as.str.len encoding:NSUTF8StringEncoding] ?: @"";
 }
@@ -1501,6 +1507,12 @@ static void set_input_trait(UIView *v, uint16_t kind, const vxui_decoded *r) {
 }
 
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r) {
+    if (kind == VXUI_KIND_codeField) {
+        VXUICodeField *c = (VXUICodeField *)v;
+        if (![c setCode:r]) vxui_ios_set(v, VXUI_KIND_textField, r);
+        [c changed:(uint16_t)r->arg];
+        return;
+    }
     if (r->arg == VXUI_PROP_menu) {
         vxui_ios_set_menu(v, kind, r->as.bytes.data, (int64_t)r->as.bytes.len);
         return;
@@ -2062,8 +2074,8 @@ static void create(const vxui_decoded *r) {
         if (created == nil) created = [NSHashTable weakObjectsHashTable];
         [created addObject:v];
     }
-    slots[i] = (slot){r->id, kind, 0, {0, 0}};
-    if (kind == VXUI_KIND_textField) vxui_ios_watch_field((UITextField *)v);
+    slots[i] = (slot){r->id, kind, 0, {0, 0, 0}};
+    if (kind == VXUI_KIND_textField || kind == VXUI_KIND_codeField) vxui_ios_watch_field((UITextField *)v);
     if (kind == VXUI_KIND_textEditor) vxui_ios_watch_text_view((UITextView *)v);
 }
 

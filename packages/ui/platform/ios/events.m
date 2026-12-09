@@ -210,6 +210,13 @@ void vxui_ios_snap_target(UIScrollView *s, CGPoint velocity, CGPoint *target) {
         selection(f, &e);
         send(&e, text);
     }
+    // A code field reports the edit that fills its last box.
+    if ([f isKindOfClass:[VXUICodeField class]] && [(VXUICodeField *)f userEdited] && !composing &&
+        wanted(f, VXUI_EVENT_complete)) {
+        vxui_event e = event_for(f, VXUI_EVENT_complete);
+        e.serial = f.serial;
+        send(&e, text);
+    }
     if ((composing || f.composing) && wanted(f, VXUI_EVENT_composition)) {
         vxui_event e = event_for(f, VXUI_EVENT_composition);
         e.phase = !composing ? VXUI_PHASE_ended : f.composing ? VXUI_PHASE_changed : VXUI_PHASE_began;
@@ -252,6 +259,22 @@ void vxui_ios_snap_target(UIScrollView *s, CGPoint velocity, CGPoint *target) {
 
 - (void)textFieldDidChangeSelection:(UITextField *)f {
     [self selected:(VXUITextField *)f];
+}
+
+// A code field keeps only the characters its keyboard allows, up to its
+// boxes; an edit with others is replaced by what is kept, as one edit.
+- (BOOL)textField:(UITextField *)f shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)s {
+    if (![f isKindOfClass:[VXUICodeField class]] || vxui_ios_applying()) return YES;
+    VXUICodeField *c = (VXUICodeField *)f;
+    NSString *text = f.text ?: @"";
+    NSString *next = [text stringByReplacingCharactersInRange:range withString:s];
+    NSString *kept = [c kept:next];
+    if ([kept isEqualToString:next]) return YES;
+    if (![kept isEqualToString:text]) {
+        f.text = kept;
+        [f sendActionsForControlEvents:UIControlEventEditingChanged];
+    }
+    return NO;
 }
 
 // The return key runs the action, or without one hides the keyboard, as it
@@ -429,6 +452,7 @@ bool vxui_ios_enter_text(UIView *v, NSString *text) {
     preparing = true;
     // The cursor is read back only from the input being edited.
     if (!f.isFirstResponder) [f becomeFirstResponder];
+    if ([v isKindOfClass:[VXUICodeField class]]) text = [(VXUICodeField *)v kept:text];
     if ([v isKindOfClass:[UITextView class]]) {
         ((UITextView *)v).text = text;
     } else {

@@ -194,7 +194,55 @@ static NSString *local_iso(double secs) {
 
 // Returns the value of the property [prop] that [v] of [kind] shows, in its
 // printed form.
+// Returns the printed value of the code field property [prop] of [c], or
+// nil for one it shares with text fields.
+static NSString *code_value(VXUICodeField *c, uint16_t prop) {
+    if (prop >= VXUI_PROP_codeIdleFill && prop <= VXUI_PROP_codeDisabledBorderWidth) {
+        int i = prop - VXUI_PROP_codeIdleFill;
+        if (i % 3 == 0) return color([c fillOf:i / 3]);
+        if (i % 3 == 1) return color([c borderOf:i / 3]);
+        return number([c widthOf:i / 3]);
+    }
+    switch (prop) {
+    case VXUI_PROP_codeLength:
+        return [NSString stringWithFormat:@"%ld", (long)c.length];
+    case VXUI_PROP_codeBox:
+        return [NSString stringWithFormat:@"%@x%@", number(c.box.width), number(c.box.height)];
+    case VXUI_PROP_codeSpacing:
+        return number(c.spacing);
+    case VXUI_PROP_outline:
+        return case_name(prop, c.outline);
+    case VXUI_PROP_outlineRadius:
+        return number(c.radius);
+    case VXUI_PROP_codeCursor:
+        return case_name(prop, c.cursorStyle);
+    case VXUI_PROP_codeEntry:
+        return case_name(prop, c.entry);
+    case VXUI_PROP_codeError:
+        return c.error ? @"true" : @"false";
+    case VXUI_PROP_codeErrorMessage:
+        return quoted(c.message);
+    case VXUI_PROP_codeObscure:
+        return quoted(c.obscure);
+    case VXUI_PROP_codePlaceholder:
+        return quoted(c.hint);
+    case VXUI_PROP_codeHaptics:
+        return c.haptics ? @"true" : @"false";
+    case VXUI_PROP_color:
+        return color(c.digitColor);
+    case VXUI_PROP_tint:
+        return color(c.cursorColor);
+    default:
+        return nil;
+    }
+}
+
 static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
+    if (kind == VXUI_KIND_codeField) {
+        NSString *s = code_value((VXUICodeField *)v, prop);
+        if (s != nil) return s;
+        kind = VXUI_KIND_textField;
+    }
     // A menu's button is a button in all else.
     if (kind == VXUI_KIND_menuButton) kind = VXUI_KIND_button;
     switch (prop) {
@@ -547,7 +595,7 @@ static void describe(UIView *v, int depth, bool ids, NSMutableArray<NSString *> 
     bool edited = input && ((UIView<VXUITextInput> *)v).serial > 0;
     if (edited || vxui_ios_prop_set(id, VXUI_PROP_text)) [line appendFormat:@" %@", value(v, kind, VXUI_PROP_text)];
     NSMutableArray<NSString *> *rest = [NSMutableArray array];
-    for (uint16_t p = 0; p < 128; p++) {
+    for (uint16_t p = 0; p < 192; p++) {
         const vxui_prop_info *info = vxui_prop_lookup(p);
         bool shown = vxui_ios_prop_set(id, p) || (edited && p == VXUI_PROP_selection);
         if (p == VXUI_PROP_text || !shown || info == NULL) continue;
