@@ -27,12 +27,12 @@ internal fn has(events: int, kind: EventKind) -> bool => (events & event(kind)) 
 /// view.
 internal interface Disableable {}
 
-/// Returns whether [e]'s native view is a text field or editor.
+/// Returns whether [e]'s native view is a text field, editor or code field.
 fn isTextInput(e: core.Element) -> bool {
     guard let n = e.view as? NativePrimitive else {
         return false
     }
-    return n.nativeKind == .textField || n.nativeKind == .textEditor
+    return n.nativeKind == .textField || n.nativeKind == .textEditor || n.nativeKind == .codeField
 }
 
 /// Returns whether the handler of [x], the element of a [Handler], takes
@@ -100,7 +100,7 @@ extension Renderer {
             at = nextFolded(x, host: e)
         }
         var wanted = 0
-        for k in 1..18 {
+        for k in 1..19 {
             if (asked & (1 << k)) != 0, let kind = EventKind(rawValue: k), takes(native, event: kind) {
                 wanted |= 1 << k
             }
@@ -127,7 +127,7 @@ extension Renderer {
         if wanted == sent {
             return
         }
-        for k in 1..18 {
+        for k in 1..19 {
             let bit = 1 << k
             if (wanted & bit) != (sent & bit), let kind = EventKind(rawValue: k) {
                 vxui_set_event(buffer, id, kind, (wanted & bit) != 0)

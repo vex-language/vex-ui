@@ -145,7 +145,9 @@ internal struct PlatformBackend: TestBackend {
             panic("{title(n)} takes no text")
         }
         shadow.focusShadow(into)
-        shadow.node(into)?.edit(text)
+        if let s = shadow.node(into) {
+            s.edit(s.kept(text))
+        }
         if !vxui_test_host_enter_text(into, text, text.toBytes().len) {
             panic("{title(n)} takes no text")
         }
@@ -166,7 +168,7 @@ internal struct PlatformBackend: TestBackend {
 
     fn submit(id: int) {
         let n = existing(id, op: "submit")
-        if n.kind != "textField" {
+        if n.kind != "textField" && n.kind != "codeField" {
             panic("{title(n)} has no return key")
         }
         // Without a handler the return key hides the keyboard.

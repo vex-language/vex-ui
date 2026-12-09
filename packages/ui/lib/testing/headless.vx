@@ -159,7 +159,28 @@ pub struct NativeNode {
     }
 
     /// Whether this view is a text input.
-    internal get isTextInput -> bool => kind == "textField" || kind == "textEditor"
+    internal get isTextInput -> bool => kind == "textField" || kind == "textEditor" || kind == "codeField"
+
+    /// Returns [text] as a code field keeps it: cut to its boxes, and
+    /// digits only with the number keyboard, as the platforms filter an
+    /// edit; other inputs keep it whole.
+    internal fn kept(text: string) -> string {
+        guard kind == "codeField" else {
+            return text
+        }
+        var out = ""
+        let digitsOnly = (props["keyboardType"] ?? "number") == "number"
+        let length = int.parse(props["codeLength"] ?? "6") ?? 6
+        for c in text.graphemes() {
+            if out.graphemeCount >= length {
+                break
+            }
+            if !digitsOnly || (c >= "0" && c <= "9") {
+                out += c
+            }
+        }
+        return out
+    }
 
     /// Whether this view is a secure field, whose text is never printed.
     get isSecure -> bool => props["secure"] == "true"
@@ -350,10 +371,16 @@ pub struct HeadlessBackend: TestBackend {
             panic("{title(n)} takes no text")
         }
         moveFocus(n, notify: true)
-        n.edit(text)
-        let end = text.toBytes().len
+        let was = n.plainText
+        let edited = n.kept(text)
+        n.edit(edited)
+        let end = edited.toBytes().len
         let event = NativeEvent(id: into, kind: render.EventKind.textChange.rawValue, start: end, end: end, serial: n.serial)
-        send(event, text: text)
+        send(event, text: edited)
+        // A code field reports the edit that fills its last box.
+        if n.kind == "codeField" && n.events.contains("complete") && edited != was && edited.graphemeCount == (int.parse(n.props["codeLength"] ?? "6") ?? 6) {
+            send(NativeEvent(id: into, kind: render.EventKind.complete.rawValue, serial: n.serial), text: edited)
+        }
     }
 
     /// Changes the value of the control [id] to [value] in the continuous
@@ -416,14 +443,14 @@ pub struct HeadlessBackend: TestBackend {
         moveFocus(n, notify: true)
     }
 
-    /// Presses the return key of the text field [id], which reports it
+    /// Presses the return key of the text field or code field [id], which reports it
     /// through the same event path a platform backend uses, or without a
     /// handler for it hides the keyboard, as the platforms do.
     ///
     /// Stops the program, naming the view, when it isn't a text field.
     pub fn submit(id: int) {
         let n = existing(id, op: "submit")
-        if n.kind != "textField" {
+        if n.kind != "textField" && n.kind != "codeField" {
             panic("{title(n)} has no return key")
         }
         if n.events.contains("submit") {
