@@ -28,9 +28,13 @@
 //   e2e_screen find ios|android <tree> <text> [x y]
 //                                                prints "x y"; exits 1 when no element matches
 //   e2e_screen size ios|android <tree> <text>    prints "w h"; exits 1 when no element matches
+//   e2e_screen colors ios|android <tree> <text> <screenshot.png>
+//                                                prints how many colours, to 5 bits a channel, the
+//                                                element's frame shows; exits 1 when no element matches
 import "vex:compress"
 import "vex:fs"
 import "vex:json"
+import "vex:math"
 import "vex:os"
 
 /// A decoded image: 8-bit RGB pixels, row by row.
@@ -211,8 +215,21 @@ fn main() {
         println("{q[0] - p[0]} {q[1] - p[1]}")
         return
     }
+    if args.len == 5 && args[0] == "colors" {
+        let n = try countColors(args[1], args[2], args[3], args[4]) catch e {
+            os.stderr.writeln("e2e_screen: {e}")
+            os.exit(2)
+            return
+        }
+        guard let count = n else {
+            os.exit(1)
+            return
+        }
+        println(count)
+        return
+    }
     if args.len != 3 || args[0] != "pixels" {
-        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y] | size ios|android <tree> <text>")
+        os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y] | size ios|android <tree> <text> | colors ios|android <tree> <text> <screenshot.png>")
         os.exit(2)
     }
     let failures = try check(args[1], args[2]) catch e {
@@ -417,4 +434,38 @@ fn check(png: string, specPath: string) throws -> [string] {
         }
     }
     return failures
+}
+
+/// Returns how many colours, to 5 bits a channel, the screenshot [png]
+/// shows in the frame of the element [text] of the [platform]'s [treePath],
+/// or nil when no element matches. iOS frames are in points, scaled by the
+/// screenshot's width over the application's.
+fn countColors(platform: string, treePath: string, text: string, png: string) throws -> int? {
+    let tree = try fs.read(treePath)
+    let ios = platform == "ios"
+    let first = if ios { findIos(tree, text, 0, 0) } else { findAndroid(tree, text, 0, 0) }
+    let last = if ios { findIos(tree, text, 1, 1) } else { findAndroid(tree, text, 1, 1) }
+    guard let a = first, let b = last else {
+        return nil
+    }
+    let pic = try decodePng(try fs.readBytes(png))
+    var scale = 1.0
+    if ios, let all = (try? json.parse(tree))?.asList, let app = all.first, let w = app.get("frame")?.get("width")?.asFloat, w > 0 {
+        scale = float(pic.width) / w
+    }
+    let p = a.split(" ").map(fn(v) => float(int.parse(v) ?? 0) * scale)
+    let q = b.split(" ").map(fn(v) => float(int.parse(v) ?? 0) * scale)
+    var seen: [int: bool] = [:]
+    var y = int(p[1])
+    while y < math.min(int(q[1]), pic.height) {
+        var x = int(p[0])
+        while x < math.min(int(q[0]), pic.width) {
+            let i = (y * pic.width + x) * 3
+            let c = ((int(pic.rgb[i]) >> 3) << 10) | ((int(pic.rgb[i + 1]) >> 3) << 5) | (int(pic.rgb[i + 2]) >> 3)
+            seen[c] = true
+            x += 2
+        }
+        y += 2
+    }
+    return seen.len
 }

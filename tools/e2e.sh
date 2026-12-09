@@ -22,6 +22,10 @@
 #   package.toml  lines added to the end of the app's package.toml (optional)
 #   dependencies  lines added to the app's [dependencies], E2E_ROOT in them
 #                 becoming this checkout's folder (optional)
+#   needs         environment variables the test needs, one a line; the
+#                 test is skipped, naming them, when one is unset (optional)
+#   without       environment variables unset while the test's app builds,
+#                 one a line (optional)
 #   served/       files served over HTTP on 127.0.0.1 while the test runs;
 #                 an Android device reaches them through adb reverse
 #                 (optional)
@@ -46,6 +50,10 @@
 #   grant <service> lets the app use a protected service, such as location,
 #                   without the prompt
 #   geo <lat> <lng> moves the device's simulated position there
+#   varied <n> <text>
+#                   that element shows more than <n> colours, as a drawn
+#                   map does and a blank or grey one doesn't
+
 # <text> may be "<label> = <value>": the element labelled <label> holds
 # <value> (on Android, the group described as <label> has the selected
 # node with text <value>).
@@ -325,6 +333,18 @@ step() {
 			set_appearance "$2" && return 0
 			why="switching to $2 mode failed"
 			;;
+		varied)
+			want=${2%% *}
+			text=${2#* }
+			shot="$shots/$name-$platform-varied.png"
+			if tree "$work/tree" && screenshot "$shot" && got=$("$work/screen" colors "$platform" "$work/tree" "$text" "$shot"); then
+				cp "$work/tree" "$shots/$name-$platform-tree.$ext"
+				[ "$got" -gt "$want" ] && return 0
+				why="\"$text\" shows $got colours, not more than $want; screenshot: $shot"
+			else
+				why="no element shows \"$text\""
+			fi
+			;;
 		grant)
 			if grant "$2"; then
 				return 0
@@ -453,6 +473,18 @@ for name in $tests; do
 		failed="$failed $name"
 		continue
 	}
+	if [ -f "$dir/needs" ]; then
+		missing=
+		while IFS= read -r var || [ -n "$var" ]; do
+			[ -z "$var" ] && continue
+			eval "value=\${$var:-}"
+			[ -n "$value" ] || missing="$missing $var"
+		done <"$dir/needs"
+		if [ -n "$missing" ]; then
+			echo "  skipped: set$missing to run it"
+			continue
+		fi
+	fi
 	app="$work/apps/e2e_$name"
 	(cd "$work/apps" && "$vex" new --app "e2e_$name" --id "org.vexlang.e2e.$name" >/dev/null)
 	cp "$dir/home.vx" "$app/lib/screens/home.vx"
@@ -460,7 +492,12 @@ for name in $tests; do
 	[ ! -f "$dir/package.toml" ] || cat "$dir/package.toml" >>"$app/package.toml"
 	if [ -f "$dir/dependencies" ]; then
 		sed "s|E2E_ROOT|$root|g" "$dir/dependencies" >"$work/dependencies"
-		awk -v file="$work/dependencies" '{ print } /^\[dependencies\]$/ { while ((getline l < file) > 0) print l }' "$app/package.toml" >"$work/package.toml"
+		# Packages of this checkout depend on its package:ui by path, so the
+		# app does too.
+		awk -v file="$work/dependencies" -v ui="$root/packages/ui" '
+			/^ui = / { print "ui = { path = \"" ui "\" }"; next }
+			{ print }
+			/^\[dependencies\]$/ { while ((getline l < file) > 0) print l }' "$app/package.toml" >"$work/package.toml"
 		mv "$work/package.toml" "$app/package.toml"
 	fi
 	port=
@@ -474,13 +511,17 @@ for name in $tests; do
 	fi
 	perl -pi -e "s|E2E_SERVER|$url|g" "$app/lib/screens/home.vx"
 	(cd "$app" && "$vex" build --config-only >/dev/null)
+	unset_vars=
+	[ ! -f "$dir/without" ] || unset_vars=$(tr '\n' ' ' <"$dir/without")
 	if [ -n "$ios" ]; then
 		echo " ios"
-		run_ios || failed="$failed $name-ios"
+		# shellcheck disable=SC2086
+		(for v in $unset_vars; do unset "$v"; done; run_ios) || failed="$failed $name-ios"
 	fi
 	if [ -n "$android" ]; then
 		echo " android"
-		run_android || failed="$failed $name-android"
+		# shellcheck disable=SC2086
+		(for v in $unset_vars; do unset "$v"; done; run_android) || failed="$failed $name-android"
 	fi
 	if [ -n "$server" ]; then
 		kill "$server" 2>/dev/null || true
