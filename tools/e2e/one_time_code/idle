@@ -1,0 +1,9 @@
+# Every box idle before the field has the focus.
+pad 6
+ring code ff00ff 280 48
+at code 0.071 0.15 e0e0e0
+at code 0.243 0.15 e0e0e0
+at code 0.414 0.15 e0e0e0
+at code 0.586 0.15 e0e0e0
+at code 0.757 0.15 e0e0e0
+at code 0.929 0.15 e0e0e0

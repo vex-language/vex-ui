@@ -43,6 +43,24 @@
 #   check <file>    a screenshot passes the pixel checks in <file>
 #   appearance light|dark
 #                   switches the system to light or dark mode
+#   absent <text>   no element shows <text>
+#   longpress <text>
+#                   presses the middle of that element for a second, as
+#                   for the edit menu
+#   clipboard <text>
+#                   puts <text> on the clipboard (iOS only)
+#   motion reduce|full
+#                   turns Reduce Motion on or off (on Android, the animator
+#                   duration scale to 0 or 1) and starts the app again
+#   blink <text>    two screenshots 0.45 s apart differ, and only within
+#                   one box-sized part of that element: a blinking cursor
+#   steady <text>   two screenshots 0.45 s apart are the same within that
+#                   element
+#   shake <field> after <button>
+#                   taps <button>, and a screenshot within its first 0.4 s
+#                   shows <field> moved sideways out of its frame
+#   still <field> after <button>
+#                   taps <button>, and no screenshot shows <field> moved
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
@@ -274,6 +292,91 @@ filled() {
 	fi
 }
 
+# Writes a screenshot to the file [1] as fast as the platform takes one.
+quick_shot() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
+	else
+		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
+	fi
+}
+
+# Prints the frame of the element showing [1] as "left top right bottom"
+# in screenshot pixels, the screenshot in the file [2] giving the scale.
+frame_px() {
+	a=$("$work/screen" find "$platform" "$work/tree" "$1" 0 0) || return 1
+	b=$("$work/screen" find "$platform" "$work/tree" "$1" 1 1) || return 1
+	per=1
+	if [ "$platform" = ios ]; then
+		px=$("$work/screen" diff "$2" "$2" | awk '{ print $1 }')
+		per=$(echo "$px $(screen_width)" | awk '{ print $1 / $2 }')
+	fi
+	echo "$a $b $per" | awk '{ printf "%d %d %d %d", $1 * $5, $2 * $5, $3 * $5, $4 * $5 }'
+}
+
+# Turns Reduce Motion on for [1] = reduce, off for full, and starts the app
+# again so it reads the setting.
+set_motion() {
+	if [ "$platform" = ios ]; then
+		[ "$1" = reduce ] && on=YES || on=NO
+		xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$on" &&
+			xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+	else
+		[ "$1" = reduce ] && scale=0 || scale=1
+		for k in animator_duration_scale transition_animation_scale window_animation_scale; do
+			"$adb" -s "$serial" shell settings put global "$k" "$scale" || return 1
+		done
+		"$adb" -s "$serial" shell am force-stop "$id" &&
+			"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	fi
+}
+
+# Taps the element showing [2], then compares screenshots taken during its
+# first 0.4 s with one taken after; succeeds when one shows the element
+# showing [1] moved sideways out of its frame, or for [3] = still when none
+# does.
+watch_shake() {
+	tree "$work/tree" || return 1
+	at=$("$work/screen" find "$platform" "$work/tree" "$2" 0.5 0.5) || return 1
+	tap_at $at || return 1
+	for k in 1 2 3; do quick_shot "$work/shake-$k.png"; done
+	sleep 1
+	quick_shot "$work/shake-end.png"
+	f=$(frame_px "$1" "$work/shake-end.png") || return 1
+	moved=
+	for k in 1 2 3; do
+		d=$("$work/screen" diff "$work/shake-$k.png" "$work/shake-end.png") || return 1
+		echo "$d $f" | awk '$2 != "none" {
+			l = $2; t = $3; r = $2 + $4; b = $3 + $5
+			# The row overlaps the frame vertically and passes its side.
+			if (b > $7 && t < $9 && (l < $6 - 4 || r > $8 + 4)) exit 0
+		} { exit 1 }' && moved=1
+	done
+	cp "$work/shake-1.png" "$shots/$name-$platform-shake.png"
+	if [ "$3" = still ]; then [ -z "$moved" ]; else [ -n "$moved" ]; fi
+}
+
+# Takes two screenshots 0.45 s apart and prints how they differ within the
+# element showing [1]: "none", or "one" when only a box-sized part does,
+# or "more".
+blink_diff() {
+	tree "$work/tree" || return 1
+	quick_shot "$work/blink-a.png"
+	sleep 0.45
+	quick_shot "$work/blink-b.png"
+	f=$(frame_px "$1" "$work/blink-a.png") || return 1
+	cp "$work/blink-a.png" "$shots/$name-$platform-blink-a.png"
+	cp "$work/blink-b.png" "$shots/$name-$platform-blink-b.png"
+	d=$("$work/screen" diff "$work/blink-a.png" "$work/blink-b.png") || return 1
+	echo "$d $f" | awk '$2 == "none" { print "none"; exit }
+	{
+		l = $2; t = $3; r = $2 + $4; b = $3 + $5
+		if (r <= $6 || l >= $8 || b <= $7 || t >= $9) { print "none"; exit }
+		inside = l >= $6 && r <= $8 && t >= $7 && b <= $9
+		print (inside && $4 * 3 <= $8 - $6) ? "one" : "more"
+	}'
+}
+
 # Runs the step [1] with the argument [2], retrying it for up to 40
 # seconds; prints why it failed.
 step() {
@@ -340,6 +443,47 @@ step() {
 		appearance)
 			set_appearance "$2" && return 0
 			why="switching to $2 mode failed"
+			;;
+		absent)
+			if tree "$work/tree" && ! "$work/screen" find "$platform" "$work/tree" "$2" >/dev/null; then
+				return 0
+			fi
+			why="an element shows \"$2\""
+			;;
+		longpress)
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$2" 0.5 0.5); then
+				if [ "$platform" = ios ]; then
+					idb ui tap --udid "$udid" --duration 1.0 $at && return 0
+				else
+					"$adb" -s "$serial" shell input swipe $at $at 1000 && return 0
+				fi
+			fi
+			why="no element shows \"$2\" to press"
+			;;
+		clipboard)
+			if [ "$platform" = ios ]; then
+				printf '%s' "$2" | xcrun simctl pbcopy "$udid" && return 0
+				why="setting the clipboard failed"
+			else
+				echo "e2e: the clipboard step runs on iOS only" >&2
+				return 1
+			fi
+			;;
+		motion)
+			set_motion "$2" && wait_tree && return 0
+			why="switching motion to $2 failed"
+			;;
+		blink | steady)
+			got=$(blink_diff "$2") || got="no element"
+			[ "$1" = blink ] && want=one || want=none
+			[ "$got" = "$want" ] && return 0
+			why="\"$2\" changed $got between two screenshots, not $want"
+			;;
+		shake | still)
+			field=${2%% after *}
+			button=${2#* after }
+			watch_shake "$field" "$button" "$1" && return 0
+			why="\"$field\" didn't $([ "$1" = shake ] && echo move || echo "stay still") after \"$button\""
 			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then

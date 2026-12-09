@@ -1,0 +1,34 @@
+expect #code
+check idle
+check rtl
+# Obscured, the hidden field reads no digits.
+absent Verification code = 12
+expect #hidden
+tap #code
+check focused
+# The cursor blinks: only its box changes between two screenshots.
+blink #code
+type 123
+expect Verification code = 123
+expect 6 digits, 3 entered
+check three
+type 456
+expect code '123456' done 1 writes 6
+save typed
+shake #code after Fail
+check error
+save error
+tap Clear
+expect code '' done 1 writes 6
+# A paste from the edit menu fills every box in one write.
+clipboard 654321
+longpress #code
+tap Paste
+expect code '654321' done 2 writes 7
+save pasted
+motion reduce
+tap #code
+steady #code
+still #code after Fail
+check error
+motion full

@@ -1,0 +1,72 @@
+/// A one-time-code field typed into, pasted into and failed by
+/// tools/e2e.sh, with a second field obscured in a right-to-left layout.
+/// Each box state has a fill of its own, sampled in the field's ring, and a
+/// line of text shows the code, the completions and the user's writes.
+import "package:ui"
+import "vex:time"
+
+/// The fill of each box state, sampled by the checks.
+let idleFill = Color.hex(0xE0E0E0)
+let focusedFill = Color.hex(0xFFFF00)
+let filledFill = Color.hex(0x00C0FF)
+let errorFill = Color.hex(0xFF4040)
+
+/// The code fields and what they hold.
+pub struct Home: View {
+    /// The code typed.
+    code = State("")
+    /// The code of the obscured field.
+    hidden = State("12")
+    /// How many times a full code was entered.
+    done = State(0)
+    /// How many times the user's edits wrote the code.
+    writes = State(0)
+    /// Whether the code was refused.
+    failed = State(false)
+
+    fn body() -> View {
+        let counted = code.field(get: fn(s: string) -> string => s, set: fn(old: string, new: string) -> string {
+            writes.value += 1
+            return new
+        })
+        return NavigationStack<int> {
+            Column(spacing: 16) {
+                Text("code '{code.value}' done {done.value} writes {writes.value}")
+                coloured(OneTimeCodeField(code: counted) { entered in done.value += 1 }
+                        .box(width: 40, height: 48)
+                        .error(failed.value, message: "Wrong code"))
+                    .testId("code")
+                    .background(Color.white)
+                    .padding(6)
+                    .background(Color.hex(0xFF00FF))
+                Row(spacing: 16) {
+                    Button("Fail") {
+                        // Off first, so each tap turns the error on and shakes.
+                        failed.value = false
+                        await time.sleep(50)
+                        failed.value = true
+                    }
+                    Button("Clear") {
+                        failed.value = false
+                        code.value = ""
+                    }
+                }
+                coloured(OneTimeCodeField(code: hidden, length: 4).box(width: 40, height: 48).obscured("*"))
+                    .testId("hidden")
+                    .layoutDirection(LayoutDirection.rightToLeft)
+                    .background(Color.white)
+                    .padding(6)
+                    .background(Color.hex(0x00FFFF))
+            }
+                .padding(16)
+                .navigationTitle("Code")
+        }
+    }
+}
+
+/// Returns [field] with a fill of its own for each box state.
+fn coloured(field: OneTimeCodeField) -> OneTimeCodeField => field
+    .boxColors(state: .idle, fill: idleFill)
+    .boxColors(state: .focused, fill: focusedFill)
+    .boxColors(state: .filled, fill: filledFill)
+    .boxColors(state: .error, fill: errorFill)
