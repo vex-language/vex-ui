@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 #define VXUI_VERSION(major, minor) enum { VXUI_ABI_MAJOR = (major), VXUI_ABI_MINOR = (minor) };
-#include "ops.def"
+#include "ops.inc"
 
 // The ABI version, major << 16 | minor.
 #define VXUI_ABI (((uint32_t)VXUI_ABI_MAJOR << 16) | (uint32_t)VXUI_ABI_MINOR)
@@ -25,73 +25,73 @@ extern "C" {
 // A patch operation.
 typedef enum {
 #define VXUI_OP(name, number, payload, since) VXUI_OP_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_op;
 
 // The kind of value a record's payload holds.
 typedef enum {
 #define VXUI_VALUE(name, number, since) VXUI_VALUE_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_value;
 
 // A kind of native view.
 typedef enum {
 #define VXUI_KIND(name, mask, number, since) VXUI_KIND_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_kind;
 
 // A property of a native view.
 typedef enum {
 #define VXUI_PROP(name, number, value, kinds, layout, initial, since) VXUI_PROP_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_prop;
 
 // A kind of event a backend sends.
 typedef enum {
 #define VXUI_EVENT(name, number, kinds, since) VXUI_EVENT_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_event_kind;
 
 // The phase of a continuous event; discrete events have phase 0.
 typedef enum {
 #define VXUI_PHASE(name, number, since) VXUI_PHASE_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_phase;
 
 // A colour the platform resolves, so it follows light and dark; 0 is fixed.
 typedef enum {
 #define VXUI_COLOR(name, number, since) VXUI_COLOR_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_semantic_color;
 
 // A one-off action of a command record.
 typedef enum {
 #define VXUI_COMMAND(name, number, since) VXUI_COMMAND_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_command;
 
 // The cases of the enumerated properties, as VXUI_CASE_<property>_<name>.
 typedef enum {
 #define VXUI_CASE(property, name, number, since) VXUI_CASE_##property##_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_case;
 
 // The bits of an encoded span's attributes, as VXUI_SPAN_<name>.
 typedef enum {
 #define VXUI_SPAN(name, bit, since) VXUI_SPAN_##name = 1u << (bit),
-#include "ops.def"
+#include "ops.inc"
 } vxui_span_attribute;
 
 // The kinds of an encoded menu's entries, as VXUI_MENU_<name>.
 typedef enum {
 #define VXUI_MENU(name, number, since) VXUI_MENU_##name = (number),
-#include "ops.def"
+#include "ops.inc"
 } vxui_menu_kind;
 
 // The bits of an encoded menu entry's flags, as VXUI_MENU_FLAG_<name>.
 typedef enum {
 #define VXUI_MENU_FLAG(name, bit, since) VXUI_MENU_FLAG_##name = 1u << (bit),
-#include "ops.def"
+#include "ops.inc"
 } vxui_menu_flag;
 
 // The shape of an op's payload.
@@ -216,7 +216,7 @@ typedef struct {
     double top, leading, bottom, trailing;
 } vxui_insets;
 
-// The facts ops.def gives about a property.
+// The facts ops.inc gives about a property.
 typedef struct {
     const char *name;
     uint16_t number;
@@ -227,9 +227,9 @@ typedef struct {
     uint32_t since;     // the ABI version that added it
 } vxui_prop_info;
 
-// Returns the name of [op], or NULL when ops.def has no such op.
+// Returns the name of [op], or NULL when ops.inc has no such op.
 const char *vxui_op_name(uint16_t op);
-// Returns the payload shape of [op], or -1 when ops.def has no such op.
+// Returns the payload shape of [op], or -1 when ops.inc has no such op.
 int vxui_op_payload(uint16_t op);
 // Returns the name of the value kind [value], or NULL when it is unknown.
 const char *vxui_value_name(uint8_t value);
@@ -239,7 +239,7 @@ const char *vxui_kind_name(uint16_t kind);
 const char *vxui_event_name(uint16_t kind);
 // Returns the bits of the native kinds that send the event [kind], or 0 when it is unknown.
 uint32_t vxui_event_kinds(uint16_t kind);
-// Returns what ops.def says about the property [prop], or NULL when it is unknown.
+// Returns what ops.inc says about the property [prop], or NULL when it is unknown.
 const vxui_prop_info *vxui_prop_lookup(uint16_t prop);
 // Returns the value kind of the property [prop], or VXUI_VALUE_none when it is unknown.
 uint8_t vxui_prop_value_kind(uint16_t prop);
@@ -248,7 +248,7 @@ uint8_t vxui_prop_value_kind(uint16_t prop);
 // colour.
 bool vxui_value_fits(uint8_t prop, uint8_t value);
 // Returns the name of the case [c] of the enumerated property [prop], or NULL
-// when ops.def has no such case.
+// when ops.inc has no such case.
 const char *vxui_case_name(uint16_t prop, uint32_t c);
 // Returns the name of the command [command], or NULL when it is unknown.
 const char *vxui_command_name(uint32_t command);
@@ -299,7 +299,7 @@ void vxui_set_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color c);
 void vxui_set_dynamic_color(vxui_buffer *b, uint32_t id, uint16_t prop, vxui_color light, vxui_color dark);
 // Appends a set of the colour property [prop] of [id] to a gradient of
 // [kind] with [count] stops, all clear until [vxui_gradient_stop] sets them,
-// and the geometry [x0], [y0], [x1] and [y1] that ops.def describes.
+// and the geometry [x0], [y0], [x1] and [y1] that ops.inc describes.
 void vxui_set_gradient(vxui_buffer *b, uint32_t id, uint16_t prop, uint32_t kind, uint32_t count, float x0, float y0,
                        float x1, float y1);
 // Sets the stop [index] of the gradient [vxui_set_gradient] appended last

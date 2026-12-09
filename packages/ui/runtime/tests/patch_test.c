@@ -117,7 +117,7 @@ static void test_every_op_round_trips(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
 
 #define VXUI_OP(name, number, payload, since) CHECK(seen[number]);
-#include "../ops.def"
+#include "../ops.inc"
     vxui_buffer_free(b);
 }
 
@@ -267,7 +267,7 @@ static void test_reader(void) {
     vxui_buffer_free(b);
 }
 
-// Checks the tables generated from ops.def.
+// Checks the tables generated from ops.inc.
 static void test_tables(void) {
     CHECK(strcmp(vxui_op_name(VXUI_OP_insert), "insert") == 0);
     CHECK(vxui_op_name(0) == NULL && vxui_op_payload(999) == -1);

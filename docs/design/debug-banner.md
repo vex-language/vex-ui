@@ -73,7 +73,7 @@ pub extension View {
 ```
 
 - A paint modifier, like `background`: it folds into the native view below it and is promoted to a container by the same rules ([render pipeline](render-pipeline.md), Modifier wrappers). `Text("a").background(.red).cornerRadius(6)` rounds the label itself; `Column { ... }.background(.surface).cornerRadius(12)` rounds the background's container.
-- A new property in `ops.def`, `cornerRadius`: `float`, for `container`, `label`, `button`, `image`, `textField` and `scroll`, not affecting layout, default 0. ABI 1.3.
+- A new property in `ops.inc`, `cornerRadius`: `float`, for `container`, `label`, `button`, `image`, `textField` and `scroll`, not affecting layout, default 0. ABI 1.3.
 - **Replaced in Phase 5.** `cornerRadius(radius:)` is removed by U-505 in favour of `clipShape(.roundedRectangle(r))`, which sets this property with `clipOutline` ([text and styling](text-and-styling.md)): `.cornerRadius(r)` becomes `.clipShape(.roundedRectangle(r))`, and the template's round `+` button `.clipShape(.circle)`.
 - iOS: `layer.cornerRadius` with `cornerCurve` continuous, and `clipsToBounds` while the radius is above 0. Headless prints `cornerRadius 28`.
 - A radius above half the shorter side is clamped there by the backend, so `cornerRadius(28)` on a 56-point square is a circle.
@@ -98,7 +98,7 @@ pub enum FontDesign { standard, serif, rounded, monospaced }
 ```
 
 - The complete sets now, since adding a case later breaks exhaustive matches in apps: the nine weights of the system font and its four designs.
-- Two properties in `ops.def`, both affecting layout, for `label`, `button` and `textField`: `fontWeight` (`int`, 100 to 900 in steps of 100 from `ultraLight` to `black`, default 400) and `fontDesign` (`int`: standard 0, serif 1, rounded 2, monospaced 3, default 0). Both are `int` so measuring controls needs no new [PlatformValue] case.
+- Two properties in `ops.inc`, both affecting layout, for `label`, `button` and `textField`: `fontWeight` (`int`, 100 to 900 in steps of 100 from `ultraLight` to `black`, default 400) and `fontDesign` (`int`: standard 0, serif 1, rounded 2, monospaced 3, default 0). Both are `int` so measuring controls needs no new [PlatformValue] case.
 - Measuring: `vxui_text_request` already carries `weight`; `design` takes a `uint8_t` in the padding after `line_limit`, so no existing field moves and the struct keeps its size. ABI 1.3 with the corner radius.
 - iOS: `systemFontOfSize:weight:` for the nine weights, with the system font's descriptor changed to `UIFontDescriptorSystemDesignSerif`, `Rounded` or `Monospaced` for the designs. Android (U-402) maps the weights to 100 to 900 and each design to the closest family it has (`serif`, `sans-serif` for rounded where no rounded face is installed, `monospace`), so a design can look different there. Headless metrics don't change with either, so frames in snapshots stay whole numbers.
 - Italic, custom families and text styles stay with U-501.

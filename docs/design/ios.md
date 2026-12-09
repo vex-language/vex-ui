@@ -129,7 +129,7 @@ The id table is an `NSMutableArray` of views indexed by the id's index, holding 
 | `progress` | `VXUIProgress`, a `UIView` holding the indicator for its look and progress: a medium `UIActivityIndicatorView`, animating; `VXUIProgressRing`, a track and an arc on `CAShapeLayer`s; or a `UIProgressView`, which without a progress sweeps a segment across it | a spinner |
 | `debugBadge` | `VXUIDebugBadge`, a `UIView` holding a label rotated 45° as the band ([debug badge](debug-banner.md)) | `clipsToBounds` on, user interaction off, so touches reach the views below |
 
-Every view gets the defaults `ops.def` lists in `create`, and `translatesAutoresizingMaskIntoConstraints` stays on with no constraints, so nothing but `frame` records moves a view. The fixed 16-point default is `ops.def`'s `fontSize`, applied without Dynamic Type scaling, since the core applies the text scale (U-501).
+Every view gets the defaults `ops.inc` lists in `create`, and `translatesAutoresizingMaskIntoConstraints` stays on with no constraints, so nothing but `frame` records moves a view. The fixed 16-point default is `ops.inc`'s `fontSize`, applied without Dynamic Type scaling, since the core applies the text scale (U-501).
 
 ### Properties
 

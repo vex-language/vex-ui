@@ -1,5 +1,5 @@
 // Encoded menus: the entries of a menu, depth first, as the VXUI_MENU
-// entries of ops.def lay them out.
+// entries of ops.inc lay them out.
 #include "vxui.h"
 
 #include <string.h>
@@ -7,13 +7,13 @@
 enum {
     KINDS = 0
 #define VXUI_MENU(name, number, since) | (1u << (number))
-#include "ops.def"
+#include "ops.inc"
 };
 
 enum {
     FLAGS = 0
 #define VXUI_MENU_FLAG(name, bit, since) | (1u << (bit))
-#include "ops.def"
+#include "ops.inc"
 };
 
 // Reads a NUL-terminated string at [*pos] of the [len] bytes at [p] and

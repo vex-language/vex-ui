@@ -7,7 +7,8 @@
 // stays on one line. Numbers are never reused; adding an entry is a minor
 // version bump, changing one a major bump. A comment line directly above an
 // entry is its doc comment. Including this file expands the macros the
-// includer defines and ignores the rest.
+// includer defines and ignores the rest. Its .inc name puts it in the
+// header hash vex keys cached C objects on, so a change here rebuilds them.
 //
 // VXUI_VERSION(major, minor)
 // VXUI_OP(name, number, payload, since)

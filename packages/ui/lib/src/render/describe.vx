@@ -1,11 +1,11 @@
 import "../core"
 import "vex:math"
 
-/// Returns the name of the value kind [value], or nil when ops.def has none.
+/// Returns the name of the value kind [value], or nil when ops.inc has none.
 extern fn vxui_value_name(value: uint8) -> string?
-/// Returns the name of the native kind [kind], or nil when ops.def has none.
+/// Returns the name of the native kind [kind], or nil when ops.inc has none.
 extern fn vxui_kind_name(kind: uint16) -> string?
-/// Returns the name of the property [prop], or nil when ops.def has none.
+/// Returns the name of the property [prop], or nil when ops.inc has none.
 extern fn vxui_headless_prop_name(prop: uint16) -> string?
 
 /// Returns the name of [kind], as `label`.

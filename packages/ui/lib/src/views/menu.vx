@@ -168,7 +168,7 @@ fn patchMenu(out: render.PatchBuffer, id: int, old: [MenuEntry]?, entries: [Menu
 }
 
 /// Returns [entries] encoded for the menu property: a 32-bit count, then
-/// each entry depth first, as ops.def lays them out.
+/// each entry depth first, as ops.inc lays them out.
 internal fn encodeMenu(entries: [MenuEntry]) -> Bytes {
     var body = Bytes()
     let count = encodeEntries(entries, body)

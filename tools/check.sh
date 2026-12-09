@@ -29,16 +29,28 @@ if [ -n "$files" ]; then
 fi
 
 step "ops.vx and Ops.kt up to date"
-if [ -f "$pkg/runtime/ops.def" ]; then
+if [ -f "$pkg/runtime/ops.inc" ]; then
 	tools/opsgen.sh | cmp -s - "$pkg/lib/src/render/ops.vx" || {
-		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.def: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
+		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.inc: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
 		failed="$failed opsgen"
 	}
 	kt="$pkg/platform/android/kotlin/org/vexlang/ui/Ops.kt"
 	tools/opsgen.sh --kotlin | cmp -s - "$kt" || {
-		echo "$kt differs from $pkg/runtime/ops.def: run tools/opsgen.sh --kotlin > $kt" >&2
+		echo "$kt differs from $pkg/runtime/ops.inc: run tools/opsgen.sh --kotlin > $kt" >&2
 		failed="$failed opsgen"
 	}
+fi
+
+# vex reuses a cached C object while its source and the package's .h and
+# .inc files are unchanged, so a file included under any other name could
+# leave stale objects behind after an update.
+step "C includes hashed"
+stray=$(git ls-files "$pkg/runtime" "$pkg/platform" "$pkg/lib" | grep -E '\.(c|m)$' | grep -v '/tests/' |
+	xargs grep -nE '^#(include|import) "' | grep -vE '\.(h|inc)"' || true)
+if [ -n "$stray" ]; then
+	echo "$stray" >&2
+	echo "include only .h or .inc files from package C code" >&2
+	failed="$failed includes"
 fi
 
 # Type checks of the package's library, tests and benchmarks, which no test
