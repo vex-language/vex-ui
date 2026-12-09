@@ -4,3 +4,5 @@
 /.vex-*
 /App.framework/
 /Stubs/
+/Assets.xcassets/*
+!/Assets.xcassets/Contents.json

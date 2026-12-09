@@ -98,10 +98,14 @@ pub fn newestVersion(names: [string]) -> string? {
 }
 
 /// Writes the app's machine-specific files that are never committed:
-/// `ios/Vex` for a simulator build, and `android/vex.properties`,
-/// `android/local.properties` and the Gradle wrapper.
+/// `ios/Vex` for a simulator build with its asset catalogue, and
+/// `android/vex.properties`, `android/local.properties` and the Gradle
+/// wrapper.
 pub async fn configure(dir: string) throws {
     if fs.exists("{dir}/ios/Vex/Debug.xcconfig") {
+        for p in try await writeAssetCatalog(dir, vex()) {
+            os.stderr.writeln("warning: {p}")
+        }
         let committed = try fs.read("{dir}/ios/Vex/Debug.xcconfig") catch { "" }
         let env = if let link = run.xcconfigValue(committed, "VEX_LINK") { ["VEX_LINK": link] } else { [:] }
         let arch = (try await process.output(["uname", "-m"])).stdout.trim()

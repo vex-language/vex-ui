@@ -21,12 +21,24 @@ pub fn flagValue(args: [string], name: string) -> string? {
 }
 
 /// Builds the app as `vex build [args]` asks: `--config-only` writes the
-/// generated files and builds nothing; `--target ios-sim` builds the app
-/// for simulators into `build/ios-sim`. Returns the exit status.
+/// generated files and builds nothing; `--xcode-assets` writes only the
+/// asset catalogue; `--target ios-sim` builds the app for simulators into
+/// `build/ios-sim`. Returns the exit status.
 pub async fn build(args: [string]) -> int {
     guard let dir = appFolder(args) else {
         os.stderr.writeln("error: no package.toml here or above")
         return 1
+    }
+    // The Xcode project's "Vex Assets" phase, before its resources.
+    if args.contains("--xcode-assets") {
+        let problems = try await writeAssetCatalog(dir, vex()) catch e {
+            os.stderr.writeln("error: {e}")
+            return 1
+        }
+        for p in problems {
+            os.stderr.writeln("warning: {p}")
+        }
+        return 0
     }
     try await configure(dir) catch e {
         os.stderr.writeln("error: {e}")

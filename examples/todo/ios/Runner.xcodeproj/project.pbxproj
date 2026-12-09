@@ -12,6 +12,7 @@
 		5A1E00000000000000000103 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000301 /* LaunchScreen.storyboard */; };
 		5A1E00000000000000000104 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000205 /* PrivacyInfo.xcprivacy */; };
 		5A1E00000000000000000105 /* libtodo.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000209 /* libtodo.a */; };
+		5A1E00000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000020A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +25,7 @@
 		5A1E00000000000000000207 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		5A1E00000000000000000208 /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A1E00000000000000000209 /* libtodo.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = "libtodo.a"; sourceTree = "<group>"; };
+		5A1E0000000000000000020A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -65,6 +67,7 @@
 				5A1E00000000000000000206 /* Debug.xcconfig */,
 				5A1E00000000000000000207 /* Release.xcconfig */,
 				5A1E00000000000000000209 /* libtodo.a */,
+				5A1E0000000000000000020A /* Assets.xcassets */,
 			);
 			path = Vex;
 			sourceTree = "<group>";
@@ -84,6 +87,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 5A1E00000000000000000802 /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
+				5A1E00000000000000000407 /* Vex Assets */,
 				5A1E00000000000000000401 /* Build Vex */,
 				5A1E00000000000000000402 /* Sources */,
 				5A1E00000000000000000403 /* Frameworks */,
@@ -140,6 +144,7 @@
 				5A1E00000000000000000103 /* LaunchScreen.storyboard in Resources */,
 				5A1E00000000000000000102 /* Assets.xcassets in Resources */,
 				5A1E00000000000000000104 /* PrivacyInfo.xcprivacy in Resources */,
+				5A1E00000000000000000106 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -193,6 +198,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec \"$VEX_ROOT/bin/vex\" build --xcode-embed\n";
+		};
+		5A1E00000000000000000407 /* Vex Assets */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Vex Assets";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ -z \"${VEX_ROOT:-}\" ]; then\n  echo \"error: ios/Vex/Generated.xcconfig is missing: run vex build --config-only once, or set VEX_ROOT\" >&2\n  exit 1\nfi\nexec env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET VEX=\"$VEX_ROOT/bin/vex\" \"$VEX_ROOT/extensions/ui/bin/vex-ui\" build --xcode-assets\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

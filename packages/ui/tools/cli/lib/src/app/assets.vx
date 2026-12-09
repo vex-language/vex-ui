@@ -1,0 +1,203 @@
+/// The app's assets as the iOS build bundles them: an asset catalogue
+/// written from `assets/images` and package.toml's `[assets]` table.
+import "vex:fs"
+import "vex:json"
+import "vex:process"
+
+/// The file types an image set holds as bitmaps.
+let bitmapTypes = ["png", "jpg", "jpeg", "heic"]
+
+/// The file types an image set holds as vectors.
+let vectorTypes = ["pdf", "svg"]
+
+/// One image asset: its name, the file of each scale it has, and how it
+/// is drawn.
+pub struct ImageAsset {
+    /// The path under `assets/images/` without the extension or density
+    /// suffix.
+    pub let name: string
+    /// The files by scale, 1 to 3, relative to `assets/images/`; a vector
+    /// has one, at scale 0.
+    pub files: [int: string] = [:]
+    /// Whether it is drawn as a shape in the foreground colour.
+    pub template = false
+}
+
+/// The image assets of an app, and what is wrong with its files.
+pub struct ImageAssets {
+    pub assets: [ImageAsset] = []
+    /// Problems to report, each naming a file.
+    pub problems: [string] = []
+}
+
+/// Returns the name and scale of the image file [rel], a path under
+/// `assets/images/`, or nil for a file that isn't an image an asset
+/// catalogue takes.
+pub fn imageName(rel: string) -> (string, int)? {
+    guard let dot = rel.lastIndexOf("."), !rel.substring(dot, rel.len).contains("/") else {
+        return nil
+    }
+    let ext = rel.substring(dot + 1, rel.len).lower()
+    var base = rel.substring(0, dot)
+    if vectorTypes.contains(ext) {
+        return (base, 0)
+    }
+    if !bitmapTypes.contains(ext) {
+        return nil
+    }
+    var scale = 1
+    for s in [1, 2, 3] {
+        if base.endsWith("@{s}x") {
+            scale = s
+            base = base.substring(0, base.len - 3)
+        }
+    }
+    return (base, scale)
+}
+
+/// Returns the image assets among [files], paths under `assets/images/`,
+/// with the names [templates] lists drawn as templates.
+pub fn collectImages(files: [string], templates: [string]) -> ImageAssets {
+    var out = ImageAssets()
+    var index: [string: int] = [:]
+    for rel in files {
+        guard let found = imageName(rel) else {
+            out.problems.push("assets/images/{rel} isn't bundled on iOS: it takes PNG, JPEG, HEIC, PDF and SVG images")
+            continue
+        }
+        let (name, scale) = found
+        if index[name] == nil {
+            index[name] = out.assets.len
+            out.assets.push(ImageAsset(name: name, template: templates.contains(name)))
+        }
+        let i = index[name] ?? 0
+        if let other = out.assets[i].files[scale] {
+            out.problems.push("assets/images has two images named {name} at one density: {other} and {rel}")
+            continue
+        }
+        if (scale == 0 && !out.assets[i].files.isEmpty) || (scale > 0 && out.assets[i].files[0] != nil) {
+            out.problems.push("assets/images/{rel}: {name} is both a vector and a bitmap; keep one")
+            continue
+        }
+        out.assets[i].files[scale] = rel
+    }
+    return out
+}
+
+/// Returns the `Contents.json` of the image set of [asset].
+pub fn imageSetContents(asset: ImageAsset) -> string {
+    var images: [json.Json] = []
+    var vector = false
+    for scale in [0, 1, 2, 3] {
+        guard let rel = asset.files[scale] else {
+            continue
+        }
+        let file = rel.split("/").last ?? rel
+        if scale == 0 {
+            vector = true
+            images.push(.object(["filename": .text(file), "idiom": .text("universal")]))
+        } else {
+            images.push(.object(["filename": .text(file), "idiom": .text("universal"), "scale": .text("{scale}x")]))
+        }
+    }
+    var properties: [string: json.Json] = [:]
+    if vector {
+        properties["preserves-vector-representation"] = .boolean(true)
+    }
+    if asset.template {
+        properties["template-rendering-intent"] = .text("template")
+    }
+    var doc: [string: json.Json] = ["images": .list(images), "info": info]
+    if !properties.isEmpty {
+        doc["properties"] = .object(properties)
+    }
+    return json.write(.object(doc), indent: 2) + "\n"
+}
+
+/// The `info` every `Contents.json` of the catalogue has.
+let info: json.Json = .object(["author": .text("xcode"), "version": .integer(1)])
+
+/// The `Contents.json` of a folder whose name starts the names inside it.
+let namespaceContents = json.write(.object(["info": info, "properties": .object(["provides-namespace": .boolean(true)])]), indent: 2) + "\n"
+
+/// Returns the files under [dir], relative to it, skipping hidden ones.
+fn filesUnder(dir: string, prefix: string = "") throws -> [string] {
+    var out: [string] = []
+    for n in try fs.list(dir) {
+        if n.startsWith(".") {
+            continue
+        }
+        let path = "{dir}/{n}"
+        if fs.isDir(path) {
+            for f in try filesUnder(path, prefix: "{prefix}{n}/") {
+                out.push(f)
+            }
+        } else {
+            out.push("{prefix}{n}")
+        }
+    }
+    return out
+}
+
+/// Returns the image names package.toml's `[assets]` table bundles as
+/// templates, from the app info [vex] prints for the app in [dir].
+async fn templateNames(dir: string, vex: string) throws -> [string] {
+    let toml = try fs.read("{dir}/package.toml") catch { "" }
+    if !toml.lines().any(fn(l) => l.trim() == "[assets]") {
+        return []
+    }
+    let r = try await process.output([vex, "build", "--print-app-info", "--json", dir])
+    if !r.success {
+        throw Error("vex build --print-app-info failed:\n{r.stderr.trim()}")
+    }
+    let values = (try json.parse(r.stdout)).get("sections")?.get("assets")?.get("values")?.asObject ?? [:]
+    var names: [string] = []
+    for k, v in values {
+        if k.startsWith("images/") && v.get("template")?.asBool == true {
+            names.push(k.substring(7, k.len))
+        }
+    }
+    return names
+}
+
+/// Writes `ios/Vex/Assets.xcassets` of the app in [dir] from its
+/// `assets/images`, with one image set per name, and returns the problems
+/// found. Only files whose contents change are written, and image sets of
+/// assets gone are removed, so Xcode compiles the catalogue again only
+/// when an asset changed.
+pub async fn writeAssetCatalog(dir: string, vex: string) throws -> [string] {
+    let catalogue = "{dir}/ios/Vex/Assets.xcassets"
+    if !fs.isDir("{dir}/ios/Vex") {
+        return []
+    }
+    let images = "{dir}/assets/images"
+    let files = if fs.isDir(images) { try filesUnder(images) } else { [] }
+    let found = collectImages(files, try await templateNames(dir, vex))
+    let staging = "{dir}/build/ios-assets/Assets.xcassets"
+    let _ = try await process.output(["rm", "-rf", staging])
+    try fs.makeDir(staging)
+    for a in found.assets {
+        let parts = a.name.split("/")
+        var folder = staging
+        for p in parts.slice(0, parts.len - 1) {
+            folder = "{folder}/{p}"
+            if !fs.isDir(folder) {
+                try fs.makeDir(folder)
+                try fs.write("{folder}/Contents.json", namespaceContents)
+            }
+        }
+        let set = "{folder}/{parts.last ?? a.name}.imageset"
+        try fs.makeDir(set)
+        try fs.write("{set}/Contents.json", imageSetContents(a))
+        for _, rel in a.files {
+            try fs.writeBytes("{set}/{rel.split("/").last ?? rel}", try fs.readBytes("{images}/{rel}"))
+        }
+    }
+    try fs.makeDir(catalogue) catch {}
+    // The catalogue's own Contents.json is the template's, committed.
+    let r = try await process.output(["rsync", "-r", "--checksum", "--delete", "--exclude=/Contents.json", "{staging}/", "{catalogue}/"])
+    if !r.success {
+        throw Error("writing {catalogue} failed: {r.stderr.trim()}")
+    }
+    return found.problems
+}
