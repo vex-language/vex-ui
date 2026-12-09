@@ -33,6 +33,10 @@
 #                   with a title, 0.08 0.5 the box of a checkbox, 0.5 0.7
 #                   the row below a wheel's middle
 #   type <text>     types <text> into the focused field
+#   swipe <left|right> <text>
+#                   drags across the screen at the height of that
+#                   element's middle, from 0.9 to 0.1 of the screen's width
+#                   for left and back for right
 #   size <w> <h> <text>
 #                   that element is <w> by <h> points, give or take one;
 #                   >n means more than n, and a dash skips that length
@@ -199,6 +203,29 @@ tap_at() {
 	fi
 }
 
+# Drags from the point [1], [2] to [3], [4]: points on iOS, pixels on
+# Android.
+swipe_from() {
+	if [ "$platform" = ios ]; then
+		idb ui swipe --udid "$udid" --duration 0.3 "$1" "$2" "$3" "$4"
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input swipe "$1" "$2" "$3" "$4" 300
+	fi
+}
+
+# Prints the screen's width: points on iOS, pixels on Android.
+screen_width() {
+	if [ "$platform" = ios ]; then
+		python3 -c 'import json, sys; print([e for e in json.load(open(sys.argv[1])) if e.get("type") == "Application"][0]["frame"]["width"])' "$work/tree"
+	else
+		"$adb" -s "$serial" shell wm size | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -n 1
+	fi
+}
+
 # Types the text [1] into the focused field.
 type_text() {
 	if [ "$platform" = ios ]; then
@@ -288,6 +315,23 @@ step() {
 			else
 				why="no element shows \"$text\""
 			fi
+			;;
+		swipe)
+			way=${2%% *}
+			text=${2#* }
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$text" 0.5 0.5) &&
+				wide=$(screen_width); then
+				y=${at#* }
+				from=$(echo "$wide" | awk '{ printf "%d", $1 * 0.9 }')
+				to=$(echo "$wide" | awk '{ printf "%d", $1 * 0.1 }')
+				[ "$way" = left ] || {
+					t=$from
+					from=$to
+					to=$t
+				}
+				swipe_from "$from" "$y" "$to" "$y" && return 0
+			fi
+			why="no element shows \"$text\" to swipe at"
 			;;
 		type)
 			type_text "$2" && return 0
