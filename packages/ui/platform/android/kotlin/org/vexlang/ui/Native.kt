@@ -131,6 +131,9 @@ internal object Native {
     fun testChooseMenu(id: Int, index: Int): Boolean = TestHost.chooseMenu(id, index)
 
     @JvmStatic
+    fun testEmit(id: Int, name: ByteArray, value: ByteArray): Boolean = TestHost.emit(id, String(name, Charsets.UTF_8), value)
+
+    @JvmStatic
     fun testReadBack(): ByteArray = TestHost.readBack()
 
     @JvmStatic
@@ -149,6 +152,14 @@ internal object Native {
     fun testSwipeBack(completes: Boolean): Boolean = Navigation.swipeBack(completes)
 
     // Writes [text] as UTF-8 at the start of [scratch]; returns its length.
+    // Writes [bytes] to the start of [scratch]; returns their count.
+    fun putBytes(bytes: ByteArray): Int {
+        if (bytes.size > scratch.capacity()) reserve(bytes.size)
+        scratch.clear()
+        scratch.put(bytes)
+        return bytes.size
+    }
+
     fun putText(text: CharSequence): Int {
         val bytes = text.toString().toByteArray(Charsets.UTF_8)
         if (bytes.size > scratch.capacity()) reserve(bytes.size)

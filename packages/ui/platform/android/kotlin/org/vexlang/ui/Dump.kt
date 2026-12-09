@@ -41,15 +41,31 @@ internal object Dump {
         if (v is VexField && v.isFocused) rest.add("focused=true")
         if (v is VexScroll && (v.offsetX != 0.0 || v.offsetY != 0.0)) rest.add("offset=${number(v.offsetX)},${number(v.offsetY)}")
         if (v is VexListView && v.offsetY != 0.0) rest.add("offset=0,${number(v.offsetY)}")
+        if (v is VexPlatform) {
+            rest.add("factory=${PlatformValues.printed(v.kind)}")
+            for ((k, x) in v.creation) rest.add("create.$k=${PlatformValues.printed(x)}")
+            for ((k, x) in v.props) rest.add("$k=${PlatformValues.printed(x)}")
+        }
         rest.sort()
         for (r in rest) out.append(' ').append(r)
         val on = Backend.eventsOf(id)
         val events = ArrayList<String>()
         for (e in 1 until eventNames.size) if (on and (1 shl e) != 0) events.add(eventNames[e])
+        if (v is VexPlatform) events.addAll(v.listening)
         events.sort()
         if (events.isNotEmpty()) out.append(" on=").append(events.joinToString(","))
         out.append(' ').append(number(v.left / d)).append(',').append(number(v.top / d))
             .append(' ').append(number(v.width / d)).append('x').append(number(v.height / d))
+        if (v is VexPlatform) {
+            val items = ArrayList<String>()
+            for ((c, m) in v.items) for ((k, x) in m) items.add("item $c/$k ${PlatformValues.printed(x)}")
+            items.sort()
+            for (item in items) {
+                out.append('\n').append(id.toUInt()).append('\t')
+                repeat(depth + 1) { out.append("  ") }
+                out.append(item)
+            }
+        }
         // A list's cells on screen, in the order it added them, and a
         // stack's screens, bottom first, covered ones included.
         val host = Backend.hostOf(v) ?: (v as? VexListView) ?: (v as? VexStack)

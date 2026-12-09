@@ -17,6 +17,12 @@ import java.nio.ByteBuffer
 // and animation work that starts the next frame.
 private const val IDLE_MARGIN_NANOS = 1_000_000L
 
+// The flag bits of set records naming a platform view's property, a
+// creation property among them, and of event records naming its event.
+private const val SET_NAMED = 1
+private const val SET_CREATION = 2
+private const val EVENT_NAMED = 2
+
 // The kinds of queued list work.
 private const val LIST_UPDATE = 1
 private const val LIST_SCROLL = 2
@@ -200,6 +206,7 @@ internal object Backend {
                     applyRecord(b, at)
                     at += recordSize
                 }
+                makePlatforms()
                 pos += size
                 commitStacks()
             }
@@ -316,9 +323,34 @@ internal object Backend {
         return out
     }
 
+    // The platform views created in the buffer being applied whose
+    // factories haven't made their views yet, waiting for their creation
+    // properties.
+    private val pendingPlatforms = ArrayList<VexPlatform>()
+
+    private fun makePlatforms() {
+        if (pendingPlatforms.isEmpty()) return
+        val made = pendingPlatforms.toTypedArray()
+        pendingPlatforms.clear()
+        for (p in made) p.make()
+    }
+
+    // Returns the number the core interned [name] as, or 0.
+    fun internNumber(name: String): Int {
+        for ((n, s) in interned) if (s == name) return n
+        return 0
+    }
+
+    private fun named(b: ByteBuffer, at: Int): String = interned[b.getInt(at + 12)] ?: fail(b, at, "name used before it was interned")
+
+    private fun platform(b: ByteBuffer, at: Int, id: Int): VexPlatform = live(b, at, id) as? VexPlatform ?: fail(b, at, "the record needs a platform view")
+
     private fun applyRecord(b: ByteBuffer, at: Int) {
         val op = b.getShort(at).toInt() and 0xffff
         val id = b.getInt(at + 8)
+        val flags = b.get(at + 3).toInt() and 0xff
+        // A platform view is made once its creation properties are in.
+        if (op != Op.SET || flags and SET_CREATION == 0) makePlatforms()
         when (op) {
             Op.CREATE -> create(b, at, id, b.getInt(at + 12))
             Op.DESTROY -> {
@@ -337,9 +369,29 @@ internal object Backend {
                 forget(v)
             }
             Op.INSERT, Op.MOVE -> place(b, at, op, id, b.getInt(at + 12), b.getInt(at + 16))
-            Op.SET -> set(b, at, id)
+            Op.SET -> if (flags and SET_NAMED != 0) {
+                val p = platform(b, at, id)
+                val value = PlatformValues.read(b, b.get(at + 2).toInt() and 0xff, at + 16)
+                if (flags and SET_CREATION != 0) p.creation[named(b, at)] = value else p.set(named(b, at), value)
+            } else {
+                set(b, at, id)
+            }
+            Op.SET_ITEM -> {
+                val p = platform(b, at, id)
+                val n = b.getInt(at + 16)
+                val raw = ByteArray(n)
+                for (k in 0 until n) raw[k] = b.get(at + 20 + k)
+                val head = (4 + n + 1 + 7) and 7.inv()
+                p.setItem(named(b, at), String(raw, Charsets.UTF_8), PlatformValues.read(b, b.get(at + 2).toInt() and 0xff, at + 16 + head))
+            }
+            Op.REMOVE_ITEM -> platform(b, at, id).removeItem(named(b, at), string(b, at))
             Op.FRAME -> frame(live(b, at, id), b.getDouble(at + 16), b.getDouble(at + 24), b.getDouble(at + 32), b.getDouble(at + 40))
-            Op.EVENT -> event(b, at, id)
+            Op.EVENT -> if (flags and EVENT_NAMED != 0) {
+                val p = platform(b, at, id)
+                if (flags and 1 != 0) p.listening.add(named(b, at)) else p.listening.remove(named(b, at))
+            } else {
+                event(b, at, id)
+            }
             Op.INTERN -> interned[b.getInt(at + 12)] = string(b, at)
             Op.COMMAND -> command(b, at, id, b.getInt(at + 12))
             else -> unknown(b, at, "unknown op")
@@ -443,9 +495,8 @@ internal object Backend {
         val i = index(id)
         grow(i)
         if (ids[i] != 0) fail(b, at, "the id is live")
-        if (kind == Kind.PLATFORM) fail(b, at, "platform views need a factory, and none is registered")
         var k = kind
-        val v = make(kind) ?: run {
+        val v = (if (kind == Kind.PLATFORM) platformView(b, at) else make(kind)) ?: run {
             unknown(b, at, "unknown native kind")
             k = Kind.CONTAINER
             VexContainer(context!!)
@@ -458,7 +509,21 @@ internal object Backend {
         events[i] = 0
     }
 
+    // Returns the container of a new platform view, made by the factory the
+    // record names once its creation properties are in.
+    private fun platformView(b: ByteBuffer, at: Int): View {
+        val kind = string(b, at)
+        val p = VexPlatform(context!!, kind)
+        if (p.factory == null && debug) fail(b, at, "no platform view factory is registered for \"$kind\"")
+        pendingPlatforms.add(p)
+        return p
+    }
+
     private fun forget(v: View) {
+        if (v is VexPlatform) {
+            pendingPlatforms.remove(v)
+            v.destroy()
+        }
         val host = hostOf(v)
         if (host != null) {
             for (c in 0 until host.childCount) forget(host.getChildAt(c))
@@ -1107,8 +1172,10 @@ internal object Backend {
             val v = views[i] ?: continue
             if (v is VexScroll) v.stop()
             if (v is NativeList) v.release()
+            if (v is VexPlatform) v.destroy()
             (v.parent as? ViewGroup)?.removeView(v)
         }
+        pendingPlatforms.clear()
         applying = false
         Navigation.release()
         changedStacks.clear()

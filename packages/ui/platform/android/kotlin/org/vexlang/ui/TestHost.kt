@@ -34,6 +34,7 @@ internal object TestHost {
         this.root = root
         running = true
         holdsLists = true
+        PlatformViews.register("test.echo", EchoFactory)
         Native.runTests(args)
     }
 
@@ -167,6 +168,13 @@ internal object TestHost {
 
     // Chooses entry [index] of the menu of the live view [id] as a user's
     // choice does.
+    fun emit(id: Int, name: String, value: ByteArray): Boolean {
+        val p = Backend.view(id) as? VexPlatform ?: return false
+        if (id == 0 || !p.listening.contains(name)) return false
+        p.host.emit(name, PlatformValues.decode(java.nio.ByteBuffer.wrap(value).order(java.nio.ByteOrder.LITTLE_ENDIAN)))
+        return true
+    }
+
     fun chooseMenu(id: Int, index: Int): Boolean {
         val v = Backend.view(id) ?: return false
         if (id == 0 || !Backend.wants(id, Event.MENU_SELECT)) return false

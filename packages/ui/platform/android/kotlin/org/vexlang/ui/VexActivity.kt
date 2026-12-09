@@ -66,6 +66,7 @@ open class VexActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlatformViews.created(this)
         val flags = Native.start(ABI)
         Backend.debug = flags and Native.DEBUG != 0
         testing = flags and Native.TESTS != 0
@@ -112,8 +113,14 @@ open class VexActivity : Activity() {
         })
     }
 
+    override fun onStart() {
+        super.onStart()
+        PlatformViews.started()
+    }
+
     override fun onResume() {
         super.onResume()
+        PlatformViews.resumed()
         phase = 0
         // An activity shown again after a newer one took the window takes
         // it back.
@@ -123,14 +130,26 @@ open class VexActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        PlatformViews.paused()
         phase = 1
         report()
     }
 
     override fun onStop() {
         super.onStop()
+        PlatformViews.stopped()
         phase = 2
         report()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        PlatformViews.lowMemory()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        PlatformViews.saveState(outState)
     }
 
     @Suppress("DEPRECATION")
@@ -155,6 +174,7 @@ open class VexActivity : Activity() {
     override fun onDestroy() {
         backChanged(false)
         attachment.release(this)
+        PlatformViews.destroyed(this)
         super.onDestroy()
     }
 

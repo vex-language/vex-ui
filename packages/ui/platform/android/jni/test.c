@@ -282,10 +282,39 @@ static bool test_swipe_back(bool completes) {
     return io;
 }
 
+typedef struct {
+    uint32_t id;
+    const char *name;
+    const uint8_t *value;
+    size_t len;
+    bool out;
+} emit_call;
+
+static void emit_main(void *arg) {
+    emit_call *c = arg;
+    JNIEnv *env = vxui_android_env;
+    jsize name_len = (jsize)strlen(c->name);
+    jbyteArray name = (*env)->NewByteArray(env, name_len);
+    jbyteArray value = (*env)->NewByteArray(env, (jsize)c->len);
+    (*env)->SetByteArrayRegion(env, name, 0, name_len, (const jbyte *)c->name);
+    (*env)->SetByteArrayRegion(env, value, 0, (jsize)c->len, (const jbyte *)c->value);
+    c->out = (*env)->CallStaticBooleanMethod(env, vxui_android_native, vxui_android_calls.test_emit, (jint)c->id, name, value);
+    vxui_android_check("Native.testEmit");
+    (*env)->DeleteLocalRef(env, name);
+    (*env)->DeleteLocalRef(env, value);
+}
+
+static bool test_emit(uint32_t id, const char *name, const uint8_t *value, size_t len) {
+    emit_call c = {id, name, value, len, false};
+    vxui_android_on_main(emit_main, &c);
+    vxui_android_deliver_events();
+    return c.out;
+}
+
 static const vxui_test_host test_host = {
     test_attach, test_tap,           test_enter_text, test_tap_link,    test_change_value, test_focus,
     test_submit, test_show_keyboard, test_scroll,     test_choose_menu, test_read_back,    test_opened_urls,
-    test_wait_images, test_pixel,    test_back,       test_swipe_back};
+    test_wait_images, test_pixel,    test_back,       test_swipe_back,  test_emit};
 
 static int argc_;
 static char **argv_;
