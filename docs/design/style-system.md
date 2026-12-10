@@ -1,10 +1,10 @@
 # Style system
 
-Status: proposed (2026-12-10). PF4, foundation F4 of the plan. The public names below need approval from the head of development.
+Status: approved (2026-12-10) by the head of development, with the review decisions at the end. PF4, foundation F4 of the plan.
 
 Customising a control today stops at a few knobs: a look from `Style` (`filled`, `outlined`, `bordered`, ...), one `tint`, the environment's `font` and `foregroundColor`, and a theme of 14 colours, 9 fonts, 3 radii and 5 spacings ([text and styling](text-and-styling.md), U-504). There is no way to give a pressed button another colour, to style every field of an app in one place, to round one corner, to draw a border on one side, or to put a label, helper or error on a text field. This doc adds:
 
-1. **Per-state values**: one type, `ByState<T>`, for a colour, border, shadow list or text look that changes when a control is pressed, hovered, focused, disabled, selected or in error.
+1. **Per-state values**: one type, `ByState<T>`, for a colour, border, shadow or text look that changes when a control is pressed, hovered, focused, disabled, selected or in error.
 2. **Component styles**: `ButtonStyle`, `FieldStyle`, `ToggleStyle`, `RowStyle` and others, set for a subtree through the environment and app-wide through the theme, with one override order.
 3. **The app theme**: more colour roles, light and dark palettes in one call, component styles, corner style.
 4. **Decoration**: per-corner radii, per-side and dashed borders, several exact shadows, with the gradients and background views that exist.
@@ -56,13 +56,25 @@ pub struct ControlStates: Equatable, Hashable {
     pub static fn of(states: [ControlState]) -> ControlStates
 }
 
+/// A value of [T] for a control in a set of states: a plain value, which is
+/// the same in every state, or a [ByState].
+///
+/// [Color], [BorderSide], [Shadow] and [TextLook] implement it by returning
+/// themselves, so a plain value goes wherever a state value does.
+pub interface StateValue<T>: Equatable {
+    /// Returns the value for a control in [states].
+    fn resolve(states: ControlStates) -> T
+    /// Returns whether [other] is the same value, for styles to compare.
+    fn same(other: StateValue<T>?) -> bool => if let o = other as? Self { o == self } else { false }
+}
+
 /// A value of [T] that depends on the states of the control showing it.
 ///
 /// [normal] is used when no other given value applies. When several states
 /// hold at once, the first given value in this order wins: a [rule] whose
 /// states all hold, then [disabled], [error], [pressed], [hovered],
 /// [focused], [selected].
-pub struct ByState<T: Equatable>: Equatable {
+pub struct ByState<T: Equatable>: Equatable, StateValue<T> {
     /// The value when no other given value applies.
     pub normal: T
     pub pressed: T? = nil
@@ -91,15 +103,17 @@ pub struct StateRule<T: Equatable>: Equatable {
 let fill = ByState(Color.accent, pressed: Color.accent.opacity(0.8), disabled: .fill)
 let ring = ByState(BorderSide(.separator), focused: BorderSide(.accent, width: 2),
                    error: BorderSide(.error, width: 2))
-let lift = ByState([Shadow(radius: 4, y: 2)], pressed: [Shadow(radius: 1, y: 1)])
+let lift = ByState(Shadow(radius: 4, y: 2), pressed: Shadow(radius: 1, y: 1))
 let label = ByState(TextLook(font: .body), selected: TextLook(font: Font(weight: .semibold, textStyle: .body)))
-let segment = ByState(Color.clear, selected: .surface,
-                      rules: [StateRule(states: .of([.selected, .pressed]), value: .fill)])
+let segment = ByState(Color.clear, selected: Color.surface,
+                      rules: [StateRule(states: .of([.selected, .pressed]), value: Color.fill)])
 ```
 
-- **One generic type for every styled value**: colours (gradients included, since a gradient is a `Color`), `BorderSide`, `[Shadow]`, `TextLook`, `Outline`, `float`. A style field that can vary by state is `ByState<T>?`; one that can't (padding, icon placement) is plain.
+- **One interface for every styled value.** A style field or modifier that can vary by state takes `StateValue<T>`: `Color` (gradients included, since a gradient is a `Color`), `BorderSide`, `Shadow` and `TextLook` implement it by returning themselves, and `ByState<T>` by resolving. So `background: Color.accent` and `background: ByState(Color.accent, pressed: ...)` are both accepted, with no conversion. A field that can't vary (padding, icon placement) is plain.
+- **`resolve` takes a set of states**, not one state, because the precedence below needs to know every state that holds at once.
+- **Comparing.** Values of an interface type have no `==` in Vex, so `StateValue` carries `same(other:)` (a default comparing through `Self`), and the style structs write their `operator ==` with it; equal styles mark no readers, as the theme does today.
 - **The fixed precedence** is the order a person expects: a disabled control looks disabled whatever else holds; an invalid one shows its error while pressed; pressed beats hovered beats focused; selected is the weakest, so a selected row still darkens when pressed. Combinations that need their own value use `rules`.
-- **A plain value** is `ByState(value)`. Vex has no implicit conversion from `T` to `ByState<T>`, so this wrapper is written out; a conversion is noted for `../VEX/BACKLOG.md` (see Language features missing) and would let `background: .accent` stand for `ByState(.accent)` without changing this API.
+- **Toolchain check (757231c, `vex check` of a scratch file).** `StateValue<T>: Equatable` with the `same` default, `Color` and `ByState<T>` implementing it, a `background(color: StateValue<Color>)` method and a style struct with `StateValue<Color>?` fields and its own `operator ==` all type-check, and these calls pass: `.background(Color.blue)`, `.background(ByState(Color.blue, pressed: Color.navy))`, `.background(ByState<Color>(.blue, pressed: .navy))`. Two forms fail: `.background(.blue)` (a `.member` shorthand isn't looked up against an interface parameter's type argument) and `ByState(.blue, pressed: .navy)` (`T` can't be inferred from shorthands). Conformance has to be written on the type's declaration; an `extension Color: StateValue<Color>` doesn't parse. So the colour modifiers that exist today (`background`, `foregroundColor`, `tint`, `border`, `shadow`'s colour) keep their `Color` parameter until the shorthand resolves, because changing them now would break every `.background(.surface)` in apps; stated values reach any view through `.stateDecoration` and every style field in the meantime. When the shorthand resolves, those parameters become `StateValue<Color>` with no call site changing.
 - **`View.error(_ message: string?)`** is new: an environment value, nil for valid, read by `TextField`, `TextEditor`, `OneTimeCodeField`, `Toggle`, `Picker` and `DatePicker`. It sets the `error` state and is the message fields show and screen readers announce. It replaces #214's `.error(on:message:)` (Migration).
 - **States come from two places.** `pressed`, `hovered`, `focused`, `selected` (for controls the user flips: toggles, segments) and `disabled` are *native* states: the platform knows them first and the platform switches looks. `error` and `selected` set by the app (a selected row or tab) are *core* states: the core folds them into the table it sends. So the table that crosses holds at most the 5 native bits.
 
@@ -122,13 +136,14 @@ Each family of controls gets a style struct. Every field is optional; nil means 
 ```swift
 /// How buttons look, over the look [Style] picks.
 pub struct ButtonStyle: Equatable {
-    pub background: ByState<Color>? = nil
-    pub foreground: ByState<Color>? = nil
-    pub iconColor: ByState<Color>? = nil
-    pub border: ByState<BorderSide>? = nil
+    pub background: StateValue<Color>? = nil
+    pub foreground: StateValue<Color>? = nil
+    pub iconColor: StateValue<Color>? = nil
+    pub border: StateValue<BorderSide>? = nil
     pub shape: Outline? = nil
-    pub shadow: ByState<[Shadow]>? = nil
-    pub text: ByState<TextLook>? = nil
+    /// Shadows drawn under the button, each by state.
+    pub shadows: [StateValue<Shadow>] = []
+    pub text: StateValue<TextLook>? = nil
     /// Space between the edges and the content.
     pub padding: EdgeInsets? = nil
     pub minSize: layout.Size? = nil
@@ -160,7 +175,7 @@ pub enum PressFeedback {
 }
 
 /// The look of a run of text: each nil field takes the environment's.
-pub struct TextLook: Equatable {
+pub struct TextLook: Equatable, StateValue<TextLook> {
     pub font: Font? = nil
     pub color: Color? = nil
     pub lineHeight: LineHeight? = nil
@@ -171,23 +186,23 @@ pub struct FieldStyle: Equatable { /* section 5 */ }
 
 /// How toggles look: the switch and the checkbox.
 pub struct ToggleStyle: Equatable {
-    pub track: ByState<Color>? = nil       // switch track; `selected` is on
-    pub thumb: ByState<Color>? = nil
-    pub trackBorder: ByState<BorderSide>? = nil
-    pub box: ByState<Color>? = nil         // checkbox fill
-    pub boxBorder: ByState<BorderSide>? = nil
-    pub check: ByState<Color>? = nil       // checkbox mark
+    pub track: StateValue<Color>? = nil       // switch track; `selected` is on
+    pub thumb: StateValue<Color>? = nil
+    pub trackBorder: StateValue<BorderSide>? = nil
+    pub box: StateValue<Color>? = nil         // checkbox fill
+    pub boxBorder: StateValue<BorderSide>? = nil
+    pub check: StateValue<Color>? = nil       // checkbox mark
     pub boxShape: Outline? = nil
     pub fn merged(over: ToggleStyle) -> ToggleStyle
 }
 
 /// How list rows look: the list row view of M3.
 pub struct RowStyle: Equatable {
-    pub background: ByState<Color>? = nil
-    pub foreground: ByState<Color>? = nil
-    pub iconColor: ByState<Color>? = nil
-    pub title: ByState<TextLook>? = nil
-    pub subtitle: ByState<TextLook>? = nil
+    pub background: StateValue<Color>? = nil
+    pub foreground: StateValue<Color>? = nil
+    pub iconColor: StateValue<Color>? = nil
+    pub title: StateValue<TextLook>? = nil
+    pub subtitle: StateValue<TextLook>? = nil
     pub padding: EdgeInsets? = nil
     pub minHeight: float? = nil
     pub shape: Outline? = nil
@@ -216,10 +231,10 @@ pub extension View {
 ```swift
 // A pressed and a disabled state, on one button and on a whole screen.
 let primary = ButtonStyle(
-    background: ByState(.accent, pressed: Color.accent.opacity(0.8), disabled: .fill),
-    foreground: ByState(.onAccent, disabled: .tertiary),
+    background: ByState(Color.accent, pressed: Color.accent.opacity(0.8), disabled: .fill),
+    foreground: ByState(Color.onAccent, disabled: .tertiary),
     shape: .capsule,
-    text: ByState(TextLook(font: Font(textStyle: .headline))),
+    text: TextLook(font: Font(textStyle: .headline)),
     padding: EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24),
     feedback: .none
 )
@@ -236,7 +251,7 @@ struct Checkout: View {
 
 ### Look and style
 
-`Style` stays the one way to pick a family's base drawing (`text`, `tinted`, `filled`, `outlined`, `plain` for buttons; `bordered`, `borderless` and the new `outlined`, `filled`, `underlined` for fields, section 5). A style struct has no look field: it adjusts whatever look applies, so `.style(.filled)` on a screen and `.buttonStyle(...)` on a row don't fight. The theme can hold a style per look (`Theme.buttons.filled`), since a filled and a text button want different padding.
+`Style` stays the one way to pick a button's, toggle's, picker's or list's base drawing (`text`, `tinted`, `filled`, `outlined`, `plain` for buttons). Fields have their own look type, `FieldLook` (`outlined`, `filled`, `underlined`, `plain`; section 5), whose names match a button look's where the meaning matches, set as `FieldStyle.look`, so styling a form's fields never restyles its buttons. A button style struct has no look field: it adjusts whatever look applies, so `.style(.filled)` on a screen and `.buttonStyle(...)` on a row don't fight. The theme can hold a style per look (`Theme.buttons.filled`), since a filled and a text button want different padding.
 
 ### Override order
 
@@ -294,6 +309,7 @@ pub struct FieldStyles: Equatable {
     pub outlined: FieldStyle = FieldStyle()
     pub filled: FieldStyle = FieldStyle()
     pub underlined: FieldStyle = FieldStyle()
+    pub plain: FieldStyle = FieldStyle()
 }
 
 pub struct Palette: Equatable {
@@ -333,7 +349,7 @@ let brand = Theme(
     cornerStyle: .continuous,
     buttons: ButtonStyles(
         all: ButtonStyle(padding: EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20)),
-        filled: ButtonStyle(background: ByState(.accent, pressed: Color.accent.opacity(0.85)),
+        filled: ButtonStyle(background: ByState(Color.accent, pressed: Color.accent.opacity(0.85)),
                             shape: .capsule, feedback: .none)
     ),
     fields: FieldStyles(all: FieldStyle(shape: .roundedRectangle(12), labelPlacement: .above))
@@ -391,7 +407,7 @@ pub enum Outline {
 }
 
 /// One edge of a border.
-pub struct BorderSide: Equatable {
+pub struct BorderSide: Equatable, StateValue<BorderSide> {
     pub color: Color
     pub width: float = 1
     pub style: BorderStyle = .solid
@@ -411,7 +427,7 @@ pub enum BorderStyle {
 pub enum StrokeAlign { inside, center, outside }
 
 /// A shadow cast by a view's outline.
-pub struct Shadow: Equatable {
+pub struct Shadow: Equatable, StateValue<Shadow> {
     pub color: Color = Color.black.opacity(0.2)
     pub radius: float = 8
     pub x: float = 0
@@ -421,12 +437,11 @@ pub struct Shadow: Equatable {
 }
 
 pub extension View {
-    /// Returns this view with a border of [color] and [width] on every edge,
-    /// drawn as [style].
-    fn border(color: Color, width: float = 1, style: BorderStyle = .solid) -> View
-    /// Returns this view with a border on each edge given; nil edges have none.
-    fn edgeBorders(top: BorderSide? = nil, leading: BorderSide? = nil,
-                   bottom: BorderSide? = nil, trailing: BorderSide? = nil) -> View
+    /// Returns this view with a border of [color] and [width] on [edges],
+    /// drawn as [style]; several border modifiers on one view combine, the
+    /// first one written winning an edge both name.
+    fn border(color: Color, width: float = 1, style: BorderStyle = .solid,
+              edges: [layout.Edge] = [.top, .leading, .bottom, .trailing]) -> View
     /// Returns this view casting a shadow; several shadow modifiers on one view
     /// all draw, the first one written nearest the view.
     fn shadow(radius: float = 8, x: float = 0, y: float = 2,
@@ -435,8 +450,8 @@ pub extension View {
     fn elevation(level: int) -> View
     /// Returns this view with a background, border and shadows that change with
     /// its states; for views with a tap handler or focus that aren't controls.
-    fn stateDecoration(background: ByState<Color>? = nil, border: ByState<BorderSide>? = nil,
-                       shadow: ByState<[Shadow]>? = nil) -> View
+    fn stateDecoration(background: StateValue<Color>? = nil, border: StateValue<BorderSide>? = nil,
+                       shadows: [StateValue<Shadow>] = []) -> View
 }
 ```
 
@@ -446,7 +461,8 @@ Column { ... }
     .padding()
     .background(.surface)
     .clipShape(.corners(CornerRadii(topLeading: 20, topTrailing: 20, bottomTrailing: 4), style: .continuous))
-    .edgeBorders(leading: BorderSide(.accent, width: 4), bottom: BorderSide(.separator))
+    .border(.accent, width: 4, edges: [.leading])
+    .border(.separator, edges: [.bottom])
     .shadow(radius: 2, y: 1, color: Color.black.opacity(0.12))
     .shadow(radius: 16, y: 8, color: Color.black.opacity(0.08), spread: -4)
 
@@ -455,7 +471,7 @@ Text("Draft").padding(6).border(.warning, style: .dashed(length: 4, gap: 3))
 ```
 
 - **Corners are an outline case**, so `Shape`, `clipShape`, backgrounds, borders and shadows follow them as they follow `roundedRectangle`, with `CornerStyle` from #205. A radius larger than half a side is reduced in proportion with its neighbours so corners never overlap.
-- **`edgeBorders` is per side; `border` is the uniform case.** Per-side widths follow rounded corners when the colours are equal; different colours on a rounded outline stop debug builds with the reason (the join of two colours around a curve has no answer both platforms draw the same), and release builds draw every side in the top side's colour.
+- **One `border` verb for every edge set.** The edges are its target, so a per-side border is one `.border` per colour, folded into one set of sides on the same native view as stacked shadows are; there is no second method. Per-side widths follow rounded corners when the colours are equal; different colours on a rounded outline stop debug builds with the reason (the join of two colours around a curve has no answer both platforms draw the same), and release builds draw every side in the top side's colour.
 - **Several shadows.** Two `.shadow` modifiers on one view fold into one list on the same native view instead of a nested container. `.shadow` becomes an exact shadow on both platforms (blur, offset, spread, colour); `.elevation(level)` is the platform's own shadow (Android `elevation` and its light sources; iOS a preset shadow per level). This removes the "Several shadows on one view: infeasible" and "Android draws elevation only" rows of [text and styling](text-and-styling.md).
 - **Gradients** stay `Color` values and work everywhere a colour does, `ByState<Color>` included. **Background images** stay `.backgroundContent { Image(...) }` with the image's own fit, alignment, tiling, cap insets, blend and opacity: the image pipeline (loading, caching, decoding off the main thread) is reused rather than copied into a decoration. Both are have rows.
 
@@ -491,20 +507,22 @@ pub extension TextField {
 // TextEditor and OneTimeCodeField take label, helper and error the same way.
 
 pub struct FieldStyle: Equatable {
-    pub fill: ByState<Color>? = nil
-    pub border: ByState<BorderSide>? = nil
+    /// The field's base drawing.
+    pub look: FieldLook? = nil
+    pub fill: StateValue<Color>? = nil
+    pub border: StateValue<BorderSide>? = nil
     pub shape: Outline? = nil
     pub padding: EdgeInsets? = nil
     pub minHeight: float? = nil
     pub labelPlacement: LabelPlacement? = nil
-    pub label: ByState<TextLook>? = nil
-    pub text: ByState<TextLook>? = nil
+    pub label: StateValue<TextLook>? = nil
+    pub text: StateValue<TextLook>? = nil
     pub placeholder: TextLook? = nil
     pub helper: TextLook? = nil
     pub errorText: TextLook? = nil
     pub counter: TextLook? = nil
-    pub prefixColor: ByState<Color>? = nil
-    pub suffixColor: ByState<Color>? = nil
+    pub prefixColor: StateValue<Color>? = nil
+    pub suffixColor: StateValue<Color>? = nil
     pub caret: Color? = nil
     pub fn merged(over: FieldStyle) -> FieldStyle
 }
@@ -520,12 +538,18 @@ pub enum LabelPlacement {
     floating
 }
 
-// Style cases for fields, beside bordered and borderless:
-//   outlined   (a border all round, the platform's corner or the theme's)
-//   filled     (a fill with a bottom border that thickens on focus)
-//   underlined (a bottom border only, new)
-// outlined and filled already name button looks; like plain and wheel today,
-// they set both families, and a nearer .style on a button sets its own.
+/// The base drawing of a text field, text editor or code field.
+@nonExhaustive
+pub enum FieldLook {
+    /// A border all round, with the platform's corner or the theme's.
+    outlined
+    /// A fill with a bottom border that thickens on focus.
+    filled
+    /// A bottom border only.
+    underlined
+    /// No border and no fill.
+    plain
+}
 ```
 
 ```swift
@@ -545,8 +569,8 @@ struct SignUp: View {
             .contentType(.email)
             .onSubmit { emailError.value = validate(email.value) }
     }
-    .style(.outlined)
     .fieldStyle(FieldStyle(
+        look: .outlined,
         border: ByState(BorderSide(.outline), focused: BorderSide(.accent, width: 2),
                         error: BorderSide(.error, width: 2)),
         labelPlacement: .floating
@@ -600,7 +624,7 @@ struct Gauge: View {
 All additions are minor; they land in whichever ABI F5's generated table makes current (F5 proposes that numbers stop being written by hand).
 
 - **Value kinds:** `stated` (a count, then entries of a native-state mask and a value of the wrapped kind), `corners` (four floats in top-leading, top-trailing, bottom-trailing, bottom-leading order, and a style), `sides` (four sides, each width, colour, style, dash and gap, align), `shadows` (a count, then colour, radius, offset, spread each). `vxui_value_fits` accepts `stated` wherever its wrapped kind fits.
-- **Properties:** `cornerRadii` (corners) beside `cornerRadius`; `borderSides` (sides); `shadows` (shadows), which supersedes `shadowColor`/`shadowRadius`/`shadowOffset` (kept and decoded until the next major version); `elevation` (int); `buttonPadding` (insets, layout), `iconPlacement` (enum, layout), `iconSpacing` (float, layout), `pressFeedback` (enum) and `feedbackColor` (color); `fieldLook` cases `outlined`, `filled`, `underlined`; `label` (string, layout), `labelPlacement` (enum, layout), `labelColor`, `placeholderColor`, `prefixColor`, `suffixColor`, `invalid` (bool) on `textField`, `textEditor` and `codeField`; `thumbColor`, `trackColor`, `boxColor`, `checkColor`, `boxOutline` on `toggle`. Every colour property may carry `stated`.
+- **Properties:** `cornerRadii` (corners) beside `cornerRadius`; `borderSides` (sides); `shadows` (shadows), which supersedes `shadowColor`/`shadowRadius`/`shadowOffset` (kept and decoded until the next major version); `elevation` (int); `buttonPadding` (insets, layout), `iconPlacement` (enum, layout), `iconSpacing` (float, layout), `pressFeedback` (enum) and `feedbackColor` (color); the `fieldStyle` property's cases `outlined`, `filled`, `underlined`, `plain` after `bordered` and `borderless`; `label` (string, layout), `labelPlacement` (enum, layout), `labelColor`, `placeholderColor`, `prefixColor`, `suffixColor`, `invalid` (bool) on `textField`, `textEditor` and `codeField`; `thumbColor`, `trackColor`, `boxColor`, `checkColor`, `boxOutline` on `toggle`. Every colour property may carry `stated`.
 - **Kinds:** none new for styles. `drawing` comes with the paint layer (F5).
 - **Measurement:** `measure_control` gains the button's padding, icon placement and spacing, and the field box's padding, minimum height and label placement, so both backends measure what they draw.
 
@@ -635,7 +659,7 @@ Styles are resolved per state change, never per frame; nothing in this doc runs 
 ## Migration
 
 - **Theme and Palette.** Additive: new fields with defaults equal to today. `Theme.cornerStyle` is #205's field. Apps that build a `Theme` by name keep compiling.
-- **`Style`.** Unchanged; `outlined`, `filled` and `underlined` gain the field family. `bordered` is kept as the platform's own bordered look (`UITextField.borderStyle = .roundedRect`), `borderless` as none.
+- **`Style`.** Unchanged for buttons, toggles, pickers, progress and lists. Its field cases `bordered` and `borderless` are deprecated for one release in favour of `FieldStyle(look: .outlined)` (the platform's own bordered look when nothing else is set) and `.plain`; `bordered` was the platform's own bordered look (`UITextField.borderStyle = .roundedRect`), `borderless` as none.
 - **`buttonRadius`.** The theme's `radius.small` and a style's `shape` are sent as `cornerRadii` or the outline properties; `buttonRadius` stays decoded until the next major version, then goes.
 - **`.shadow`.** Same call, now exact on Android; apps that want the old Android look write `.elevation(...)`. Android is Preview, so the visual change is noted in the release notes, not gated.
 - **#192 field decorations.** Kept as proposed (`leadingIcon`, `leadingText`, `trailingText`, `trailingIcon`, `clearButton`, `revealButton`, `inputFilter`); their colours come from `FieldStyle.prefixColor`/`suffixColor` and the tint. P3.12's helper, error and counter move from "composed" to `.helper`, `.error`, `.counter`. Its property numbers are assigned by F5's generator, not by hand.
@@ -662,9 +686,9 @@ Every capability the leading cross-platform framework offers for styling, by wha
 |---|---|---|
 | Background, foreground, icon colour per state | F4 (1) | `UIButton.Configuration` update handler; `StateListDrawable`, `ColorStateList` |
 | Overlay or splash colour, splash kind | F4 (1) | `PressFeedback`; `RippleDrawable` and a drawn ripple on iOS |
-| Shadow colour, elevation per state | F4 (2) | `shadow: ByState<[Shadow]>` |
+| Shadow colour, elevation per state | F4 (2) | `shadows: [StateValue<Shadow>]` |
 | A tint over the surface by elevation | infeasible | a colour rule of the other framework's own design language; set `background` per state |
-| Text style per state | F4 (1) | `text: ByState<TextLook>` |
+| Text style per state | F4 (1) | `text: StateValue<TextLook>` |
 | Padding, minimum, fixed and maximum size | F4 (1) | `padding`, `minSize`, `maxSize`; fixed size is `.frame` |
 | Shape, side (border) per state | F4 (1) | `shape`, `border` |
 | Icon size, placement, spacing | F4 (1) | `iconSize`, `iconPlacement`, `iconSpacing` |
@@ -686,11 +710,11 @@ Every capability the leading cross-platform framework offers for styling, by wha
 | Helper text or view, style, max lines | F4 (1) | `helper`, `FieldStyle.helper`; wraps |
 | Placeholder (hint) text, style, max lines, direction | have text; F4 (1) style | `placeholder`; lines and direction follow the field |
 | Error text or view, style, max lines | F4 (1) | `.error`, `FieldStyle.errorText` |
-| Dense, collapsed, content padding, constraints | F4 (1) | `padding`, `minHeight`; collapsed is `.style(.borderless)` with zero padding |
+| Dense, collapsed, content padding, constraints | F4 (1) | `padding`, `minHeight`; collapsed is `FieldLook.plain` with zero padding |
 | Prefix and suffix icon, text, view, colours, constraints | #192 + F4 (1) colours | views beyond icon and text are infeasible inside `leftView` on Android's `EditText`; composition covers them |
 | Counter text or view, style, semantic counter text | F4 (1) | `.counter`; read in the value |
-| Filled, fill colour, focus and hover colour | F4 (1) | `Style.filled`, `FieldStyle.fill` by state |
-| Border: enabled, focused, error, focused error, disabled, outline, underline, none | F4 (1) | `FieldStyle.border` by state with `rules` for focused and error; `Style.outlined`, `underlined`, `borderless` |
+| Filled, fill colour, focus and hover colour | F4 (1) | `FieldLook.filled`, `FieldStyle.fill` by state |
+| Border: enabled, focused, error, focused error, disabled, outline, underline, none | F4 (1) | `FieldStyle.border` by state with `rules` for focused and error; `FieldLook.outlined`, `underlined`, `plain` |
 | App-wide field theme | F4 (1) | `Theme.fields` |
 | Keep hint, label or helper height when absent | F4 (1) | the core reserves the helper line while an error can appear (`.helper(" ")` is not needed: a field with `.error` reserves it) |
 
@@ -737,7 +761,7 @@ Every capability the leading cross-platform framework offers for styling, by wha
 | Colour, gradient, image background | have | `background`, gradient `Color`, `backgroundContent` |
 | Background blend mode | infeasible | no public blend on a `CALayer` |
 | Uniform border | have | |
-| Per-side border colours and widths | F4 (2) | `edgeBorders` |
+| Per-side border colours and widths | F4 (2) | `border(edges:)`, combined |
 | Border style (solid, none) and stroke align | F4 (2) | `BorderStyle`, `StrokeAlign`; dashed and dotted beyond parity |
 | Per-corner radius | F4 (2) | `Outline.corners` |
 | Elliptical corners (two radii per corner) | infeasible | `GradientDrawable.setCornerRadii` takes x and y, but iOS layer corners and continuous curves are circular; paths would split the fast path for a rare need |
@@ -747,15 +771,17 @@ Every capability the leading cross-platform framework offers for styling, by wha
 
 ## Slices
 
+F5's slice 0 (ABI 3.0: positional numbers, the append-only check, the table hash) merges first, on Dec 15, then F1's slice A1 and this doc's slice 1; every property and value kind below is appended to the table after them.
+
 | Slice | For | Scope |
 |---|---|---|
-| 1 | M3 (Dec 18): fields, buttons, rows | `ControlState`, `ByState`, `stated` value kind on both platforms and headless; `.error`; `ButtonStyle` with every field but shadows; `FieldStyle` with `above` and `leading` labels, helper, error, counter, `outlined`/`filled`/`underlined`; `RowStyle` with ListRow; theme `buttons`, `fields`, `rows`, new palette roles, `Palette.dynamic`; R acceptance 1, 2, 3 |
-| 2 | M3 views and M3d (Jan 16) | floating label; `Outline.corners`, `edgeBorders`, dashed borders, exact and stacked shadows, `elevation`; `BarStyle`, sheet, dialog and toast styles with their views; button shadows; R acceptance 4, 5 |
+| 1 | M3 (Dec 18), after F5's slice 0 (ABI 3.0, Dec 15): fields, buttons, rows | `ControlState`, `StateValue`, `ByState`, `stated` value kind on both platforms and headless; `.error`; `ButtonStyle` with every field but shadows; `FieldStyle` with `above` and `leading` labels, helper, error, counter, `FieldLook`; `RowStyle` with the list row view; theme `buttons`, `fields`, `rows`, new palette roles, `Palette.dynamic`; R acceptance 1, 2, 3 |
+| 2 | M3 views and M3d (Jan 16) | floating label; `Outline.corners`, per-edge `border`, dashed borders, exact and stacked shadows, `elevation`; `BarStyle`, sheet, dialog and toast styles with their views; button shadows; R acceptance 4, 5 |
 | 3 | M3d and M3c | `ToggleStyle`, `SliderStyle`, `ProgressStyle`, `PickerStyle`, `SelectionStyle`, chip, card, divider and menu styles; typography spacing; #214 migration; the Drawing composition of section 7 with the paint layer |
 
 ## Decisions
 
-1. **`ByState<T>`** over a style method per state (`.when(.pressed, background:)`): one type serves every family and value, and a value can be stored, compared and themed. Alternatives for the name, for review: `Stated<T>`, `PerState<T>`.
+1. **`ByState<T>` behind a `StateValue<T>` interface** over a style method per state (`.when(.pressed, background:)`): one type serves every family and value, a plain value goes where a stated one does with no conversion, and a value can be stored, compared and themed.
 2. **Tables sent to the platform**, not state events sent to Vex: presses never cross, which the tap scenario P1 needs.
 3. **Merge, not replace**, at each style setter, so styles compose by subtree.
 4. **Style fields beat environment font, colour and tint**, so a theme's button style isn't undone by a screen's `.font`.
@@ -764,16 +790,13 @@ Every capability the leading cross-platform framework offers for styling, by wha
 
 ## Language features used
 
-- Generic structs with an `Equatable` constraint (`ByState<T>`, `StateRule<T>`), optional fields, `copy`, static functions on structs, enums with values and default payloads (`Outline.corners(radii:style:)`, as #205 already needs).
+- Generic structs with an `Equatable` constraint (`ByState<T>`, `StateRule<T>`), a generic interface with a default comparing through `Self` (`StateValue<T>.same`), operators (`operator ==` on style structs), optional fields, `copy`, static functions on structs, enums with values and default payloads (`Outline.corners(radii:style:)`, as #205 already needs).
+- `@nonExhaustive` on `ControlState`, `FieldLook`, `IconPlacement`, `LabelPlacement` and `BorderStyle`, so cases can be added later; `@deprecated` on the field cases of `Style`.
 
-## Language features missing
+## Decided in review (2026-12-10)
 
-- **Implicit conversion of `T` to `ByState<T>`** (a user-defined conversion or literal protocol), for `../VEX/BACKLOG.md`: would shorten `background: ByState(.accent)` to `background: .accent` with no API change. Not worked around here.
-- **Enums that can grow** (as in [views](views.md)): `ControlState`, `IconPlacement`, `LabelPlacement` and `BorderStyle` must be complete until it lands.
-
-## Open questions
-
-1. The name `ByState` (decision 1).
-2. Whether `selected` set by the app on rows and tabs needs the native table (an Android `state_activated` and iOS `isSelected` exist) rather than core folding; folding is simpler and costs one record per change.
-3. The exact Android shadow bitmap cache size (proposed: 64 entries, LRU), set by the P2 benchmark.
-4. Whether field looks should get their own `Style` case names rather than sharing `outlined` and `filled` with buttons, which makes `.style(.outlined)` on a form outline its buttons too.
+1. `ByState<T>` is the name.
+2. Field looks are their own type, `FieldLook` (`outlined`, `filled`, `underlined`, `plain`), names matching button looks where the meaning matches.
+3. No implicit conversion: `StateValue<T>`, implemented by `Color`, `BorderSide`, `Shadow`, `TextLook` and `ByState<T>`; style fields take it, and the existing colour modifiers move to it once a `.member` shorthand resolves against it (toolchain check in section 1).
+4. Same verb, different target: one `border` with its edges as the target, not a second method.
+5. F4's slice 1 comes after F5's slice 0 (ABI 3.0, Dec 15) and appends its table entries.
