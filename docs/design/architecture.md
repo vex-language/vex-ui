@@ -191,6 +191,7 @@ Targets set by the docs, measured by U-220 on the headless backend and later on 
 | [Maps and location](maps.md) | P3.19, U-1101 to U-1104, U-1112 | Public platform views and their ABI additions, native sources and Swift and Maven dependencies in packages, `google_maps` with full parity, the API key, `location`, geocoding |
 | [Gestures](gestures.md) | PF2, U-902, U-903, U-908, U-910 to U-913 | Recognisers declared as a property and built natively, composition and priority, the Android arena, hit testing, velocity and drivers for animation, swipe to dismiss, drag and drop, scroll and back-swipe coordination, build slices |
 | [Animation](animation.md) | F1, U-901, U-904 to U-909 | Implicit animation and transactions, curves, springs, keyframes, effect chains, transitions, the switcher, shared elements, controllers and drivers, the frame clock, Reduce Motion, ABI 2.3 additions, build slices |
+| [Semantics and accessibility](semantics.md) | PF3, U-810, U-811, U-818, U-537, U-1306 | Labels, roles, states, actions, combining, order and focus, live regions, headings, user settings, touch targets, the UIAccessibility and AccessibilityNodeInfo mapping, test ids, the semantics tree in tests, build slices |
 
 ## Decisions of Phase 1
 
