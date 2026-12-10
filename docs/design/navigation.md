@@ -1,6 +1,6 @@
 # Navigation
 
-Status: approved (2026-12-04), with its public API and the review answers recorded under Decisions from review. U-601, covering U-602 to U-610.
+Status: approved (2026-12-04), with its public API and the review answers recorded under Decisions from review. U-601, covering U-602 to U-610. Slices 2 to 6 ship for M3 as [app skeleton](app-skeleton.md) describes, which supersedes their Android badge and bottom bar rows and places their table entries after ABI 3.0.
 
 How a Vex UI app moves between screens: stacks of screens, tabs, sheets, alerts, toasts and toolbars drawn with the platform's own containers; back buttons and gestures; links from outside the app; and the app's place restored after the system ends its process. Views and elements are the [view model](view-model.md)'s; shared state is the [state package](state.md)'s, which already fixes that navigation is route values held in a store; links follow [security](security.md) (U-610); new native kinds and calls join [ABI 2.0](views.md#abi-20). Each part gives the public API, the UIKit and Android mapping, the headless printout, the tests and the language gaps. Every new public name is listed under New public API.
 
