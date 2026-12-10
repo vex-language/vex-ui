@@ -1,6 +1,11 @@
 expect #code
 check idle
 check rtl
+# Focus moved by the keyboard writes nothing.
+keyboard on
+keyfocus
+expect code '' done 0 writes 0
+keyboard off
 # Obscured, the hidden field reads no digits.
 expect Hidden code
 absent Hidden code = 12

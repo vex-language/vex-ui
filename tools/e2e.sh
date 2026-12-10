@@ -68,6 +68,10 @@
 #   motion reduce|full
 #                   turns Reduce Motion on or off (on Android, the animator
 #                   duration scale to 0 or 1) and starts the app again
+#   keyboard on|off turns the simulator's Full Keyboard Access on or off
+#                   and starts the app again (nothing on Android)
+#   keyfocus        moves the focus by keyboard: Tab on iOS, the D-pad's
+#                   down key on Android, which leaves touch mode
 #   blink <text>    two screenshots 0.45 s apart differ, and only within
 #                   one box-sized part of that element: a blinking cursor
 #   steady <text>   two screenshots 0.45 s apart are the same within that
@@ -246,6 +250,30 @@ press_back() {
 		return 1
 	}
 	"$adb" -s "$serial" shell input keyevent KEYCODE_BACK
+}
+
+# Moves the focus by keyboard: the D-pad's down key on Android, which
+# leaves touch mode, or Tab on iOS, which moves it with Full Keyboard
+# Access on.
+key_focus() {
+	if [ "$platform" = ios ]; then
+		idb ui key --udid "$udid" 43
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input keyevent KEYCODE_DPAD_DOWN
+	fi
+}
+
+# Turns Full Keyboard Access on or off for the simulator, as [1] says, and
+# starts the app again; Android needs no setting.
+set_keyboard_access() {
+	[ "$platform" = ios ] || return 0
+	[ "$1" = on ] && on=YES || on=NO
+	xcrun simctl spawn "$udid" defaults write com.apple.Accessibility FullKeyboardAccessEnabled -bool "$on" &&
+		xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
 }
 
 # Puts an Android device back in touch mode, which a key sent by an
@@ -544,7 +572,14 @@ step() {
 			set_motion "$2" && wait_tree && return 0
 			why="switching motion to $2 failed"
 			;;
-
+		keyfocus)
+			key_focus && return 0
+			why="the key wasn't sent"
+			;;
+		keyboard)
+			set_keyboard_access "$2" && wait_tree && return 0
+			why="switching Full Keyboard Access $2 failed"
+			;;
 		blink | steady)
 			got=$(blink_diff "$2") || got="no element"
 			[ "$1" = blink ] && want=one || want=none

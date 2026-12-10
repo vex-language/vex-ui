@@ -1,6 +1,9 @@
 expect #code
 check idle
 check rtl
+# Focus moved by the D-pad, out of touch mode, writes nothing.
+keyfocus
+expect code '' done 0 writes 0
 # Obscured, the hidden field reads no digits.
 expect Hidden code
 absent Hidden code = 12
