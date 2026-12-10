@@ -257,10 +257,11 @@ test "code field: the return key runs the submit action" {
     expect(submitted == 1)
 }
 
-test "code field: the boxes keep their order in right-to-left layouts" {
+test "code field: the row mirrors in right-to-left layouts with the text in order" {
     let code = State("")
     let t = ViewTester(OneTimeCodeField(label: "Code", code: code, length: 4).layoutDirection(.rightToLeft))
     t.enterText("12", into: t.find(type: "OneTimeCodeField"))
-    // The text is sent as typed; the platform draws the first box on the left.
+    // The text is sent as typed; the platform draws the first box on the right.
     expect(codeLine(t).startsWith("\"12\" "), codeLine(t))
+    expect(codeLine(t).contains("codeRightToLeft=true"), codeLine(t))
 }

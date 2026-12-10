@@ -436,6 +436,8 @@ VXUI_PROP(codeCursorColor, 136, color, CODE_FIELD, 0, "label", 0x20002)
 VXUI_PROP(codeCursorBlinks, 137, bool, CODE_FIELD, 0, "true", 0x20002)
 // Whether a code field takes the focus but no edits, showing no keyboard.
 VXUI_PROP(codeReadOnly, 138, bool, CODE_FIELD, 0, "false", 0x20002)
+// Whether a code field's row of boxes runs right to left, the first character in the rightmost box.
+VXUI_PROP(codeRightToLeft, 139, bool, CODE_FIELD, 0, "false", 0x20002)
 
 // A tap or click.
 VXUI_EVENT(tap, 1, CONTAINER | LABEL | BUTTON | IMAGE, 0x10000)

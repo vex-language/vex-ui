@@ -68,6 +68,8 @@ static NSArray<NSString *> *characters(NSString *text) {
     _characters = VXUI_CASE_codeCharacters_digits;
     _customCharacters = @"";
     _cursorBlinks = YES;
+    // The core sends the layout direction.
+    self.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     _digitColor = [UIColor labelColor];
     _cursorColor = [UIColor labelColor];
     _tint = [UIColor systemBlueColor];
@@ -511,6 +513,10 @@ static NSString *string_of(const vxui_decoded *r) {
         return YES;
     case VXUI_PROP_codeCursorBlinks:
         _cursorBlinks = r->as.b;
+        return YES;
+    case VXUI_PROP_codeRightToLeft:
+        self.semanticContentAttribute = r->as.b ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+        [self setNeedsLayout];
         return YES;
     case VXUI_PROP_codeReadOnly:
         _readOnly = r->as.b;

@@ -385,7 +385,7 @@ OneTimeCodeField(label: strings.verificationCode, code: code, length: 6) { enter
 - **States.** A box is `filled` when it holds a character, `focused` when it takes the next one while the field has focus (the last box once the code is complete), `idle` otherwise; `error` and `disabled` apply to every box. Each state starts from `idle`'s look, which starts from the platform's: a clear fill with a separator-coloured 1-point border; focused adds the tint at 2 points; error uses the theme's error colour.
 - **The binding.** Only the first [length] characters of the allowed set are kept (`.digits` by default; `.alphanumeric` is the ASCII letters and digits), filtered by the platform and again in the core, cut as `maxLength` is. A paste or an autofill of a whole code fills every box in one write. A write from elsewhere (clearing after an error) redraws the boxes without animating them.
 - **Completion.** `onComplete` runs once each time the code reaches [length] characters by the user's edit, typed, pasted or autofilled; a write from the app (restoring or clearing a code) never runs it. After that edit the field gives up the focus, hiding the keyboard, unless `.dismissesKeyboardOnComplete(false)`.
-- **Order.** The characters stay in typing order and the row mirrors in right-to-left layouts: the first character is in the rightmost box.
+- **Order.** The characters stay in typing order and the row mirrors in right-to-left layouts: the first character is in the rightmost box. The core sends the layout direction it reads (`codeRightToLeft`), so a `.layoutDirection` subtree mirrors as the system's direction does.
 - **Read only.** `.readOnly()` keeps the field focusable and readable by assistive technologies but takes no edit, shows no keyboard and offers no paste.
 - **Clipboard.** The field never reads the clipboard by itself, for privacy; a code reaches it only through the user's paste or the platform's autofill.
 - **Why a view, not a modifier on `TextField`.** It has its own drawing, states and animations, and none of a text field's looks; as a separate primitive the compiler rejects options that mean nothing on the other.
@@ -459,7 +459,7 @@ One element, a text field: VoiceOver and TalkBack read the label the app passes,
 5. **Paste and autofill.** The clipboard set to `654321` and pasted from the edit menu fills every box in one edit (one `textChange` in the app's log); on Android a `commitText` of the whole code through the keyboard does the same.
 6. **Obscured.** With `.obscured("*")` every filled box shows `*` and the accessibility value holds no digits.
 7. **Accessibility.** The tree has one element for the field with the label and "6 digits, 3 entered" after three digits; no element per box.
-8. **Right to left.** Under `.layoutDirection(.rightToLeft)` the first digit is in the leftmost box.
+8. **Right to left.** Under `.layoutDirection(.rightToLeft)` the first digit is in the rightmost box.
 
 ## Parity
 

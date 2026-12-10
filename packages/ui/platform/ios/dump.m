@@ -240,6 +240,8 @@ static NSString *code_value(VXUICodeField *c, uint16_t prop) {
         return c.cursorBlinks ? @"true" : @"false";
     case VXUI_PROP_codeReadOnly:
         return c.readOnly ? @"true" : @"false";
+    case VXUI_PROP_codeRightToLeft:
+        return c.semanticContentAttribute == UISemanticContentAttributeForceRightToLeft ? @"true" : @"false";
     case VXUI_PROP_color:
         return color(c.digitColor);
     case VXUI_PROP_tint:

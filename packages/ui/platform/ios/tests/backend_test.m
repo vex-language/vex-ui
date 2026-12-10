@@ -1200,11 +1200,14 @@ static void test_code_field(void) {
     CHECK(vxui_ios_enter_text(c, @"98"));
 
     // Right to left, the first box is the rightmost.
-    c.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
-    [c setNeedsLayout];
+    vxui_set_bool(buf, 1, VXUI_PROP_codeRightToLeft, true);
+    vxui_commit(buf);
     [c layoutIfNeeded];
     CHECK(same_rect(c.boxLayers[0].frame, CGRectMake(180, 0, 52, 60)));
-    c.semanticContentAttribute = UISemanticContentAttributeUnspecified;
+    vxui_set_bool(buf, 1, VXUI_PROP_codeRightToLeft, false);
+    vxui_commit(buf);
+    [c layoutIfNeeded];
+    CHECK(same_rect(c.boxLayers[0].frame, CGRectMake(0, 0, 52, 60)));
 
     // Disabled, every box takes the disabled look and the cursor hides.
     vxui_set_bool(buf, 1, VXUI_PROP_enabled, false);

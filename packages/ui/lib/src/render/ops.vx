@@ -383,6 +383,8 @@ internal extern enum Prop: uint16 {
     codeCursorBlinks = 137
     /// Whether a code field takes the focus but no edits, showing no keyboard.
     codeReadOnly = 138
+    /// Whether a code field's row of boxes runs right to left, the first character in the rightmost box.
+    codeRightToLeft = 139
 }
 
 /// A kind of event a backend sends.

@@ -150,6 +150,7 @@ internal object Dump {
             Prop.CODE_CURSOR_COLOR -> c.cursorColor?.print() ?: "?"
             Prop.CODE_CURSOR_BLINKS -> bool(c.blinks)
             Prop.CODE_READ_ONLY -> bool(c.readOnly)
+            Prop.CODE_RIGHT_TO_LEFT -> bool(c.rightToLeft)
             Prop.COLOR -> color(c, ColorSlot.COLOR)
             else -> null
         }

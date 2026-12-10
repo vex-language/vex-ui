@@ -45,6 +45,9 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
     var custom = ""
     var readOnly = false
     var blinks = true
+    // Whether the row runs right to left, as the core's layout direction
+    // says.
+    var rightToLeft = false
     // The cursor's colour, null for the label colour.
     var cursorColor: ColorSource? = null
     // The fill and border colours set for each box state, null for the
@@ -345,6 +348,7 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
             Prop.CODE_CUSTOM_CHARACTERS -> custom = Backend.string(b, at)
             Prop.CODE_CURSOR_COLOR -> cursorColor = (cursorColor ?: ColorSource()).also { it.read(b, at + 16, b.get(at + 2).toInt() and 0xff) }
             Prop.CODE_CURSOR_BLINKS -> blinks = b.getLong(at + 16) != 0L
+            Prop.CODE_RIGHT_TO_LEFT -> rightToLeft = b.getLong(at + 16) != 0L
             Prop.CODE_READ_ONLY -> {
                 readOnly = b.getLong(at + 16) != 0L
                 showSoftInputOnFocus = !readOnly
@@ -395,7 +399,7 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
     // Returns the left edge of the box [i] in pixels; right to left, the
     // row mirrors, the first character in the rightmost box.
     private fun boxLeft(i: Int) =
-        (CodeModel.boxLeft(i, length, boxWidth, spacing, layoutDirection == View.LAYOUT_DIRECTION_RTL) * density).toFloat()
+        (CodeModel.boxLeft(i, length, boxWidth, spacing, rightToLeft) * density).toFloat()
 
     private fun drawBox(canvas: Canvas, left: Float, top: Float, w: Float, h: Float, stroke: Float, fill: Int, border: Int) {
         rect.set(left + stroke / 2, top + stroke / 2, left + w - stroke / 2, top + h - stroke / 2)
@@ -463,7 +467,7 @@ internal class VexCodeField(context: Context) : VexField(context, multiLine = fa
                 canvas.scale(p, p, left + w / 2, top + h / 2)
             } else if (entry == CodeEntryCase.SLIDE) {
                 // From 0.8 of the box on its trailing side.
-                val side = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f
+                val side = if (rightToLeft) -1f else 1f
                 canvas.translate(side * 0.8f * w * (1f - p), 0f)
             } else if (entry == CodeEntryCase.ROTATION) {
                 canvas.rotate(360f * p, left + w / 2, top + h / 2)
