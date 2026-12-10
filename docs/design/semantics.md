@@ -1,6 +1,6 @@
 # Semantics and accessibility
 
-Status: proposed (2026-12-10). PF3 (framework foundation F3); U-810, U-811, U-818 (accessibility values), U-909's environment value, U-537, U-1306. Build: the M3 subset by Dec 18, the rest in M3d by Jan 16.
+Status: approved with changes (2026-12-10). PF3 (framework foundation F3); U-810, U-811, U-818 (accessibility values), U-909's environment value, U-537, U-1306. Build: the M3 subset by Dec 18, the rest in M3d by Jan 16.
 
 What assistive technologies read and do with a Vex UI screen: labels, hints, values, roles and states; actions and custom actions; grouping, combining and hiding; reading and focus order; live regions and announcements; headings and landmarks; adjustable controls; and the user's settings an app must follow (text size, Reduce Motion, transparency, contrast, bold text) and the minimum touch target. It maps each onto `UIAccessibility` and onto `AccessibilityNodeInfo` with `View.AccessibilityDelegate` (no AndroidX), and says how tests read it. The per-view defaults stay in [views](views.md) (Accessibility defaults) and each view's doc.
 
@@ -64,6 +64,8 @@ pub enum CombineMode {
     merge
     /// One element with only the label, value and role given on this view.
     replace
+    /// No combining: the children stay separate elements, even where the view would combine by default.
+    none
 }
 pub enum AccessibilityContainer { group, list, landmark, tabBar, table }
 pub enum AccessibilityActionKind { activate, escape, magicTap, longPress, scrollForward, scrollBackward, dismiss, expand, collapse, copy, paste }
@@ -108,6 +110,7 @@ Views with a tap, press, long press or a standard action take touches in an area
 
 - **Labels.** A view's label is, in order: `.accessibilityLabel`; the built-in view's own (a button's title, a field's placeholder, an image's `label`); for a combined view, its children's spoken parts joined with ", " (the join the core already does for content buttons, `spokenParts` in render.vx). An empty label on an element that's interactive is a U-811 finding.
 - **Combine.** `.merge` makes the view one element: iOS `isAccessibilityElement = YES` on its container with the joined label, the children's traits folded (a button child makes it a button; a toggle child gives it the toggle's value and activation); Android the container `setScreenReaderFocusable(true)` with the joined `contentDescription` and children `IMPORTANT_FOR_ACCESSIBILITY_NO`. Actions of children (their taps, custom actions) become actions of the combined element, the first tap as `activate`. `.replace` reads only what's set on the view. List rows and content buttons combine by default ([views](views.md)).
+- **Tappable containers.** A container with a tap, long press or tap gesture ([gestures](gestures.md)) and no interactive descendants combines by default: one element with the button role and its children's labels joined, its tap as `activate`, so a tappable card is read as one button. With interactive descendants (a button, a toggle, a field, another tappable view inside) it acts as a container instead (`group`): its children stay separate elements, and its own tap is offered as a custom action, named by its label, on each of them. `.accessibilityCombine(.none)` opts out of the default; `.merge` or `.replace` force combining.
 - **Hidden** removes the view and its subtree: `accessibilityElementsHidden` on iOS, `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS` on Android. Decorative images and icons without a label are hidden already.
 - **Containers** group elements so screen readers move by group: iOS `accessibilityContainerType` (`semanticGroup`, `list`, `landmark`, `dataTable`), Android `setAccessibilityPaneTitle` for landmarks (a pane announced when it appears) and `CollectionInfo` for lists and tables.
 - **Order.** The default reading order is the layout order: top to bottom, leading to trailing, which both platforms derive from the native frames. `.accessibilityOrder` changes it within the nearest container: iOS sets the container's `accessibilityElements` to its children sorted by priority, Android chains `setAccessibilityTraversalBefore` and `setAccessibilityTraversalAfter` between the sorted siblings. Keyboard focus order (Full Keyboard Access, hardware keyboards, U-556) follows the same order.
@@ -146,6 +149,51 @@ Properties are set on the host native view of the element; iOS sets `UIAccessibi
 | test id | `accessibilityIdentifier` (have) | `viewIdResourceName` through the delegate (have) |
 
 Lists keep their recycler's own mapping (`CollectionInfo`, `CollectionItemInfo`, off-screen focus scrolling) from [performance](performance.md), section 5.
+
+## Custom painting: virtual elements
+
+A canvas from PF6 ([painting](painting.md)) is one native view drawing many things (chart bars, timeline markers, a map of seats). Screen readers need each of those as an element, so a canvas exposes virtual elements: accessibility objects with no view of their own.
+
+```swift
+extension Canvas {
+    /// Returns this canvas read as [elements] instead of as one image; the
+    /// block runs only while a screen reader, a test or a driver reads the tree.
+    pub fn accessibilityElements(elements: fn() -> [AccessibilityElement]) -> Canvas
+}
+
+/// An element of a canvas for assistive technologies, at [frame] in the canvas.
+pub struct AccessibilityElement {
+    pub let key: string                 // stable across rebuilds, so focus stays on it
+    pub let frame: Rect
+    pub let label: string
+    pub let value: string = ""
+    pub let hint: string = ""
+    pub let role: AccessibilityRole = .none
+    pub let heading: bool = false
+
+    /// Returns this element running [action] for the standard [kind].
+    pub fn action(kind: AccessibilityActionKind, action: async fn() throws) -> AccessibilityElement
+    /// Returns this element offering [name] in the actions menu.
+    pub fn customAction(name: string, action: async fn() throws) -> AccessibilityElement
+    /// Returns this element adjustable by swiping up and down.
+    pub fn adjustable(increment: fn(), decrement: fn()) -> AccessibilityElement
+}
+```
+
+```swift
+Canvas { ctx in drawTimeline(ctx, events, scale.value) }
+    .accessibilityElements {
+        events.map(fn(e) => AccessibilityElement(key: e.id, frame: markerFrame(e, scale.value),
+                                                 label: "{e.title}, {e.year}", role: .button)
+            .action(.activate) { open(e) })
+    }
+```
+
+- **Order** is the list's order; elements are read inside the canvas's place in its container.
+- **iOS.** The canvas view returns an `accessibilityElements` array of `VXUICanvasElement`s, a `UIAccessibilityElement` subclass with `accessibilityFrameInContainerSpace`, label, value, hint, traits, `accessibilityCustomActions`, and `accessibilityActivate`, `accessibilityIncrement` and `accessibilityDecrement` that send the action event. Objects are reused by `key`; when the set changes the backend posts `UIAccessibilityLayoutChangedNotification` with the focused element if it still exists.
+- **Android.** The canvas view returns our own `CanvasNodeProvider`, an `AccessibilityNodeProvider` on platform API only (no AndroidX helper): `createAccessibilityNodeInfo` builds the host node with `addChild(view, virtualId)` and each virtual node with `setSource(view, virtualId)`, `setParent`, `setBoundsInParent` and screen bounds from the view's location, text, class name and actions; `performAction` handles accessibility focus (`ACTION_ACCESSIBILITY_FOCUS`, `ACTION_CLEAR_ACCESSIBILITY_FOCUS`, drawing nothing, as the framework draws no focus ring) and sends the others as events; `dispatchHoverEvent` on the canvas maps explore-by-touch to the element under the finger and sends `TYPE_VIEW_HOVER_ENTER` and `EXIT` through `sendAccessibilityEventUnchecked`. Virtual ids are indices into the current list, remapped by `key` on each change, after which the provider sends `TYPE_WINDOW_CONTENT_CHANGED` with `CONTENT_CHANGE_TYPE_SUBTREE`.
+- **ABI.** A bytes property `accessibilityElements` on the canvas kind (each element's key, frame, strings, role, heading flag and action list); the `accessibilityAction` event carries the element's index in `start` and the action's in `serial`.
+- **Cost.** The block runs in `body` only while `screenReader` is on or a test or driver asks for the tree; otherwise the canvas sends nothing beyond its own label. With a screen reader on, the elements are re-encoded only when the block's result changes.
 
 ## Test ids beside semantics
 
@@ -217,7 +265,8 @@ Minor additions to ABI 2 (each `since` the next minor):
 | `accessibilityHint`, `accessibilityValue` | string properties | |
 | `accessibilityRole` | enum property | `AccessibilityRole`'s cases; `automatic` default keeps today's per-kind roles |
 | `accessibilityState` | int property, bits | selected, checked, mixed, expanded, collapsed, busy, required, invalid, heading |
-| `accessibilityMode` | enum property | `automatic`, `element` (combine), `hidden`, `contain` |
+| `accessibilityMode` | enum property | `automatic`, `element` (combine), `hidden`, `contain`, `separate` (`.none`) |
+| `accessibilityElements` | bytes property, canvas kind | virtual elements; see Custom painting |
 | `accessibilityContainer` | enum property | |
 | `accessibilityOrder` | float property | |
 | `accessibilityActions` | bytes property | each action's kind or custom name and icon, encoded like menus |
@@ -281,7 +330,9 @@ button "Resend"
 | Text size | `simctl ui vex-temp content_size accessibility-extra-extra-extra-large`, screenshot, no clipping | `settings put system font_scale 2.0`, screenshot |
 | Reduce Motion, contrast, bold | `com.apple.Accessibility` defaults on the simulator, as the code field's tests do | `settings put global animator_duration_scale 0`; high-contrast text setting |
 
-Manual passes (U-1306), recorded in `notes/evidence/` per slice: TalkBack on the Android phone (enabled with `settings put secure enabled_accessibility_services`), every screen of the e2e apps swiped through, each action used once; VoiceOver on a physical iPhone (VoiceOver doesn't run on the simulator; Accessibility Inspector's audit runs there instead).
+Manual passes (U-1306), recorded in `notes/evidence/` per slice: TalkBack on the Android phone (enabled with `settings put secure enabled_accessibility_services`), every screen of the e2e apps swiped through, each action used once. VoiceOver passes on a physical iPhone are **pending device**: VoiceOver doesn't run on the simulator, so until a device is available the iOS evidence is idb's tree and Accessibility Inspector's audit on the simulator, and each VoiceOver step is marked pending device in the evidence.
+
+**Test-only artefacts.** Performing custom actions end to end uses the same XCUITest target and Android instrumentation APK as the gesture tests ([gestures](gestures.md)): they live in vex-ui's e2e tooling, are built only by the e2e runner and are never part of the app template or linked into a user's app; AndroidX test libraries are allowed inside the instrumentation APK only.
 
 ## Migration of existing views
 
@@ -331,6 +382,7 @@ Every semantics capability the leading cross-platform framework offers, by what 
 | Bold text, high contrast, invert, reduce motion, reduce transparency, screen reader running, switch control | Must (motion, contrast, screen reader); Should (rest) | environment values | UIAccessibility | settings, managers | S1 |
 | Minimum touch target | Should | grown hit area for all tappables; check in tests | `pointInside:` | host hit test | S1 (with F2's G1) |
 | Semantics tree in tests | Must | `semanticsTree`, `semantics(of:)` | | | S0 |
+| Semantics of custom painting (elements with frames, labels, actions) | Should | `Canvas.accessibilityElements` | `UIAccessibilityElement` array | own `AccessibilityNodeProvider` | S2, with PF6 |
 
 ## Slices
 
@@ -338,7 +390,7 @@ Every semantics capability the leading cross-platform framework offers, by what 
 |---|---|---|---|
 | S0, the M3 subset | Dec 11 to 18 | `accessibilityLabel` public and on every kind; `accessibilityHint`; `accessibilityHidden`; `accessibilityHeading`; `accessibilityLiveRegion` and `announce`; headless `semanticsTree` and `announcements` | the code field labelled and its error announced, R-iOS (idb describe-all, announcement log) and R-Android (uiautomator, Dump.kt); section headings read as headings |
 | S1 | Jan 5 to 10 | roles, states, combine, containers, actions and custom actions, adjustable, environment values, `.textScaleLimit`, touch targets with F2 | e2e assertions per row R-iOS; TalkBack pass on the phone |
-| S2 | Jan 11 to 16 | order, focus, landmarks, screen-change announcements for sheets and dialogs, `checkAccessibility` (U-811), the P4 variant | every Must row R-iOS and R-Android; VoiceOver and TalkBack passes recorded (U-1306) |
+| S2 | Jan 11 to 16 | order, focus, landmarks, screen-change announcements for sheets and dialogs, `checkAccessibility` (U-811), the P4 variant; canvas virtual elements once PF6's canvas exists | every Must row R-iOS and R-Android; TalkBack pass recorded, VoiceOver pass pending device (U-1306) |
 
 ## Decisions
 
@@ -349,13 +401,14 @@ Every semantics capability the leading cross-platform framework offers, by what 
 | Merged labels computed in the core | one rule on both platforms, testable headless | relying on each screen reader's own merge: TalkBack and VoiceOver join differently |
 | `announce` through a live-region view on Android | `announceForAccessibility` is deprecated from API 36 | calling the deprecated method |
 | No heading levels | neither platform exposes them in native views | a `level` the screen reader ignores |
+| The `accessibility` prefix (approved 2026-12-10) | groups in completion and says what it's for | a shorter family (`.spoken…`) |
+| Tappable containers combine by default unless they hold interactive views; `.none` opts out (approved) | a tappable card is one idea; a card with buttons in it must keep them reachable | combining only list rows and content buttons |
+| Virtual elements for canvases through our own node provider (approved) | a canvas is one native view; the platform helper is AndroidX | a native view per drawn element |
+| Test-only XCUITest and instrumentation targets (approved) | custom actions need a driver that can perform them | idb and uiautomator only |
 
 ## Open questions
 
-1. **Prefix.** `accessibility…` makes calls long (`.accessibilityCustomAction`). Keep it, or a shorter family such as `.spoken(...)`/`.speech…`?
-2. **Merged by default** for list rows and content buttons, as today; should any `.onTap` container combine by default too, since a tappable card is usually one idea?
-3. **A physical iPhone** for VoiceOver passes: is one available for M3d, or do iOS passes rely on Accessibility Inspector on the simulator?
-4. **Test-only targets** (an XCUITest target and an instrumentation APK) for performing custom actions end to end, shared with F2's multi-touch tests.
+1. **A physical iPhone** for VoiceOver passes; until one is available those steps stay pending device.
 
 ## Language features used
 
