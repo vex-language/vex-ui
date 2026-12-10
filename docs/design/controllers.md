@@ -387,7 +387,7 @@ Canvas.painter(Ring(progress: done.value, color: .accent)).frame(width: 96, heig
 
 ## Op and ABI impact
 
-- `ops.inc`: the number column removed (generated from position), `VXUI_RETIRED_*` forms, the table hash in `vxui_attach`'s record. This is a **major** version, 3.0, because the attach struct gains the hash; it lands first, alone, as slice 0 on Dec 15, before F1's first slice (A1) and F4's, whose entries then append. Open pull requests (#192, #214) rebase onto it and drop their numbers.
+- `ops.inc`: the number column removed (generated from position), `VXUI_RETIRED_*` forms, the table hash in `vxui_attach`'s record. This is a **major** version, 3.0, because the attach struct gains the hash; it lands first, alone, as slice 0 on Dec 13, before F1's first slice (A1) and F4's, whose entries then append. Open pull requests (#192, #214) rebase onto it and drop their numbers.
 - New: the `intern` record's payload grows a value kind and package major (part of 3.0); the `selection` property on text inputs; `displayList` value kind and the `canvas` kind; commands for scroll offset, `scrollBy`, page, focus traversal and text selection.
 - Package registries: `VXUIRegisterProp`, `VXUIRegisterCommand` (iOS); `PropRegistry`, `CommandRegistry` (Android); the headless backend records package properties by name.
 
@@ -518,7 +518,7 @@ Every capability the leading cross-platform framework offers for controllers, ex
 
 | Slice | For | Scope |
 |---|---|---|
-| 0 | Dec 15, first of all F slices | ABI 3.0: numbers from position, retired entries, `opscheck.sh` (append-only), the table hash in attach |
+| 0 | Dec 13, first of all F slices | ABI 3.0: numbers from position, retired entries, `opscheck.sh` (append-only), the table hash in attach |
 | 1 | M3 (Dec 18) | `Controller`, `ControllerLink`, claim, dispose in unmount, multiple-attachment checks; the `ScrollController` rename with its deprecated aliases, `ScrollTarget`, `scrollBy`, `isScrolling`, `isAtEdge`, sizes; R acceptance 1 |
 | 2 | before google_maps slice 2 | package table: `PackageProp`, events, commands, registries on both platforms and headless; #212 names per session; `MapController` on `ControllerLink`; R acceptance 4 |
 | 3 | M3 fields (with #192) | `FocusController`, `focusSkipped`, `TextController` with the `selection` property; R acceptance 2, 3 |
@@ -526,7 +526,7 @@ Every capability the leading cross-platform framework offers for controllers, ex
 | 5 | with the paging view and F1 (M3b) | `PageController`; `AnimationController` lifetime |
 | 6 | showcase, after F1, F2, F4 | the paint layer: `canvas`, `displayList`, `Painter`, `PaintController` (PF6's slices); R acceptance 5 |
 
-**Order across the foundations.** Slice 0 (ABI 3.0) merges first, on Dec 15. F1's slice A1 and F4's slice 1 come after it and append their entries to the table; every later slice of F1, F2, F3, F4 and F5 appends the same way, so no two of them touch the same lines except at a section's end.
+**Order across the foundations.** Slice 0 (ABI 3.0) merges first, on Dec 13. F1's slice A1 and F4's slice 1 come after it and append their entries to the table; every later slice of F1, F2, F3, F4 and F5 appends the same way, so no two of them touch the same lines except at a section's end.
 
 ## Decisions
 
@@ -555,6 +555,6 @@ Every capability the leading cross-platform framework offers for controllers, ex
 ## Decided in review (2026-12-10)
 
 1. `ScrollPosition` is renamed `ScrollController`, with a deprecated alias for one release.
-2. ABI 3.0 lands first, as slice 0 on Dec 15, before F1 A1 and F4; their entries append.
+2. ABI 3.0 lands first, as slice 0 on Dec 13, before F1 A1 and F4; their entries append.
 3. Package properties on built-in views declare an allow list of kinds; debug builds reject others.
 4. Same verb, different target: one method with an enum (`ScrollTarget`).

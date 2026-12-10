@@ -771,11 +771,11 @@ Every capability the leading cross-platform framework offers for styling, by wha
 
 ## Slices
 
-F5's slice 0 (ABI 3.0: positional numbers, the append-only check, the table hash) merges first, on Dec 15, then F1's slice A1 and this doc's slice 1; every property and value kind below is appended to the table after them.
+F5's slice 0 (ABI 3.0: positional numbers, the append-only check, the table hash) merges first, on Dec 13, then F1's slice A1 and this doc's slice 1; every property and value kind below is appended to the table after them.
 
 | Slice | For | Scope |
 |---|---|---|
-| 1 | M3 (Dec 18), after F5's slice 0 (ABI 3.0, Dec 15): fields, buttons, rows | `ControlState`, `StateValue`, `ByState`, `stated` value kind on both platforms and headless; `.error`; `ButtonStyle` with every field but shadows; `FieldStyle` with `above` and `leading` labels, helper, error, counter, `FieldLook`; `RowStyle` with the list row view; theme `buttons`, `fields`, `rows`, new palette roles, `Palette.dynamic`; R acceptance 1, 2, 3 |
+| 1 | M3 (Dec 18), after F5's slice 0 (ABI 3.0, Dec 13): fields, buttons, rows | `ControlState`, `StateValue`, `ByState`, `stated` value kind on both platforms and headless; `.error`; `ButtonStyle` with every field but shadows; `FieldStyle` with `above` and `leading` labels, helper, error, counter, `FieldLook`; `RowStyle` with the list row view; theme `buttons`, `fields`, `rows`, new palette roles, `Palette.dynamic`; R acceptance 1, 2, 3 |
 | 2 | M3 views and M3d (Jan 16) | floating label; `Outline.corners`, per-edge `border`, dashed borders, exact and stacked shadows, `elevation`; `BarStyle`, sheet, dialog and toast styles with their views; button shadows; R acceptance 4, 5 |
 | 3 | M3d and M3c | `ToggleStyle`, `SliderStyle`, `ProgressStyle`, `PickerStyle`, `SelectionStyle`, chip, card, divider and menu styles; typography spacing; #214 migration; the `Canvas` composition of section 7 with the paint layer |
 
@@ -799,4 +799,4 @@ F5's slice 0 (ABI 3.0: positional numbers, the append-only check, the table hash
 2. Field looks are their own type, `FieldLook` (`outlined`, `filled`, `underlined`, `plain`), names matching button looks where the meaning matches.
 3. No implicit conversion: `StateValue<T>`, implemented by `Color`, `BorderSide`, `Shadow`, `TextLook` and `ByState<T>`; style fields take it, and the existing colour modifiers move to it once a `.member` shorthand resolves against it (toolchain check in section 1).
 4. Same verb, different target: one `border` with its edges as the target, not a second method.
-5. F4's slice 1 comes after F5's slice 0 (ABI 3.0, Dec 15) and appends its table entries.
+5. F4's slice 1 comes after F5's slice 0 (ABI 3.0, Dec 13) and appends its table entries.
