@@ -632,10 +632,17 @@ static void load(int64_t request, NSString *file, bool keep) {
     }
     const vxui_entry *(*get)(void) = (const vxui_entry *(*)(void))dlsym(handle, "vxui_entry_get");
     const vxui_entry *next = get != NULL ? get() : NULL;
-    if (next == NULL || next->version != VXUI_ENTRY_VERSION || !vxui_abi_compatible(VXUI_ABI, next->abi) ||
-        next->table_hash != VXUI_TABLE_HASH) {
+    if (next == NULL || next->version != VXUI_ENTRY_VERSION || !vxui_abi_compatible(VXUI_ABI, next->abi)) {
         dlclose(handle);
         reload_failed(request, @"the library was built for another version of the iOS layer");
+        return;
+    }
+    if (next->table_hash != VXUI_TABLE_HASH) {
+        NSString *message = [NSString
+            stringWithFormat:@"the library was built from op table %016llx and the iOS layer from %016llx; build the app again",
+                             (unsigned long long)next->table_hash, (unsigned long long)VXUI_TABLE_HASH];
+        dlclose(handle);
+        reload_failed(request, message);
         return;
     }
     double ms = ms_since(t);
