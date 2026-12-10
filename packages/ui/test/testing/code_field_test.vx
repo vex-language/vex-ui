@@ -1,4 +1,5 @@
 import "package:ui"
+import "vex:math"
 
 /// Returns the words of [t]'s line for its code field between the view
 /// type and the frame.
@@ -13,12 +14,20 @@ fn codeLine(t: ViewTester) -> string {
     return ""
 }
 
-/// Returns the frame of [t]'s code field, as its line prints it.
-fn codeFrame(t: ViewTester) -> string {
+/// Returns the size of [t]'s code field in whole points, as `WxH`; a
+/// device measures in its own pixels, so its sizes are fractions of a
+/// point.
+fn codeSize(t: ViewTester) -> string {
     for l in t.printout().split("\n") {
         if l.contains("(OneTimeCodeField)") {
             let words = l.trim().split(" ")
-            return words.slice(words.len - 2, words.len).join(" ")
+            let size = words[words.len - 1].split("x")
+            if size.len == 2 {
+                if let w = float.parse(size[0]), let h = float.parse(size[1]) {
+                    return "{int(math.round(w))}x{int(math.round(h))}"
+                }
+            }
+            return words[words.len - 1]
         }
     }
     return ""
@@ -43,7 +52,7 @@ test "code field: at its defaults sends nothing but its events" {
     let t = ViewTester(OneTimeCodeField(label: "Code", code: code))
     expect(codeLine(t) == "{labelled} {edits}", codeLine(t))
     // Six boxes of 48 with gaps of 8.
-    expect(codeFrame(t).endsWith(" 328x56"), codeFrame(t))
+    expect(codeSize(t) == "328x56", codeSize(t))
 }
 
 test "code field: a code field's options print as properties" {
@@ -56,7 +65,7 @@ test "code field: a code field's options print as properties" {
             .placeholder("-")
             .haptics(.heavy))
     expect(codeLine(t) == "{labelled} codeBox=52x60 codeCursor=underline codeEntry=fade codeHaptics=heavy codeLength=4 codeObscure=\"*\" codePlaceholder=\"-\" codeSpacing=12 outlineRadius=12 {edits}", codeLine(t))
-    expect(codeFrame(t).endsWith(" 244x60"), codeFrame(t))
+    expect(codeSize(t) == "244x60", codeSize(t))
 }
 
 test "code field: box colours start from the idle look and keep the focused and error borders" {
