@@ -318,6 +318,13 @@ struct AndroidTests {
 
             """)
         try fs.write("{host}/local.properties", "sdk.dir={sdk}\n")
+        // The Gradle plugin reads the app's package.toml beside android/.
+        try fs.write("{dir}/package.toml", """
+            [package]
+            name = "tests"
+            version = "1.0.0"
+
+            """)
         let wrapper = try await process.output(["sh", "-c", "cp \"$0/platform/android/wrapper/gradlew\" \"$1/\" && cp \"$0/platform/android/wrapper/gradle/wrapper/gradle-wrapper.jar\" \"$1/gradle/wrapper/\"", ui, host])
         if !wrapper.success {
             throw Error("copying the Gradle wrapper failed: {wrapper.stderr.trim()}")

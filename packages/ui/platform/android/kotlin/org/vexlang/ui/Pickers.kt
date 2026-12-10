@@ -281,6 +281,8 @@ internal class VexPicker(context: Context) : ViewGroup(context), VexView, VexFon
             w.isEnabled = isEnabled
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) w.textColor = ink ?: Backend.semantic(SemanticColor.LABEL)
             w.contentDescription = title
+            // The wheel's current row is its input, read as the selected item.
+            wheelInput(w)?.isSelected = chosen in options.indices
             quiet = false
         }
         requestLayout()
@@ -300,11 +302,28 @@ internal class VexPicker(context: Context) : ViewGroup(context), VexView, VexFon
         popup.show()
     }
 
-    // Segments and a wheel are read as a group labelled with the title, as
-    // a menu's button is.
+    // Segments and a wheel are read as a group labelled with the title and
+    // stating the chosen option, as a menu's button is.
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        if (contentDescription == null && button == null && title.isNotEmpty()) info.contentDescription = title
+        if (button != null) return
+        if (contentDescription == null && title.isNotEmpty()) info.contentDescription = title
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.stateDescription = shown()
+    }
+
+    // Returns the option accessibility services read as chosen: the one
+    // item reported selected, when the group states the same option, or -1.
+    fun spokenIndex(): Int {
+        if (button != null) return chosen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && createAccessibilityNodeInfo().stateDescription?.toString() != shown()) return -1
+        val w = wheel
+        if (w != null) {
+            // The wheel's provider reports its input as virtual view 2.
+            val input = w.accessibilityNodeProvider?.createAccessibilityNodeInfo(2) ?: return -1
+            return if (input.isSelected && input.text?.toString() == shown()) chosen else -1
+        }
+        val on = segments.indices.filter { segments[it].createAccessibilityNodeInfo().isSelected }
+        return on.singleOrNull() ?: -1
     }
 
     // Chooses option [index] as a user does.
@@ -402,6 +421,12 @@ private fun seconds(t: LocalDateTime): Double =
 // Returns [secs], seconds since 1970, as local ISO 8601 text with no offset
 // and the fewest fraction digits of milli- or microseconds, or nan for no
 // moment.
+// Returns the text field showing the current row of [w].
+private fun wheelInput(w: NumberPicker): android.widget.EditText? {
+    for (i in 0 until w.childCount) (w.getChildAt(i) as? android.widget.EditText)?.let { return it }
+    return null
+}
+
 internal fun localIso(secs: Double): String {
     if (secs.isNaN()) return "nan"
     val micros = Math.round(secs * 1e6)
