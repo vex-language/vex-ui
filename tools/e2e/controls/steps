@@ -13,11 +13,14 @@ tapat 0.7 0.5 Remember me
 expect wifi true remember true size 0 order 1
 expect Size = Small
 expect Order = Row 1
+expect Small selected
+expect Row 1 selected
 save before-segment
 # The middle of the segments, Medium.
 tapat 0.5 0.5 Size
 expect wifi true remember true size 1 order 1
 expect Size = Medium
+expect Medium selected
 # The wheel keeps its row.
 expect Order = Row 1
 save after-segment
