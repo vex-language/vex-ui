@@ -105,6 +105,11 @@
 # Android needs the Android SDK with an NDK and JDK 17 or later (JAVA_HOME
 # when it is one, else the newest from java_home). Input reaches an Android device only
 # while the test's app has focus.
+#
+# On Android nothing is captured unless the test's app holds the focused
+# window: a shade, dialog or other app in front is closed or waited out,
+# and a run in which another window took the foreground is invalid, not
+# failed or passed, and exits with status 3.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -202,25 +207,78 @@ vex="$work/sdk/bin/vex"
 # and on the Android device through adb. [$platform] picks one; [$id] is
 # the app's id.
 
+# Returns whether the test's app holds the Android device's focused
+# window.
+in_front() {
+	case $(front) in
+	*" $id/"* | *" $id}"*) return 0 ;;
+	esac
+	return 1
+}
+
+# Prints the Android device's focused window.
+front() {
+	"$adb" -s "$serial" shell dumpsys window 2>/dev/null | grep -m 1 'mCurrentFocus' | tr -d '\r' | sed 's/^ *//'
+}
+
+# Marks the run invalid when a window other than the test's app is in
+# front; no focused window at all, as while the app starts, doesn't.
+interrupted() {
+	w=$(front)
+	case $w in
+	*null* | "") return 0 ;;
+	esac
+	[ -f "$work/invalid" ] || echo "e2e: foreground lost: $w; the run is invalid" >&2
+	: >"$work/invalid"
+}
+
+# Returns whether the screen may be captured: on Android the test's app
+# must be in front, after closing the shade and waiting up to 10 seconds.
+capturable() {
+	[ "$platform" = android ] || return 0
+	for _ in 1 2 3 4 5; do
+		in_front && return 0
+		interrupted
+		"$adb" -s "$serial" shell cmd statusbar collapse >/dev/null 2>&1 || true
+		sleep 2
+	done
+	echo "e2e: the app isn't in front: $(front); nothing captured" >&2
+	return 1
+}
+
+# Keeps the capture in the file [1] only if the test's app was still in
+# front once it was taken.
+kept() {
+	[ "$platform" = android ] || return 0
+	in_front && return 0
+	rm -f "$1"
+	"$adb" -s "$serial" shell rm -f /sdcard/vex-e2e.xml >/dev/null 2>&1 || true
+	interrupted
+	echo "e2e: capture dropped" >&2
+	return 1
+}
+
 # Writes a screenshot to the file [1].
 screenshot() {
+	capturable || return 1
 	if [ "$platform" = ios ]; then
 		# idb's companion sometimes stops capturing; simctl takes the same
 		# picture.
 		idb screenshot --udid "$udid" "$1" >/dev/null 2>&1 ||
 			xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
 	else
-		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
+		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null && kept "$1"
 	fi
 }
 
 # Writes the accessibility tree to the file [1].
 tree() {
+	capturable || return 1
 	if [ "$platform" = ios ]; then
 		idb ui describe-all --udid "$udid" >"$1" 2>/dev/null
 	else
 		"$adb" -s "$serial" shell uiautomator dump /sdcard/vex-e2e.xml >/dev/null 2>&1 &&
-			"$adb" -s "$serial" exec-out cat /sdcard/vex-e2e.xml >"$1" 2>/dev/null
+			"$adb" -s "$serial" exec-out cat /sdcard/vex-e2e.xml >"$1" 2>/dev/null && kept "$1"
 	fi
 }
 
@@ -377,10 +435,11 @@ filled() {
 
 # Writes a screenshot to the file [1] as fast as the platform takes one.
 quick_shot() {
+	capturable || return 1
 	if [ "$platform" = ios ]; then
 		xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
 	else
-		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
+		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null && kept "$1"
 	fi
 }
 
@@ -714,6 +773,7 @@ run_android() {
 		return 1
 	}
 	[ -z "$port" ] || "$adb" -s "$serial" reverse "tcp:$port" "tcp:$port" >/dev/null
+	"$adb" -s "$serial" shell cmd statusbar collapse >/dev/null 2>&1 || true
 	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
 	status=0
 	run_steps || status=1
@@ -765,6 +825,10 @@ for name in $tests; do
 	fi
 done
 
+if [ -f "$work/invalid" ]; then
+	printf '\nInvalid: another window took the foreground; its screen was not captured. Run again.\nFailed or stopped:%s\n' "$failed" >&2
+	exit 3
+fi
 if [ -n "$failed" ]; then
 	printf '\nFailed:%s\nScreenshots: %s\n' "$failed" "$shots" >&2
 	exit 1
