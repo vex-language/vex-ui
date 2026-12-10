@@ -391,7 +391,7 @@ struct AndroidTests {
             env["JAVA_HOME"] = java
         }
         s.out.say("Building the test host...")
-        let built = try await s.step(["./gradlew", "-q", "assembleDebug", "-Pandroid.injected.build.abi={abi}"], dir: "{dir}/android", env: env) { stream, line in
+        let built = try await s.step(["./gradlew", "-q", "assembleDebug", "-Pandroid.injected.build.abi={abi}"], dir: "{dir}/android", env: env, app: dir) { stream, line in
             s.remember(line)
         }
         if !built.success {

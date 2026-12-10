@@ -53,8 +53,12 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
         let reader = ErrorReader(dir: appDir)
         var errors: [Diagnostic] = []
         var again = false
-        let status = try await s.step(args, dir: appDir) { stream, line in
+        var locked = false
+        let status = try await s.step(args, dir: appDir, app: appDir) { stream, line in
             s.remember(line)
+            if isBuildLocked(line) {
+                locked = true
+            }
             if opts.verbose {
                 s.out.emit(protocol.event("building").text("text", line))
             }
@@ -79,6 +83,9 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
             s.out.emit(protocol.event("building").text("text", note))
             s.out.say(note)
             continue
+        }
+        if locked {
+            throw Error(buildRunning)
         }
         for d in errors {
             if let report {
