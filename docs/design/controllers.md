@@ -1,6 +1,6 @@
 # Controllers and the extensible op table
 
-Status: proposed (2026-12-10). PF5, foundation F5 of the plan. The public names below need approval from the head of development.
+Status: approved (2026-12-10) by the head of development, with the review decisions at the end. PF5, foundation F5 of the plan.
 
 Two limits block the next views. First, imperative APIs have no home: scrolling to a row, moving focus, selecting text, running an animation, moving a map camera or seeking a video all need an object that outlives `body`, belongs to one view, reaches one native view and is released when its owner goes. `ScrollPosition` and `MapController` each solved this on their own; focus is a binding with no traversal; text has no selection API; nothing has a dispose rule. Second, the patch ABI is one closed table, `packages/ui/runtime/ops.inc`, numbered by hand: two pull requests that each take "the next free number" collide (main holds properties 103 to 107 while #192 claims 103 to 108 and #214 adds more), every new view is a change across four backends, and a package can't add a property, event or command at all except through a platform view's string map.
 
@@ -77,7 +77,7 @@ pub interface ControllerEvents {
 | Moment | What happens |
 |---|---|
 | **Create** | The field's default makes a handle. When the owning element mounts, before its first `body`, it claims every `Controller` field: the controller's storage is made and records the owner. A later rebuild's new handle adopts the storage by field position, exactly as `State` does, so the controller is the same object for the element's whole life. |
-| **Attach** | A primitive given the controller (`ScrollView(position: scroll)`, `TextField(text: query)`) attaches it when its native view is created, in the same frame. Queued commands go out in that frame's buffer after the create and properties. `attached` runs. |
+| **Attach** | A primitive given the controller (`ScrollView(controller: scroll)`, `TextField(text: query)`) attaches it when its native view is created, in the same frame. Queued commands go out in that frame's buffer after the create and properties. `attached` runs. |
 | **Detach** | When the primitive is unmounted, its view is replaced, or it is given another controller. `detached` runs; queued commands wait for the next attach by their policy. |
 | **Dispose** | When the owner unmounts: after its tasks are cancelled (their `defer` blocks still see the controller), before its storage is released. Attached views are detached first, then `disposed` runs, which releases native resources (a player, a ticker). |
 | **Use after dispose** | Debug builds stop with the controller's type, its origin and the owner's path. Release builds ignore the call. |
@@ -92,12 +92,12 @@ Each controller states how many views it may drive at once (`maxAttached`):
 
 | Controller | Attachments | Why |
 |---|---|---|
-| `ScrollPosition`, `PageController`, `TextController`, `MapController`, `VideoController` | 1 | one offset, one text, one camera, one playback |
+| `ScrollController`, `PageController`, `TextController`, `MapController`, `VideoController` | 1 | one offset, one text, one camera, one playback |
 | `FocusController<T>` | one per value of `T` | each field registers the value it stands for; two fields for one value is the error |
 | `AnimationController` (F1) | any | it drives values that views read, not a native view |
 | `PaintController` | any | invalidates every drawing it is given |
 
-A second attachment beyond the limit stops debug builds with both views' paths: "`ScrollPosition` (Chat.vx:12) is attached to the List at Chat/Column/List and the ScrollView at Chat/Column/ScrollView; it drives one view. Give each its own." Release builds detach the earlier view and keep the newer, so the app goes on with a defined result.
+A second attachment beyond the limit stops debug builds with both views' paths: "`ScrollController` (Chat.vx:12) is attached to the List at Chat/Column/List and the ScrollView at Chat/Column/ScrollView; it drives one view. Give each its own." Release builds detach the earlier view and keep the newer, so the app goes on with a defined result.
 
 ### Hot reload
 
@@ -105,7 +105,7 @@ Native handles mean nothing to a new build, but what the user sees should surviv
 
 | Controller | Snapshot | Restored |
 |---|---|---|
-| `ScrollPosition` | offset, or the key of the top row in a list | scrolled there on attach, not animated |
+| `ScrollController` | offset, or the key of the top row in a list | scrolled there on attach, not animated |
 | `TextController` | text, selection | set before the first frame |
 | `FocusController<T>` | the focused value | focused after the first frame |
 | `PageController` | page | shown on attach |
@@ -119,16 +119,16 @@ A controller whose type changed shape resets, and is reported as a state is. Pac
 
 ### Scroll
 
-`ScrollPosition` (as today; a rename to `ScrollController` is open question 1) becomes a `Controller` and gains the missing members:
+`ScrollPosition` is renamed `ScrollController`, becomes a `Controller` and gains the missing members. One method takes every kind of target, since Vex has no overloading by argument label before 1.0: one verb with an enum of targets is the pattern wherever a design needs the same verb for different targets.
 
 ```swift
-pub struct ScrollPosition: Controller {
+pub struct ScrollController: Controller {
     pub get offset -> layout.Point                          // as today
-    pub fn scrollTo(id: AnyHashable, anchor: layout.Alignment = .top, animated: bool = true)
-    pub fn scrollToEdge(edge: layout.Edge, animated: bool = true)
-    /// Scrolls so the content's top leading corner is [offset] from where it rests.
-    pub fn scrollTo(offset: layout.Point, animated: bool = true)
-    pub fn scrollBy(delta: layout.Point, animated: bool = true)
+    /// Scrolls to [target], placed by [anchor], moving with [animation], or
+    /// at once when it is nil.
+    pub fn scrollTo(target: ScrollTarget, anchor: layout.Alignment = .top,
+                    animation: Animation? = .platform)
+    pub fn scrollBy(delta: layout.Point, animation: Animation? = .platform)
     /// Whether the user or an animation is moving the content; a read.
     pub get isScrolling -> bool
     /// Whether the content rests against [edge]; a read that rebuilds only
@@ -137,29 +137,46 @@ pub struct ScrollPosition: Controller {
     pub get contentSize -> layout.Size
     pub get viewportSize -> layout.Size
 }
+
+/// Where [ScrollController.scrollTo] scrolls.
+pub enum ScrollTarget {
+    /// The view keyed [key] by [View.id] or a [ForEach], shown yet or not in a list.
+    id(key: AnyHashable)
+    /// The content's top leading corner [offset] points from where it rests.
+    offset(offset: layout.Point)
+    /// An edge of the content; a list has only a top and a bottom.
+    edge(edge: layout.Edge)
+}
+
+/// The previous name of [ScrollController], kept for one release.
+@deprecated("use ScrollController")
+pub typedef ScrollPosition = ScrollController
 ```
 
 ```swift
 // A scroll controller.
 struct Chat: View {
     messages: [Message]
-    scroll = ScrollPosition()
+    scroll = ScrollController()
 
     fn body() -> View => Stack(alignment: .bottomTrailing) {
-        List(position: scroll) {
+        List(controller: scroll) {
             ForEach(messages, id: fn(m) => m.id) { m in Bubble(m) }
         }
-        Button("Latest", icon: .chevronDown) { scroll.scrollToEdge(.bottom) }
+        Button("Latest", icon: .chevronDown) { scroll.scrollTo(.edge(.bottom)) }
             .iconOnly()
             .hidden(scroll.isAtEdge(.bottom))
     }
     .onChange(of: messages.len) { _, _ in
-        if scroll.isAtEdge(.bottom) { scroll.scrollToEdge(.bottom) }
+        if scroll.isAtEdge(.bottom) { scroll.scrollTo(.edge(.bottom)) }
     }
 }
 ```
 
-`scrollTo(id:)` and `scrollTo(offset:)` can't share a name without overloading; the offset form is `scrollToOffset` if the language keeps that rule (Language features missing). `isAtEdge` is computed natively from the scroll events the view already sends when the offset is watched, so it costs nothing while nobody reads it.
+- `controller.scrollTo(.id("row-3"))`, `scrollTo(.offset(Point(x: 0, y: 240)), animation: nil)`, `scrollTo(.edge(.bottom))`. The offset is a point because a scroll view may scroll on both axes; a list reads only `y`.
+- `Animation` is F1's type; until F1 lands, `.platform` (the platform's own scroll animation) and nil are the only values.
+- **Deprecated for one release:** `ScrollPosition` (the alias above), the `position:` parameter of `ScrollView` and `List` (kept beside `controller:`), and `scrollToEdge(edge:animated:)`, which becomes `scrollTo(.edge(...))`. Each warns with the replacement. `scrollTo(id:anchor:animated:)` can't stay beside the new `scrollTo` under the same name, so it changes in place: `scroll.scrollTo(id: k)` becomes `scroll.scrollTo(.id(k))`, a compile error that names the fix.
+- `isAtEdge` is computed natively from the scroll events the view already sends when the offset is watched, so it costs nothing while nobody reads it.
 
 ### Focus
 
@@ -246,7 +263,7 @@ Selection uses the `selectionChange` event that exists and a new `selection` pro
 
 ### Page, animation, map, video
 
-- **`PageController`**: `page` (a read), `show(page:animated:)`, `next()`, `previous()`, with the paging scroll view of M3. One attachment.
+- **`PageController`**: `page` (a read), `show(page:animation:)`, `next()`, `previous()`, with the paging scroll view of M3. One attachment.
 - **`AnimationController`**: F1 decides its API and clock. This doc fixes its lifetime: owned by the declaring view, its ticker stopped while the app is in the background and while no reader is mounted, released on dispose.
 - **`MapController`** ([maps](maps.md)) keeps its API and moves onto `ControllerLink`; its camera commands become named commands of the `google_maps` table (section 3).
 - **`VideoController`** (a `video` package, after 1.0 scope is set): load, play, pause, seek, rate, volume, looping, and a read of position and status; a platform view with named commands and events, the first package controller written entirely on this doc's API.
@@ -302,6 +319,7 @@ PropRegistry.register("haptics.press", ValueKind.ENUM, major = 1) { view, value 
 - **Names are namespaced** `<package>.<name>`, the package's name from its `package.toml`, unique in the package index; `ui.` is reserved for the SDK. A name collision is impossible across packages and textual within one.
 - **Numbers are per session.** The first time a session uses a package entry, the core sends the existing `intern` record with the name, the value kind and the package table's major version, and a number from the upper half of the space: properties and events 0x8000 to 0xFFFF, commands 0x80000000 and up. Built-ins stay below. The backend looks the name up once in its registry and keeps the handler in a slot array indexed by the number, so a later `set` with that number costs an array index, as a switch would.
 - **What a package can add:** properties on built-in kinds (a handler per name, given the native view), properties, items, events and commands of its own platform views (#212's names move from per-view to per-session interning; item keys stay per view), and commands sent by its controllers through `ControllerLink.send`. It can't add ops or value kinds: those are the decoder's grammar, and `list` and `record` (#212) carry any structured value.
+- **An allow list of kinds.** A package property on built-in views names the kinds it applies to (`kinds: [.button, .toggle, .listCell]` above), and the list travels in the `intern` record. Setting it on any other kind stops debug builds with the property, the kind and the view's path ("`haptics.press` is declared for button, toggle, listCell; it was set on a label at Feed/Row/Text"), and release builds don't send it. The native handler is only ever called for the kinds declared. Properties of a package's own platform views need no list.
 - **Missing native side.** A name no handler registered for: debug builds stop with "`haptics.press` has no native handler; is the haptics package's native code linked?"; release builds ignore the property and log once.
 - **Events** from a package's handler are sent with the interned number and read in Vex through the `PackageEvent` handle the package declared, as platform view events are today.
 
@@ -368,7 +386,7 @@ Drawing(Ring(progress: done.value, color: .accent)).frame(width: 96, height: 96)
 
 ## Op and ABI impact
 
-- `ops.inc`: the number column removed (generated from position), `VXUI_RETIRED_*` forms, the table hash in `vxui_attach`'s record. This is a **major** version, 3.0, because the attach struct gains the hash and #192, #214 and F4's entries would otherwise each need hand numbers; it lands once, in slice 0, with every open pull request rebased on it.
+- `ops.inc`: the number column removed (generated from position), `VXUI_RETIRED_*` forms, the table hash in `vxui_attach`'s record. This is a **major** version, 3.0, because the attach struct gains the hash; it lands first, alone, as slice 0 on Dec 15, before F1's first slice (A1) and F4's, whose entries then append. Open pull requests (#192, #214) rebase onto it and drop their numbers.
 - New: the `intern` record's payload grows a value kind and package major (part of 3.0); the `selection` property on text inputs; `displayList` value kind and the `drawing` kind; commands for scroll offset, `scrollBy`, page, focus traversal and text selection.
 - Package registries: `VXUIRegisterProp`, `VXUIRegisterCommand` (iOS); `PropRegistry`, `CommandRegistry` (Android); the headless backend records package properties by name.
 
@@ -386,7 +404,7 @@ Drawing(Ring(progress: done.value, color: .accent)).frame(width: 96, height: 96)
 
 ## Test plan
 
-- **Headless.** Lifetime unit tests: claim at mount, adoption across rebuilds, borrowing by a child, dispose after task cancellation, use after dispose (debug stop, release no-op), double attachment (debug stop with both paths; release keeps the newer), queue policies. The headless backend prints attachments (`list (List) controller=ScrollPosition@Chat.vx:12`) and commands (`command scrollToEdge bottom animated`). Focus traversal order in LTR and RTL. Text selection and insert with composition open (the IME helpers of #192). Hot reload transplant of each controller's snapshot through `vex test`'s reload harness.
+- **Headless.** Lifetime unit tests: claim at mount, adoption across rebuilds, borrowing by a child, dispose after task cancellation, use after dispose (debug stop, release no-op), double attachment (debug stop with both paths; release keeps the newer), queue policies. The headless backend prints attachments (`list (List) controller=ScrollController@Chat.vx:12`) and commands (`command scrollTo edge(bottom) animation=platform`). Focus traversal order in LTR and RTL. Text selection and insert with composition open (the IME helpers of #192). Hot reload transplant of each controller's snapshot through `vex test`'s reload harness.
 - **Op table.** `opscheck.sh` tests: an inserted entry, a changed kind and a numeric literal each fail; two appended entries pass. Runtime C tests: interning, the slot table, an unknown name, a major mismatch. The `test.echo` factory of #212 gains a package property, a command and an event; a second test package registers the same local name under its own namespace with no clash.
 - **Allocation tests** for commands and package property sets (0 after first use).
 - **R acceptance** (`tools/e2e`, a fresh `vex new --app`, iOS simulator and the phone RZCY21QK7MA):
@@ -398,7 +416,7 @@ Drawing(Ring(progress: done.value, color: .accent)).frame(width: 96, height: 96)
 
 ## Migration
 
-- **`ScrollPosition`** conforms to `Controller`; its API is a superset. Existing code compiles.
+- **`ScrollPosition`** becomes `ScrollController`, a `Controller`, with `scrollTo(target: ScrollTarget, ...)`. The old name, the `position:` parameter and `scrollToEdge` stay one release as deprecated forms that warn; `scrollTo(id:)` changes in place to `scrollTo(.id(...))`. The 12 uses in the repo move in slice 1.
 - **`.focused(state, equals:)`** is unchanged; `FocusController` is optional.
 - **`TextField(text:)`** takes a `TextController` as it takes any `Binding<string>`.
 - **`MapController`** ([maps](maps.md)) moves onto `ControllerLink`; its commands become `google_maps.*` names. No API change.
@@ -424,8 +442,8 @@ Every capability the leading cross-platform framework offers for controllers, ex
 
 | Capability | Status | Notes |
 |---|---|---|
-| Offset read, jump and animate to offset | F5 (1) | `offset`, `scrollTo(offset:)` |
-| Scroll to an item by key | have | `scrollTo(id:)` |
+| Offset read, jump and animate to offset | F5 (1) | `offset`, `scrollTo(.offset(...))` |
+| Scroll to an item by key | have | `scrollTo(.id(...))` |
 | Scroll by a delta | F5 (1) | `scrollBy` |
 | Initial offset; keeping the offset across rebuilds | F5 (1) | a first `scrollTo` queued before attach; the element keeps it |
 | Has clients, positions, attach and detach callbacks | F5 (1) | `ControllerLink.attached`, `ControllerEvents` |
@@ -498,13 +516,15 @@ Every capability the leading cross-platform framework offers for controllers, ex
 
 | Slice | For | Scope |
 |---|---|---|
-| 0 | now, before #192, #214 and F4 merge | numbers from position, retired entries, `opscheck.sh`, the table hash in attach (ABI 3.0) |
-| 1 | M3 (Dec 18) | `Controller`, `ControllerLink`, claim, dispose in unmount, multiple-attachment checks; `ScrollPosition` on it with `scrollTo(offset:)`, `scrollBy`, `isScrolling`, `isAtEdge`, sizes; R acceptance 1 |
+| 0 | Dec 15, first of all F slices | ABI 3.0: numbers from position, retired entries, `opscheck.sh` (append-only), the table hash in attach |
+| 1 | M3 (Dec 18) | `Controller`, `ControllerLink`, claim, dispose in unmount, multiple-attachment checks; the `ScrollController` rename with its deprecated aliases, `ScrollTarget`, `scrollBy`, `isScrolling`, `isAtEdge`, sizes; R acceptance 1 |
 | 2 | before google_maps slice 2 | package table: `PackageProp`, events, commands, registries on both platforms and headless; #212 names per session; `MapController` on `ControllerLink`; R acceptance 4 |
 | 3 | M3 fields (with #192) | `FocusController`, `focusSkipped`, `TextController` with the `selection` property; R acceptance 2, 3 |
 | 4 | M3e | controller snapshots across hot reload |
 | 5 | with the paging view and F1 (M3b) | `PageController`; `AnimationController` lifetime |
 | 6 | showcase, after F1, F2, F4 | the paint layer: `drawing`, `displayList`, `Painter`, `PaintController`; R acceptance 5 |
+
+**Order across the foundations.** Slice 0 (ABI 3.0) merges first, on Dec 15. F1's slice A1 and F4's slice 1 come after it and append their entries to the table; every later slice of F1, F2, F3, F4 and F5 appends the same way, so no two of them touch the same lines except at a section's end.
 
 ## Decisions
 
@@ -527,14 +547,12 @@ Every capability the leading cross-platform framework offers for controllers, ex
 ## Language features used
 
 - Interfaces with default methods (`ControllerEvents`), generic structs conforming to `Binding<T?>`, `#callerLocation`, field adoption by position (V-199).
+- `@deprecated` and `typedef` for the one-release `ScrollPosition` alias; `@nonExhaustive` on `ScrollTarget` and `QueuePolicy`, so cases can be added later.
+- One method with an enum of targets (`scrollTo(.id(...))`) where a verb takes different kinds of target, since the language has no overloading by argument label before 1.0.
 
-## Language features missing
+## Decided in review (2026-12-10)
 
-- **Overloading or argument-label dispatch** for `scrollTo(id:)` and `scrollTo(offset:)`; without it the second is `scrollToOffset`. For `../VEX/BACKLOG.md`.
-- **Enums that can grow**: `QueuePolicy` must be complete until it lands.
-
-## Open questions
-
-1. Rename `ScrollPosition` to `ScrollController` for one naming pattern across controllers, a mechanical change in 12 places, or keep the approved name.
-2. Whether slice 0's major bump (3.0) should wait for F4's slice 1 so both land in one major version.
-3. Whether package properties on built-in kinds need a per-kind allow list in the package table, or the handler's kind check is enough.
+1. `ScrollPosition` is renamed `ScrollController`, with a deprecated alias for one release.
+2. ABI 3.0 lands first, as slice 0 on Dec 15, before F1 A1 and F4; their entries append.
+3. Package properties on built-in views declare an allow list of kinds; debug builds reject others.
+4. Same verb, different target: one method with an enum (`ScrollTarget`).
