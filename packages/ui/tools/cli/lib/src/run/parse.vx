@@ -72,6 +72,39 @@ let signalNames: [int: string] = [
 /// Returns the name of signal [n], such as `SIGTERM`.
 pub fn signalName(n: int) -> string => signalNames[n] ?? "SIG{n}"
 
+/// Returns the number of the signal named [name], as [signalName] names
+/// it, or nil for a name it doesn't give.
+pub fn signalNumber(name: string) -> int? {
+    for n, known in signalNames {
+        if known == name {
+            return n
+        }
+    }
+    return if name.startsWith("SIG") { int.parse(name.substring(3, name.len)) } else { nil }
+}
+
+/// Returns the exit status and the message of a run whose app ended as
+/// [ending] with no stop asked for, [crashed] telling whether it printed a
+/// crash report: 128 plus the signal for a signal, 1 for a crash report
+/// without one, or nil when the app ended on its own or with its device.
+pub fn appFailure(ending: Ending, crashed: bool) -> AppFailure? {
+    if let sig = ending.signal {
+        return AppFailure(code: 128 + (signalNumber(sig) ?? 0), message: "the app was ended by {sig}")
+    }
+    if crashed {
+        return AppFailure(code: 1, message: "the app crashed")
+    }
+    return nil
+}
+
+/// Why a run fails because of how its app ended.
+pub struct AppFailure {
+    /// The run's exit status.
+    pub let code: int
+    /// What the error event says.
+    pub let message: string
+}
+
 /// How an app ended: its exit code or the signal that stopped it.
 pub struct Ending {
     /// The exit code, when it exited.

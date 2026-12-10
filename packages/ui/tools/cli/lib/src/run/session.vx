@@ -38,6 +38,10 @@ pub struct Session {
     lastState = ""
     /// Set when a `stop` command stopped the run.
     stopCommand = false
+    /// Whether the app printed a crash report.
+    crashed = false
+    /// Why the run fails because of how the app ended, once it has.
+    pub failure: AppFailure? = nil
     /// Raised each time the app is launched again, so the wait on an
     /// earlier launch knows it was replaced.
     pub generation = 0
@@ -104,6 +108,9 @@ pub struct Session {
             }
             return
         }
+        if text.contains("FATAL EXCEPTION") {
+            crashed = true
+        }
         let line = protocol.event("log").text("stream", stream).text("text", text)
             .text("timestamp", timestamp ?? datetime.now().toUtc().toIso())
         if launched {
@@ -149,6 +156,7 @@ pub struct Session {
         markLaunchedLogs()
         out.emit(protocol.event("exited").number("code", ending.code).text("signal", ending.signal).flag("stopped", stopped)
                 .text("reason", ending.reason))
+        failure = if stopped { nil } else { appFailure(ending, crashed) }
         if !stopped && ending.reason == deviceShutDown {
             out.say("The device shut down.")
             return

@@ -29,17 +29,23 @@ pub fn projectOf(path: string) -> string? {
     return nil
 }
 
-/// Runs an app as [opts] asks, reporting every step to [out]. Returns
-/// whether the run worked; an error has been reported when it didn't.
-pub async fn run(out: protocol.Output, opts: Options) -> bool {
+/// Runs an app as [opts] asks, reporting every step to [out]. Returns the
+/// exit status: 0 when the app ended on its own or was stopped, 128 plus
+/// the signal when a signal no stop asked for ended it, and 1 when it
+/// crashed without one or the run failed, an error having been reported.
+pub async fn run(out: protocol.Output, opts: Options) -> int {
     let s = Session(out: out)
     out.emit(protocol.header("run"))
     try await start(s, opts) catch e {
         let details = s.tail.join("\n")
         out.error(e.message, details: details)
-        return false
+        return 1
     }
-    return true
+    if let f = s.failure {
+        out.error(f.message, code: f.code)
+        return f.code
+    }
+    return 0
 }
 
 /// Returns the device [id] names: by id, by name, or by a unique prefix of

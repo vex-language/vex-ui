@@ -151,9 +151,7 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
     } else if words[0] == "run" && words.len <= 2 {
         let opts = run.Options(device: f.device, target: f.target, mode: f.mode, program: if words.len == 2 { words[1] } else { "." },
             oslog: f.oslog, verbose: f.verbose)
-        if !await run.run(out, opts) {
-            protocol.exit(1, f.json, message: "the run failed")
-        }
+        protocol.exit(await run.run(out, opts), f.json, message: "the run failed")
     } else if words[0] == "test" && words.len <= 2 {
         guard let device = f.device else {
             usageError("test needs --device <id>; vex devices lists them")

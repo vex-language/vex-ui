@@ -18,7 +18,7 @@ vex test --device <id or name> [-filter text] [-timeout seconds] [--json] [progr
 
 - `program` is the app's project folder, the current folder by default. A path inside a project, such as `lib/main.vx`, means the project that holds it: the nearest folder at or above it with a `package.toml`. For `headless` a `.vx` file outside any project is run on its own (Headless, below).
 - Without `--json` every command prints for people: a table, progress lines, the app's log as plain text and errors in the compiler's own format. With `--json` it prints JSON lines on stdout and nothing else there; anything for people goes to stderr.
-- The exit status is 0 on success, 1 when the command failed and 2 for a usage error. With `--json`, every non-zero exit, a usage error or a crash included, comes after exactly one `error` event whose `code` is that status. `run` exits with 0 once the app has exited, whatever its code, since the `exited` event carries that; it exits 1 only when the run itself failed.
+- The exit status is 0 on success, 1 when the command failed and 2 for a usage error. With `--json`, every non-zero exit, a usage error or a crash included, comes after exactly one `error` event whose `code` is that status. `run` exits with 0 once the app has exited on its own, whatever its code, since the `exited` event carries that, or when it was stopped (`q`, Ctrl-C, `stop`). An app ended by a signal no stop asked for makes it exit with 128 plus the signal, and one that printed a crash report (`FATAL EXCEPTION`) without a signal with 1, each after an `error` event saying why; it also exits 1 when the run itself failed.
 
 ## Protocol
 
