@@ -25,7 +25,7 @@ The Android layer lives in `packages/ui/platform/android/`, inside the package f
 | `kotlin/org/vexlang/ui/Paint.kt` | U-505, U-506, U-540 | Each view's paint state: fill, border, outline, shadow and transform |
 | `kotlin/org/vexlang/ui/Gradient.kt` | U-539 | Gradients as the records gave them, built into shaders for a size and appearance |
 | `kotlin/org/vexlang/ui/Events.kt` | U-404 | The shared listeners, text field callbacks and input connection, into `nativeEvent` |
-| `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.inc` by `tools/opsgen.sh --kotlin` and checked by `tools/check.sh`, as `ops.vx` is |
+| `kotlin/org/vexlang/ui/Ops.kt` | | Generated from `ops.inc` by `tools/opsgen.sh --kotlin`, with the table hash `Native.start` passes the library, and checked by `tools/check.sh`, as `ops.vx` is |
 | `kotlin/org/vexlang/ui/Dump.kt` | U-408 | The native tree read back from the views, in the headless printed form |
 | `kotlin/org/vexlang/ui/TestHost.kt` | U-408 | The Kotlin half of the test host: attach, taps, link taps and the read-back |
 | `gradle/` | U-410 | The Gradle plugin `org.vexlang.ui`, which an app includes as a build from a copy under its `build/android` |

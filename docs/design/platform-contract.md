@@ -17,10 +17,11 @@ A backend is a translator: patch records in, native views out; native callbacks 
 
 ## The C interface
 
-Everything crosses through `runtime/vxui.h`. Numbers for ops, kinds, properties, events and enums come from `runtime/ops.inc`, which also generates the Vex `extern enum`s and the Kotlin constants (U-105).
+Everything crosses through `runtime/vxui.h`. Numbers for ops, kinds, properties, events and enums come from `runtime/ops.inc`, where each entry's number is its position in its section; it also generates the Vex `extern enum`s, the Kotlin constants and the table hash in `runtime/ops_hash.h` (U-105, [controllers](controllers.md), section 3).
 
 ```c
-#define VXUI_ABI ((1u << 16) | 0)   // major << 16 | minor, from ops.inc
+#define VXUI_ABI ((3u << 16) | 0)   // major << 16 | minor, from ops.inc
+#define VXUI_TABLE_HASH 0x...ull    // the hash of every ops.inc entry, from ops_hash.h
 
 typedef struct { double width, height; } vxui_size;
 
@@ -69,6 +70,7 @@ typedef struct {
 // Provided by a backend.
 typedef struct {
     uint32_t abi;
+    uint64_t table_hash;      // VXUI_TABLE_HASH of the backend's build
     const char *name;         // "headless", "ios", "android"
     void *ctx;
     void (*apply)(void *ctx, const uint8_t *buf, size_t len);
@@ -98,7 +100,7 @@ The runtime forwards each call to a Vex closure the core registered once at star
 
 1. The host starts the core by calling `vex_start()` on the main thread (V-616), which runs the program's `main`, where `app(root)` records the root and returns: on iOS from the host's Objective-C `main`, before it calls `UIApplicationMain`; on Android from a JNI call when the `Activity` starts. The view tester does the same in-process.
 2. When the host has a window, its backend calls `vxui_attach` with its `vxui_backend`, the first environment and the locale. Nothing reaches the screen before this.
-3. The core checks `b->abi` against `VXUI_ABI`: the same major and a backend minor at least the core's, or the program stops with both versions in the message, in every build. The Android C half also checks that the Kotlin half's generated version, passed when it starts, equals its own, since a stale `.aar` is the likeliest mismatch.
+3. The core checks `b->abi` against `VXUI_ABI`, the same major and a backend minor at least the core's, and `b->table_hash` against `VXUI_TABLE_HASH`, which must be equal; otherwise the program stops with both versions and hashes in the message, in every build. The Android C half also checks that the Kotlin half's generated version and table hash, passed when it starts, equal its own, since a stale `.aar` is the likeliest mismatch, and reports the Kotlin half's hash in its `vxui_backend`. The iOS host checks the program library's entry table the same way at launch and on a hot reload.
 4. The core mounts the root and runs the first frame inside `vxui_attach`, so the first screen is complete before the launch screen goes.
 
 **Proposal:** the backend is chosen at run time by whichever host calls `vxui_attach`, not by what is linked. A test binary can hold the headless backend and an app the platform one with no build switch.
@@ -128,12 +130,12 @@ The runtime forwards each call to a Vex closure the core registered once at star
 Every property in `ops.inc` has a default, and a freshly created view of every kind must show that default on every backend. A property left at its default is never sent, so "not sent" must mean the same thing on UIKit and Android: a `label` starts with no line limit, natural alignment, the `label` semantic colour and the body font, whatever `UILabel` or `TextView` would do on its own. The backend sets these in `create`.
 
 ```c
-// VXUI_PROP(name, number, value kind, native kinds, affects layout, default, since)
-VXUI_PROP(text,      1, string, LABEL | BUTTON | TEXT_FIELD, 1, "",      0x10000)
-VXUI_PROP(color,     4, color,  LABEL | BUTTON,              0, "label", 0x10000)
-VXUI_PROP(lineLimit, 7, int,    LABEL,                       1, "0",     0x10000)
-// VXUI_EVENT(name, number, native kinds, since)
-VXUI_EVENT(tap,      1, BUTTON | CONTAINER,                     0x10000)
+// VXUI_PROP(name, value kind, native kinds, affects layout, default, since)
+VXUI_PROP(text, string, LABEL | BUTTON | TEXT_FIELD, 1, "", 0x10000)
+VXUI_PROP(color, color, LABEL | BUTTON, 0, "label", 0x10000)
+VXUI_PROP(lineLimit, int, LABEL, 1, "0", 0x10000)
+// VXUI_EVENT(name, native kinds, since)
+VXUI_EVENT(tap, BUTTON | CONTAINER, 0x10000)
 ```
 
 A property that one platform has and another lacks is still listed, with the kinds and platforms that honour it; the others accept it and ignore it, and the contract tests check that they do.
@@ -269,12 +271,12 @@ The contract test suite (U-110) is the definition of "conforms":
 
 ## Versioning and adding an operation
 
-The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. Numbers in `ops.inc` are never reused, and removals wait for a major version.
+The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. An entry's number is its position in its section, so entries are only appended; a removed one stays as `VXUI_RETIRED_<section>(name)`, keeping its number and rejected on decode, until a major version. `tools/opscheck.sh`, run by `tools/check.sh`, checks this against the last released table. Numbers are never reused.
 
 To add an operation or property:
 
-1. Add the entry to `ops.inc` with its value kind, kinds, layout flag, default and the version it arrives in, and bump the minor version.
-2. Regenerate the C header, Vex enums and Kotlin constants.
+1. Append the entry to the end of its section of `ops.inc` with its value kind, kinds, layout flag, default and the version it arrives in, and bump the minor version.
+2. Regenerate the Vex enums, Kotlin constants and table hash with `tools/opsgen.sh`.
 3. Implement it in every backend in the same pull request. The SDK ships the core and all backends together, so no backend lags; skipping unknown records only protects against a mismatched build.
 4. Add the diff arm in Vex and the contract tests, with a dump on each backend.
 
