@@ -29,7 +29,7 @@ The patch buffer applies every record at once, without animation (render pipelin
 
 ## 3. API
 
-The signatures below are the approved ones. Every duration and delay is a `vex:datetime.Duration`, written `.ms(250)` or `.seconds(1)` at call sites (section 13 notes the short constructors for vex-lang); no public API takes a bare number of milliseconds.
+The signatures below are the approved ones. Every duration and delay is a `vex:datetime.Duration`, written `.millis(250)`, `.seconds(1)` or `.micros(n)` at call sites (`seconds` takes an int, so fractions of a second are written in millis); no public API takes a bare number of milliseconds.
 
 ### 3.1 Animation and Curve
 
@@ -38,22 +38,22 @@ The signatures below are the approved ones. Every duration and delay is a `vex:d
 /// over a duration, or a spring, with an optional delay, speed and repeat.
 pub struct Animation: Equatable {
     /// Returns an animation along [curve] taking [duration].
-    pub static fn timing(curve: Curve, duration: Duration = .ms(250)) -> Animation
+    pub static fn timing(curve: Curve, duration: Duration = .millis(250)) -> Animation
     /// Returns an animation at constant speed taking [duration].
-    pub static fn linear(duration: Duration = .ms(250)) -> Animation
+    pub static fn linear(duration: Duration = .millis(250)) -> Animation
     /// Returns an animation that starts slowly, taking [duration].
-    pub static fn easeIn(duration: Duration = .ms(250)) -> Animation
+    pub static fn easeIn(duration: Duration = .millis(250)) -> Animation
     /// Returns an animation that ends slowly, taking [duration].
-    pub static fn easeOut(duration: Duration = .ms(250)) -> Animation
+    pub static fn easeOut(duration: Duration = .millis(250)) -> Animation
     /// Returns an animation that starts and ends slowly, taking [duration].
-    pub static fn easeInOut(duration: Duration = .ms(250)) -> Animation
+    pub static fn easeInOut(duration: Duration = .millis(250)) -> Animation
 
     /// Returns a spring whose undamped period is [response];
     /// [dampingFraction] is the fraction of critical damping (1 doesn't
     /// overshoot, lower values bounce) and [velocity] the starting speed
     /// along the change, in the property's own units per second (points
     /// per second for a move).
-    pub static fn spring(response: Duration = .ms(350), dampingFraction: float = 1, velocity: float = 0) -> Animation
+    pub static fn spring(response: Duration = .millis(350), dampingFraction: float = 1, velocity: float = 0) -> Animation
     /// A critically damped spring with a 0.35 s response and no bounce;
     /// the default of [withAnimation].
     pub static let smooth: Animation
@@ -199,7 +199,7 @@ pub enum Repeat {
 }
 ```
 
-The shake of a field on a wrong entry is `.keyframes(trigger: attempts.value, duration: .ms(400), tracks: [.offsetX(Key.evenly([0, -10, 10, -6, 6, -2, 0]))])`; three bouncing dots are three views with `.keyframeLoop(duration: .ms(1400), tracks: [.scale(...)])`, each with its keys shifted by a third.
+The shake of a field on a wrong entry is `.keyframes(trigger: attempts.value, duration: .millis(400), tracks: [.offsetX(Key.evenly([0, -10, 10, -6, 6, -2, 0]))])`; three bouncing dots are three views with `.keyframeLoop(duration: .millis(1400), tracks: [.scale(...)])`, each with its keys shifted by a third.
 
 ### 3.4 Effect chains and stagger
 
@@ -210,23 +210,23 @@ pub extension View {
     /// Returns this view playing [effects] once, [delay] after it first
     /// appears; each effect starts at its own delay, or
     /// after the one before it ends when [sequence] is true.
-    fn entrance(effects: [Effect], delay: Duration = .ms(0), sequence: bool = false) -> View
+    fn entrance(effects: [Effect], delay: Duration = .millis(0), sequence: bool = false) -> View
     /// Returns this view playing [effects] each time [trigger] changes.
-    fn effects<T: Equatable>(trigger: T, effects: [Effect], delay: Duration = .ms(0), sequence: bool = false) -> View
+    fn effects<T: Equatable>(trigger: T, effects: [Effect], delay: Duration = .millis(0), sequence: bool = false) -> View
 }
 
 /// One effect of a chain, from a starting look to the laid-out one.
 pub enum Effect {
-    fade(from: float = 0, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
-    scale(from: float = 0.8, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
-    slide(x: float = 0, y: float = 20, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
-    rotate(from: float, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
-    shake(distance: float = 8, count: int = 3, duration: Duration = .ms(400), delay: Duration = .ms(0))
-    tint(color: Color, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
+    fade(from: float = 0, duration: Duration = .millis(300), delay: Duration = .millis(0), curve: Curve = .easeOut)
+    scale(from: float = 0.8, duration: Duration = .millis(300), delay: Duration = .millis(0), curve: Curve = .easeOut)
+    slide(x: float = 0, y: float = 20, duration: Duration = .millis(300), delay: Duration = .millis(0), curve: Curve = .easeOut)
+    rotate(from: float, duration: Duration = .millis(300), delay: Duration = .millis(0), curve: Curve = .easeOut)
+    shake(distance: float = 8, count: int = 3, duration: Duration = .millis(400), delay: Duration = .millis(0))
+    tint(color: Color, duration: Duration = .millis(300), delay: Duration = .millis(0), curve: Curve = .easeOut)
 }
 ```
 
-- The core turns a chain into tracks on one timeline (each effect an `interval` of the whole), so a chain of five effects is one descriptor and one native animation group per view. Stagger is a delay per view: `.entrance(effects: …, delay: .ms(i * 60))` in a `ForEach`.
+- The core turns a chain into tracks on one timeline (each effect an `interval` of the whole), so a chain of five effects is one descriptor and one native animation group per view. Stagger is a delay per view: `.entrance(effects: …, delay: .millis(i * 60))` in a `ForEach`.
 - The view is drawn at the chain's starting look in its first frame, so nothing flashes at its final look before the delay ends. Under Reduce Motion a chain keeps only its fades.
 
 ### 3.5 Transitions and the content switcher
@@ -268,7 +268,7 @@ pub extension View {
 /// Shows the view [content] builds for [value], replacing it with
 /// [transition] when [value] changes, the old and new views overlapping.
 pub struct Switcher<T: Equatable>: View {
-    pub init(value: T, animation: Animation = .easeInOut(.ms(250)),
+    pub init(value: T, animation: Animation = .easeInOut(.millis(250)),
              transition: Transition = .opacity, alignment: Alignment = .center,
              content: fn(T) -> View)
 }
@@ -478,7 +478,7 @@ struct FilterCard: View {
             return Point(x: 0, y: 0)
         }
         .offset(y: if shown.value { 0 } else { 400 })
-        .animation(.spring(response: .ms(400), dampingFraction: 0.85), value: shown.value)
+        .animation(.spring(response: .millis(400), dampingFraction: 0.85), value: shown.value)
 }
 ```
 
@@ -517,7 +517,7 @@ if let e = error.value {
 }
 ```
 
-The error line appears inside `withAnimation(.easeOut(.ms(200))) { error.value = message }`; its neighbours make room with the same animation.
+The error line appears inside `withAnimation(.easeOut(.millis(200))) { error.value = message }`; its neighbours make room with the same animation.
 
 **A shared element push.**
 
@@ -541,7 +541,7 @@ The push frame sends the stack change with the pair; the thumbnail grows into th
 
 ```swift
 struct Splash: View {
-    intro = AnimationController(duration: .ms(1800), autoplay: true)
+    intro = AnimationController(duration: .millis(1800), autoplay: true)
 
     fn body() -> View => Logo().animated(by: intro.driver, tracks: [
         .opacity([Key(value: 0, at: 0), Key(value: 1, at: 0.2, curve: .easeOut)]),
@@ -550,19 +550,19 @@ struct Splash: View {
 }
 
 Text("Resend in {seconds.value}s")
-    .keyframes(trigger: seconds.value, duration: .ms(500), tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 0.5, curve: .easeInOut), Key(value: 1, at: 1, curve: .easeInOut)])])
+    .keyframes(trigger: seconds.value, duration: .millis(500), tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 0.5, curve: .easeInOut), Key(value: 1, at: 1, curve: .easeInOut)])])
 ```
 
 **An effect chain with stagger.** A found item revealed in stages, then a grid of results that cascade in:
 
 ```swift
 ItemImage(item)
-    .entrance(effects: [.fade(duration: .ms(400)), .scale(from: 0.6, duration: .ms(600), curve: Curve.easeOutBack)], delay: .ms(300))
+    .entrance(effects: [.fade(duration: .millis(400)), .scale(from: 0.6, duration: .millis(600), curve: Curve.easeOutBack)], delay: .millis(300))
 Text(item.title)
-    .entrance(effects: [.fade(), .slide(y: 12)], delay: .ms(700))
+    .entrance(effects: [.fade(), .slide(y: 12)], delay: .millis(700))
 
 ForEach(0..results.len, id: fn(i) => results[i].id) { i in
-    ResultTile(results[i]).entrance(effects: [.fade(duration: .ms(250)), .slide(y: 16, duration: .ms(250))], delay: .ms(i * 40))
+    ResultTile(results[i]).entrance(effects: [.fade(duration: .millis(250)), .slide(y: 16, duration: .millis(250))], delay: .millis(i * 40))
 }
 ```
 
@@ -570,7 +570,7 @@ ForEach(0..results.len, id: fn(i) => results[i].id) { i in
 
 ```swift
 struct SceneHome: View {
-    zoom = AnimationController(duration: .ms(600), curve: .easeOut)
+    zoom = AnimationController(duration: .millis(600), curve: .easeOut)
 
     fn body() -> View => Stack {
         Sky().animated(by: zoom.driver, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 1)])])
@@ -589,7 +589,7 @@ struct SceneHome: View {
             zoom.fling(velocity: max(v, 1))
             openDetails()
         } else {
-            zoom.animateTo(fraction: 0, animation: .spring(response: .ms(350), dampingFraction: 0.8, velocity: v))
+            zoom.animateTo(fraction: 0, animation: .spring(response: .millis(350), dampingFraction: 0.8, velocity: v))
         }
     }
 }
@@ -811,7 +811,7 @@ let t = ViewTester(Counter())
 t.tap(text: "Add")          // a withAnimation write
 t.pump()                    // commits the change; the clock is at 0
 expect(t.find(text: "1").presented.alpha).toBe(0)
-t.advance(.ms(125))         // moves the virtual clock; no frame runs in Vex
+t.advance(.millis(125))         // moves the virtual clock; no frame runs in Vex
 expect(t.find(text: "1").presented.alpha).toBeCloseTo(0.5, 0.01)
 t.finishAnimations()        // jumps every animation to its end and delivers completions
 ```
@@ -955,7 +955,6 @@ Every capability the leading cross-platform framework offers for animation, comp
 ## 13. Dependencies
 
 - **Language:** `.animation<T: Equatable>(…, value: T)`, `.keyframes<T>(trigger:)` and `.effects<T>(trigger:)` are generic methods in an interface extension (V-196, done in the language); they ship generic, with no fallback. Verify on the pinned toolchain (`VEX_COMMIT`) at the start of A1.
-- **Durations:** `datetime.Duration` has `millis(int)` and `seconds(int)`. A vex-lang task adds `Duration.ms(int)` as the short form and a `seconds` that takes a fractional value (`.seconds(0.35)`); both are library additions in `std/datetime`, no language work. Until they land the framework's code uses `.millis`.
 - **F2 gestures** ([gestures](gestures.md), merged): `DragGesture`, `DragValue` with `velocity` and `predictedEnd()`, `.dragOffset(axis:bounds:…)` (always moves the view), and the scroll and page `Driver` sources. A drag driving an animation is this doc's `DragGesture.drives(controller:distance:)`; the gestures doc's `moves:` flag and `DragSource` are dropped in its favour. F2 owns them; this doc owns the spring, the controller and the driver consumers.
 - **F5 lifetimes:** controllers as element-owned fields freed on unmount; the extensible op table.
 - **PF6 painting:** draws on `FrameClock` frames (3.10); this doc fixes the clock, PF6 the canvas.
@@ -965,7 +964,7 @@ Every capability the leading cross-platform framework offers for animation, comp
 
 Settled at approval (2026-12-10):
 
-1. **Durations** are `vex:datetime.Duration` throughout the public API, `.ms(250)` and `.seconds(1)` at call sites; the tester advances by a `Duration`.
+1. **Durations** are `vex:datetime.Duration` throughout the public API, `.millis(250)`, `.seconds(1)` and `.micros(n)` at call sites, with `seconds` taking an int; the tester advances by a `Duration`.
 2. **`withAnimation` defaults to `.smooth`,** a critically damped spring with a 0.35 s response. The public spring is `spring(response:dampingFraction:)`, mapped to coefficients by one shared function on every backend (3.1).
 3. **Custom row insert and remove transitions** are in A3.
 4. **Generic `.animation<T>(value:)`** ships, V-196 being done; verified on the pinned toolchain.
