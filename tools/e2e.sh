@@ -113,6 +113,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock e2e "$@"
 # shellcheck source=tools/simulator-lock.sh
 . "$root/tools/simulator-lock.sh"
 

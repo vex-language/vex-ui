@@ -13,6 +13,8 @@
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock smoke "$@"
 platforms=--ios
 reload=1
 for a in "$@"; do

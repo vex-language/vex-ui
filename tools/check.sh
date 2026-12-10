@@ -12,6 +12,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock check "$@"
 cd "$root"
 vex="$root/tools/vex.sh"
 pkg=packages/ui
@@ -161,6 +163,9 @@ for want in '"assets":{"package":"ui","values":{"images":["images"]}}' \
 		;;
 	esac
 done
+
+step "command line failures end with one error event"
+tools/cli-errors-check.sh || failed="$failed cli-errors"
 
 step "release has no DevTools"
 tools/release-size-check.sh || failed="$failed release-size"

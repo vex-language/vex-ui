@@ -20,6 +20,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock cli-check "$@"
 out=$(mktemp -d)
 # A copy of the shared toolchain, with this checkout as its ui extension,
 # so a worktree removed later leaves no extension link behind in it.
@@ -35,6 +37,20 @@ device=${VEXUI_SIMULATOR:-}
 
 . "$root/tools/simulator-lock.sh"
 cleanup() {
+	status=$?
+	# With --json the reasons a build or run failed are on stderr.
+	if [ "$status" -ne 0 ]; then
+		for f in "$out"/*.err; do
+			[ -s "$f" ] || continue
+			printf '\n== %s (last 40 lines)\n' "$(basename "$f")" >&2
+			tail -n 40 "$f" >&2
+		done
+		for f in "$out"/*.jsonl; do
+			grep -q '"event":"error"' "$f" 2>/dev/null || continue
+			printf '\n== error events in %s\n' "$(basename "$f")" >&2
+			grep '"event":"error"' "$f" | cut -c 1-2000 >&2
+		done
+	fi
 	if [ -n "$device" ]; then
 		xcrun simctl uninstall "$device" "$appid" 2>/dev/null || true
 		xcrun simctl uninstall "$device" "$restartid" 2>/dev/null || true
@@ -82,7 +98,7 @@ finish() {
 set -m
 
 printf '== devices\n'
-"$cli" devices --json >"$out/devices.jsonl" &
+"$cli" devices --json >"$out/devices.jsonl" 2>"$out/devices.err" &
 finish $! 120 "devices --json"
 check "devices starts with the protocol line" '^{"protocol":1,' "$out/devices.jsonl"
 check "devices lists headless" '"id":"headless"' "$out/devices.jsonl"
@@ -133,10 +149,11 @@ fi
 
 printf '\n== compile error\n'
 printf 'fn main() {\n    let x: int = "a"\n}\n' >"$app/lib/main.vx"
-"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>/dev/null &
+"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>"$out/error.err" &
 finish $! 600 "run with a compile error"
-grep '"event":"error"' "$out/error.jsonl" || true
-check "a compile error names its file, line and column" "\"event\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
+grep -E '"event":"(error|diagnostic)"' "$out/error.jsonl" || true
+check "a compile error names its file, line and column" "\"event\":\"diagnostic\",\"severity\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
+check "a failed build ends with an error event" '"event":"error","message":"[^"]\{1,\}.*"code":1,"source":"ui"' "$out/error.jsonl"
 [ "$status" -eq 1 ] || { printf 'FAIL  a failed build exits 1 (got %s)\n' "$status"; failed="$failed
   error status"; }
 
@@ -185,15 +202,15 @@ await() {
 }
 await '"event":"launched"' 600
 sed -i '' 's/"TAPS"/"COUNT"/' "$home"
-echo '{"command":"restart","id":1}' >&3
+(trap "" PIPE; echo '{"command":"restart","id":1}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":1' 120
 sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
-echo '{"command":"reload","id":2}' >&3
+(trap "" PIPE; echo '{"command":"reload","id":2}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":2' 120
 sed -i '' 's/"COUNT {nope}"/"HOT COUNT"/' "$home"
-echo '{"command":"reload","id":3}' >&3
+(trap "" PIPE; echo '{"command":"reload","id":3}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":3' 120
-echo '{"command":"stop"}' >&3
+(trap "" PIPE; echo '{"command":"stop"}' >&3) 2>/dev/null || true
 await '"event":"exited"' 30
 exec 3>&-
 finish "$pid" 60 "restart run stopped with stop"
@@ -305,13 +322,13 @@ ADB
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo '{"command":"reload","id":1}' >&3
+	(trap "" PIPE; echo '{"command":"reload","id":1}' >&3) 2>/dev/null || true
 	waited=0
 	until grep -q '"event":"reloadFailed"' "$aout" 2>/dev/null || [ "$waited" -ge 30 ]; do
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo q >&3
+	(trap "" PIPE; echo q >&3) 2>/dev/null || true
 	finish "$pid" 60 "Android run stopped with q"
 	exec 3>&-
 	cat "$aout"
@@ -328,7 +345,7 @@ ADB
 	[ "$status" -eq 0 ] || { printf 'FAIL  a stopped Android run exits 0 (got %s)\n' "$status"; failed="$failed
   android status"; }
 
-	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" >"$out/android-int.jsonl" 2>/dev/null &
+	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" >"$out/android-int.jsonl" 2>"$out/android-int.err" &
 	pid=$!
 	waited=0
 	until grep -q '"event":"launched"' "$out/android-int.jsonl" 2>/dev/null; do

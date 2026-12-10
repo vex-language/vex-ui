@@ -140,13 +140,7 @@ pub async fn test(out: protocol.Output, opts: TestOptions) -> int {
     out.emit(protocol.header("test"))
     let code = try await testOn(s, opts) catch e {
         let details = s.tail.join("\n")
-        out.emit(protocol.event("error").text("message", e.message).text("details", if details == "" { nil } else { details }))
-        if !out.isJson {
-            os.stderr.writeln("error: {e.message}")
-            if details != "" {
-                os.stderr.writeln(details)
-            }
-        }
+        out.error(e.message, details: details)
         out.emit(protocol.event("exited").number("code", 1).flag("stopped", false))
         return 1
     }

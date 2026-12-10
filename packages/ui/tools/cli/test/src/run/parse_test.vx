@@ -114,3 +114,17 @@ test "a run that never showed Simulator.app goes on without it" {
         expect(watch.observe(booted: true, visible: false, running: true, busy: false, generation: 1) == nil)
     }
 }
+
+test "an app ended by a signal no stop asked for fails the run with 128 plus the signal" {
+    expect(signalNumber("SIGSEGV") == 11)
+    expect(signalNumber("SIG31") == 31)
+    let f = appFailure(Ending(signal: "SIGSEGV"), false)
+    expect(f?.code == 139)
+    expect(f?.message == "the app was ended by SIGSEGV")
+}
+
+test "a crash report without a signal fails the run with 1, an ending of its own doesn't" {
+    expect(appFailure(Ending(), true)?.code == 1)
+    expect(appFailure(Ending(code: 3), false) == nil)
+    expect(appFailure(Ending(reason: "device shut down"), false) == nil)
+}

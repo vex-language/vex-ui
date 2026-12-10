@@ -18,10 +18,13 @@ const usage = """
       vex logs [--device <id or name>]
     """
 
+/// Whether the command line asks for JSON lines.
+fn wantsJson(args: [string]) -> bool => args.contains("--json") || args.contains("--machine")
+
 /// Prints [message] and the usage, and exits with status 2.
 fn usageError(message: string) {
     os.stderr.writeln("vex: {message}\n\n{usage}")
-    os.exit(2)
+    protocol.exit(2, wantsJson(os.args()), message: message)
 }
 
 /// The command line's words and flags.
@@ -97,13 +100,14 @@ async fn main() {
     let args = os.args()
     let command = args.first ?? ""
     let rest = args.slice(if args.isEmpty { 0 } else { 1 }, args.len)
+    let json = wantsJson(rest)
     // These take the command line as vex passed it.
     if command == "build" {
-        os.exit(await app.build(rest))
+        protocol.exit(await app.build(rest), json)
     } else if command == "clean" {
-        os.exit(await app.clean(rest))
+        protocol.exit(await app.clean(rest), json)
     } else if command == "logs" {
-        os.exit(await app.logs(rest))
+        protocol.exit(await app.logs(rest), json)
     } else if command == "doctor" {
         await app.doctor(rest.filter(fn(a) => !a.startsWith("-")))
         return
@@ -111,6 +115,7 @@ async fn main() {
         os.stdout.writeln(app.help(rest.first ?? "") ?? usage)
         return
     } else if command == "test" && !rest.any(fn(a) => a == "--device" || a.startsWith("--device=")) {
+        // vex reports its own errors.
         os.exit(await app.builtin(args))
     }
     let f = parse(args)
@@ -146,9 +151,7 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
     } else if words[0] == "run" && words.len <= 2 {
         let opts = run.Options(device: f.device, target: f.target, mode: f.mode, program: if words.len == 2 { words[1] } else { "." },
             oslog: f.oslog, verbose: f.verbose)
-        if !await run.run(out, opts) {
-            os.exit(1)
-        }
+        protocol.exit(await run.run(out, opts), f.json, message: "the run failed")
     } else if words[0] == "test" && words.len <= 2 {
         guard let device = f.device else {
             usageError("test needs --device <id>; vex devices lists them")
@@ -158,7 +161,8 @@ async fn dispatch(out: protocol.Output, f: Flags) throws {
             usageError("--update-snapshots can't be used with --device: snapshots record the headless layout; run vex test --update-snapshots")
         }
         let opts = run.TestOptions(device: device, program: if words.len == 2 { words[1] } else { "." }, filter: f.filter, timeout: f.timeout)
-        os.exit(await run.test(out, opts))
+        let code = await run.test(out, opts)
+        protocol.exit(code, f.json, message: "some tests failed")
     } else {
         usageError("unknown command {command}")
     }
