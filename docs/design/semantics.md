@@ -152,7 +152,7 @@ Lists keep their recycler's own mapping (`CollectionInfo`, `CollectionItemInfo`,
 
 ## Custom painting: virtual elements
 
-A canvas from PF6 ([painting](painting.md)) is one native view drawing many things (chart bars, timeline markers, a map of seats). Screen readers need each of those as an element, so a canvas exposes virtual elements: accessibility objects with no view of their own.
+A canvas from PF6 (the painting design, `docs/painting`, in review) is one native view drawing many things (chart bars, timeline markers, a map of seats). Screen readers need each of those as an element, so a canvas exposes virtual elements: accessibility objects with no view of their own.
 
 ```swift
 extension Canvas {
@@ -183,9 +183,11 @@ pub struct AccessibilityElement {
 ```swift
 Canvas { ctx in drawTimeline(ctx, events, scale.value) }
     .accessibilityElements {
-        events.map(fn(e) => AccessibilityElement(key: e.id, frame: markerFrame(e, scale.value),
-                                                 label: "{e.title}, {e.year}", role: .button)
-            .action(.activate) { open(e) })
+        events.map({ e in
+            AccessibilityElement(key: e.id, frame: markerFrame(e, scale.value),
+                                 label: "{e.title}, {e.year}", role: .button)
+                .action(.activate) { open(e) }
+        })
     }
 ```
 
