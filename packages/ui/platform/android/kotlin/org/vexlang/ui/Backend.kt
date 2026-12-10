@@ -285,7 +285,7 @@ internal object Backend {
         return i < ids.size && ids[i] == id && events[i] and (1 shl kind) != 0
     }
 
-    private fun string(b: ByteBuffer, at: Int): String {
+    internal fun string(b: ByteBuffer, at: Int): String {
         val n = b.getInt(at + 16)
         if (n > bytes.size) bytes = ByteArray(maxOf(n, bytes.size * 2))
         for (k in 0 until n) bytes[k] = b.get(at + 20 + k)
@@ -412,6 +412,7 @@ internal object Backend {
             Kind.DEBUG_BADGE -> VexBadge(c)
             Kind.SHAPE -> VexShape(c).also { it.paint.fill = semantic(SemanticColor.LABEL) }
             Kind.TEXT_FIELD -> VexField(c, multiLine = false)
+            Kind.CODE_FIELD -> VexCodeField(c)
             Kind.TEXT_EDITOR -> VexField(c, multiLine = true)
             Kind.SCROLL -> VexScroll(c)
             Kind.LIST -> VexListView(c)
@@ -578,6 +579,7 @@ internal object Backend {
     // false when this backend doesn't apply the property yet.
     fun setProperty(v: View, prop: Int, b: ByteBuffer, at: Int): Boolean {
         val state = (v as VexView).state
+        if (v is VexCodeField && v.setCode(prop, b, at)) return true
         val slot = ColorSlot.of(prop)
         if (slot >= 0) {
             state.color(slot).read(b, at + 16, b.get(at + 2).toInt() and 0xff)

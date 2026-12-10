@@ -1,0 +1,9 @@
+# The error state colours every box.
+pad 6
+ring code ff00ff 280 48
+at code 0.071 0.15 ff4040
+at code 0.243 0.15 ff4040
+at code 0.414 0.15 ff4040
+at code 0.586 0.15 ff4040
+at code 0.757 0.15 ff4040
+at code 0.929 0.15 ff4040

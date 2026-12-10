@@ -1,0 +1,7 @@
+# Right to left, the row mirrors: the first two digits are in the rightmost boxes.
+pad 6
+ring hidden 00ffff 184 48
+at hidden 0.109 0.15 e0e0e0
+at hidden 0.37 0.15 e0e0e0
+at hidden 0.63 0.15 00c0ff
+at hidden 0.891 0.15 00c0ff

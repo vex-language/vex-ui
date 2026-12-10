@@ -93,8 +93,9 @@ internal struct SubmitAction: Equatable {
     internal let run: async fn() throws
 }
 
-/// The keyboard of text inputs, as a case of the keyboardType property.
-internal let keyboardKey = reactive.EnvironmentKey(0)
+/// The keyboard of text inputs, as a case of the keyboardType property, or
+/// nil for each input's own.
+internal let keyboardKey = reactive.EnvironmentKey<int?>(nil)
 /// The return key of text inputs, as a case of the submitLabel property.
 internal let submitLabelKey = reactive.EnvironmentKey(0)
 /// The kind of value of text inputs, or nil for none set.
@@ -128,16 +129,17 @@ internal struct InputSettings: Equatable {
 
 /// Returns the input settings of the view being read, as the environment
 /// sets them; a secure input, when [secure], is a password unless a kind of
-/// value is set.
-internal fn readInput(secure: bool) -> InputSettings {
+/// value is set. An input with a keyboard and kind of its own passes them
+/// as [keyboard] and [content], used while none is set.
+internal fn readInput(secure: bool, keyboard: int = 0, content: ContentType? = nil) -> InputSettings {
     let env = reactive.Environment.current()
-    var type = env.value(contentTypeKey)
+    var type = env.value(contentTypeKey) ?? content
     if secure && type == nil {
         type = ContentType.password
     }
     let name = if let t = type { if render.vxui_backend_name() == "android" { t.android } else { t.ios } } else { "" }
     return InputSettings(
-        keyboard: env.value(keyboardKey),
+        keyboard: env.value(keyboardKey) ?? keyboard,
         submitLabel: env.value(submitLabelKey),
         capitalization: env.value(capitalizationKey),
         contentType: name,
@@ -168,7 +170,7 @@ struct Focused<T: Hashable>: core.Primitive, core.Parent, core.Reading, render.P
 
     fn soleChild() -> core.View? => core.plainChild(content)
 
-    fn folds(kind: render.NativeKind, view: core.View) -> bool => kind == .textField || kind == .textEditor
+    fn folds(kind: render.NativeKind, view: core.View) -> bool => kind == .textField || kind == .textEditor || kind == .codeField
 
     fn paint(id: int, old: core.View?, out: render.PatchBuffer, colors: render.Palette) {
         render.showFocus(id, on: on)
@@ -196,7 +198,7 @@ pub extension core.View {
             email => render.KeyboardTypeCase.email
             url => render.KeyboardTypeCase.url
         }
-        return reactive.EnvironmentSetter(content: self, key: keyboardKey, value: c.rawValue)
+        return reactive.EnvironmentSetter<int?>(content: self, key: keyboardKey, value: c.rawValue)
     }
 
     /// Returns this view with the return key of its text inputs reading

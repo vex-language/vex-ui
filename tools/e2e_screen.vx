@@ -18,6 +18,10 @@
 //
 // `size` prints the width and height of that element, in the same units.
 //
+// `diff` compares two screenshots of the same size and prints the first's
+// width, then the box around the pixels that differ as "x y w h", in
+// pixels, or "none" when none do.
+//
 // `find` prints the centre of the first element whose label, value or
 // text is the given text: in points from `idb ui describe-all` (ios), in
 // pixels from `uiautomator dump` (android). With fractions of its width
@@ -33,6 +37,7 @@
 //   e2e_screen find ios|android <tree> <text> [x y]
 //                                                prints "x y"; exits 1 when no element matches
 //   e2e_screen size ios|android <tree> <text>    prints "w h"; exits 1 when no element matches
+//   e2e_screen diff <a.png> <b.png>              prints "width x y w h" or "width none"
 //   e2e_screen selected ios|android <tree> <text>
 //                                                exits 1 unless an element named <text> is selected
 //   e2e_screen up ios|android <tree>             prints "x y" of the navigation bar's back or up button
@@ -238,6 +243,15 @@ fn main() {
         println("{q[0] - p[0]} {q[1] - p[1]}")
         return
     }
+    if args.len == 3 && args[0] == "diff" {
+        let found = try differ(args[1], args[2]) catch e {
+            os.stderr.writeln("e2e_screen: {e}")
+            os.exit(2)
+            return
+        }
+        println(found)
+        return
+    }
     if args.len != 3 || args[0] != "pixels" {
         os.stderr.writeln("usage: e2e_screen pixels <screenshot.png> <spec> | find ios|android <tree> <text> [x y] | size ios|android <tree> <text>")
         os.exit(2)
@@ -269,12 +283,13 @@ fn findIos(tree: string, text: string, fx: float, fy: float) -> string? {
     for e in all {
         let label = e.get("AXLabel")?.asString
         let value = e.get("AXValue")?.asString
+        let hint = e.get("help")?.asString
         let hit = if let id {
             sameId(e.get("AXUniqueId")?.asString ?? "", id)
         } else if pair.len == 2 {
             label == pair[0] && value == pair[1]
         } else {
-            label == text || value == text
+            label == text || value == text || hint == text
         }
         if hit {
             guard let f = e.get("frame") else {
@@ -375,7 +390,7 @@ fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
     }
     let id = testId(text)
     for chunk in tree.split("<node ") {
-        let hit = if let id { sameId(attribute(chunk, "resource-id") ?? "", id) } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text }
+        let hit = if let id { sameId(attribute(chunk, "resource-id") ?? "", id) } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text || attribute(chunk, "hint") == text }
         if !hit {
             continue
         }
@@ -388,11 +403,15 @@ fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
 
 /// Returns the point [fx] across and [fy] down, in pixels, of the first
 /// node of the `uiautomator dump` XML [tree] described as [label] that
-/// holds a selected node whose text is [value], as "x y".
+/// has the text [value], as a field does, or holds a selected node whose
+/// text is [value], as "x y".
 fn findAndroidValue(tree: string, label: string, value: string, fx: float, fy: float) -> string? {
     var group: string? = nil
     var depth = 0
     for chunk in tree.split("<node ") {
+        if attribute(chunk, "content-desc") == label && attribute(chunk, "text") == value {
+            return point(chunk, fx, fy)
+        }
         if let g = group {
             if depth <= 0 {
                 group = nil
@@ -553,4 +572,47 @@ fn barPixels(p: Picture, bg: [int]) -> (int, int) {
         }
     }
     return (light, dark)
+}
+
+/// Returns the width of the screenshot [a], then the box around the pixels
+/// of [a] and [b] that differ by more than antialiasing does, as "width x y
+/// w h", or "width none".
+fn differ(a: string, b: string) throws -> string {
+    let p = try decodePng(try fs.readBytes(a))
+    let q = try decodePng(try fs.readBytes(b))
+    if p.width != q.width || p.height != q.height {
+        throw Error("the screenshots differ in size")
+    }
+    var left = p.width
+    var top = p.height
+    var right = -1
+    var bottom = -1
+    for y in 0..p.height {
+        for x in 0..p.width {
+            let i = (y * p.width + x) * 3
+            var d = 0
+            for k in 0..3 {
+                let v = int(p.rgb[i + k]) - int(q.rgb[i + k])
+                d += if v < 0 { -v } else { v }
+            }
+            if d > 48 {
+                if x < left {
+                    left = x
+                }
+                if x > right {
+                    right = x
+                }
+                if y < top {
+                    top = y
+                }
+                if y > bottom {
+                    bottom = y
+                }
+            }
+        }
+    }
+    if right < 0 {
+        return "{p.width} none"
+    }
+    return "{p.width} {left} {top} {right - left + 1} {bottom - top + 1}"
 }

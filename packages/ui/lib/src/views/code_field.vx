@@ -1,0 +1,521 @@
+import "../core"
+import "../layout"
+import "../reactive"
+import "../render"
+
+/// The states a box of a code field is drawn in.
+pub enum CodeBoxState {
+    /// Empty, and not taking the next character.
+    idle
+    /// Taking the next character while the field has the focus.
+    focused
+    /// Holding a character.
+    filled
+    /// Every box, while the field shows an error.
+    error
+    /// Every box, while the field takes no input.
+    disabled
+}
+
+/// The cursor in the box that takes the next character.
+pub enum CodeCursor {
+    /// A blinking bar where the character goes.
+    bar
+    /// A blinking line along the bottom of the box.
+    underline
+    /// No cursor.
+    none
+}
+
+/// How a character appears in its box.
+pub enum CodeEntryAnimation {
+    /// At once.
+    none
+    /// Fading in.
+    fade
+    /// Growing from a smaller size.
+    scale
+    /// Sliding in from the trailing side of its box.
+    slide
+    /// Turning once.
+    rotation
+}
+
+/// The haptic feedback a code field gives for each edit; any but [none]
+/// also buzzes when the field shakes.
+pub enum CodeHaptic {
+    /// None.
+    none
+    /// The platform's selection tick.
+    selection
+    /// A light impact.
+    light
+    /// A medium impact.
+    medium
+    /// A heavy impact.
+    heavy
+}
+
+/// The characters a code field keeps; others in an edit are dropped.
+pub enum CodeCharacters: Equatable {
+    /// The digits 0 to 9, with the number keyboard.
+    digits
+    /// The ASCII letters and digits, with the text keyboard.
+    alphanumeric
+    /// The characters of [characters], with the text keyboard.
+    custom(characters: string)
+
+    /// The characters a custom set holds, or "".
+    internal get listed -> string => match self {
+        custom(c) => c
+        _ => ""
+    }
+
+    /// The case of the codeCharacters property for this set.
+    internal get rawCase -> render.CodeCharactersCase => match self {
+        digits => .digits
+        alphanumeric => .alphanumeric
+        custom(_) => .custom
+    }
+
+    /// Returns whether this set holds the character [c].
+    internal fn holds(c: string) -> bool => match self {
+        digits => c >= "0" && c <= "9"
+        alphanumeric => (c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+        custom(list) => list.graphemes().contains(c)
+    }
+}
+
+/// The fill, border colour and border width a box state sets; nil keeps the
+/// default.
+internal struct BoxLook: Equatable {
+    internal let fill: render.Color? = nil
+    internal let border: render.Color? = nil
+    internal let width: float? = nil
+
+    /// Returns this look with the parts [other] sets replaced.
+    internal fn merged(other: BoxLook) -> BoxLook => BoxLook(fill: other.fill ?? fill, border: other.border ?? border, width: other.width ?? width)
+}
+
+/// A box state's look as sent: its fill, border colour and border width.
+internal struct SentLook: Equatable {
+    internal let fill: render.Color
+    internal let border: render.Color
+    internal let width: float
+}
+
+/// A field for a code of [length] characters, shown one a box, read by
+/// assistive technologies as [label].
+///
+/// What is typed is written to [code]. [onComplete] runs with the code once
+/// each time an edit by the user fills the last box; a write to [code] by
+/// the app never runs it. After that edit the field gives up the focus,
+/// hiding the keyboard, unless [dismissesKeyboardOnComplete] turns that off.
+/// Only the first [length] characters of the [allowedCharacters] set are
+/// kept, digits by default. A paste or an autofill of a whole code fills
+/// every box in one edit; the field never reads the clipboard by itself.
+///
+/// The characters take [core.View.font] and [core.View.foregroundColor],
+/// the focused border [core.View.tint], and [core.View.disabled] gives the
+/// disabled state. In right-to-left layouts the row of boxes mirrors, the
+/// first character in the rightmost box. The keyboard follows the allowed
+/// set unless [core.View.keyboard] sets one; the focus is set as for
+/// [TextField], and the kind of value defaults to [ContentType.oneTimeCode].
+pub struct OneTimeCodeField: core.Primitive, core.Located, core.Reading, render.NativePrimitive, render.Handler, render.Tinted {
+    /// What assistive technologies read the field as, such as
+    /// "Verification code" in the app's language.
+    pub label: string
+    /// The code entered.
+    pub code: reactive.Binding<string>
+    /// The number of boxes, and the most characters kept.
+    pub length: int = 6
+    /// The gap between the boxes, in points.
+    pub spacing: float = 8
+    /// Runs with the code once an edit fills the last box.
+    pub onComplete: async fn(string) throws = async fn(entered: string) {}
+    /// Where the field was created.
+    internal origin: SourceLocation? = #callerLocation
+    /// The size of each box, set by [box].
+    boxWidth = 48.0
+    boxHeight = 56.0
+    /// The outline of each box, set by [box].
+    boxOutline: Outline = .roundedRectangle(radius: 8)
+    /// The looks set for each state by [boxColors].
+    idleLook = BoxLook()
+    focusedLook = BoxLook()
+    filledLook = BoxLook()
+    errorLook = BoxLook()
+    disabledLook = BoxLook()
+    /// The cursor, its colour or nil for the text's, and whether it blinks,
+    /// set by [cursor].
+    cursorStyle: CodeCursor = .bar
+    cursorColor: render.Color? = nil
+    blinks = true
+    /// Whether the field gives up the focus once complete, set by
+    /// [dismissesKeyboardOnComplete].
+    dismisses = true
+    /// The characters kept, set by [allowedCharacters].
+    allowed: CodeCharacters = .digits
+    /// Whether the field takes no edits, set by [readOnly].
+    locked = false
+    /// How characters appear, set by [entryAnimation].
+    entry: CodeEntryAnimation = .scale
+    /// Whether the error state is on, and what is announced, set by [error].
+    failed = false
+    failure = "Code is incorrect"
+    /// The character shown for each entered one, or "", set by [obscured].
+    mask = ""
+    /// The character shown in empty boxes, or "", set by [placeholder].
+    hint = ""
+    /// The haptic feedback, set by [haptics].
+    feedback: CodeHaptic = .selection
+    /// The value of [code] read for this view.
+    value = ""
+    /// The input settings read for this view.
+    settings = InputSettings()
+    /// The return key action read for this view.
+    submit: (async fn() throws)? = nil
+    /// Whether the layout direction read for this view is right to left.
+    rightToLeft = false
+
+    /// Returns this field with boxes of [width] by [height] points and
+    /// [outline], for every state.
+    pub fn box(width: float = 48, height: float = 56, outline: Outline = .roundedRectangle(radius: 8)) -> OneTimeCodeField =>
+        self.copy(boxWidth: width, boxHeight: height, boxOutline: outline)
+
+    /// Returns this field drawing its boxes in [state] with [fill] and a
+    /// border of [border] and [borderWidth]; nil keeps the default.
+    pub fn boxColors(state: CodeBoxState, fill: render.Color? = nil, border: render.Color? = nil, borderWidth: float? = nil) -> OneTimeCodeField {
+        let look = BoxLook(fill: fill, border: border, width: borderWidth)
+        return match state {
+            idle => self.copy(idleLook: idleLook.merged(look))
+            focused => self.copy(focusedLook: focusedLook.merged(look))
+            filled => self.copy(filledLook: filledLook.merged(look))
+            error => self.copy(errorLook: errorLook.merged(look))
+            disabled => self.copy(disabledLook: disabledLook.merged(look))
+        }
+    }
+
+    /// Returns this field showing its cursor as [cursor] in [color], or in
+    /// the text's colour for nil, blinking unless [blinks] is false.
+    pub fn cursor(cursor: CodeCursor = .bar, color: render.Color? = nil, blinks: bool = true) -> OneTimeCodeField =>
+        self.copy(cursorStyle: cursor, cursorColor: color, blinks: blinks)
+
+    /// Returns this field giving up the focus, hiding the keyboard, after
+    /// the user's edit that fills its last box while [on] is true.
+    pub fn dismissesKeyboardOnComplete(on: bool = true) -> OneTimeCodeField => self.copy(dismisses: on)
+
+    /// Returns this field keeping only the characters of [set].
+    pub fn allowedCharacters(set: CodeCharacters) -> OneTimeCodeField => self.copy(allowed: set)
+
+    /// Returns this field taking the focus but no edits while [on] is true.
+    pub fn readOnly(on: bool = true) -> OneTimeCodeField => self.copy(locked: on)
+
+    /// Returns this field showing each new character with [animation].
+    pub fn entryAnimation(animation: CodeEntryAnimation) -> OneTimeCodeField => self.copy(entry: animation)
+
+    /// Returns this field drawn in its error state while [on] is true; it
+    /// shakes when [on] becomes true and screen readers announce [message].
+    pub fn error(on: bool = true, message: string = "Code is incorrect") -> OneTimeCodeField => self.copy(failed: on, failure: message)
+
+    /// Returns this field showing [character] in place of each entered one.
+    pub fn obscured(character: string = "•") -> OneTimeCodeField => self.copy(mask: character)
+
+    /// Returns this field showing [character] in each empty box.
+    pub fn placeholder(character: string) -> OneTimeCodeField => self.copy(hint: character)
+
+    /// Returns this field giving [feedback] for each edit, and an error buzz
+    /// when it shakes unless [feedback] is none.
+    pub fn haptics(feedback: CodeHaptic = .selection) -> OneTimeCodeField => self.copy(feedback: feedback)
+
+    fn read() {
+        value = code.value
+        let keyboard = if allowed == .digits { render.KeyboardTypeCase.number } else { render.KeyboardTypeCase.text }
+        settings = readInput(secure: false, keyboard: keyboard.rawValue, content: ContentType.oneTimeCode)
+        submit = readSubmit()
+        rightToLeft = reactive.Environment.current().layoutDirection == .rightToLeft
+    }
+
+    get nativeKind -> render.NativeKind => .codeField
+
+    get showsTint -> bool => true
+
+    get takesInput -> bool => true
+
+    /// The number of boxes, at least one.
+    get boxes -> int => if length < 1 { 1 } else { length }
+
+    fn makeLayout(leaf: render.Leaf) -> layout.NodeLayout =>
+        CodeLayout(size: layout.Size(width: float(boxes) * boxWidth + float(boxes - 1) * spacing, height: boxHeight))
+
+    fn patch(leaf: render.Leaf, old: core.View?) -> bool {
+        guard let element = leaf.element else {
+            return false
+        }
+        let o = if let old { old as? OneTimeCodeField } else { nil }
+        let id = leaf.id
+        let out = leaf.out
+        let shown = fieldState(element)
+        if o == nil {
+            // What the platform's code field starts with.
+            shown.settings = codeDefaults()
+        }
+        render.patchStyle(leaf)
+        render.patchControl(leaf)
+        var resized = false
+        if (o?.boxes ?? 6) != boxes {
+            render.vxui_set_int(out, id, .codeLength, boxes)
+            resized = true
+        }
+        if (o?.boxWidth ?? 48.0) != boxWidth || (o?.boxHeight ?? 56.0) != boxHeight {
+            render.vxui_set_vector(out, id, .codeBox, boxWidth, boxHeight)
+            resized = true
+        }
+        if (o?.spacing ?? 8.0) != spacing {
+            render.vxui_set_float(out, id, .codeSpacing, spacing)
+            resized = true
+        }
+        let was = o?.boxOutline ?? .roundedRectangle(radius: 8)
+        if was.shapeCase != boxOutline.shapeCase {
+            render.vxui_set_enum(out, id, .outline, boxOutline.shapeCase.rawValue)
+        }
+        if was.radius != boxOutline.radius {
+            render.vxui_set_float(out, id, .outlineRadius, boxOutline.radius)
+        }
+        patchLooks(leaf, old: o)
+        let cursorWas = o?.cursorStyle ?? .bar
+        if cursorWas != cursorStyle {
+            render.vxui_set_enum(out, id, .codeCursor, cursorCase(cursorStyle).rawValue)
+        }
+        let entryWas = o?.entry ?? .scale
+        if entryWas != entry {
+            render.vxui_set_enum(out, id, .codeEntry, entryCase(entry).rawValue)
+        }
+        if (o?.mask ?? "") != mask {
+            render.vxui_set_string(out, id, .codeObscure, mask)
+        }
+        if (o?.hint ?? "") != hint {
+            render.vxui_set_string(out, id, .codePlaceholder, hint)
+        }
+        if (o?.feedback ?? .selection) != feedback {
+            render.vxui_set_enum(out, id, .codeHaptics, hapticCase(feedback).rawValue)
+        }
+        if (o?.label ?? "") != label {
+            render.vxui_set_string(out, id, .accessibilityLabel, label)
+        }
+        if (o?.dismisses ?? true) != dismisses {
+            render.vxui_set_bool(out, id, .codeDismissOnComplete, dismisses)
+        }
+        // The list goes first, so the platform filters with it.
+        if (o?.allowed?.listed ?? "") != allowed.listed {
+            render.vxui_set_string(out, id, .codeCustomCharacters, allowed.listed)
+        }
+        if (o?.allowed?.rawCase ?? render.CodeCharactersCase.digits) != allowed.rawCase {
+            render.vxui_set_enum(out, id, .codeCharacters, allowed.rawCase.rawValue)
+        }
+        if (o?.locked ?? false) != locked {
+            render.vxui_set_bool(out, id, .codeReadOnly, locked)
+        }
+        if (o?.blinks ?? true) != blinks {
+            render.vxui_set_bool(out, id, .codeCursorBlinks, blinks)
+        }
+        if (o?.rightToLeft ?? false) != rightToLeft {
+            render.vxui_set_bool(out, id, .codeRightToLeft, rightToLeft)
+        }
+        let cursorNow = cursorPaint(leaf.style)
+        let cursorBefore = if let o { o.cursorPaint(leaf.sentStyle ?? render.Style()) } else { render.Color.primary }
+        if cursorNow != cursorBefore {
+            render.setColor(out, id, .codeCursorColor, cursorNow)
+        }
+        patchInput(leaf, shown, next: settings)
+        // The platform keeps the insertion point after the last character.
+        patchText(leaf, shown, value: value, first: o == nil, atEnd: true)
+        // The message goes first, so the platform announces the new one.
+        let failedWas = o?.failed ?? false
+        if failed && (!failedWas || o?.failure != failure) {
+            render.vxui_set_string(out, id, .codeErrorMessage, failure)
+        }
+        if failedWas != failed {
+            render.vxui_set_bool(out, id, .codeError, failed)
+        }
+        return resized
+    }
+
+    /// Returns the colour the cursor is drawn in with [style]: its own, else
+    /// the text's.
+    internal fn cursorPaint(style: render.Style) -> render.Color {
+        if let c = cursorColor {
+            return style.resolveColor(c)
+        }
+        return style.color ?? render.Color.primary
+    }
+
+    /// Appends the fill, border colour and border width of each box state
+    /// that differ from those sent for [old], or from the platform's for a
+    /// new field.
+    fn patchLooks(leaf: render.Leaf, old: OneTimeCodeField?) {
+        let out = leaf.out
+        let id = leaf.id
+        let props: [(render.Prop, render.Prop, render.Prop)] = [
+            (.codeIdleFill, .codeIdleBorder, .codeIdleBorderWidth),
+            (.codeFocusedFill, .codeFocusedBorder, .codeFocusedBorderWidth),
+            (.codeFilledFill, .codeFilledBorder, .codeFilledBorderWidth),
+            (.codeErrorFill, .codeErrorBorder, .codeErrorBorderWidth),
+            (.codeDisabledFill, .codeDisabledBorder, .codeDisabledBorderWidth)
+        ]
+        for i in 0..5 {
+            let next = look(i, style: leaf.style)
+            let before = if let o = old { o.look(i, style: leaf.sentStyle ?? render.Style()) } else { platformLook(i) }
+            let (fillProp, borderProp, widthProp) = props[i]
+            if before.fill != next.fill {
+                render.setColor(out, id, fillProp, next.fill)
+            }
+            if before.border != next.border {
+                render.setColor(out, id, borderProp, next.border)
+            }
+            if before.width != next.width {
+                render.vxui_set_float(out, id, widthProp, next.width)
+            }
+        }
+    }
+
+    /// Returns the look of the box state numbered [i], as [CodeBoxState]
+    /// orders them, in [style]: what [boxColors] set for it, else what it
+    /// set for the idle state, else the platform's.
+    internal fn look(i: int, style: render.Style) -> SentLook {
+        let set = match i {
+            0 => idleLook
+            1 => focusedLook
+            2 => filledLook
+            3 => errorLook
+            _ => disabledLook
+        }
+        let start = platformLook(i)
+        let ownColor = i == 1 || i == 3
+        var fill = start.fill
+        if let c = set.fill ?? idleLook.fill {
+            fill = style.resolveColor(c)
+        }
+        var border = start.border
+        if let c = set.border {
+            border = style.resolveColor(c)
+        } else if i == 1 {
+            border = style.tint ?? render.Color.accent
+        } else if !ownColor, let c = idleLook.border {
+            // The focused and error borders keep their own colours over idle's.
+            border = style.resolveColor(c)
+        }
+        var width = start.width
+        if let w = set.width {
+            width = w
+        } else if i != 1, let w = idleLook.width {
+            width = w
+        }
+        return SentLook(fill: fill, border: border, width: width)
+    }
+
+    fn events() -> int {
+        let edits = render.event(.textChange) | render.event(.selectionChange) | render.event(.composition) | render.event(.complete)
+        return if settings.submits { edits | render.event(.submit) } else { edits }
+    }
+
+    fn handle(event: render.NativeEvent, text: string?, element: core.Element) {
+        if event.kind == render.EventKind.submit.rawValue {
+            if let s = submit {
+                element.start(s)
+            }
+            return
+        }
+        if event.kind == render.EventKind.complete.rawValue {
+            let entered = code.value
+            if entered.graphemeCount == boxes {
+                let done = onComplete
+                element.start(async fn() throws { try await done(entered) })
+            }
+            return
+        }
+        handleEdit(event, text: text, element: element, binding: code, limit: boxes)
+        let shown = fieldState(element)
+        if event.kind == render.EventKind.textChange.rawValue && !shown.composing {
+            let kept = keep(shown.text)
+            if code.value != kept {
+                code.value = kept
+            }
+            if kept != shown.text {
+                reactive.invalidate(element)
+            }
+        }
+    }
+
+    /// Returns [text] with only the allowed characters, cut to the boxes.
+    internal fn keep(text: string) -> string {
+        var out = ""
+        var n = 0
+        for c in text.graphemes() {
+            if n >= boxes {
+                break
+            }
+            if allowed.holds(c) {
+                out += c
+                n += 1
+            }
+        }
+        return out
+    }
+}
+
+/// The input settings a code field's native view starts with: the number
+/// keyboard and the one-time-code kind of value.
+fn codeDefaults() -> InputSettings {
+    let t = ContentType.oneTimeCode
+    return InputSettings(
+        keyboard: render.KeyboardTypeCase.number.rawValue,
+        contentType: if render.vxui_backend_name() == "android" { t.android } else { t.ios }
+    )
+}
+
+/// Returns the look the platform starts the box state numbered [i] with.
+fn platformLook(i: int) -> SentLook => match i {
+    1 => SentLook(fill: render.Color.clear, border: render.Color.accent, width: 2)
+    3 => SentLook(fill: render.Color.clear, border: render.Color.error, width: 1)
+    _ => SentLook(fill: render.Color.clear, border: render.Color.separator, width: 1)
+}
+
+fn cursorCase(c: CodeCursor) -> render.CodeCursorCase => match c {
+    bar => .bar
+    underline => .underline
+    none => .none
+}
+
+fn entryCase(e: CodeEntryAnimation) -> render.CodeEntryCase => match e {
+    none => .none
+    fade => .fade
+    scale => .scale
+    slide => .slide
+    rotation => .rotation
+}
+
+fn hapticCase(h: CodeHaptic) -> render.CodeHapticsCase => match h {
+    none => .none
+    selection => .selection
+    light => .light
+    medium => .medium
+    heavy => .heavy
+}
+
+/// A code field's layout: its boxes in a row, at their size whatever is
+/// offered.
+struct CodeLayout: layout.NodeLayout {
+    size: layout.Size
+
+    fn measure(proposal: layout.Proposal, children: [layout.LayoutChild]) -> layout.Measured => layout.Measured(size: size)
+
+    fn place(size: layout.Size, children: [layout.LayoutChild]) {}
+
+    fn sameAs(other: layout.NodeLayout) -> bool {
+        if let o = other as? CodeLayout {
+            return o.size == size
+        }
+        return false
+    }
+}

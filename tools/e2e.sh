@@ -5,7 +5,8 @@
 # simulator (through idb) and on an Android device (through adb), runs the
 # test's steps there and uninstalls it. Screenshots stay in
 # build/e2e/<test>-<platform>-<n>.png, and the last accessibility tree
-# read in build/e2e/<test>-<platform>-tree.json (iOS) or .xml (Android).
+# a step matched in build/e2e/<test>-<platform>-tree.json (iOS) or .xml
+# (Android), and the one a failed step last read in -tree-failed.
 #
 # The apps are made with a copy of the toolchain VEX_COMMIT names, with
 # this checkout installed as its ui extension, so the run never changes the
@@ -15,7 +16,8 @@
 #   home.vx       replaces the app's lib/screens/home.vx; E2E_SERVER in it
 #                 becomes the address of served/
 #   steps         what to do and check, one step a line, the same on both
-#                 platforms (default: check checks)
+#                 platforms (default: check checks); steps-ios or
+#                 steps-android, when present, replaces it on that platform
 #   checks        rings and colours the screen must show, as
 #                 tools/e2e_screen.vx reads them; other names may be used,
 #                 and <name>-ios or <name>-android, when present, replaces
@@ -26,8 +28,12 @@
 #                 an Android device reaches them through adb reverse
 #                 (optional)
 #
+# Before the first step and after the last, while the test's app has the
+# focus, an Android device is put back in touch mode with a tap on the
+# status bar, so a key one test sends can't change how the next starts.
+#
 # Steps, each retried for up to 40 seconds until it can be done:
-#   expect <text>   an element's accessibility label, value or text is <text>
+#   expect <text>   an element's accessibility label, value, text or hint is <text>
 #   expect <text> selected
 #                   the item named <text> (its text, label or resource id)
 #                   is read by accessibility as selected; on iOS also a
@@ -53,11 +59,35 @@
 #   check <file>    a screenshot passes the pixel checks in <file>
 #   appearance light|dark
 #                   switches the system to light or dark mode
+#   absent <text>   no element shows <text>
+#   longpress <text>
+#                   presses the middle of that element for a second, as
+#                   for the edit menu
+#   clipboard <text>
+#                   puts <text> on the clipboard (iOS only)
+#   motion reduce|full
+#                   turns Reduce Motion on or off (on Android, the animator
+#                   duration scale to 0 or 1) and starts the app again
+#   keyboard on|off turns the simulator's Full Keyboard Access on or off
+#                   and starts the app again (nothing on Android)
+#   keyfocus        moves the focus by keyboard: Tab on iOS, the D-pad's
+#                   down key on Android, which leaves touch mode
+#   relaunch        starts the app again, with no touch in between
+#   blink <text>    two screenshots 0.45 s apart differ, and only within
+#                   one box-sized part of that element: a blinking cursor
+#   steady <text>   two screenshots 0.45 s apart are the same within that
+#                   element
+#   shake <field> after <button>
+#                   taps <button>, and a screenshot within its first 0.4 s
+#                   shows <field> moved sideways out of its frame
+#   still <field> after <button>
+#                   taps <button>, and no screenshot shows <field> moved
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
-# <value> (on Android, the group described as <label> has the selected
-# node with text <value>).
+# <value> (on Android, the node described as <label> has the text
+# <value>, as a field does, or the group described as <label> has the
+# selected node with text <value>).
 # <text> may be "#<id>": the element marked .testId("<id>"), found by
 # its AXUniqueId on iOS and its resource-id on Android, bare or as
 # <package>:id/<id>.
@@ -223,6 +253,53 @@ press_back() {
 	"$adb" -s "$serial" shell input keyevent KEYCODE_BACK
 }
 
+# Moves the focus by keyboard: the D-pad's down key on Android, which
+# leaves touch mode, or Tab on iOS, which moves it with Full Keyboard
+# Access on.
+key_focus() {
+	if [ "$platform" = ios ]; then
+		idb ui key --udid "$udid" 43
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input keyevent KEYCODE_DPAD_DOWN
+	fi
+}
+
+# Turns Full Keyboard Access on or off for the simulator, as [1] says, and
+# starts the app again; Android needs no setting.
+set_keyboard_access() {
+	[ "$platform" = ios ] || return 0
+	[ "$1" = on ] && on=YES || on=NO
+	xcrun simctl spawn "$udid" defaults write com.apple.Accessibility FullKeyboardAccessEnabled -bool "$on" &&
+		xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+}
+
+# Starts the app again, without a touch, so on Android it starts out of
+# touch mode when a key left the device so.
+relaunch() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+	else
+		"$adb" -s "$serial" shell am force-stop "$id" &&
+			"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	fi
+}
+
+# Puts an Android device back in touch mode, which a key sent by an
+# earlier test leaves, with a tap on the status bar's middle.
+touch_mode() {
+	[ "$platform" = android ] || return 0
+	focused || {
+		echo "e2e: the app lost focus; no input sent" >&2
+		return 1
+	}
+	w=$("$adb" -s "$serial" shell wm size | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -n 1)
+	"$adb" -s "$serial" shell input tap "$((${w:-1080} / 2))" 4
+}
+
 # Drags from the point [1], [2] to [3], [4]: points on iOS, pixels on
 # Android.
 swipe_from() {
@@ -296,6 +373,91 @@ filled() {
 	else
 		[ "$(grep -o "package=\"$id\"" "$1" | wc -l)" -gt 1 ]
 	fi
+}
+
+# Writes a screenshot to the file [1] as fast as the platform takes one.
+quick_shot() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl io "$udid" screenshot --type=png "$1" >/dev/null 2>&1
+	else
+		"$adb" -s "$serial" exec-out screencap -p >"$1" 2>/dev/null
+	fi
+}
+
+# Prints the frame of the element showing [1] as "left top right bottom"
+# in screenshot pixels, the screenshot in the file [2] giving the scale.
+frame_px() {
+	a=$("$work/screen" find "$platform" "$work/tree" "$1" 0 0) || return 1
+	b=$("$work/screen" find "$platform" "$work/tree" "$1" 1 1) || return 1
+	per=1
+	if [ "$platform" = ios ]; then
+		px=$("$work/screen" diff "$2" "$2" | awk '{ print $1 }')
+		per=$(echo "$px $(screen_width)" | awk '{ print $1 / $2 }')
+	fi
+	echo "$a $b $per" | awk '{ printf "%d %d %d %d", $1 * $5, $2 * $5, $3 * $5, $4 * $5 }'
+}
+
+# Turns Reduce Motion on for [1] = reduce, off for full, and starts the app
+# again so it reads the setting.
+set_motion() {
+	if [ "$platform" = ios ]; then
+		[ "$1" = reduce ] && on=YES || on=NO
+		xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$on" &&
+			xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+	else
+		[ "$1" = reduce ] && scale=0 || scale=1
+		for k in animator_duration_scale transition_animation_scale window_animation_scale; do
+			"$adb" -s "$serial" shell settings put global "$k" "$scale" || return 1
+		done
+		"$adb" -s "$serial" shell am force-stop "$id" &&
+			"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	fi
+}
+
+# Taps the element showing [2], then compares screenshots taken during its
+# first 0.4 s with one taken after; succeeds when one shows the element
+# showing [1] moved sideways out of its frame, or for [3] = still when none
+# does.
+watch_shake() {
+	tree "$work/tree" || return 1
+	at=$("$work/screen" find "$platform" "$work/tree" "$2" 0.5 0.5) || return 1
+	tap_at $at || return 1
+	for k in 1 2 3; do quick_shot "$work/shake-$k.png"; done
+	sleep 1
+	quick_shot "$work/shake-end.png"
+	f=$(frame_px "$1" "$work/shake-end.png") || return 1
+	moved=
+	for k in 1 2 3; do
+		d=$("$work/screen" diff "$work/shake-$k.png" "$work/shake-end.png") || return 1
+		echo "$d $f" | awk '$2 != "none" {
+			l = $2; t = $3; r = $2 + $4; b = $3 + $5
+			# The row overlaps the frame vertically and passes its side.
+			if (b > $7 && t < $9 && (l < $6 - 4 || r > $8 + 4)) exit 0
+		} { exit 1 }' && moved=1
+	done
+	cp "$work/shake-1.png" "$shots/$name-$platform-shake.png"
+	if [ "$3" = still ]; then [ -z "$moved" ]; else [ -n "$moved" ]; fi
+}
+
+# Takes two screenshots 0.45 s apart and prints how they differ within the
+# element showing [1]: "none", or "one" when only a box-sized part does,
+# or "more".
+blink_diff() {
+	tree "$work/tree" || return 1
+	quick_shot "$work/blink-a.png"
+	sleep 0.45
+	quick_shot "$work/blink-b.png"
+	f=$(frame_px "$1" "$work/blink-a.png") || return 1
+	cp "$work/blink-a.png" "$shots/$name-$platform-blink-a.png"
+	cp "$work/blink-b.png" "$shots/$name-$platform-blink-b.png"
+	d=$("$work/screen" diff "$work/blink-a.png" "$work/blink-b.png") || return 1
+	echo "$d $f" | awk '$2 == "none" { print "none"; exit }
+	{
+		l = $2; t = $3; r = $2 + $4; b = $3 + $5
+		if (r <= $6 || l >= $8 || b <= $7 || t >= $9) { print "none"; exit }
+		inside = l >= $6 && r <= $8 && t >= $7 && b <= $9
+		print (inside && $4 * 3 <= $8 - $6) ? "one" : "more"
+	}'
 }
 
 # Runs the step [1] with the argument [2], retrying it for up to 40
@@ -393,6 +555,59 @@ step() {
 			set_appearance "$2" && return 0
 			why="switching to $2 mode failed"
 			;;
+		absent)
+			if tree "$work/tree" && ! "$work/screen" find "$platform" "$work/tree" "$2" >/dev/null; then
+				return 0
+			fi
+			why="an element shows \"$2\""
+			;;
+		longpress)
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$2" 0.5 0.5); then
+				if [ "$platform" = ios ]; then
+					idb ui tap --udid "$udid" --duration 1.0 $at && return 0
+				else
+					"$adb" -s "$serial" shell input swipe $at $at 1000 && return 0
+				fi
+			fi
+			why="no element shows \"$2\" to press"
+			;;
+		clipboard)
+			if [ "$platform" = ios ]; then
+				printf '%s' "$2" | xcrun simctl pbcopy "$udid" && return 0
+				why="setting the clipboard failed"
+			else
+				echo "e2e: the clipboard step runs on iOS only" >&2
+				return 1
+			fi
+			;;
+		motion)
+			set_motion "$2" && wait_tree && return 0
+			why="switching motion to $2 failed"
+			;;
+		keyfocus)
+			key_focus && return 0
+			why="the key wasn't sent"
+			;;
+		relaunch)
+			relaunch && wait_tree && return 0
+			why="starting the app again failed"
+			;;
+		keyboard)
+			set_keyboard_access "$2" && wait_tree && return 0
+			why="switching Full Keyboard Access $2 failed"
+			;;
+		blink | steady)
+			got=$(blink_diff "$2") || got="no element"
+			[ "$1" = blink ] && want=one || want=none
+			[ "$got" = "$want" ] && return 0
+			why="\"$2\" changed $got between two screenshots, not $want"
+			;;
+		shake | still)
+			field=${2%% after *}
+			button=${2#* after }
+			watch_shake "$field" "$button" "$1" && return 0
+			why="\"$field\" didn't $([ "$1" = shake ] && echo move || echo "stay still") after \"$button\""
+			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then
 				cp "$work/tree" "$shots/$name-$platform-$2.$ext"
@@ -419,6 +634,8 @@ step() {
 		tries=$((tries + 1))
 		if [ "$tries" -ge 20 ]; then
 			echo "$why" >&2
+			# The tree the step last read, as -tree holds the last match.
+			[ ! -f "$work/tree" ] || cp "$work/tree" "$shots/$name-$platform-tree-failed.$ext"
 			return 1
 		fi
 		sleep 2
@@ -429,7 +646,9 @@ step() {
 run_steps() {
 	checks=0
 	wait_tree || return 1
+	touch_mode || return 1
 	steps="$dir/steps"
+	[ ! -f "$dir/steps-$platform" ] || steps="$dir/steps-$platform"
 	[ -f "$steps" ] || {
 		steps="$work/steps"
 		echo "check checks" >"$steps"
@@ -488,6 +707,8 @@ run_android() {
 		return 1
 	fi
 	apk=$(find "$app/build/android/app" -name '*debug*.apk' | head -n 1)
+	# An app left with the same id could stay in front of the new one.
+	"$adb" -s "$serial" uninstall "$id" >/dev/null 2>&1 || true
 	[ -n "$apk" ] && "$adb" -s "$serial" install -r -t "$apk" >/dev/null || {
 		echo "e2e: installing ${apk:-the APK} failed" >&2
 		return 1
@@ -496,6 +717,8 @@ run_android() {
 	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
 	status=0
 	run_steps || status=1
+	# Touch mode again before the app goes, so the next one starts in it.
+	touch_mode >/dev/null 2>&1 || true
 	"$adb" -s "$serial" shell am force-stop "$id"
 	"$adb" -s "$serial" uninstall "$id" >/dev/null
 	"$adb" -s "$serial" shell rm -f /sdcard/vex-e2e.xml

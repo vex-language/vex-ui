@@ -101,6 +101,8 @@ internal extern enum NativeKind: uint16 {
     navStack = 20
     /// A screen of a stack: a layout root whose frame and safe area the platform gives, reported through vxui_screen_changed; it never takes a frame record.
     screen = 21
+    /// A row of boxes for a short code, one character a box, over a hidden single-line text input whose text it shows; it draws and animates the boxes itself.
+    codeField = 22
 }
 
 /// A property of a native view.
@@ -165,9 +167,9 @@ internal extern enum Prop: uint16 {
     clipOutline = 29
     /// The colour of a control's accents, a label's links and selection.
     tint = 30
-    /// The outline a shape draws.
+    /// The outline a shape draws, or each box of a code field draws, a code field starting from a rounded rectangle.
     outline = 31
-    /// The radius of the corners of a shape whose outline is a rounded rectangle.
+    /// The radius of the corners of a shape or code field box whose outline is a rounded rectangle; a code field starts from 8.
     outlineRadius = 32
     /// The colour a shape is filled with.
     fill = 33
@@ -319,6 +321,70 @@ internal extern enum Prop: uint16 {
     statusBarAnimation = 106
     /// The colour of the system navigation bar's icons while a screen is the visible one, of the navBarStyle cases; Android only.
     navBarStyle = 107
+    /// The number of boxes of a code field, and the most characters it holds.
+    codeLength = 108
+    /// The width and height of each box of a code field.
+    codeBox = 109
+    /// The gap between the boxes of a code field.
+    codeSpacing = 110
+    /// The shape of a code field's cursor, in the box that takes the next character.
+    codeCursor = 111
+    /// How a character entered in a code field appears in its box.
+    codeEntry = 112
+    /// Whether a code field is drawn in its error state; turning it on shakes the row and announces codeErrorMessage.
+    codeError = 113
+    /// What assistive technologies announce when a code field's error state turns on; sent before codeError.
+    codeErrorMessage = 114
+    /// The character a code field shows in place of each entered one, or "" for the characters themselves.
+    codeObscure = 115
+    /// The character a code field shows in each empty box, in the placeholder colour, or "" for none.
+    codePlaceholder = 116
+    /// The haptic feedback a code field gives for each edit, of the codeHaptics cases; any but none also buzzes when it shakes.
+    codeHaptics = 117
+    /// The fill of a code field's boxes in the idle state.
+    codeIdleFill = 118
+    /// The border colour of a code field's boxes in the idle state.
+    codeIdleBorder = 119
+    /// The border width of a code field's boxes in the idle state.
+    codeIdleBorderWidth = 120
+    /// The fill of a code field's boxes in the focused state.
+    codeFocusedFill = 121
+    /// The border colour of a code field's boxes in the focused state.
+    codeFocusedBorder = 122
+    /// The border width of a code field's boxes in the focused state.
+    codeFocusedBorderWidth = 123
+    /// The fill of a code field's boxes in the filled state.
+    codeFilledFill = 124
+    /// The border colour of a code field's boxes in the filled state.
+    codeFilledBorder = 125
+    /// The border width of a code field's boxes in the filled state.
+    codeFilledBorderWidth = 126
+    /// The fill of a code field's boxes in the error state.
+    codeErrorFill = 127
+    /// The border colour of a code field's boxes in the error state.
+    codeErrorBorder = 128
+    /// The border width of a code field's boxes in the error state.
+    codeErrorBorderWidth = 129
+    /// The fill of a code field's boxes in the disabled state.
+    codeDisabledFill = 130
+    /// The border colour of a code field's boxes in the disabled state.
+    codeDisabledBorder = 131
+    /// The border width of a code field's boxes in the disabled state.
+    codeDisabledBorderWidth = 132
+    /// Whether a code field gives up the focus, hiding the keyboard, after the user's edit that fills its last box.
+    codeDismissOnComplete = 133
+    /// The characters a code field keeps, of the codeCharacters cases; others in an edit are dropped.
+    codeCharacters = 134
+    /// The characters a code field keeps when codeCharacters is custom.
+    codeCustomCharacters = 135
+    /// The colour of a code field's cursor.
+    codeCursorColor = 136
+    /// Whether a code field's cursor blinks; Reduce Motion stops it either way.
+    codeCursorBlinks = 137
+    /// Whether a code field takes the focus but no edits, showing no keyboard.
+    codeReadOnly = 138
+    /// Whether a code field's row of boxes runs right to left, the first character in the rightmost box.
+    codeRightToLeft = 139
 }
 
 /// A kind of event a backend sends.
@@ -357,6 +423,8 @@ internal extern enum EventKind: uint16 {
     pop = 16
     /// A back gesture started on a stack and is about to show the screen below the top one; value is that screen's depth, 0 for the bottom one.
     reveal = 17
+    /// An edit by the user filled the last box of a code field; it carries the text.
+    complete = 18
 }
 
 /// The phase of a continuous event.
@@ -787,6 +855,54 @@ internal extern enum StatusBarAnimationCase: uint32 {
     none = 1
     /// Slides the bar off or onto the top edge.
     slide = 2
+}
+
+/// The cases of the [Prop.codeCursor] property.
+internal extern enum CodeCursorCase: uint32 {
+    /// A bar where the next character goes.
+    bar = 0
+    /// A line along the bottom of the box.
+    underline = 1
+    /// No cursor.
+    none = 2
+}
+
+/// The cases of the [Prop.codeEntry] property.
+internal extern enum CodeEntryCase: uint32 {
+    /// The character appears at once.
+    none = 0
+    /// The character fades in.
+    fade = 1
+    /// The character grows from 0.6 of its size.
+    scale = 2
+    /// The character slides in from the trailing side of its box.
+    slide = 3
+    /// The character turns once as it appears.
+    rotation = 4
+}
+
+/// The cases of the [Prop.codeHaptics] property.
+internal extern enum CodeHapticsCase: uint32 {
+    /// No feedback.
+    none = 0
+    /// The platform's selection tick.
+    selection = 1
+    /// A light impact.
+    light = 2
+    /// A medium impact.
+    medium = 3
+    /// A heavy impact.
+    heavy = 4
+}
+
+/// The cases of the [Prop.codeCharacters] property.
+internal extern enum CodeCharactersCase: uint32 {
+    /// The digits 0 to 9.
+    digits = 0
+    /// The ASCII letters and digits.
+    alphanumeric = 1
+    /// The characters of codeCustomCharacters.
+    custom = 2
 }
 
 /// The bit numbers of the attributes of an encoded span.

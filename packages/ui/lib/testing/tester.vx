@@ -293,6 +293,42 @@ pub struct ViewTester {
         }
     }
 
+    /// Pastes [text] into the text input [into] finds in place of its
+    /// selection, as one edit by the user, as the edit menu or an autofill
+    /// does, and runs the frame it asks for; an input without the focus takes
+    /// it first.
+    ///
+    /// Stops the program, printing the tree, unless [into] finds one text
+    /// input that takes edits.
+    pub fn paste(text: string, into: Finder) {
+        let n = only(into, op: "paste", event: "textChange")
+        let live = backend.node(n.id) ?? n
+        let shown = live.plainText
+        var start = shown.toBytes().len
+        var end = start
+        if let sel = live.props["selection"] {
+            let parts = sel.split("..")
+            if parts.len == 2, let a = int.parse(parts[0]), let b = int.parse(parts[1]), a >= 0, a <= b {
+                start = a
+                end = b
+            }
+        }
+        // The selection is in UTF-8 offsets, on character boundaries.
+        var before = ""
+        var after = ""
+        var at = 0
+        for c in shown.graphemes() {
+            if at < start {
+                before += c
+            } else if at >= end {
+                after += c
+            }
+            at += c.toBytes().len
+        }
+        backend.enterText(before + text + after, into: n.id)
+        backend.pump()
+    }
+
     /// Gives the text input [finder] finds the keyboard focus, as a user's
     /// tap does, and runs the frame it asks for.
     ///
@@ -307,7 +343,7 @@ pub struct ViewTester {
         backend.pump()
     }
 
-    /// Presses the return key of the text field [finder] finds, which runs
+    /// Presses the return key of the text field or code field [finder] finds, which runs
     /// the nearest [ui.View.onSubmit] action or, without one, hides the
     /// keyboard, and runs the frame it asks for.
     ///
@@ -315,7 +351,7 @@ pub struct ViewTester {
     /// field.
     pub fn submit(finder: Finder) {
         let n = only(finder, op: "submit")
-        if n.kind != "textField" {
+        if n.kind != "textField" && n.kind != "codeField" {
             panic("submit: {title(n)} isn't a text field\n{printout()}")
         }
         backend.submit(n.id)

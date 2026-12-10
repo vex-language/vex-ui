@@ -281,7 +281,7 @@ static void test_tables(void) {
     CHECK(text->kinds == ((1u << VXUI_KIND_label) | (1u << VXUI_KIND_button) | (1u << VXUI_KIND_textField) |
                           (1u << VXUI_KIND_toggle) | (1u << VXUI_KIND_stepper) | (1u << VXUI_KIND_progress) |
                           (1u << VXUI_KIND_textEditor) | (1u << VXUI_KIND_picker) |
-                          (1u << VXUI_KIND_datePicker) | (1u << VXUI_KIND_menuButton)));
+                          (1u << VXUI_KIND_datePicker) | (1u << VXUI_KIND_menuButton) | (1u << VXUI_KIND_codeField)));
     CHECK(strcmp(vxui_prop_lookup(VXUI_PROP_color)->initial, "label") == 0);
     CHECK(vxui_prop_lookup(VXUI_PROP_hidden)->value == VXUI_VALUE_bool);
     CHECK(vxui_prop_lookup(VXUI_PROP_enabled)->since == 0x10000);
@@ -308,6 +308,10 @@ static void test_tables(void) {
           vxui_prop_lookup(VXUI_PROP_statusBarStyle)->since == 0x20002 &&
           vxui_prop_lookup(VXUI_PROP_statusBarStyle)->layout == 0);
     CHECK(strcmp(vxui_case_name(VXUI_PROP_navBarStyle, VXUI_CASE_navBarStyle_dark), "dark") == 0);
+    CHECK(vxui_prop_lookup(VXUI_PROP_codeLength)->kinds == (1u << VXUI_KIND_codeField) && vxui_prop_lookup(VXUI_PROP_codeLength)->layout == 1);
+    CHECK(vxui_prop_lookup(VXUI_PROP_codeDisabledBorderWidth)->value == VXUI_VALUE_float);
+    CHECK(vxui_prop_lookup(VXUI_PROP_text)->kinds & (1u << VXUI_KIND_codeField));
+    CHECK(vxui_event_kinds(VXUI_EVENT_complete) == (1u << VXUI_KIND_codeField));
     CHECK(vxui_prop_lookup(VXUI_PROP_testId)->value == VXUI_VALUE_string && vxui_prop_lookup(VXUI_PROP_testId)->since == 0x20001);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->value == VXUI_VALUE_bytes);
     CHECK(vxui_prop_lookup(VXUI_PROP_spans)->since == 0x20000);
@@ -327,8 +331,8 @@ static void test_tables(void) {
     CHECK(vxui_event_kinds(VXUI_EVENT_link) == (1u << VXUI_KIND_label));
     CHECK(VXUI_COLOR_onAccent == 14 && VXUI_SPAN_link == 512);
     CHECK(vxui_event_kinds(VXUI_EVENT_keyboard) == 0 && vxui_event_name(VXUI_EVENT_keyboard) != NULL);
-    CHECK(vxui_event_kinds(VXUI_EVENT_submit) == (1u << VXUI_KIND_textField));
-    CHECK(vxui_event_kinds(VXUI_EVENT_focus) == ((1u << VXUI_KIND_textField) | (1u << VXUI_KIND_textEditor)));
+    CHECK(vxui_event_kinds(VXUI_EVENT_submit) == ((1u << VXUI_KIND_textField) | (1u << VXUI_KIND_codeField)));
+    CHECK(vxui_event_kinds(VXUI_EVENT_focus) == ((1u << VXUI_KIND_textField) | (1u << VXUI_KIND_textEditor) | (1u << VXUI_KIND_codeField)));
     CHECK(vxui_prop_lookup(VXUI_PROP_secure)->kinds == (1u << VXUI_KIND_textField));
     CHECK(vxui_prop_lookup(VXUI_PROP_fieldStyle)->layout == 1 && vxui_prop_lookup(VXUI_PROP_keyboardType)->layout == 0);
     CHECK(strcmp(vxui_case_name(VXUI_PROP_capitalization, VXUI_CASE_capitalization_none), "none") == 0);

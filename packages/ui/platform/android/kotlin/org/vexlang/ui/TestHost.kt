@@ -102,9 +102,11 @@ internal object TestHost {
         val f = Backend.view(id) as? VexField ?: return false
         if (id == 0 || !Backend.wants(id, Event.TEXT_CHANGE)) return false
         if (!f.isFocused) f.requestFocus()
+        // A read-only code field takes the focus but no edits.
+        if (f is VexCodeField && f.readOnly) return true
         VexField.preparing = true
         try {
-            f.setText(text)
+            f.setText(if (f is VexCodeField) f.kept(text) else text)
             f.setSelection(f.text.length)
         } finally {
             VexField.preparing = false

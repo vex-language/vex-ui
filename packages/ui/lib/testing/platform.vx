@@ -145,9 +145,20 @@ internal struct PlatformBackend: TestBackend {
             panic("{title(n)} takes no text")
         }
         shadow.focusShadow(into)
-        shadow.node(into)?.edit(text)
+        var dismissed = false
+        if let s = shadow.node(into), s.props["codeReadOnly"] != "true" {
+            let was = s.plainText
+            let kept = s.kept(text)
+            s.edit(kept)
+            // A code field the edit fills gives up the focus.
+            dismissed = s.kind == "codeField" && kept != was && s.props["codeDismissOnComplete"] != "false" &&
+                kept.graphemeCount == (int.parse(s.props["codeLength"] ?? "6") ?? 6)
+        }
         if !vxui_test_host_enter_text(into, text, text.toBytes().len) {
             panic("{title(n)} takes no text")
+        }
+        if dismissed {
+            shadow.unfocusShadow(into)
         }
         views = nil
     }
@@ -166,7 +177,7 @@ internal struct PlatformBackend: TestBackend {
 
     fn submit(id: int) {
         let n = existing(id, op: "submit")
-        if n.kind != "textField" {
+        if n.kind != "textField" && n.kind != "codeField" {
             panic("{title(n)} has no return key")
         }
         // Without a handler the return key hides the keyboard.

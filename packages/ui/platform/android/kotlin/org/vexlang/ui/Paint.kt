@@ -19,6 +19,7 @@ internal class ViewState {
     // The properties set, one bit each, which the printed tree shows.
     private var props = 0L
     private var moreProps = 0L
+    private var lastProps = 0L
     private val colors = arrayOfNulls<ColorSource>(ColorSlot.COUNT)
     var alpha = 1.0
     // The transform, as the scale, rotation, tilt, perspective and anchor
@@ -52,16 +53,29 @@ internal class ViewState {
 
     // Marks the property [prop] as set.
     fun mark(prop: Int) {
-        if (prop < 64) props = props or (1L shl prop) else if (prop < 128) moreProps = moreProps or (1L shl (prop - 64))
+        if (prop < 64) {
+            props = props or (1L shl prop)
+        } else if (prop < 128) {
+            moreProps = moreProps or (1L shl (prop - 64))
+        } else if (prop < 192) {
+            lastProps = lastProps or (1L shl (prop - 128))
+        }
     }
 
     // Returns whether the property [prop] was set.
     fun has(prop: Int): Boolean =
-        if (prop < 64) props and (1L shl prop) != 0L else prop < 128 && moreProps and (1L shl (prop - 64)) != 0L
+        if (prop < 64) {
+            props and (1L shl prop) != 0L
+        } else if (prop < 128) {
+            moreProps and (1L shl (prop - 64)) != 0L
+        } else {
+            prop < 192 && lastProps and (1L shl (prop - 128)) != 0L
+        }
 
     fun clear() {
         props = 0L
         moreProps = 0L
+        lastProps = 0L
         colors.fill(null)
         alpha = 1.0
         scaleX = 1.0

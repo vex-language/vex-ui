@@ -334,6 +334,57 @@ bool vxui_ios_choose_menu(UIView *v, NSInteger index);
 - (void)setSecure:(BOOL)secure;
 @end
 
+// A code field: a row of boxes drawn with layers over its own hidden text,
+// one character a box, with a blinking cursor, entry animations, animated
+// state changes and an error shake, all run by Core Animation.
+@interface VXUICodeField : VXUITextField
+// Applies the code field property of [r]; returns false for a property it
+// leaves to the text field it is.
+- (BOOL)setCode:(const vxui_decoded *)r;
+// Redraws after the property [prop] changed.
+- (void)changed:(uint16_t)prop;
+// Takes an edit by the user: animates the new characters and taps. Returns
+// whether the edit filled the last box.
+- (BOOL)userEdited;
+// Returns [text] as the field keeps it: the characters of its allowed
+// set, cut to its boxes.
+- (NSString *)kept:(NSString *)text;
+// What the properties set, read back by the dump.
+@property(nonatomic, readonly) NSInteger length;
+@property(nonatomic, readonly) CGSize box;
+@property(nonatomic, readonly) CGFloat spacing;
+@property(nonatomic, readonly) uint32_t outline;
+@property(nonatomic, readonly) CGFloat radius;
+@property(nonatomic, readonly) uint32_t cursorStyle;
+@property(nonatomic, readonly) uint32_t entry;
+@property(nonatomic, readonly) BOOL error;
+@property(nonatomic, readonly, copy) NSString *message;
+@property(nonatomic, readonly, copy) NSString *obscure;
+@property(nonatomic, readonly, copy) NSString *hint;
+@property(nonatomic, readonly) uint32_t haptics;
+@property(nonatomic, readonly) BOOL dismissOnComplete;
+@property(nonatomic, readonly) uint32_t characters;
+@property(nonatomic, readonly, copy) NSString *customCharacters;
+@property(nonatomic, readonly) BOOL cursorBlinks;
+@property(nonatomic, readonly) BOOL readOnly;
+@property(nonatomic, readonly) UIColor *tint;
+@property(nonatomic, readonly) UIColor *digitColor;
+@property(nonatomic, readonly) UIColor *cursorColor;
+// The fill, border colour and border width of the box state [state], as
+// the boxes' properties number them from idle.
+- (UIColor *)fillOf:(NSInteger)state;
+- (UIColor *)borderOf:(NSInteger)state;
+- (CGFloat)widthOf:(NSInteger)state;
+// Returns the state the box [index] is drawn in.
+- (NSInteger)stateOf:(NSInteger)index;
+// The layers drawn, for tests: the boxes, their characters, the cursor
+// and the row that shakes.
+@property(nonatomic, readonly) NSArray<CAShapeLayer *> *boxLayers;
+@property(nonatomic, readonly) NSArray<CATextLayer *> *textLayers;
+@property(nonatomic, readonly) CATextLayer *cursorLayer;
+@property(nonatomic, readonly) CALayer *rowLayer;
+@end
+
 // A text input editing many lines, with no insets and a placeholder shown
 // while it is empty; it takes touches as a [VXUITextField] does.
 @interface VXUITextView : UITextView <VXUITextInput>
@@ -542,6 +593,8 @@ void vxui_ios_watch_text_view(UITextView *t);
 UIView *vxui_ios_make(uint16_t kind);
 // Applies the decoded set record [r] to [v] of [kind].
 void vxui_ios_set(UIView *v, uint16_t kind, const vxui_decoded *r);
+// Returns the colour the colour or dynamic colour of [r] sets.
+UIColor *vxui_ios_record_color(const vxui_decoded *r);
 // Returns the colour [c] stands for; a semantic colour's alpha multiplies the
 // alpha it resolves to.
 UIColor *vxui_ios_color(vxui_color c);

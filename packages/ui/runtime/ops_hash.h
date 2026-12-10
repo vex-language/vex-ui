@@ -3,6 +3,6 @@
 #define VXUI_OPS_HASH_H
 
 // The hash of every entry of ops.inc, which the core and a backend must share.
-#define VXUI_TABLE_HASH 0xac00c8970b1f22a9ull
+#define VXUI_TABLE_HASH 0xf74094bf6c4a7a6bull
 
 #endif

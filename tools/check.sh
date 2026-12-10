@@ -47,6 +47,7 @@ if [ -f "$pkg/runtime/ops.inc" ]; then
 
 	step "ops.inc appends to the released table"
 	tools/opscheck.sh || failed="$failed opscheck"
+	tools/opscheck-test.sh || failed="$failed opscheck-test"
 fi
 
 # vex reuses a cached C object while its source and the package's .h and
@@ -192,7 +193,7 @@ android="$pkg/platform/android"
 if command -v kotlinc >/dev/null 2>&1 && [ -d "$android/tests" ]; then
 	step "android host on the JVM"
 	jar=$(mktemp -d)/host-tests.jar
-	if kotlinc -nowarn "$android/kotlin/org/vexlang/ui/Attachment.kt" "$android/kotlin/org/vexlang/ui/BarStyle.kt" "$android/kotlin/org/vexlang/ui/Clock.kt" "$android/kotlin/org/vexlang/ui/ListModel.kt" "$android/kotlin/org/vexlang/ui/ListLayout.kt" "$android/kotlin/org/vexlang/ui/ListQueue.kt" "$android/kotlin/org/vexlang/ui/Snap.kt" "$android/kotlin/org/vexlang/ui/StackModel.kt" "$android/kotlin/org/vexlang/ui/TestId.kt" "$android"/tests/*Test.kt -d "$jar" 2>/dev/null; then
+	if kotlinc -nowarn "$android/kotlin/org/vexlang/ui/Attachment.kt" "$android/kotlin/org/vexlang/ui/BarStyle.kt" "$android/kotlin/org/vexlang/ui/Clock.kt" "$android/kotlin/org/vexlang/ui/CodeModel.kt" "$android/kotlin/org/vexlang/ui/ListModel.kt" "$android/kotlin/org/vexlang/ui/ListLayout.kt" "$android/kotlin/org/vexlang/ui/ListQueue.kt" "$android/kotlin/org/vexlang/ui/Snap.kt" "$android/kotlin/org/vexlang/ui/StackModel.kt" "$android/kotlin/org/vexlang/ui/TestId.kt" "$android"/tests/*Test.kt -d "$jar" 2>/dev/null; then
 		for t in "$android"/tests/*Test.kt; do
 			kotlin -cp "$jar" "org.vexlang.ui.$(basename "$t" .kt)Kt" || failed="$failed kotlin:$(basename "$t" .kt)"
 		done
