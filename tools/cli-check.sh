@@ -82,7 +82,7 @@ finish() {
 set -m
 
 printf '== devices\n'
-"$cli" devices --json >"$out/devices.jsonl" &
+"$cli" devices --json >"$out/devices.jsonl" 2>"$out/devices.err" &
 finish $! 120 "devices --json"
 check "devices starts with the protocol line" '^{"protocol":1,' "$out/devices.jsonl"
 check "devices lists headless" '"id":"headless"' "$out/devices.jsonl"
@@ -133,7 +133,7 @@ fi
 
 printf '\n== compile error\n'
 printf 'fn main() {\n    let x: int = "a"\n}\n' >"$app/lib/main.vx"
-"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>/dev/null &
+"$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>"$out/error.err" &
 finish $! 600 "run with a compile error"
 grep '"event":"error"' "$out/error.jsonl" || true
 check "a compile error names its file, line and column" "\"event\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
@@ -328,7 +328,7 @@ ADB
 	[ "$status" -eq 0 ] || { printf 'FAIL  a stopped Android run exits 0 (got %s)\n' "$status"; failed="$failed
   android status"; }
 
-	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" >"$out/android-int.jsonl" 2>/dev/null &
+	ANDROID_HOME="$fake" "$cli" run --device FAKE0001 --json "$out/restart" >"$out/android-int.jsonl" 2>"$out/android-int.err" &
 	pid=$!
 	waited=0
 	until grep -q '"event":"launched"' "$out/android-int.jsonl" 2>/dev/null; do
@@ -348,6 +348,12 @@ ADB
 fi
 
 if [ -n "$failed" ]; then
+	# With --json the reasons a build or run failed are on stderr.
+	for f in "$out"/*.err; do
+		[ -s "$f" ] || continue
+		printf '\n== %s (last 40 lines)\n' "$(basename "$f")" >&2
+		tail -n 40 "$f" >&2
+	done
 	printf '\nFailed:%s\n' "$failed" >&2
 	exit 1
 fi
