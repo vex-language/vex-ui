@@ -157,7 +157,9 @@ test "a switch, segments and a wheel in a scroll view take a user's changes and 
     t.toggle(t.find(text: "Wi-Fi"))
     t.pick("S1", within: t.find(text: "Size"))
     expect(wifi.value && size.value == 1 && order.value == 2, "{wifi.value} {size.value} {order.value}")
+    // On a device the choices are read back as accessibility services read them.
     expect(controlLine(t, type: "Picker<int>", text: "Order").contains(" selectedIndex=2 "), t.printout())
+    expect(controlLine(t, type: "Picker<int>", text: "Size").contains(" selectedIndex=1 "), t.printout())
 }
 
 test "a switch in a form takes a user's taps" {

@@ -1,0 +1,5 @@
+# The Wi-Fi row in its magenta padding; the switch is on, its thumb green.
+# The platform's track lets the background through, so the thumb is read.
+pad 6
+ring wifi ff00ff 300 28
+at wifi 0.95 0.5 00c000
