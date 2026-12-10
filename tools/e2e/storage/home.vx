@@ -1,0 +1,43 @@
+/// A launch count kept with vex:storage, which reads back after the app is
+/// killed and started again.
+import "package:ui"
+import "vex:storage"
+
+pub struct Home: View {
+    shown = State("launches: reading")
+
+    fn body() -> View => Column(spacing: 12) {
+        Text(shown.value).testId("launches")
+        Text(place()).testId("place")
+        Text(storage.dataDirectory()).font(Font(size: 11)).testId("data-dir")
+    }.padding(24).task {
+        let store = try storage.Storage.open("e2e") catch e {
+            shown.value = "launches: error {e}"
+            return
+        }
+        let count = (try store.getInt("launches") catch e {
+            shown.value = "launches: error {e}"
+            return
+        } ?? 0) + 1
+        try store.setInt("launches", count) catch e {
+            shown.value = "launches: error {e}"
+            return
+        }
+        println("storage-e2e launches {count} in {storage.dataDirectory()}")
+        shown.value = "launches: {count}"
+    }
+}
+
+/// Names where the stores are, from the end of the data folder's path:
+/// the app's own folder in Application Support on iOS, its files folder
+/// on Android.
+fn place() -> string {
+    let dir = storage.dataDirectory()
+    if dir.endsWith("/Library/Application Support/{storage.appName()}") {
+        return "data: Application Support/{storage.appName()}"
+    }
+    if dir.endsWith("/org.vexlang.e2e.storage/files") {
+        return "data: files"
+    }
+    return "data: elsewhere"
+}

@@ -65,6 +65,8 @@ open class VexActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // vex:storage keeps stores in the app's own files folder.
+        android.system.Os.setenv("VEX_DATA_DIR", filesDir.absolutePath, false)
         val flags = Native.start(ABI, TABLE_HASH)
         Backend.debug = flags and Native.DEBUG != 0
         testing = flags and Native.TESTS != 0

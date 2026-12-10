@@ -1,0 +1,7 @@
+expect data: Application Support/e2e_storage
+expect launches: 1
+relaunch
+expect launches: 2
+relaunch
+expect launches: 3
+save stored
