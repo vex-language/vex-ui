@@ -262,7 +262,7 @@ A vertical drag that zooms a full-screen scene: dragging up drives the zoom, and
 
 ```swift
 struct Scene: View {
-    zoom = AnimationController(duration: .ms(600), curve: .easeOut)   // F1's controller
+    zoom = AnimationController(duration: .millis(600), curve: .easeOut)   // F1's controller
 
     fn body() -> View => Stack {
         Sky().animated(by: zoom.driver, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 1)])])
@@ -276,7 +276,7 @@ struct Scene: View {
         if v > 1.5 || zoom.value > 0.6 {
             zoom.fling(velocity: max(v, 1))
         } else {
-            zoom.animateTo(fraction: 0, animation: .spring(response: .ms(350), dampingFraction: 0.8, velocity: v))
+            zoom.animateTo(fraction: 0, animation: .spring(response: .millis(350), dampingFraction: 0.8, velocity: v))
         }
     }
 }
@@ -303,7 +303,7 @@ An eight-way swipe that moves the selection in a grid:
 ```swift
 PhotoGrid(photos, selected: selected.value)
     .gesture(SwipeGesture(directions: .eightWay, minimumDistance: 40) { dir in
-        withAnimation(.spring(response: .ms(300), dampingFraction: 0.85)) { selected.value = neighbour(selected.value, dir) }
+        withAnimation(.spring(response: .millis(300), dampingFraction: 0.85)) { selected.value = neighbour(selected.value, dir) }
     })
 ```
 
