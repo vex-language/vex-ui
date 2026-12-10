@@ -28,6 +28,10 @@
 #                 an Android device reaches them through adb reverse
 #                 (optional)
 #
+# Before the first step and after the last, while the test's app has the
+# focus, an Android device is put back in touch mode with a tap on the
+# status bar, so a key one test sends can't change how the next starts.
+#
 # Steps, each retried for up to 40 seconds until it can be done:
 #   expect <text>   an element's accessibility label, value, text or hint is <text>
 #   expect <text> selected
@@ -242,6 +246,18 @@ press_back() {
 		return 1
 	}
 	"$adb" -s "$serial" shell input keyevent KEYCODE_BACK
+}
+
+# Puts an Android device back in touch mode, which a key sent by an
+# earlier test leaves, with a tap on the status bar's middle.
+touch_mode() {
+	[ "$platform" = android ] || return 0
+	focused || {
+		echo "e2e: the app lost focus; no input sent" >&2
+		return 1
+	}
+	w=$("$adb" -s "$serial" shell wm size | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -n 1)
+	"$adb" -s "$serial" shell input tap "$((${w:-1080} / 2))" 4
 }
 
 # Drags from the point [1], [2] to [3], [4]: points on iOS, pixels on
@@ -528,6 +544,7 @@ step() {
 			set_motion "$2" && wait_tree && return 0
 			why="switching motion to $2 failed"
 			;;
+
 		blink | steady)
 			got=$(blink_diff "$2") || got="no element"
 			[ "$1" = blink ] && want=one || want=none
@@ -578,6 +595,7 @@ step() {
 run_steps() {
 	checks=0
 	wait_tree || return 1
+	touch_mode || return 1
 	steps="$dir/steps"
 	[ ! -f "$dir/steps-$platform" ] || steps="$dir/steps-$platform"
 	[ -f "$steps" ] || {
@@ -648,6 +666,8 @@ run_android() {
 	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
 	status=0
 	run_steps || status=1
+	# Touch mode again before the app goes, so the next one starts in it.
+	touch_mode >/dev/null 2>&1 || true
 	"$adb" -s "$serial" shell am force-stop "$id"
 	"$adb" -s "$serial" uninstall "$id" >/dev/null
 	"$adb" -s "$serial" shell rm -f /sdcard/vex-e2e.xml
