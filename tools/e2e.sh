@@ -262,6 +262,10 @@ set_appearance() {
 	if [ "$platform" = ios ]; then
 		xcrun simctl ui "$udid" appearance "$1"
 	else
+		focused || {
+			echo "e2e: the app lost focus; appearance not changed" >&2
+			return 1
+		}
 		[ "$1" = dark ] && night=yes || night=no
 		"$adb" -s "$serial" shell cmd uimode night "$night" >/dev/null
 	fi
