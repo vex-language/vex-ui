@@ -17,6 +17,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock template-check "$@"
 out=$(mktemp -d)
 trap 'chmod -R u+w "$out" 2>/dev/null; rm -rf "$out"' EXIT
 # A copy of the shared toolchain, with this checkout as its ui extension,

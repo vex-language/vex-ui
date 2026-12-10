@@ -12,6 +12,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock check "$@"
 cd "$root"
 vex="$root/tools/vex.sh"
 pkg=packages/ui

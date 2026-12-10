@@ -18,6 +18,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock ios-check "$@"
 pkg="$root/packages/ui"
 ios="$pkg/platform/ios"
 out=$(mktemp -d)

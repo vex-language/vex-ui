@@ -20,6 +20,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock cli-check "$@"
 out=$(mktemp -d)
 # A copy of the shared toolchain, with this checkout as its ui extension,
 # so a worktree removed later leaves no extension link behind in it.
