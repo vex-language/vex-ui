@@ -638,6 +638,8 @@ run_android() {
 		return 1
 	fi
 	apk=$(find "$app/build/android/app" -name '*debug*.apk' | head -n 1)
+	# An app left with the same id could stay in front of the new one.
+	"$adb" -s "$serial" uninstall "$id" >/dev/null 2>&1 || true
 	[ -n "$apk" ] && "$adb" -s "$serial" install -r -t "$apk" >/dev/null || {
 		echo "e2e: installing ${apk:-the APK} failed" >&2
 		return 1
