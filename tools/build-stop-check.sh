@@ -12,6 +12,8 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/tools/heavy-lock.sh"
+heavy_lock build-stop-check "$@"
 out=$(mktemp -d)
 sdk="$out/sdk"
 cp -R "$("$root/tools/vex.sh" --root)" "$sdk"
