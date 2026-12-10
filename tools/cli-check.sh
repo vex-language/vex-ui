@@ -35,6 +35,15 @@ device=${VEXUI_SIMULATOR:-}
 
 . "$root/tools/simulator-lock.sh"
 cleanup() {
+	status=$?
+	# With --json the reasons a build or run failed are on stderr.
+	if [ "$status" -ne 0 ]; then
+		for f in "$out"/*.err; do
+			[ -s "$f" ] || continue
+			printf '\n== %s (last 40 lines)\n' "$(basename "$f")" >&2
+			tail -n 40 "$f" >&2
+		done
+	fi
 	if [ -n "$device" ]; then
 		xcrun simctl uninstall "$device" "$appid" 2>/dev/null || true
 		xcrun simctl uninstall "$device" "$restartid" 2>/dev/null || true
@@ -186,15 +195,15 @@ await() {
 }
 await '"event":"launched"' 600
 sed -i '' 's/"TAPS"/"COUNT"/' "$home"
-echo '{"command":"restart","id":1}' >&3
+echo '{"command":"restart","id":1}' >&3 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":1' 120
 sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
-echo '{"command":"reload","id":2}' >&3
+echo '{"command":"reload","id":2}' >&3 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":2' 120
 sed -i '' 's/"COUNT {nope}"/"HOT COUNT"/' "$home"
-echo '{"command":"reload","id":3}' >&3
+echo '{"command":"reload","id":3}' >&3 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":3' 120
-echo '{"command":"stop"}' >&3
+echo '{"command":"stop"}' >&3 2>/dev/null || true
 await '"event":"exited"' 30
 exec 3>&-
 finish "$pid" 60 "restart run stopped with stop"
@@ -306,13 +315,13 @@ ADB
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo '{"command":"reload","id":1}' >&3
+	echo '{"command":"reload","id":1}' >&3 2>/dev/null || true
 	waited=0
 	until grep -q '"event":"reloadFailed"' "$aout" 2>/dev/null || [ "$waited" -ge 30 ]; do
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo q >&3
+	echo q >&3 2>/dev/null || true
 	finish "$pid" 60 "Android run stopped with q"
 	exec 3>&-
 	cat "$aout"
@@ -349,12 +358,6 @@ ADB
 fi
 
 if [ -n "$failed" ]; then
-	# With --json the reasons a build or run failed are on stderr.
-	for f in "$out"/*.err; do
-		[ -s "$f" ] || continue
-		printf '\n== %s (last 40 lines)\n' "$(basename "$f")" >&2
-		tail -n 40 "$f" >&2
-	done
 	printf '\nFailed:%s\n' "$failed" >&2
 	exit 1
 fi
