@@ -85,6 +85,22 @@ pub fn isLogcatTime(s: string) -> bool {
     return s.substring(8, 9) == ":" && s.substring(11, 12) == ":"
 }
 
+/// Returns the uid that `pm list packages -U` gives for the package [id]
+/// in [listing], or nil when it lists no such package.
+pub fn packageUid(listing: string, id: string) -> string? {
+    let head = "package:{id} uid:"
+    for line in listing.lines() {
+        let l = line.trim()
+        if l.startsWith(head) {
+            let uid = l.substring(head.len, l.len)
+            if uid != "" && uid.split(",")[0] != "" {
+                return uid.split(",")[0]
+            }
+        }
+    }
+    return nil
+}
+
 /// Returns [s] quoted for the shell adb runs a command in on the device.
 pub fn deviceQuoted(s: string) -> string => "'{s.replace("'", "'\\''")}'"
 
@@ -433,7 +449,13 @@ struct AndroidTests {
         }
         // The runtime logs the tests' output under the package's name.
         let tag = packageName(project) ?? "vex"
-        var cmd = [adb, "-s", device.id, "logcat", "-v", "raw", "-T", since]
+        // Only the host's own lines: the rest of the log belongs to the
+        // phone's owner.
+        let listed = try await process.output([adb, "-s", device.id, "shell", "pm", "list", "packages", "-U", id])
+        guard let uid = packageUid(listed.stdout, id) else {
+            throw Error("can't find the test host's uid on {device.name}: {listed.stdout.trim()}{listed.stderr.trim()}")
+        }
+        var cmd = [adb, "-s", device.id, "logcat", "-v", "raw", "-T", since, "--uid={uid}"]
         for a in ["-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"] {
             cmd.push(a)
         }

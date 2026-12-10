@@ -31,3 +31,10 @@ test "only a time as logcat reads it starts the log" {
     expect(!isLogcatTime("12-10 17:38:48"))
     expect(!isLogcatTime("12-1x 17:38:48.000"))
 }
+
+test "the test host's uid is read from the package listing" {
+    let listing = "package:org.vexlang.uitest.tests uid:10512\npackage:org.vexlang.ui.tests uid:10511\n"
+    expect(packageUid(listing, "org.vexlang.ui.tests") == "10511")
+    expect(packageUid("package:org.vexlang.ui.tests uid:10511,10600\r\n", "org.vexlang.ui.tests") == "10511")
+    expect(packageUid("", "org.vexlang.ui.tests") == nil)
+}
