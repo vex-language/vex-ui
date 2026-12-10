@@ -53,6 +53,11 @@
 #   check <file>    a screenshot passes the pixel checks in <file>
 #   appearance light|dark
 #                   switches the system to light or dark mode
+#   navbar light|dark
+#                   the app's window asks for light or dark navigation
+#                   bar content, read from its appearance flags in
+#                   dumpsys window (Android only; passes on iOS, which
+#                   has no navigation bar)
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
@@ -273,6 +278,26 @@ set_appearance() {
 	fi
 }
 
+# Returns whether the app's window asks for navigation bar content of
+# style [1], light or dark: dark content sets LIGHT_NAVIGATION_BARS (0x10)
+# in the window's appearance flags, which dumpsys prints as apr= in hex
+# or by name, and leaves out when none are set.
+navbar_style() {
+	[ "$platform" = ios ] && return 0
+	apr=$("$adb" -s "$serial" shell dumpsys window windows 2>/dev/null |
+		awk -v w="$id/" '/^  Window #/ { mine = index($0, w) > 0; if (mine) found = 1 }
+			mine && /apr=/ { sub(/.*apr=/, ""); a = $1 } END { if (found) print "apr=" (a == "" ? 0 : a) }')
+	echo "  window appearance: ${apr:-no window}"
+	v=${apr#apr=}
+	case "$v" in
+	"") return 1 ;;
+	*LIGHT_NAVIGATION_BARS*) got=dark ;;
+	*[!0-9a-fA-F]*) got=light ;;
+	*) [ $((0x$v & 0x10)) -ne 0 ] && got=dark || got=light ;;
+	esac
+	[ "$got" = "$1" ]
+}
+
 # Waits up to 60 seconds for the app's accessibility tree to list more
 # than the application itself; fails, keeping the last tree, when it
 # never does.
@@ -392,6 +417,10 @@ step() {
 		appearance)
 			set_appearance "$2" && return 0
 			why="switching to $2 mode failed"
+			;;
+		navbar)
+			navbar_style "$2" && return 0
+			why="the navigation bar's content isn't $2"
 			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then

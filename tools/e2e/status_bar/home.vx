@@ -1,7 +1,8 @@
 /// Two screens, so the test checks the status bar follows the visible one:
 /// a dark root asking for light content, and a white screen above it that
-/// sets nothing and takes the app's default, dark, from package.toml. The
-/// root hides its status bar on a tap and shows the top of its safe area.
+/// sets nothing and takes the app's defaults, dark, from package.toml. The
+/// root also asks for light navigation bar content, hides its status bar
+/// on a tap and shows the top of its safe area.
 import "package:ui"
 
 /// The routes of the stack.
@@ -31,6 +32,7 @@ pub struct Home: View {
         }
             .navigationBarHidden()
             .statusBar(style: .light, hidden: hidden.value)
+            .systemNavigationBar(.light)
     }
 }
 
