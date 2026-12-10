@@ -1,17 +1,17 @@
 # App skeleton
 
-Status: proposed (2026-12-10). P3.7b (U-603 tabs, U-604 sheets, U-605 alerts, confirmations and toasts, U-606 toolbars), with P3.28 (back handling, U-607), P3.29 (action sheets and full-screen covers) and P3.30 (nested navigation). Due Dec 18 (M3).
+Status: approved (2026-12-10) by the head of development, with the four changes under Decided in review. P3.7b (U-603 tabs, U-604 sheets, U-605 alerts, confirmations and toasts, U-606 toolbars), with P3.28 (back handling, U-607), P3.29 (action sheets and full-screen covers) and P3.30 (nested navigation). Due Dec 18 (M3).
 
 The [navigation](navigation.md) design (approved 2026-12-04) fixed the model: every presentation is a value in a store, and the platform's own dismissals write back into it. This doc turns its slices 2 to 6 into what ships for M3: the final public signatures with every Must option of the property tables, the parity rows, the native mapping per platform, the op table entries appended after ABI 3.0, the performance budgets, the accessibility each piece needs from F3's S0 subset, the real-app acceptance per platform, and the dated build plan. Where this doc and navigation.md differ, this doc wins; navigation.md's sections stay the reference for behaviour not repeated here.
 
-It uses the merged foundations as they will stand on Dec 18: [controllers](controllers.md) (F5: ABI 3.0, positional op numbers, lands Dec 15), [style system](style-system.md) (F4: slice 1 after Dec 15; bar, sheet, dialog and toast styles are slice 2, after M3), [animation](animation.md) (F1: A1 Dec 15 to 18), [gestures](gestures.md) (F2: G0 inside M3, G1 onward in M3b) and [semantics](semantics.md) (F3: S0 by Dec 18).
+It uses the merged foundations as they will stand on Dec 18: [controllers](controllers.md) (F5: ABI 3.0, positional op numbers, moved to Dec 13), [style system](style-system.md) (F4: slice 1 Dec 15 to 16; bar, sheet, dialog and toast styles are slice 2, after M3), [animation](animation.md) (F1: A1 Dec 15 to 18; its Android busy-main-thread P5 measurement is due Dec 20), [gestures](gestures.md) (F2: G0 inside M3, G1 onward in M3b) and [semantics](semantics.md) (F3: S0 by Dec 18).
 
 ## Goals
 
 - **Native first.** Every piece uses the platform's own container where one exists: `UITabBarController`, `UINavigationBar` items, `UISheetPresentationController`, `UIAlertController`, `UIMenu`. On Android, which has none of these without AndroidX, the backend's own views follow the platform's look, with the platform `android.widget.Toolbar` and `android.app.AlertDialog` where they exist.
 - **Nothing waits on M3b.** Sheet drags, drawer-style slides and toast fades are animated inside the native views, as the code field's are (P3.21), so no M3 piece needs F1 or F2 beyond G0. M3b replaces the Android curves with F1's springs without changing any public signature.
 - **Must options, not a minimum.** Each piece ships the Must rows of its property table; Should rows are listed with the task that owns them.
-- **No ops before ABI 3.0.** Every table entry here is appended after ABI 3.0's slice 0 (Dec 15). Branches that add entries are built on the slice 0 branch and held until it merges.
+- **No ops before ABI 3.0.** Every table entry here is appended after ABI 3.0's slice 0 (Dec 13). No piece merges before it; each merges as it finishes after it.
 
 ## What exists
 
@@ -208,8 +208,10 @@ pub enum ToastDuration {
     short
     /// 10 seconds.
     long
-    /// A number of seconds, at least 2.   // new
-    seconds(s: float)
+    /// Until its action is chosen, it is replaced, or its item is set to nil.
+    indefinite                               // new
+    /// The given time, at least 2 seconds (`.custom(duration: .seconds(6))`).
+    custom(duration: Duration)               // new
 }
 
 /// Where a toast sits.   // new
@@ -222,7 +224,7 @@ pub enum ToastBehavior {
 }
 ```
 
-- With an action a toast stays at least 10 seconds, and while a screen reader runs until it is acted on or replaced. Swipe to dismiss is G4 (M3b); background colour and shape are P3d.5.
+- `Duration` is `vex:datetime`'s, as in the animation API. With an action a toast stays at least 10 seconds, and while a screen reader runs until it is acted on or replaced. Swipe to dismiss is G4 (M3b); background colour and shape are P3d.5.
 
 ### Tester calls
 
@@ -312,15 +314,55 @@ Rows that differ from navigation.md are marked; the rest restate it.
 | Tabs | `UITabBarController` with `UITab`s (iOS 18), each a `VXUIScreenController` built on first selection; `badgeValue` from the core's formatted text, `""` for a dot | `VexTabs`: content `VexContainer`s above `VexTabBar`, a row of icon-over-title buttons; **badges are a `TextView` with a rounded `GradientDrawable` in `colorError`, drawn by `VexTabBar`** (navigation.md named Material's badge, which needs a library) |
 | Toolbar | `UIBarButtonItem`s; menus as `UIMenu`; prominent style on iOS 26, done style before | platform `android.widget.Toolbar` menu items; **bottom bar is `VexBottomBar`, a horizontal row of image buttons** (navigation.md named Material's bottom app bar, which needs a library) |
 | Back | `backAction`, `interactivePopGestureRecognizer.enabled`, `isModalInPresentation`, `presentationControllerDidAttemptToDismiss:` | one window `OnBackInvokedDispatcher` callback, `OnBackAnimationCallback` on 34+, `onBackPressed` before 33; predictive preview animated in `VexStack` |
-| Sheets | `UIModalPresentationPageSheet` with `UISheetPresentationController` detents and grabber, presented from the top-most controller | `VexSheet` in `VexRootView`: scrim, handle, content; dragged by its own touch handling with `VelocityTracker`, settled with a `ValueAnimator` and a decelerate curve until F1's spring replaces it in P3b.9; nested scrolling through the platform `View` nested-scroll calls |
+| Sheets | `UIModalPresentationPageSheet` with `UISheetPresentationController` detents and grabber, presented from the top-most controller | `VexSheet` in `VexRootView`: scrim, handle, content; dragged by its own touch handling with `VelocityTracker`, settled with a `ValueAnimator` and the spec's emphasized curves (Android chrome metrics) until F1's spring replaces it in P3b.9; nested scrolling through the platform `View` nested-scroll calls |
 | Covers | `UIModalPresentationFullScreen` | full-height `VexSheet` layer sliding up, no handle |
 | Alerts | `UIAlertController` alert style; `preferredAction` from `.style(.filled)` | `android.app.AlertDialog.Builder` with the platform theme; three buttons at most (debug error past it); window copies `FLAG_SECURE` |
 | Action sheets | `UIAlertController` action sheet; iPad popover anchored to the declaring view | `VexSheet` listing actions as rows, destructive rows in `colorError`, no cancel row |
 | Toasts | `VXUIToastView`, a capsule (floating) or bar (fixed) `UIVisualEffectView`, faded by UIKit | `VexToast`, capsule or bar, faded by `ViewPropertyAnimator` |
 
+## Android chrome metrics
+
+`VexTabBar`, `VexBottomBar`, `VexSheet` and `VexToast` follow the platform's current design spec (Material 3) for sizes, motion and elevation. The reference values below are what each piece builds to; its pull request checks them against the spec as published that day and updates this table if the spec has moved. Elevation is drawn as the spec does: a tonal surface colour for the level, and a shadow only where the spec draws one.
+
+| View | Metric | Reference value |
+|---|---|---|
+| `VexTabBar` | height | 80 dp above the bottom inset |
+| | icon | 24 dp |
+| | active indicator | 64 × 32 dp, fully rounded (16 dp) |
+| | label | 12 sp, medium weight; 4 dp below the indicator |
+| | item touch target | at least 48 × 48 dp |
+| | elevation | level 2 (3 dp) as surface container colour, no shadow |
+| | small badge (dot) | 6 dp |
+| | large badge (count, text) | 16 dp high, at least 16 dp wide, 11 sp label, 4 dp side padding, `colorError` |
+| | indicator motion | grows from the centre, 300 ms, emphasized (0.2, 0, 0, 1) |
+| `VexBottomBar` | height | 80 dp above the bottom inset |
+| | icon buttons | 24 dp icons in 48 dp targets, 4 dp leading and trailing padding, 16 dp before a trailing primary action |
+| | elevation | level 2 (3 dp) as surface container colour, no shadow |
+| | hide and show | slide, 250 ms in with emphasized decelerate, 200 ms out with emphasized accelerate |
+| `VexSheet` | top corners | 28 dp |
+| | drag handle | 32 × 4 dp, 22 dp from the top, in a 48 dp touch target |
+| | maximum width | 640 dp, centred beyond it |
+| | top margin at the largest detent | 72 dp on phones |
+| | elevation | level 1 (1 dp) as surface container low colour |
+| | scrim | black at 32% |
+| | enter | 400 ms, emphasized decelerate (0.05, 0.7, 0.1, 1.0) |
+| | exit | 200 ms, emphasized accelerate (0.3, 0, 0.8, 0.15) |
+| | settle after a drag | 300 ms from the release velocity, emphasized decelerate |
+| `VexToast` | height | 48 dp for one line, 68 dp for two |
+| | corners | 4 dp (`floating`); 0 (`fixed`) |
+| | margins (`floating`) | 16 dp from the sides, 8 dp above bottom bars or the inset |
+| | padding | 16 dp start, 8 dp end around the action |
+| | text and action | 14 sp body text in inverse on-surface; action in inverse primary |
+| | elevation | level 3 (6 dp), with shadow |
+| | enter and exit | fade and scale from 0.8, 150 ms in; fade, 75 ms out |
+
+Interpolators are the platform's `PathInterpolator` with these control points; no library is used.
+
+**Brand mode (PF7) ready.** Each view reads every metric, colour, corner and curve above from one resolved value set that the backend fills with these spec defaults; none comes from an Android theme attribute or a resource drawable. F4's slice 2 appends the properties that set them (`BarStyle`, sheet and toast styles, P3d.5), and PF7 then gives both platforms the same values; the headless printout shows the resolved set, so a pixel diff can be checked against it. On iOS the containers are UIKit's, so brand mode there maps the same values onto `UITabBarAppearance`, `UIToolbarAppearance` and `preferredCornerRadius` (PF7, M3d).
+
 ## Op table entries
 
-Appended after ABI 3.0 (controllers.md, slice 0), in this order, each in the pull request of its piece. Under 3.0 numbers come from position, so these entries carry none; each pull request rebases by appending only. Nothing here changes an existing entry, so each is a minor bump of 3.x.
+Appended after ABI 3.0 (controllers.md, slice 0, moved to Dec 13), in this order, each in the pull request of its piece. Under 3.0 numbers come from position, so these entries carry none; each pull request rebases by appending only. Nothing here changes an existing entry, so each is a minor bump of 3.x.
 
 | Piece | Kinds | Properties | Events | Commands, environment |
 |---|---|---|---|---|
@@ -380,13 +422,14 @@ Each piece is done when its real-app test passes in a fresh app made with `vex n
 
 ## Build plan, Dec 11 to 18
 
-One pull request per piece, in the order the back target needs (sheets dismiss through it, tabs pop through it). All five add table entries, so each is built on F5's slice 0 branch and held until slice 0 merges on Dec 15; held branches are tested in full on the simulator and the phone before then, since their base is the final 3.0 table, and merge after a rebase and a headless rerun.
+One pull request per piece, in the order the back target needs (sheets dismiss through it, tabs pop through it). All five add table entries, so none starts merging before F5's slice 0 (ABI 3.0), which is built Dec 11 to 12 on three backends and merges Dec 13 at 09:00. Each piece then merges the day after it is built, once its real-app test passes on the simulator.
 
 | PR | Piece | Tasks | Built | Merges | Android evidence |
 |---|---|---|---|---|---|
-| A | Back target, `.onBack`, predictive back | U-607, P3.28 | Dec 13 | Dec 15 | Dec 13 slot |
+| 0 | ABI 3.0 (F5 slice 0) | PF5 | Dec 11–12 | Dec 13, 09:00 | contract tests Dec 12 |
+| A | Back target, `.onBack`, predictive back | U-607, P3.28 | Dec 13 | Dec 14 | Dec 13 slot |
 | B | Toolbars, `.backButtonHidden` | U-606, P3.28 | Dec 14 | Dec 15 | Dec 14 slot |
-| C | Tabs, per-tab stacks | U-603, P3.30 | Dec 15 | Dec 16 | Dec 16 slot |
+| C | Tabs, per-tab stacks | U-603, P3.30 | Dec 15 | Dec 16 | Dec 15 slot |
 | D | Sheets and covers | U-604, P3.29 | Dec 16 | Dec 17 | Dec 17 slot |
 | E | Alerts, action sheets, toasts | U-605, P3.29 | Dec 17 | Dec 18 | Dec 18 slot |
 | – | P3.7b real-app sweep on both platforms | P3.7b | Dec 18 | – | Dec 18 slot |
@@ -394,12 +437,13 @@ One pull request per piece, in the order the back target needs (sheets dismiss t
 - One heavy build at a time on the build Mac: simulator and Android builds run one after another; Vex-side code and headless tests for the next piece are written while the current one builds.
 - The phone is used in one daily slot before the 18:00 status; every Android build of the day is batched into it.
 - Foundations used: F5 slice 0 (all five), F3 S0 (B, D, E: labels, hidden, headings, announcements). Not needed by any piece: F1 A1, F2 beyond G0, F4 slice 1 (custom bar, tab, sheet, dialog and toast styling is F4 slice 2, P3d.5, after M3).
+- F1 A1's device work moves to Dec 19–20 so the lane carries M3 first; its **Android busy-main-thread P5 measurement on the phone has a hard date of Dec 20**.
 
 ### Risks and fallbacks
 
 | Risk | Fallback |
 |---|---|
-| ABI 3.0 slips past Dec 15 | Held pieces wait at most one day; past that, they merge on ABI 2.x with appended hand numbers (2.3) and slice 0 renumbers them mechanically when it lands |
+| ABI 3.0 can't merge Dec 13 | The pieces are built as a stack on the slice 0 branch and held. Each day the stack is rebased on slice 0 and `tools/check.sh` plus `tools/ios-check.sh` run on it. From 09:00 Dec 15 the stack merges bottom-up, slice 0 first, one pull request at a time, with the checks rerun between merges |
 | `VexSheet` (drag, detents, nested scrolling) takes longer than a day on Android | M3 needs R on iOS; Android rows not R by Dec 18 go to the Android pending list for M5 (Dec 30), shipping one detent and no scroll handoff first |
 | The phone slot is missed | The next day's slot runs both days' builds; Android-only gaps go to M5 |
 | A compiler issue with generic modifiers in builder blocks (`sheet<T>`, `Tab<T>`) | Reported to the vex-lang session the same hour, as a language gap; the piece waits rather than working around it |
@@ -408,7 +452,7 @@ One pull request per piece, in the order the back target needs (sheets dismiss t
 
 ## New public API
 
-For approval with this doc, beyond navigation.md's approved list: `TabView.labels`, `TabLabels`, `Badge.text`; `View.backButtonHidden`; the `dragIndicator` parameter of `View.sheet` and `SheetIndicator`; `Dialog.dismissible`; `Toast.behavior`, `ToastBehavior`, `ToastDuration.seconds`. `ToolbarPlacement`, `SheetDetent`, `ToastDuration` and `Badge` are `@nonExhaustive`, as navigation.md decided.
+For approval with this doc, beyond navigation.md's approved list: `TabView.labels`, `TabLabels`, `Badge.text`; `View.backButtonHidden`; the `dragIndicator` parameter of `View.sheet` and `SheetIndicator`; `Dialog.dismissible`; `Toast.behavior`, `ToastBehavior`, `ToastDuration.indefinite` and `ToastDuration.custom`. All approved 2026-12-10. `ToolbarPlacement`, `SheetDetent`, `ToastDuration` and `Badge` are `@nonExhaustive`, as navigation.md decided.
 
 ## Decisions
 
@@ -417,10 +461,18 @@ For approval with this doc, beyond navigation.md's approved list: `TabView.label
 3. **Android sheets and bottom bars are backend views**, not Material components, which need AndroidX; navigation.md's Android badge and bottom bar rows are corrected here.
 4. **Native animation in M3, F1 in M3b.** `VexSheet`, `VexToast` and the predictive preview animate in the backend now; P3b.9 moves them to F1's springs with no API change.
 5. **Every piece appends after ABI 3.0** and none merges before it.
+6. **Android's own views follow the platform's current design spec** for sizes, motion and elevation, and take every metric from one set of values, so brand mode can drive them (Android chrome metrics, below).
+
+## Decided in review (2026-12-10)
+
+1. ABI 3.0 (F5 slice 0) merges Dec 13, and the pieces merge as each finishes after it; if Dec 13 can't hold, the daily rebase and bottom-up merge from Dec 15 under Risks applies.
+2. `ToastDuration` is `short`, `long`, `indefinite` and `custom(duration: Duration)`, its payload labelled as every enum payload here is; every other new name is approved.
+3. The A1 moves to Dec 19–20 are accepted; A1's Android busy-main-thread P5 measurement has a hard date of Dec 20.
+4. Android's own tab bar, bottom bar, sheet and toast follow the platform's current design spec with a reference value per metric, and are brand mode (PF7) ready.
 
 ## Language features used
 
-The ones navigation.md lists, checked there at `VEX_COMMIT`; plus enum cases with values added to `@nonExhaustive` enums (`Badge.text`, `ToastDuration.seconds`). No language features are missing.
+The ones navigation.md lists, checked there at `VEX_COMMIT`; plus enum cases with values added to `@nonExhaustive` enums (`Badge.text`, `ToastDuration.custom`). No language features are missing.
 
 ## Differences from the website
 
