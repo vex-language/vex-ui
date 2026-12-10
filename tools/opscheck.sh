@@ -5,8 +5,9 @@
 # of the same name, unless the major version was raised. Unreleased entries
 # may move freely.
 #
-# The released table is the one at the newest tag v<major>.<minor>...; with
-# no such tag, the one where this branch left origin/main (or main).
+# The released table is the one at the newest abi-<major>.<minor> tag; with
+# no such tag, the one where this branch left origin/main (or main). Release
+# tags (v*) are never used, since they mark SDK releases, not the table.
 #
 # Usage: tools/opscheck.sh [ref]
 #   ref  the commit whose table counts as released
@@ -18,7 +19,7 @@ path=packages/ui/runtime/ops.inc
 
 base=${1:-}
 if [ -z "$base" ]; then
-	base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+	base=$(git describe --tags --abbrev=0 --match 'abi-[0-9]*' 2>/dev/null || true)
 fi
 if [ -z "$base" ]; then
 	main=origin/main
