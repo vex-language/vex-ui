@@ -92,8 +92,10 @@ check_gone() {
 	fi
 }
 
-# Starts the run [2] with the extra environment in [1] into $out/[3].jsonl.
+# Starts the run [2] with the extra environment in [1] into $out/[3].jsonl,
+# after a change to the app's code so that it builds again.
 start() {
+	printf '\n// %s\n' "$3" >>"$app/lib/main.vx"
 	env $1 "$cli" run --device "$2" --json "$app" >"$out/$3.jsonl" 2>"$out/$3.err" &
 	pid=$!
 }
@@ -135,7 +137,7 @@ checks() {
 		finish "$pid" 1
 		return
 	fi
-	kill -INT "$pid"
+	kill -INT "$pid" 2>/dev/null || true
 	finish "$pid" 60
 	check_gone "$group" "$3" "$4: SIGINT leaves no $3 process"
 	grep -q '"event":"exited",.*"stopped":true' "$out/$4-int.jsonl" && pass "$4: SIGINT ends the run with exited" || fail "$4: SIGINT ends the run with exited"
@@ -145,7 +147,8 @@ checks() {
 	start "$1" "$2" "$4-kill"
 	await_build "$pid"
 	first=$pid
-	kill -KILL "$pid"
+	[ -n "$group" ] || fail "$4: the second build started"
+	kill -KILL "$pid" 2>/dev/null || true
 	start "$1" "$2" "$4-rerun"
 	rerun_ok "$4-rerun" 900 "$4: a run after vex was killed"
 	kill -TERM -"$first" 2>/dev/null || true
@@ -155,7 +158,8 @@ checks() {
 	start "$1" "$2" "$4-killall"
 	await_build "$pid"
 	orphan=$group
-	kill -KILL -"$pid"
+	[ -n "$group" ] || fail "$4: the third build started"
+	kill -KILL -"$pid" 2>/dev/null || true
 	finish "$pid" 10
 	if [ -n "$orphan" ] && kill -0 -"$orphan" 2>/dev/null; then
 		pass "$4: the killed run left its build running"
