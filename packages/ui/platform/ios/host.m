@@ -637,12 +637,14 @@ static void load(int64_t request, NSString *file, bool keep) {
         reload_failed(request, @"the library was built for another version of the iOS layer");
         return;
     }
+    // The running app stays as it is; only a full build can bring the
+    // iOS layer to the new table.
     if (next->table_hash != VXUI_TABLE_HASH) {
-        NSString *message = [NSString
-            stringWithFormat:@"the library was built from op table %016llx and the iOS layer from %016llx; build the app again",
-                             (unsigned long long)next->table_hash, (unsigned long long)VXUI_TABLE_HASH];
+        NSString *message =
+            [NSString stringWithFormat:@"the library was built from op table %016llx and the iOS layer from %016llx",
+                                       (unsigned long long)next->table_hash, (unsigned long long)VXUI_TABLE_HASH];
         dlclose(handle);
-        reload_failed(request, message);
+        tell_run(@{@"reloadFailed" : @(request), @"message" : message, @"reason" : @"table"});
         return;
     }
     double ms = ms_since(t);
