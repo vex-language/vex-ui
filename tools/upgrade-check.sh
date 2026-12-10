@@ -173,8 +173,18 @@ run_android() {
 		return 1
 	}
 	# Reads only this run's lines; the phone's own log is never cleared.
-	since=$("$adb" -s "$serial" shell date "+%m-%d %H:%M:%S.000" | tr -d '\r')
+	# adb joins its arguments into one shell line, so the format is quoted;
+	# without a start the whole log, earlier runs' included, would be read.
+	since=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
+	case $since in
+	[0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]:[0-9][0-9].000) ;;
+	*)
+		echo "  fail: can't read the phone's clock: $since" >&2
+		return 1
+		;;
+	esac
 	"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	pid=$("$adb" -s "$serial" shell pidof "$id" | tr -d '\r' || true)
 	status=1
 	tries=0
 	while [ $tries -lt 60 ]; do
@@ -197,7 +207,10 @@ run_android() {
 		tries=$((tries + 1))
 		sleep 2
 	done
-	"$adb" -s "$serial" logcat -d -T "$since" >"$out/$1-logcat.txt" 2>/dev/null || true
+	# Keeps the app's own lines and its crash report only; the rest of the
+	# phone's log belongs to its owner.
+	: >"$out/$1-logcat.txt"
+	[ -z "$pid" ] || "$adb" -s "$serial" logcat -d -b main,system,crash -T "$since" --pid="$pid" >"$out/$1-logcat.txt" 2>/dev/null || true
 	"$adb" -s "$serial" shell am force-stop "$id"
 	if [ $status != 0 ]; then
 		grep -E 'FATAL|unknown property|error' "$out/$1-logcat.txt" | tail -n 5 >&2 || true
