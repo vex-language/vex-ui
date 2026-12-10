@@ -13,10 +13,11 @@ internal object Native {
     var scratch: ByteBuffer = ByteBuffer.allocate(0)
         private set
 
-    // Starts the program once per process; returns its flags: [DEBUG] when
-    // the library is a debug build, [TESTS] when it is a test library, whose
+    // Starts the program once per process, after the library checks [abi]
+    // and [tableHash] against its own; returns its flags: [DEBUG] when the
+    // library is a debug build, [TESTS] when it is a test library, whose
     // tests run in place of a program.
-    @JvmStatic external fun start(abi: Int): Int
+    @JvmStatic external fun start(abi: Int, tableHash: Long): Int
 
     const val DEBUG = 1
     const val TESTS = 2

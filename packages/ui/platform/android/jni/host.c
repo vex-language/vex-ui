@@ -198,15 +198,23 @@ const char *vxui_android_read_environment(vxui_environment *e) {
     return locale;
 }
 
-// Starts the program once per process; returns its flags: 1 when the
-// library is a debug build, 2 when it is a test library, whose tests run in
-// place of a program.
-static jint native_start(JNIEnv *env, jclass cls, jint abi) {
+// Starts the program once per process, after checking that the Kotlin
+// layer has the library's ABI version and table hash [table_hash]; returns
+// its flags: 1 when the library is a debug build, 2 when it is a test
+// library, whose tests run in place of a program.
+static jint native_start(JNIEnv *env, jclass cls, jint abi, jlong table_hash) {
     (void)cls;
     if ((uint32_t)abi != VXUI_ABI) {
         vxui_android_stop("the Kotlin layer is for ABI %u.%u and the library for %u.%u: build the app again",
                           (uint32_t)abi >> 16, (uint32_t)abi & 0xffff, VXUI_ABI_MAJOR, VXUI_ABI_MINOR);
     }
+    if ((uint64_t)table_hash != VXUI_TABLE_HASH) {
+        vxui_android_stop("the Kotlin layer was built from op table %016llx and the library from %016llx, both "
+                          "ABI %u.%u: build the app again so both come from one Vex UI SDK",
+                          (unsigned long long)table_hash, (unsigned long long)VXUI_TABLE_HASH, VXUI_ABI_MAJOR,
+                          VXUI_ABI_MINOR);
+    }
+    vxui_android_set_table_hash((uint64_t)table_hash);
     core = vxui_entry_get();
     testing = core->start == NULL;
     jint flags = (vxui_android_debug() ? 1 : 0) | (testing ? 2 : 0);
@@ -506,8 +514,16 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     if (local == NULL) vxui_android_stop("no class org.vexlang.ui.Native: is the code shrinker keeping it?");
     vxui_android_native = (*env)->NewGlobalRef(env, local);
     (*env)->DeleteLocalRef(env, local);
+    // start comes first and alone, so a Kotlin layer from before ABI 3.0,
+    // whose start takes no table hash, stops with a message saying so.
+    static const JNINativeMethod start[] = {{"start", "(IJ)I", (void *)native_start}};
+    if ((*env)->RegisterNatives(env, vxui_android_native, start, 1) != 0) {
+        (*env)->ExceptionClear(env);
+        vxui_android_stop("org.vexlang.ui.Native has no start(int, long): the Kotlin layer is older than the "
+                          "library's ABI %u.%u: build the app again",
+                          VXUI_ABI_MAJOR, VXUI_ABI_MINOR);
+    }
     static const JNINativeMethod methods[] = {
-        {"start", "(I)I", (void *)native_start},
         {"attach", "()I", (void *)native_attach},
         {"environment", "()V", (void *)native_environment},
         {"frame", "(J)I", (void *)native_frame},

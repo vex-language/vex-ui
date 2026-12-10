@@ -632,7 +632,8 @@ static void load(int64_t request, NSString *file, bool keep) {
     }
     const vxui_entry *(*get)(void) = (const vxui_entry *(*)(void))dlsym(handle, "vxui_entry_get");
     const vxui_entry *next = get != NULL ? get() : NULL;
-    if (next == NULL || next->version != VXUI_ENTRY_VERSION || !vxui_abi_compatible(VXUI_ABI, next->abi)) {
+    if (next == NULL || next->version != VXUI_ENTRY_VERSION || !vxui_abi_compatible(VXUI_ABI, next->abi) ||
+        next->table_hash != VXUI_TABLE_HASH) {
         dlclose(handle);
         reload_failed(request, @"the library was built for another version of the iOS layer");
         return;
@@ -889,6 +890,15 @@ int vxui_ios_main(int argc, char *argv[]) {
         main_argc = argc;
         main_argv = argv;
         core = vxui_entry_get();
+        // Inline rather than vxui_abi_compatible, which a release library doesn't export.
+        if (core->version != VXUI_ENTRY_VERSION || core->abi >> 16 != VXUI_ABI_MAJOR ||
+            (core->abi & 0xffffu) > VXUI_ABI_MINOR || core->table_hash != VXUI_TABLE_HASH) {
+            fprintf(stderr,
+                    "vxui: the iOS layer (ABI %u.%u, table %016llx) and the program's library were built from "
+                    "different Vex UI SDKs; build the app again\n",
+                    (unsigned)VXUI_ABI_MAJOR, (unsigned)VXUI_ABI_MINOR, (unsigned long long)VXUI_TABLE_HASH);
+            abort();
+        }
         testing = core->start == NULL;
         if (!testing) {
             core->start();

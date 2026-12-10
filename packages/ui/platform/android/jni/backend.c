@@ -298,8 +298,12 @@ static vxui_screen_geometry measure_screen(void *ctx, uint16_t kind, const uint8
     return g;
 }
 
-static const vxui_backend backend = {VXUI_ABI,        "android",     NULL, apply, measure_text, measure_control,
-                                     request_frame, release, measure_screen};
+static vxui_backend backend = {VXUI_ABI, VXUI_TABLE_HASH, "android",     NULL, apply, measure_text, measure_control,
+                               request_frame, release, measure_screen};
+
+void vxui_android_set_table_hash(uint64_t hash) {
+    backend.table_hash = hash;
+}
 
 const vxui_backend *vxui_android_backend(void) {
     return &backend;

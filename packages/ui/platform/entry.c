@@ -21,7 +21,7 @@ __attribute__((weak)) int vex_test_main(int argc, char **argv) {
 }
 
 static const vxui_entry entry = {
-    VXUI_ENTRY_VERSION, VXUI_ABI,           vex_start,  vex_poll,   vex_wake_fd,           vex_stop, vxui_attach,
+    VXUI_ENTRY_VERSION, VXUI_ABI, VXUI_TABLE_HASH, vex_start,  vex_poll,   vex_wake_fd,           vex_stop, vxui_attach,
     vxui_environment_changed, vxui_send_event, vxui_frame, vxui_detach, vxui_frame_requested,
     vxui_save_state, vxui_restore_state, vxui_state_report,
 #ifdef VEX_DEBUG

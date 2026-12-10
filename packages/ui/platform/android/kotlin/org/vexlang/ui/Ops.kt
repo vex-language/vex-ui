@@ -2,7 +2,10 @@
 package org.vexlang.ui
 
 // The ABI version of the patch buffer, major shl 16 or minor.
-internal const val ABI = 131074
+internal const val ABI = 196608
+
+// The hash of every entry of the table, which the core and this layer must share.
+internal val TABLE_HASH = 0xac00c8970b1f22a9uL.toLong()
 
 // A patch operation.
 internal object Op {
