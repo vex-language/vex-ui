@@ -17,7 +17,9 @@
 #   steps         what to do and check, one step a line, the same on both
 #                 platforms (default: check checks)
 #   checks        rings and colours the screen must show, as
-#                 tools/e2e_screen.vx reads them; other names may be used
+#                 tools/e2e_screen.vx reads them; other names may be used,
+#                 and <name>-ios or <name>-android, when present, replaces
+#                 <name> on that platform
 #   assets/       copied into the app's assets/ (optional)
 #   package.toml  lines added to the end of the app's package.toml (optional)
 #   served/       files served over HTTP on 127.0.0.1 while the test runs;
@@ -400,7 +402,9 @@ step() {
 			;;
 		check)
 			shot="$shots/$name-$platform-$checks.png"
-			if screenshot "$shot" && "$work/screen" pixels "$shot" "$dir/$2" >"$work/pixels.log" 2>&1; then
+			spec="$dir/$2"
+			[ -f "$spec-$platform" ] && spec="$spec-$platform"
+			if screenshot "$shot" && "$work/screen" pixels "$shot" "$spec" >"$work/pixels.log" 2>&1; then
 				echo "  pass: $shot"
 				return 0
 			fi
