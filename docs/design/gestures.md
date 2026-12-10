@@ -1,6 +1,6 @@
 # Gestures
 
-Status: proposed (2026-12-10). PF2 (framework foundation F2); U-902, U-903, U-908, U-910 to U-913, and the gesture side of U-523 and U-563. Build: M3b, Dec 15 to Jan 9.
+Status: approved with changes (2026-12-10). PF2 (framework foundation F2); U-902, U-903, U-908, U-910 to U-913, and the gesture side of U-523 and U-563. Build: M3b, Dec 15 to Jan 9.
 
 How an app recognises taps, double taps, long presses, drags, pinches, rotations, swipes and hover on any view; how gestures on one view and on nested views decide who wins; how a release velocity reaches the animation engine (F1); drag and drop; swipe to dismiss; and how gestures live beside scrolling and the system's back gestures. It replaces the "Gesture arbitration" section of the [event model](events.md) as the full rules that section points to (U-902, U-903); routing, batching and async handlers stay as that doc defines them.
 
@@ -195,16 +195,24 @@ extension View {
 A drag hands its release velocity to the animation engine in two ways.
 
 1. **Through state.** The handler writes state and starts an F1 animation with the velocity: `onEnded: { v in withAnimation(.spring(velocity: v.velocity)) { offset.value = snapped(v.predictedEnd()) } }`. F1 owns the spelling of the spring; F2 guarantees `velocity` is the platform tracker's value at the last move, in points per second in the view's leading-based coordinates. `MagnifyValue.velocity` and `RotateValue.velocity` feed a spring on scale and angle the same way.
-2. **Bound to a native property, no Vex per frame.** The common "card follows the finger, then settles" needs no handler per move:
+2. **Bound to a native property, no Vex per frame.** `.dragOffset` is the framework's one mechanism for a drag that costs no Vex per frame; F1 (animation) references it rather than defining its own. The common "card follows the finger, then settles" needs no handler per move:
 
 ```swift
 extension View {
     /// Returns this view moved by [offset] and moved natively while dragged
     /// on [axis], kept inside [bounds] with rubber-banding at its edges;
     /// [offset] is written once when the drag ends, and [onEnded] chooses
-    /// where it settles.
+    /// where it settles. With [moves] false the view stays put and the drag
+    /// only feeds [source], for animations that map it to other properties.
     fn dragOffset(offset: Binding<Point>, axis: GestureAxis = .both, bounds: Rect? = nil,
+                  moves: bool = true, source: DragSource? = nil,
                   onEnded: fn(DragValue) -> Point = { v in v.translation }) -> View
+}
+
+/// A handle to a [View.dragOffset]'s live offset, for drivers.
+pub struct DragSource {
+    /// The live offset on [axis] as a driver.
+    pub fn driver(axis: layout.Axis) -> Driver
 }
 ```
 
@@ -235,13 +243,10 @@ extension reactive.ScrollPosition {
     get page -> float
 }
 
-extension DragGesture {
-    /// Returns this drag also publishing its translation on [axis] as a driver.
-    fn driving(axis: layout.Axis) -> (DragGesture, Driver)
-}
+
 ```
 
-- **Sources**: a scroll view's or list's offset per axis, the fractional page (offset divided by the page size of a `.paging` scroll view, or by the row pitch of a snapping list), a drag's translation per axis, a magnify's scale, a dismissible's progress (0 to 1).
+- **Sources**: a scroll view's or list's offset per axis, the fractional page (offset divided by the page size of a `.paging` scroll view, or by the row pitch of a snapping list), a `.dragOffset`'s live offset per axis (through its `DragSource`; a `DragGesture` with handlers is never a driver, so there is one zero-Vex drag mechanism), a magnify's scale, a dismissible's progress (0 to 1).
 - **Consumers** are F1's: a view property mapped from a driver through a piecewise-linear table, clamped or extended, optionally smoothed by a spring (e.g. `.opacity(following: pager.pageDriver(), input: [i - 1, i, i + 1], output: [0, 1, 0])`). F1 owns that spelling; F2 owns that the source publishes once per display frame on the main thread, before Core Animation's commit (iOS: `scrollViewDidScroll:` and the recognisers' actions; Android: `OnScrollChangeListener` and the arena, before `Choreographer`'s traversal), so a driven property never lags its source by a frame.
 - **Native path.** The backend keeps, per source, the list of driven properties; on each source change it evaluates the tables and sets `transform`, `alpha` and the rest directly. Vex runs when the mapping changes, not per frame.
 - **Vex path.** `ScrollPosition.offset` (have) and the new `page` read the same values in `body` when app logic needs them, such as a page indicator's label; `onPageChange` fires once per settled page.
@@ -261,7 +266,7 @@ struct Scene: View {
 }
 ```
 
-The drag crosses once per frame because the controller's value is set from it; with a driver instead (`DragGesture(axis: .vertical).driving(axis: .vertical)` feeding `.scaleEffect(following:)`), the drag costs two crossings.
+The drag crosses once per frame because the controller's value is set from it; with `.dragOffset(zoomOffset, axis: .vertical, moves: false, source: zoomDrag)` feeding `.scaleEffect(following: zoomDrag.driver(axis: .vertical), …)` instead, the drag costs two crossings.
 
 Pinch and pan together, on content that relayouts with the scale (a timeline whose zoom changes spacing, not a bitmap):
 
@@ -453,7 +458,7 @@ These are the rules every backend implements, and the contract suite checks.
 3. **Within one view**, gestures are composed by the app's composition, else: a higher tap count is tried before a lower one (single waits for double); a long press and a tap run together until the long press's duration passes; a drag and a long press: the drag wins if movement passes its distance first.
 4. **Scrolling.** A drag on an axis a scroll view scrolls conflicts with that scroll view. The deeper of the two wins (rule 2), but an axis-locked drag only begins when the first movement past the slop is on its axis; otherwise it fails and the scroll takes the touch. So a horizontal drag or `dismissible` inside a vertical scroll view and a vertical scroll inside a horizontal pager both work with no code. A tap, press or long press is `cancelled` once its scroll view starts scrolling.
 5. **Nested scroll views** use the platform's own handling: the inner one scrolls on its axis; on the same axis the inner one scrolls until it reaches its end, then the outer one takes over on the next drag (both platforms' nested scrolling).
-6. **System back.** On iOS a swipe starting within the screen's leading edge goes to the navigation stack's `interactivePopGestureRecognizer`: horizontal drags, horizontal scroll views at their leading end and dismissibles require it to fail. On Android the system's back gesture and the gesture insets (`getSystemGestureInsets`) win before the app sees the touch; `.backGesture(enabled:)` stays U-607's `.onBack`. A drag that must start at the edge (a drawer) asks for an exclusion rectangle, below.
+6. **System back.** On iOS a swipe starting within the screen's leading edge goes to the navigation stack's `interactivePopGestureRecognizer`: horizontal drags, horizontal scroll views at their leading end and dismissibles require it to fail. On Android the system's back gesture and the gesture insets (`getSystemGestureInsets`) win before the app sees the touch; intercepting back stays U-607's `.onBack`. Views that must take touches at the edge get exclusion rectangles: automatically for drawers, sliders and `.dismissible`s near an edge, and by `.systemGestureExclusion(edges)` for anything else (Android mapping, item 6).
 7. **Controls keep their own tracking.** Buttons, toggles, sliders and text fields aren't arbitrated by Vex rules; an ancestor's gesture conflicting with them waits for them (a slider inside a dismissible slides).
 8. **Cancellation.** A system gesture, a scroll taking over, the view's removal or its gesture value changing kind cancels a gesture in progress, which then gets `onCancelled`.
 
@@ -496,7 +501,10 @@ Android has no recogniser framework for arbitrary views, so the host has a small
 3. Each event is fed to the live members in rule order. The first member to leave `possible` for `began` wins its conflicts: the others fail, unless the composition says simultaneous or a requires-failure edge holds it.
 4. When a drag wins, the arena calls `requestDisallowInterceptTouchEvent(true)` on the target's parent, so scroll views (the host's `Scroll.kt` and the list) stop intercepting. When an axis-locked drag fails, the scroll view's own `onInterceptTouchEvent` takes the touch on the same move, since it sees the event after the arena: the decision is made once, on one event, with the same slop as the scroll view.
 5. Controls (`Button`, `Switch`, `SeekBar`, `EditText`) keep their own `onTouchEvent`; members of ancestors that conflict with them wait for `ACTION_UP` or a cancel.
-6. Edge drags that must win over the system back gesture set `setSystemGestureExclusionRects` on the view (limited by the platform to 200 dp of each edge's height); only drags with `.edgeExclusion(true)` ask, so back stays the default everywhere.
+6. **System gesture exclusion.** Views that must win over the system back gesture set `setSystemGestureExclusionRects` on themselves, in their own coordinates, updated with their frames:
+   - automatically for drawers (the edge strip the drawer opens from), sliders (the track) and `.dismissible`s whose frame lies within the system gesture inset of the edge they swipe toward;
+   - for anything else, only with `fn systemGestureExclusion(edges: HorizontalEdges) -> View`, which excludes the view's frame where it meets those edges' insets; it does nothing on iOS, where the back swipe is arbitrated by rule 6 instead.
+   The platform honours at most 200 dp of exclusion per edge, the lowest rectangles first. The host sums the requested heights per edge on each commit; past 200 dp a debug build logs a warning naming the views, the edge and the total, and release builds leave the platform's cap to apply.
 
 Drag and drop: `startDragAndDrop` with a `DragShadowBuilder` drawn from the view, `OnDragListener` on targets; `DRAG_FLAG_GLOBAL` and `ClipData` for text, URIs and images between apps. Zoom: the host scroll view and `ScaleGestureDetector`, described above. Press feedback (U-910): the press member drives the view's pressed state, drawn as the dim the [performance](performance.md) design picked over the ripple.
 
@@ -513,7 +521,8 @@ All minor additions to ABI 2 (each `since` the next minor after the branches mer
 | `gestures` | property, bytes, on every kind that takes `tap` today | the encoded gesture list: per gesture its kind, options (count, durations, distances, axis, directions), its priority, and the composition edges (simultaneous groups, requires-failure pairs) as indices; sent whole when it changes, compared by bytes so a rebuilt closure doesn't resend it |
 | `hitOutline` | property, outline | `.contentShape`; default none (the frame) |
 | `hitTesting` | property, bool | `.allowsHitTesting`; default true |
-| `dragOffset` | property, bytes | axis, bounds, rubber-band flag of `.dragOffset` |
+| `dragOffset` | property, bytes | axis, bounds, rubber-band flag, `moves` and whether a `DragSource` publishes it |
+| `gestureExclusion` | property, int | the edges of `.systemGestureExclusion`, or set by the core for drawers, sliders and edge dismissibles; Android only |
 | `zoom`, `zoomRange`, `doubleTapZoom` | properties of `scroll` | U-563 |
 | `drivers` | property, bytes | on a driven view: per driven property, the source's native id, the channel and the input and output tables (F1 defines the property side); a source with no driven view publishes nothing |
 | `drag`, `drop` | properties, bytes | the item kinds a view offers and accepts |
@@ -567,8 +576,10 @@ Fresh `vex new --app` apps under `tools/e2e/`, driven by `tools/e2e.sh`:
 | Tap, double tap, long press | `idb ui tap --duration`; two taps within 0.2 s | `input tap`; `input swipe x y x y 800` for a long press |
 | Drag and fling, axis lock in a scroll view | `idb ui swipe --duration` | `input swipe x1 y1 x2 y2 ms` |
 | Swipe row actions, dismissible, swipe back | `idb ui swipe` from the edge | `input swipe`; back from the edge through the system |
-| Pinch, rotate, zoom | an XCUITest target in the host project (`pinch(withScale:velocity:)`, `rotate(_:withVelocity:)`), since idb has no multi-touch | `input` has no multi-touch: an instrumentation test in the template's test APK injecting two-pointer `MotionEvent`s through `UiAutomation.injectInputEvent` (platform API, no AndroidX) |
+| Pinch, rotate, zoom | the XCUITest target (`pinch(withScale:velocity:)`, `rotate(_:withVelocity:)`), since idb has no multi-touch | `input` has no multi-touch: the instrumentation APK injects two-pointer `MotionEvent`s through `UiAutomation.injectInputEvent` |
 | Drag and drop | XCUITest `press(forDuration:thenDragTo:)` | instrumentation, as pinch |
+
+**Test-only artefacts.** The XCUITest target and the Android instrumentation APK live in vex-ui's e2e tooling (`tools/e2e/`), are built only by the e2e runner, and are never part of the app template or linked into a user's app. AndroidX test libraries (the instrumentation runner, UiAutomator) are allowed inside the instrumentation APK only; the framework and apps stay free of AndroidX.
 
 Each asserts on the accessibility tree (`idb ui describe-all`, `uiautomator dump`) for the resulting labels and values, plus a screenshot, as PLAN rule 8 requires.
 
@@ -646,14 +657,15 @@ Every gesture capability the leading cross-platform framework offers, by what an
 | Phases as separate callbacks | a handler can't miss `cancelled` | one callback with a phase enum |
 | `.onTap(count:)` and `.onLongPress` as modifiers, `.gesture` for the rest | the common forms read as today; continuous gestures need values to compose | gesture values only: `.gesture(TapGesture { ... })` for every tap |
 | `DragItem` enum | generic modifiers need V-196; system drags carry text, URLs and images anyway | a generic `onDrop<T>` |
+| Both `.onTap(count:)` and `TapGesture` (approved 2026-12-10) | the modifier is the common case; the value is needed for composition | one spelling only |
+| `.dragOffset` as the single zero-Vex drag mechanism, also the drag source for drivers (approved) | one API for "follow the finger" in F1 and F2 | a drag binding in F1 beside F2's |
+| Android exclusion automatic for drawers, sliders and edge dismissibles, opt-in elsewhere, 200 dp cap warned in debug (approved) | back stays the default; the controls that always need the edge get it | opt-in everywhere; automatic for every drag |
+| Multi-touch and drag-and-drop e2e through test-only XCUITest and instrumentation targets (approved) | idb and `input` have no multi-touch | pinch and rotate left at H |
 
 ## Open questions
 
-1. **`.onTap(count:)` and `TapGesture`** are two spellings of a tap when composition is needed. Keep both (the modifier for the common case), or make `.onTap` a shorthand documented as `.gesture(TapGesture(...))`?
-2. **`.dragOffset`** name and scope: is a native-bound drag of offset enough for 1.0, or should scale and rotation have the same bound forms (`.magnifyScale(binding)`)?
-3. **Multi-touch e2e**: XCUITest on iOS and an instrumentation APK with `UiAutomation` on Android add two test-only targets to the template; acceptable, or keep pinch and rotate at H with contract tests only?
-4. **Edge exclusion** on Android: opt-in per drag (`.edgeExclusion(true)`) as proposed, or automatic for drawers only?
-5. **Drivers and F1.** The source side (`offsetDriver`, `pageDriver`, `DragGesture.driving`) is here and the consumer side (`.opacity(following:…)`) is F1's; the two docs need one approval together so the names match.
+1. **Bound forms for scale and rotation**: is `.dragOffset` enough for 1.0, or should magnify and rotate get the same zero-Vex bound forms later?
+2. **Driver names with F1.** The source side (`offsetDriver`, `pageDriver`, `DragSource.driver`) is here and the consumer side (`.opacity(following:…)`) is F1's; the names are kept in step when F1 merges.
 
 ## Language features used
 
