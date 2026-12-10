@@ -43,6 +43,11 @@ cleanup() {
 			printf '\n== %s (last 40 lines)\n' "$(basename "$f")" >&2
 			tail -n 40 "$f" >&2
 		done
+		for f in "$out"/*.jsonl; do
+			grep -q '"event":"error"' "$f" 2>/dev/null || continue
+			printf '\n== error events in %s\n' "$(basename "$f")" >&2
+			grep '"event":"error"' "$f" | cut -c 1-2000 >&2
+		done
 	fi
 	if [ -n "$device" ]; then
 		xcrun simctl uninstall "$device" "$appid" 2>/dev/null || true
@@ -195,15 +200,15 @@ await() {
 }
 await '"event":"launched"' 600
 sed -i '' 's/"TAPS"/"COUNT"/' "$home"
-echo '{"command":"restart","id":1}' >&3 2>/dev/null || true
+(trap "" PIPE; echo '{"command":"restart","id":1}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":1' 120
 sed -i '' 's/"COUNT"/"COUNT {nope}"/' "$home"
-echo '{"command":"reload","id":2}' >&3 2>/dev/null || true
+(trap "" PIPE; echo '{"command":"reload","id":2}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":2' 120
 sed -i '' 's/"COUNT {nope}"/"HOT COUNT"/' "$home"
-echo '{"command":"reload","id":3}' >&3 2>/dev/null || true
+(trap "" PIPE; echo '{"command":"reload","id":3}' >&3) 2>/dev/null || true
 await '"event":"(reloaded|reloadFailed)","id":3' 120
-echo '{"command":"stop"}' >&3 2>/dev/null || true
+(trap "" PIPE; echo '{"command":"stop"}' >&3) 2>/dev/null || true
 await '"event":"exited"' 30
 exec 3>&-
 finish "$pid" 60 "restart run stopped with stop"
@@ -315,13 +320,13 @@ ADB
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo '{"command":"reload","id":1}' >&3 2>/dev/null || true
+	(trap "" PIPE; echo '{"command":"reload","id":1}' >&3) 2>/dev/null || true
 	waited=0
 	until grep -q '"event":"reloadFailed"' "$aout" 2>/dev/null || [ "$waited" -ge 30 ]; do
 		sleep 1
 		waited=$((waited + 1))
 	done
-	echo q >&3 2>/dev/null || true
+	(trap "" PIPE; echo q >&3) 2>/dev/null || true
 	finish "$pid" 60 "Android run stopped with q"
 	exec 3>&-
 	cat "$aout"
