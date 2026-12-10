@@ -2379,7 +2379,7 @@ static void release(void *ctx) {
     root = nil;
 }
 
-static const vxui_backend backend = {VXUI_ABI, "ios", NULL, apply, vxui_ios_measure_text, vxui_ios_measure_control,
+static const vxui_backend backend = {VXUI_ABI, VXUI_TABLE_HASH, "ios", NULL, apply, vxui_ios_measure_text, vxui_ios_measure_control,
                                      request_frame, release, vxui_ios_measure_screen};
 
 const vxui_backend *vxui_ios_backend(UIView *view) {

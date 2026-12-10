@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs every check a change must pass: formatting, the generated ops.vx, the
-# tests of every module in debug and release builds, an app's [assets]
+# Runs every check a change must pass: formatting, the files generated from
+# ops.inc, its append-only rule, the tests of every module in debug and
+# release builds, an app's [assets]
 # reaching package:ui, a release build's lack of DevTools, the C runtime's
 # tests with sanitizers, the Android host's plain Kotlin on the JVM and, on a
 # Mac, a simulator compile of the iOS platform sources.
@@ -28,7 +29,7 @@ if [ -n "$files" ]; then
 	"$vex" fmt --check $files || failed="$failed format"
 fi
 
-step "ops.vx and Ops.kt up to date"
+step "ops.vx, Ops.kt and ops_hash.h up to date"
 if [ -f "$pkg/runtime/ops.inc" ]; then
 	tools/opsgen.sh | cmp -s - "$pkg/lib/src/render/ops.vx" || {
 		echo "$pkg/lib/src/render/ops.vx differs from $pkg/runtime/ops.inc: run tools/opsgen.sh > $pkg/lib/src/render/ops.vx" >&2
@@ -39,6 +40,13 @@ if [ -f "$pkg/runtime/ops.inc" ]; then
 		echo "$kt differs from $pkg/runtime/ops.inc: run tools/opsgen.sh --kotlin > $kt" >&2
 		failed="$failed opsgen"
 	}
+	tools/opsgen.sh --c | cmp -s - "$pkg/runtime/ops_hash.h" || {
+		echo "$pkg/runtime/ops_hash.h differs from $pkg/runtime/ops.inc: run tools/opsgen.sh --c > $pkg/runtime/ops_hash.h" >&2
+		failed="$failed opsgen"
+	}
+
+	step "ops.inc appends to the released table"
+	tools/opscheck.sh || failed="$failed opscheck"
 fi
 
 # vex reuses a cached C object while its source and the package's .h and

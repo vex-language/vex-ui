@@ -116,7 +116,7 @@ static void test_every_op_round_trips(void) {
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
     CHECK(vxui_decode_next(&d, &r) == VXUI_DECODE_END);
 
-#define VXUI_OP(name, number, payload, since) CHECK(seen[number]);
+#define VXUI_OP(name, payload, since) CHECK(seen[VXUI_OP_##name]);
 #include "../ops.inc"
     vxui_buffer_free(b);
 }
@@ -290,7 +290,20 @@ static void test_tables(void) {
     CHECK(vxui_prop_lookup(999) == NULL);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->value == VXUI_VALUE_range);
     CHECK(vxui_prop_lookup(VXUI_PROP_selection)->since == 0x10001);
-    CHECK(VXUI_ABI == 0x20002u);
+    CHECK(VXUI_ABI == 0x30000u);
+    // Numbers from position match the ones 2.2 wrote by hand.
+    CHECK(VXUI_OP_create == 1 && VXUI_OP_command == 9);
+    CHECK(VXUI_VALUE_none == 0 && VXUI_VALUE_gradient == 13);
+    CHECK(VXUI_KIND_container == 1 && VXUI_KIND_screen == 21);
+    CHECK(VXUI_PROP_text == 1 && VXUI_PROP_testId == 103 && VXUI_PROP_navBarStyle == 107);
+    CHECK(VXUI_EVENT_tap == 1 && VXUI_EVENT_reveal == 17);
+    CHECK(VXUI_PHASE_began == 1 && VXUI_PHASE_cancelled == 4);
+    CHECK(VXUI_COLOR_label == 1 && VXUI_COLOR_onAccent == 14);
+    CHECK(VXUI_COMMAND_openUrl == 1 && VXUI_COMMAND_skipAnimation == 7);
+    CHECK(VXUI_CASE_textAlignment_leading == 0 && VXUI_CASE_imageAlignment_bottomTrailing == 8 &&
+          VXUI_CASE_statusBarAnimation_slide == 2);
+    CHECK(VXUI_SPAN_size == 1u && VXUI_SPAN_link == 1u << 9);
+    CHECK(VXUI_MENU_item == 0 && VXUI_MENU_submenu == 2 && VXUI_MENU_FLAG_disabled == 1u << 2);
     CHECK(vxui_prop_lookup(VXUI_PROP_statusBarStyle)->value == VXUI_VALUE_enum &&
           vxui_prop_lookup(VXUI_PROP_statusBarStyle)->since == 0x20002 &&
           vxui_prop_lookup(VXUI_PROP_statusBarStyle)->layout == 0);

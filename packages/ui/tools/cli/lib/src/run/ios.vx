@@ -228,6 +228,10 @@ struct SimulatorApp {
     swapNote: json.Json? = nil
     /// Why the run ended, when the watch on the simulator ended it.
     ended: string? = nil
+    /// Why only a full build can bring in new code, set when the app
+    /// refused a library built from another op table; a reload fails with
+    /// it and a restart builds in full.
+    needsFullBuild: string? = nil
 
     /// The file a full build leaves, older than any change since.
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
@@ -373,7 +377,8 @@ async fn watchSimulator(app: SimulatorApp) {
 
 /// Carries out [r] for the app on a simulator: rebuilds the Vex library,
 /// relinks the installed app and relaunches it, or builds and installs
-/// it in full when its native project, assets or manifest changed. The
+/// it in full when its native project, assets or manifest changed or the
+/// app refused a library of another op table, which fails a reload. The
 /// old app runs on when anything fails before the relaunch.
 async fn restartSimulator(app: SimulatorApp, r: Request) {
     let s = app.s
@@ -392,6 +397,21 @@ async fn restartSimulator(app: SimulatorApp, r: Request) {
         let n = errors.len
         reportFailed(s, r, if n > 0 { "compile" } else { "load" }, message: e.message, errors: if n > 0 { n } else { nil })
         app.tell("failed", r.id, extra: ",\"errors\":{n}")
+    }
+    if let reason = app.needsFullBuild {
+        if r.kind == "reload" {
+            fail(Error("{reason}; press R to rebuild and restart"))
+            return
+        }
+        try await fullRestart(app, r, timing, reason) { d in errors.push(d) } catch e {
+            fail(e)
+            return
+        }
+        app.needsFullBuild = nil
+        app.main = mainSource(app.appDir)
+        app.tell("ready", r.id, extra: ",\"ms\":{timing.total}")
+        reportRestarted(s, r, timing, app.pid, reason)
+        return
     }
     // Checked while the Vex code compiles, since the check starts a process.
     let changed = changedSinceFullBuild(app.appDir, app.stamp)
@@ -511,6 +531,12 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
         return "the app didn't answer the reload in 10 s, though it was brought to the front"
     }
     if let message = n.get("message")?.asString {
+        // A library of another op table can't run in this app; it runs on
+        // unchanged until a restart builds it in full.
+        if n.get("reason")?.asString == "table" {
+            app.needsFullBuild = message
+            throw Error("{message}; press R to rebuild and restart")
+        }
         return "the new code didn't load: {message}"
     }
     timing.mark("swap")

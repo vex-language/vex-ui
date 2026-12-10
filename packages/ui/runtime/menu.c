@@ -6,13 +6,13 @@
 
 enum {
     KINDS = 0
-#define VXUI_MENU(name, number, since) | (1u << (number))
+#define VXUI_MENU(name, since) | (1u << VXUI_MENU_##name)
 #include "ops.inc"
 };
 
 enum {
     FLAGS = 0
-#define VXUI_MENU_FLAG(name, bit, since) | (1u << (bit))
+#define VXUI_MENU_FLAG(name, since) | VXUI_MENU_FLAG_##name
 #include "ops.inc"
 };
 

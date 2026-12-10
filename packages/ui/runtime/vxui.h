@@ -18,79 +18,117 @@ extern "C" {
 
 #define VXUI_VERSION(major, minor) enum { VXUI_ABI_MAJOR = (major), VXUI_ABI_MINOR = (minor) };
 #include "ops.inc"
+#include "ops_hash.h"
 
 // The ABI version, major << 16 | minor.
 #define VXUI_ABI (((uint32_t)VXUI_ABI_MAJOR << 16) | (uint32_t)VXUI_ABI_MINOR)
 
+// Each entry of ops.inc is numbered by its position in its section; a
+// retired entry keeps its number as VXUI_<section>_retired_<name>.
+
 // A patch operation.
 typedef enum {
-#define VXUI_OP(name, number, payload, since) VXUI_OP_##name = (number),
+    VXUI_OP_NONE_,
+#define VXUI_OP(name, payload, since) VXUI_OP_##name,
+#define VXUI_RETIRED_OP(name) VXUI_OP_retired_##name,
 #include "ops.inc"
 } vxui_op;
 
 // The kind of value a record's payload holds.
 typedef enum {
-#define VXUI_VALUE(name, number, since) VXUI_VALUE_##name = (number),
+#define VXUI_VALUE(name, since) VXUI_VALUE_##name,
+#define VXUI_RETIRED_VALUE(name) VXUI_VALUE_retired_##name,
 #include "ops.inc"
 } vxui_value;
 
 // A kind of native view.
 typedef enum {
-#define VXUI_KIND(name, mask, number, since) VXUI_KIND_##name = (number),
+    VXUI_KIND_NONE_,
+#define VXUI_KIND(name, mask, since) VXUI_KIND_##name,
+#define VXUI_RETIRED_KIND(name) VXUI_KIND_retired_##name,
 #include "ops.inc"
 } vxui_kind;
 
 // A property of a native view.
 typedef enum {
-#define VXUI_PROP(name, number, value, kinds, layout, initial, since) VXUI_PROP_##name = (number),
+    VXUI_PROP_NONE_,
+#define VXUI_PROP(name, value, kinds, layout, initial, since) VXUI_PROP_##name,
+#define VXUI_RETIRED_PROP(name) VXUI_PROP_retired_##name,
 #include "ops.inc"
 } vxui_prop;
 
 // A kind of event a backend sends.
 typedef enum {
-#define VXUI_EVENT(name, number, kinds, since) VXUI_EVENT_##name = (number),
+    VXUI_EVENT_NONE_,
+#define VXUI_EVENT(name, kinds, since) VXUI_EVENT_##name,
+#define VXUI_RETIRED_EVENT(name) VXUI_EVENT_retired_##name,
 #include "ops.inc"
 } vxui_event_kind;
 
 // The phase of a continuous event; discrete events have phase 0.
 typedef enum {
-#define VXUI_PHASE(name, number, since) VXUI_PHASE_##name = (number),
+    VXUI_PHASE_NONE_,
+#define VXUI_PHASE(name, since) VXUI_PHASE_##name,
+#define VXUI_RETIRED_PHASE(name) VXUI_PHASE_retired_##name,
 #include "ops.inc"
 } vxui_phase;
 
 // A colour the platform resolves, so it follows light and dark; 0 is fixed.
 typedef enum {
-#define VXUI_COLOR(name, number, since) VXUI_COLOR_##name = (number),
+    VXUI_COLOR_NONE_,
+#define VXUI_COLOR(name, since) VXUI_COLOR_##name,
+#define VXUI_RETIRED_COLOR(name) VXUI_COLOR_retired_##name,
 #include "ops.inc"
 } vxui_semantic_color;
 
 // A one-off action of a command record.
 typedef enum {
-#define VXUI_COMMAND(name, number, since) VXUI_COMMAND_##name = (number),
+    VXUI_COMMAND_NONE_,
+#define VXUI_COMMAND(name, since) VXUI_COMMAND_##name,
+#define VXUI_RETIRED_COMMAND(name) VXUI_COMMAND_retired_##name,
 #include "ops.inc"
 } vxui_command;
 
-// The cases of the enumerated properties, as VXUI_CASE_<property>_<name>.
-typedef enum {
-#define VXUI_CASE(property, name, number, since) VXUI_CASE_##property##_##name = (number),
+// The cases of the enumerated properties, as VXUI_CASE_<property>_<name>,
+// one enum per VXUI_CASES group so each counts from 0.
+enum {
+    VXUI_CASES_NONE_
+#define VXUI_CASES(property) }; enum {
+#define VXUI_CASE(property, name, since) VXUI_CASE_##property##_##name,
+#define VXUI_RETIRED_CASE(property, name) VXUI_CASE_##property##_retired_##name,
 #include "ops.inc"
-} vxui_case;
+};
+
+// The bit numbers of an encoded span's attributes.
+enum {
+#define VXUI_SPAN(name, since) VXUI_SPAN_BIT_##name,
+#define VXUI_RETIRED_SPAN(name) VXUI_SPAN_BIT_retired_##name,
+#include "ops.inc"
+};
 
 // The bits of an encoded span's attributes, as VXUI_SPAN_<name>.
 typedef enum {
-#define VXUI_SPAN(name, bit, since) VXUI_SPAN_##name = 1u << (bit),
+#define VXUI_SPAN(name, since) VXUI_SPAN_##name = 1u << VXUI_SPAN_BIT_##name,
 #include "ops.inc"
 } vxui_span_attribute;
 
 // The kinds of an encoded menu's entries, as VXUI_MENU_<name>.
 typedef enum {
-#define VXUI_MENU(name, number, since) VXUI_MENU_##name = (number),
+#define VXUI_MENU(name, since) VXUI_MENU_##name,
+#define VXUI_RETIRED_MENU(name) VXUI_MENU_retired_##name,
 #include "ops.inc"
 } vxui_menu_kind;
 
+// The bit numbers of an encoded menu entry's flags.
+enum {
+#define VXUI_MENU_FLAG(name, since) VXUI_MENU_FLAG_BIT_##name,
+#define VXUI_RETIRED_MENU_FLAG(name) VXUI_MENU_FLAG_BIT_retired_##name,
+#include "ops.inc"
+};
+
 // The bits of an encoded menu entry's flags, as VXUI_MENU_FLAG_<name>.
 typedef enum {
-#define VXUI_MENU_FLAG(name, bit, since) VXUI_MENU_FLAG_##name = 1u << (bit),
+#define VXUI_MENU_FLAG(name, since) VXUI_MENU_FLAG_##name = 1u << VXUI_MENU_FLAG_BIT_##name,
 #include "ops.inc"
 } vxui_menu_flag;
 
@@ -611,7 +649,8 @@ typedef struct {
 // The functions a backend provides; any of them may be NULL to do nothing.
 typedef struct {
     uint32_t abi;
-    const char *name; // "headless", "ios", "android"
+    uint64_t table_hash; // VXUI_TABLE_HASH of the backend's build
+    const char *name;    // "headless", "ios", "android"
     void *ctx;
     void (*apply)(void *ctx, const uint8_t *buf, size_t len);
     vxui_text_metrics (*measure_text)(void *ctx, const vxui_text_request *r, const char *text, size_t len);
@@ -635,7 +674,8 @@ const char *vxui_backend_name(void);
 
 // Attaches [b] with the first environment and locale and lets the core run its
 // first frame, which mounts the root or, after a detach, replays the tree it
-// kept; stops the program when [b]'s ABI version is incompatible. A backend
+// kept; stops the program when [b]'s ABI version is incompatible or its
+// table hash differs from the core's. A backend
 // already attached is detached first, as [vxui_detach] does, so a new window
 // takes over from the old one.
 void vxui_attach(const vxui_backend *b, const vxui_environment *env, const char *locale);

@@ -67,6 +67,7 @@ static void fake_unbind(uint32_t list, uint32_t cell) {
 static const vxui_entry runtime_core = {
     .version = VXUI_ENTRY_VERSION,
     .abi = VXUI_ABI,
+    .table_hash = VXUI_TABLE_HASH,
     .attach = vxui_attach,
     .environment_changed = vxui_environment_changed,
     .send_event = vxui_send_event,

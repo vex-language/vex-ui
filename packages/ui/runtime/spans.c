@@ -8,7 +8,7 @@
 
 enum {
     KNOWN = 0
-#define VXUI_SPAN(name, bit, since) | (1u << (bit))
+#define VXUI_SPAN(name, since) | VXUI_SPAN_##name
 #include "ops.inc"
 };
 

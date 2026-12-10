@@ -68,7 +68,7 @@ On Android the same steps run inside two JNI crossings: `nativeEvent` for the ta
 ## Start-up and teardown
 
 1. **Entry.** The app is a library on both platforms. The host calls `vex_start()` on the main thread (V-616), which runs the program's `main`, where `app(root)` records the root and returns: on iOS from the host's Objective-C `main` before `UIApplicationMain`, on Android from a JNI call when the `Activity` starts. The view tester does the same in-process.
-2. **Attach.** When the host has a window, its backend calls `vxui_attach` with its `vxui_backend`, the first environment and the locale. The core checks the ABI version (same major, a backend minor at least the core's) and stops with both versions in the message otherwise.
+2. **Attach.** When the host has a window, its backend calls `vxui_attach` with its `vxui_backend`, the first environment and the locale. The core checks the ABI version (same major, a backend minor at least the core's) and the op table hash (equal) and stops with both versions in the message otherwise.
 3. **First frame.** The core mounts the root and runs the first frame inside `vxui_attach`, so the first screen is complete before the launch screen goes.
 4. **Environment.** Rotation, safe area, keyboard, colour scheme, text scale, locale, direction and app phase arrive through `vxui_environment_changed`, always as the whole struct; the core marks only the readers of the fields that changed (U-208).
 5. **Detach and attach.** When the window goes and the process stays, the backend calls `vxui_detach` and drops every native view; elements, state and tasks stay. The next `vxui_attach` replays the tree with the same ids.

@@ -88,5 +88,7 @@ void vxui_android_run_tests(int argc, char **argv);
 bool vxui_android_measured(bool hidden, const vxui_screen_geometry *g);
 // Returns the Android backend.
 const vxui_backend *vxui_android_backend(void);
+// Sets the table hash the backend reports in vxui_attach to the Kotlin layer's.
+void vxui_android_set_table_hash(uint64_t hash);
 
 #endif
