@@ -5,7 +5,8 @@
 # simulator (through idb) and on an Android device (through adb), runs the
 # test's steps there and uninstalls it. Screenshots stay in
 # build/e2e/<test>-<platform>-<n>.png, and the last accessibility tree
-# read in build/e2e/<test>-<platform>-tree.json (iOS) or .xml (Android).
+# a step matched in build/e2e/<test>-<platform>-tree.json (iOS) or .xml
+# (Android), and the one a failed step last read in -tree-failed.
 #
 # The apps are made with a copy of the toolchain VEX_COMMIT names, with
 # this checkout installed as its ui extension, so the run never changes the
@@ -27,7 +28,7 @@
 #                 (optional)
 #
 # Steps, each retried for up to 40 seconds until it can be done:
-#   expect <text>   an element's accessibility label, value or text is <text>
+#   expect <text>   an element's accessibility label, value, text or hint is <text>
 #   expect <text> selected
 #                   the item named <text> (its text, label or resource id)
 #                   is read by accessibility as selected; on iOS also a
@@ -74,8 +75,9 @@
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
-# <value> (on Android, the group described as <label> has the selected
-# node with text <value>).
+# <value> (on Android, the node described as <label> has the text
+# <value>, as a field does, or the group described as <label> has the
+# selected node with text <value>).
 # <text> may be "#<id>": the element marked .testId("<id>"), found by
 # its AXUniqueId on iOS and its resource-id on Android, bare or as
 # <package>:id/<id>.
@@ -563,6 +565,8 @@ step() {
 		tries=$((tries + 1))
 		if [ "$tries" -ge 20 ]; then
 			echo "$why" >&2
+			# The tree the step last read, as -tree holds the last match.
+			[ ! -f "$work/tree" ] || cp "$work/tree" "$shots/$name-$platform-tree-failed.$ext"
 			return 1
 		fi
 		sleep 2

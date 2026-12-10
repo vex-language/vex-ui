@@ -390,7 +390,7 @@ fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
     }
     let id = testId(text)
     for chunk in tree.split("<node ") {
-        let hit = if let id { sameId(attribute(chunk, "resource-id") ?? "", id) } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text }
+        let hit = if let id { sameId(attribute(chunk, "resource-id") ?? "", id) } else { attribute(chunk, "text") == text || attribute(chunk, "content-desc") == text || attribute(chunk, "hint") == text }
         if !hit {
             continue
         }
@@ -403,11 +403,15 @@ fn findAndroid(tree: string, text: string, fx: float, fy: float) -> string? {
 
 /// Returns the point [fx] across and [fy] down, in pixels, of the first
 /// node of the `uiautomator dump` XML [tree] described as [label] that
-/// holds a selected node whose text is [value], as "x y".
+/// has the text [value], as a field does, or holds a selected node whose
+/// text is [value], as "x y".
 fn findAndroidValue(tree: string, label: string, value: string, fx: float, fy: float) -> string? {
     var group: string? = nil
     var depth = 0
     for chunk in tree.split("<node ") {
+        if attribute(chunk, "content-desc") == label && attribute(chunk, "text") == value {
+            return point(chunk, fx, fy)
+        }
         if let g = group {
             if depth <= 0 {
                 group = nil
