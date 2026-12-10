@@ -174,6 +174,7 @@ await() {
 	until grep -Eq -- "$1" "$out/restart.jsonl" 2>/dev/null; do
 		if ! kill -0 "$pid" 2>/dev/null || [ "$waited" -ge "$2" ]; then
 			printf 'FAIL  no line matching %s within %s s\n' "$1" "$2"
+			cat "$out/restart.err" >&2
 			failed="$failed
   waiting for $1"
 			return
@@ -197,7 +198,8 @@ await '"event":"exited"' 30
 exec 3>&-
 finish "$pid" 60 "restart run stopped with stop"
 grep -v '"event":"log"' "$out/restart.jsonl"
-check "the build moves VEX_ROOT to the running toolchain" "^VEX_ROOT = $sdk\$" "$xcconfig"
+# vex writes the toolchain's path with symbolic links resolved.
+check "the build moves VEX_ROOT to the running toolchain" "^VEX_ROOT = $(cd "$sdk" && pwd -P)\$" "$xcconfig"
 check "launched says reload keeps state" '"event":"launched",.*"reload":"state"' "$out/restart.jsonl"
 launched=$(sed -n 's/.*"event":"launched",.*"pid":\([0-9]*\).*/\1/p' "$out/restart.jsonl")
 check "restart reports reloading" '"event":"reloading","id":1,"kind":"restart"' "$out/restart.jsonl"
