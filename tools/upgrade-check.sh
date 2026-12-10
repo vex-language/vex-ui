@@ -160,6 +160,19 @@ run() {
 # Builds the app with Gradle for the device's ABI, installs and launches it,
 # waits for it to show [$expect] and stops it; [1] names the files it
 # leaves in $out.
+# Prints the phone's focused window.
+front() {
+	"$adb" -s "$serial" shell dumpsys window 2>/dev/null | grep -m 1 'mCurrentFocus' | tr -d '\r' | sed 's/^ *//'
+}
+
+# Returns whether the test's app holds the phone's focused window.
+in_front() {
+	case $(front) in
+	*" $id/"* | *" $id}"*) return 0 ;;
+	esac
+	return 1
+}
+
 run_android() {
 	abi=$("$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
 	if ! (cd "$app/android" && ./gradlew assembleDebug "-Pandroid.injected.build.abi=$abi") >"$out/$1-build.log" 2>&1; then
@@ -168,6 +181,7 @@ run_android() {
 		return 1
 	fi
 	apk=$(find "$app/build/android/app" -name '*debug*.apk' | head -n 1)
+	"$adb" -s "$serial" shell cmd statusbar collapse >/dev/null 2>&1 || true
 	[ -n "$apk" ] && "$adb" -s "$serial" install -r -t "$apk" >/dev/null || {
 		echo "  fail: installing ${apk:-the APK} failed" >&2
 		return 1
@@ -182,13 +196,28 @@ run_android() {
 			echo "the app quit before it showed $expect" >&2
 			break
 		fi
+		# Nothing is captured while another window, such as the shade, is
+		# in front: it may show the owner's own things.
+		if ! in_front; then
+			"$adb" -s "$serial" shell cmd statusbar collapse >/dev/null 2>&1 || true
+			tries=$((tries + 1))
+			sleep 2
+			continue
+		fi
 		if "$adb" -s "$serial" shell uiautomator dump /sdcard/vex-upgrade.xml >/dev/null 2>&1 &&
 			"$adb" -s "$serial" exec-out cat /sdcard/vex-upgrade.xml >"$out/$1-tree.xml" 2>/dev/null &&
 			grep -qE "(text|content-desc)=\"$expect\"" "$out/$1-tree.xml"; then
 			sleep 2
-			if "$adb" -s "$serial" shell pidof "$id" >/dev/null; then
+			if ! in_front; then
+				rm -f "$out/$1-tree.xml"
+				echo "the app lost the foreground to $(front); nothing captured, run again" >&2
+			elif "$adb" -s "$serial" shell pidof "$id" >/dev/null; then
 				"$adb" -s "$serial" exec-out screencap -p >"$out/$1.png" 2>/dev/null
-				status=0
+				in_front || {
+					rm -f "$out/$1.png"
+					echo "the app lost the foreground to $(front); nothing captured, run again" >&2
+				}
+				[ -f "$out/$1.png" ] && status=0
 			else
 				echo "the app quit after showing $expect" >&2
 			fi
