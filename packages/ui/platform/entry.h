@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 // The version of [vxui_entry], raised whenever its fields change.
-#define VXUI_ENTRY_VERSION 6u
+#define VXUI_ENTRY_VERSION 7u
 
 // The runtime and core calls of one build of the program. A test library
 // has no [start]: its host registers a test host with [test_host] and runs
@@ -19,6 +19,7 @@ extern "C" {
 typedef struct {
     uint32_t version;  // VXUI_ENTRY_VERSION
     uint32_t abi;      // VXUI_ABI
+    uint64_t table_hash; // VXUI_TABLE_HASH
     void (*start)(void);
     int64_t (*poll)(void);
     int (*wake_fd)(void);

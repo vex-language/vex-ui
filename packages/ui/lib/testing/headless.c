@@ -95,7 +95,7 @@ static void release(void *ctx) {
     scratch_cap = 0;
 }
 
-static const vxui_backend headless = {VXUI_ABI, "headless", NULL,          apply, measure_text, measure_control,
+static const vxui_backend headless = {VXUI_ABI, VXUI_TABLE_HASH, "headless", NULL,          apply, measure_text, measure_control,
                                       request_frame, release, measure_screen};
 
 // Attaches the headless backend, whose calls go to the closures given, with

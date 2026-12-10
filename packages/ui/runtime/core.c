@@ -16,7 +16,7 @@
 #define CALLS_CORE
 #endif
 
-static const vxui_backend noop = {VXUI_ABI, "none", NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+static const vxui_backend noop = {VXUI_ABI, VXUI_TABLE_HASH, "none", NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static const vxui_backend *backend = &noop;
 static bool requested;
@@ -149,6 +149,15 @@ CALLS_CORE void vxui_attach(const vxui_backend *b, const vxui_environment *env, 
         fprintf(stderr, "vxui: backend '%s' has ABI version %u.%u, but the core needs %u.%u or a later minor\n",
                 b->name != NULL ? b->name : "", (unsigned)(b->abi >> 16), (unsigned)(b->abi & 0xffffu),
                 (unsigned)VXUI_ABI_MAJOR, (unsigned)VXUI_ABI_MINOR);
+        abort();
+    }
+    if (b->table_hash != VXUI_TABLE_HASH) {
+        fprintf(stderr,
+                "vxui: backend '%s' was built from another op table (ABI %u.%u, table %016llx) than the core "
+                "(ABI %u.%u, table %016llx); build the app again so both come from one Vex UI SDK\n",
+                b->name != NULL ? b->name : "", (unsigned)(b->abi >> 16), (unsigned)(b->abi & 0xffffu),
+                (unsigned long long)b->table_hash, (unsigned)VXUI_ABI_MAJOR, (unsigned)VXUI_ABI_MINOR,
+                (unsigned long long)VXUI_TABLE_HASH);
         abort();
     }
     // The core has one window: a newer one takes it over from the one

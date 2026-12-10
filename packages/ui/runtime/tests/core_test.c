@@ -119,7 +119,7 @@ static void on_shutdown(void *ctx) {
 }
 
 static vxui_backend test_backend(void) {
-    vxui_backend b = {VXUI_ABI, "test", &seen, apply, measure_text, measure_control, request_frame, release, NULL};
+    vxui_backend b = {VXUI_ABI, VXUI_TABLE_HASH, "test", &seen, apply, measure_text, measure_control, request_frame, release, NULL};
     return b;
 }
 
@@ -127,6 +127,7 @@ static vxui_backend test_backend(void) {
 static void test_noop_before_attach(void) {
     CHECK(strcmp(vxui_backend_name(), "none") == 0);
     CHECK(vxui_noop_backend()->abi == VXUI_ABI);
+    CHECK(vxui_noop_backend()->table_hash == VXUI_TABLE_HASH);
     vxui_buffer *b = vxui_buffer_new();
     vxui_create(b, 1, VXUI_KIND_label);
     vxui_commit(b);

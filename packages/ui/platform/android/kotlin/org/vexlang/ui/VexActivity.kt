@@ -65,7 +65,7 @@ open class VexActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val flags = Native.start(ABI)
+        val flags = Native.start(ABI, TABLE_HASH)
         Backend.debug = flags and Native.DEBUG != 0
         testing = flags and Native.TESTS != 0
         night = isNight(resources.configuration)
