@@ -31,6 +31,8 @@ internal open class VexField(context: Context, val multiLine: Boolean) : EditTex
     var textSerial = 0L
     // Whether a composition was open after the last edit.
     var composing = false
+    // The text after the last change, the core's or the user's.
+    private var lastText = ""
     var placeholder = ""
     // The cases of the field's settings, as set.
     var look = FieldStyleCase.AUTOMATIC
@@ -65,9 +67,16 @@ internal open class VexField(context: Context, val multiLine: Boolean) : EditTex
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
 
+            // An edit that leaves the text and its composition as they
+            // were, as an input method may send when it connects on focus,
+            // isn't the user's.
             override fun afterTextChanged(s: Editable) {
                 changing = false
-                if (!Backend.applying && !preparing) edited()
+                val t = s.toString()
+                val open = BaseInputConnection.getComposingSpanStart(s) >= 0
+                val same = t == lastText && open == composing
+                lastText = t
+                if (!Backend.applying && !preparing && !same) edited()
             }
         })
         setOnEditorActionListener { _, _, _ -> submitted() }
