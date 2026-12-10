@@ -223,7 +223,7 @@ APIs that do call back per frame, coalesced: reading `ScrollPosition.offset` in 
 
 ### Gates for Phase 9
 
-P5: 50 concurrent spring animations with 0 frames over budget and 0 calls into Vex per animation frame; retargeting each animation every 100 ms adds no frames over budget; on iOS a variant that blocks the main thread for 50 ms every 200 ms still drops no animation frame. Phase 9's "holds the display's frame rate" is P5 passing on the reference phones.
+P5: 50 concurrent spring animations with 0 frames over budget and 0 calls into Vex per animation frame; retargeting each animation every 100 ms adds no frames over budget; a variant that blocks the main thread for 50 ms every 200 ms, and one for 16 ms, still drops no animation frame, on iOS and on Android ([animation](animation.md), Android under main-thread load). Phase 9's "holds the display's frame rate" is P5 passing on the reference phones.
 
 ## 7. Complex items and screens
 
@@ -294,7 +294,7 @@ Gates are at 120 Hz on the Android reference phone unless noted; "over budget" i
 | **P2c** | Thermal: P2a run after 5 minutes of sustained load (P2 and P4's flings in a loop), with the thermal status recorded rather than discarded | as P2 | as P2, with the thermal status and CPU frequencies (`freq` track) | P2's gates, under the throttling the load causes | yes |
 | **P3** | Image grid: a list with adaptive 100-point columns of 2,000 photos, bundled (1 to 12 megapixel JPEG and HEIC) and from a local server | 10 flings each way | frames over budget after the first second, decodes on the main thread, decoded bytes against drawn bytes, PSS | 0 frames over budget after the first second; 0 decodes on the main thread; no image over 2x its drawn bytes; PSS ≤ 64 MB plus the decoded cache's bound | no |
 | **P4** | Complex rows: 1,000 feed cards, each a clipped avatar image, three texts with spans, a badge, four icon buttons, a rounded shadowed card (about 25 views) | 10 flings each way | frames over budget, bind time, native views per row, offscreen passes (iOS), overdraw (Android) | 0 frames over budget; bind p99 ≤ 2 ms; ≤ 12 native views per row; 0 offscreen passes per steady frame | no |
-| **P5** | 50 concurrent animations: a grid of 50 cards animating scale, opacity and position with springs, repeating; a retarget variant every 100 ms; a busy variant blocking the main thread 50 ms every 200 ms | the scenario runs itself for 10 s | frames over budget, Vex calls per animation frame | 0 frames over budget and 0 Vex calls per frame (plain and retarget); iOS busy variant 0 dropped animation frames; Android busy variant no more frames over budget than the comparison app's | yes (plain and retarget) |
+| **P5** | 50 concurrent animations: a grid of 50 cards animating scale, opacity and position with springs, repeating; a retarget variant every 100 ms; a busy variant blocking the main thread 50 ms every 200 ms | the scenario runs itself for 10 s | frames over budget, Vex calls per animation frame | 0 frames over budget and 0 Vex calls per frame (plain and retarget); busy variants (50 ms and 16 ms blocks) 0 dropped animation frames on iOS and Android | yes (plain, retarget and busy) |
 | **P6** | Navigation: push and pop a 300-view screen 30 times; push to a depth of 20, write a store every covered screen reads, pop to the root | scripted taps on the push and back buttons; `input keyevent BACK` | Vex time in the push frame, frames over budget during transitions, `body` runs of covered screens, PSS after pop to root | push frame Vex ≤ 6 ms; 0 frames over budget during transitions; 0 covered-screen `body` runs; PSS within 1 MB of the start after a major collection | no |
 | **P7** | Text-heavy screen: an article of 5,000 words in 60 paragraphs with spans and three fonts, at the default and the largest text size | open, then 10 flings each way | first-frame Vex time, measure calls, frames over budget | first frame Vex ≤ 12 ms at the default size; 0 measure calls during scroll; 0 frames over budget | no |
 | **P8** | Keyboard and a scrolling form: 30 fields in a scroll view; focus a field, type 20 characters, return to the next, drag with the keyboard up, dismiss | `input tap`, `input text`, `input keyevent ENTER`, `input swipe`; XCTest typing | frames over budget during the keyboard's animation, input to present per keystroke, the focused field's frame against the keyboard | 0 frames over budget; keystroke input to present p95 ≤ 4 intervals; the focused field is visible in the keyboard's first frame | no |
@@ -394,7 +394,7 @@ Decided by the approver (2026-12-04):
 
 1. **The iOS reference phone** comes from the owner, with U-308; the simulator is a rough guide until then.
 2. **A mid-range Android reference** is added before 1.0, with the same gates.
-3. **P5's busy-thread variant on Android** is gated against the comparison app; plain P5 and its retarget variant stay absolute.
+3. **P5's busy-thread variant is absolute on Android too** (changed with the [animation design](animation.md), 2026-12-10): 0 dropped animation frames, measured in its first slice; the animation design has the plan for moving work off the UI thread if Android misses it.
 4. **Gestures bound directly to native properties** are designed in U-901.
 5. **The warm-start gate** is the median measured in the phone run after #151, plus a margin of 10%.
 
