@@ -192,27 +192,19 @@ extension View {
 
 ### Gesture-driven motion and F1
 
-A drag hands its release velocity to the animation engine in two ways.
+A drag hands its release velocity to the animation engine in three ways.
 
 1. **Through state.** The handler writes state and starts an F1 animation with the velocity: `onEnded: { v in withAnimation(.spring(velocity: v.velocity)) { offset.value = snapped(v.predictedEnd()) } }`. F1 owns the spelling of the spring; F2 guarantees `velocity` is the platform tracker's value at the last move, in points per second in the view's leading-based coordinates. `MagnifyValue.velocity` and `RotateValue.velocity` feed a spring on scale and angle the same way.
-2. **Bound to a native property, no Vex per frame.** `.dragOffset` is the framework's one mechanism for a drag that costs no Vex per frame; F1 (animation) references it rather than defining its own. The common "card follows the finger, then settles" needs no handler per move:
+2. **Moving the view, no Vex per frame.** `.dragOffset` is the one way a view follows the finger with no Vex work per frame; F1 (animation) references it rather than defining its own. The common "card follows the finger, then settles" needs no handler per move:
 
 ```swift
 extension View {
     /// Returns this view moved by [offset] and moved natively while dragged
     /// on [axis], kept inside [bounds] with rubber-banding at its edges;
     /// [offset] is written once when the drag ends, and [onEnded] chooses
-    /// where it settles. With [moves] false the view stays put and the drag
-    /// only feeds [source], for animations that map it to other properties.
+    /// where it settles.
     fn dragOffset(offset: Binding<Point>, axis: GestureAxis = .both, bounds: Rect? = nil,
-                  moves: bool = true, source: DragSource? = nil,
                   onEnded: fn(DragValue) -> Point = { v in v.translation }) -> View
-}
-
-/// A handle to a [View.dragOffset]'s live offset, for drivers.
-pub struct DragSource {
-    /// The live offset on [axis] as a driver.
-    pub fn driver(axis: layout.Axis) -> Driver
 }
 ```
 
@@ -220,7 +212,19 @@ While the finger is down the backend sets the view's translation itself (`transf
 
 Fling of scroll views stays the platform's physics (UIScrollView deceleration, `OverScroller`), never ours.
 
-3. **Into an F1 controller.** A drag can drive an F1 controller's value directly and hand it the release velocity, so the controller's run after the finger lifts is platform-run (call site below: a vertical drag that zooms a scene and springs back). F2 provides the value and the velocity in points per second; the controller's spelling and its velocity unit (fraction of its range per second) are F1's.
+3. **Driving an animation, no Vex per frame.** A drag that should move something other than its own view (a scene that zooms, layers that part, a header that collapses) drives an F1 controller's timeline instead:
+
+```swift
+extension DragGesture {
+    /// Returns this drag moving [controller]'s timeline while held: [distance]
+    /// points along the drag's axis is the whole timeline, from where it is
+    /// when the drag starts; a negative [distance] advances it as the finger
+    /// moves up or toward the leading edge.
+    fn drives(controller: AnimationController, distance: float) -> DragGesture
+}
+```
+
+The backend maps the native recogniser straight onto the timeline: on iOS the pan recogniser's action, on Android the arena's drag member, each sets the controller's fraction (`translation / distance`, clamped to 0 and 1, plus where the drag started) and the views following that controller's driver update in the same callback, with no Vex call. On release the velocity, converted to fractions per second (`velocity / distance`), goes to the controller: with no `onEnded` on the drag, the backend flings the controller with it (F1's `fling`); with an `onEnded`, Vex runs it once with the `DragValue` and the app chooses `fling` or `animateTo` with a spring seeded by that velocity. Either way the run after the finger lifts is platform-run. F1 owns the controller and its release animations; F2 owns the recogniser, the mapping and the velocity.
 
 ### Drivers: continuous values for F1 (PS.2)
 
@@ -246,27 +250,38 @@ extension reactive.ScrollPosition {
 
 ```
 
-- **Sources**: a scroll view's or list's offset per axis, the fractional page (offset divided by the page size of a `.paging` scroll view, or by the row pitch of a snapping list), a `.dragOffset`'s live offset per axis (through its `DragSource`; a `DragGesture` with handlers is never a driver, so there is one zero-Vex drag mechanism), a magnify's scale, a dismissible's progress (0 to 1).
+- **Sources**: a scroll view's or list's offset per axis, the fractional page (offset divided by the page size of a `.paging` scroll view, or by the row pitch of a snapping list), a controller driven by a drag (through `DragGesture.drives`, so a drag reaches other views only through a controller's timeline), a magnify's scale, a dismissible's progress (0 to 1).
 - **Consumers** are F1's: a view property mapped from a driver through a piecewise-linear table, clamped or extended, optionally smoothed by a spring (e.g. `.opacity(following: pager.pageDriver(), input: [i - 1, i, i + 1], output: [0, 1, 0])`). F1 owns that spelling; F2 owns that the source publishes once per display frame on the main thread, before Core Animation's commit (iOS: `scrollViewDidScroll:` and the recognisers' actions; Android: `OnScrollChangeListener` and the arena, before `Choreographer`'s traversal), so a driven property never lags its source by a frame.
 - **Native path.** The backend keeps, per source, the list of driven properties; on each source change it evaluates the tables and sets `transform`, `alpha` and the rest directly. Vex runs when the mapping changes, not per frame.
 - **Vex path.** `ScrollPosition.offset` (have) and the new `page` read the same values in `body` when app logic needs them, such as a page indicator's label; `onPageChange` fires once per settled page.
 
 ### Call sites: controllers, pinch with pan, eight-way swipe, pagers
 
-A vertical drag that zooms a full-screen scene and springs back with the release velocity through an F1 controller:
+A vertical drag that zooms a full-screen scene: dragging up drives the zoom, and letting go springs back or, after a flick, completes it:
 
 ```swift
 struct Scene: View {
-    var zoom = AnimationController(duration: .milliseconds(400))   // F1's controller
-    fn body() -> View => Illustration(scene)
-        .scaleEffect(1 + 0.25 * zoom.value)
-        .gesture(DragGesture(axis: .vertical,
-            onChanged: { d in zoom.set(clamp(-d.translation.y / 300, 0, 1)) },
-            onEnded: { d in zoom.animateTo(0, velocity: -d.velocity.y / 300) }))
+    zoom = AnimationController(duration: .ms(600), curve: .easeOut)   // F1's controller
+
+    fn body() -> View => Stack {
+        Sky().animated(by: zoom.driver, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 1)])])
+        Monument().animated(by: zoom.driver, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.4, at: 1)])])
+    }
+    .gesture(DragGesture(axis: .vertical, onEnded: { d in release(d) }).drives(zoom, distance: -300))
+
+    /// Completes the zoom after a flick or most of the way, and springs back otherwise.
+    fn release(d: DragValue) {
+        let v = d.velocity.y / -300
+        if v > 1.5 || zoom.value > 0.6 {
+            zoom.fling(velocity: max(v, 1))
+        } else {
+            zoom.animateTo(fraction: 0, animation: .spring(response: .ms(350), dampingFraction: 0.8, velocity: v))
+        }
+    }
 }
 ```
 
-The drag crosses once per frame because the controller's value is set from it; with `.dragOffset(zoomOffset, axis: .vertical, moves: false, source: zoomDrag)` feeding `.scaleEffect(following: zoomDrag.driver(axis: .vertical), …)` instead, the drag costs two crossings.
+The drag and both release animations cost no Vex per frame: one crossing when the finger lifts, to run `release`. Without `onEnded` the backend flings the controller with the release velocity and Vex isn't called at all.
 
 Pinch and pan together, on content that relayouts with the scale (a timeline whose zoom changes spacing, not a bitmap):
 
@@ -521,7 +536,8 @@ All minor additions to ABI 2 (each `since` the next minor after the branches mer
 | `gestures` | property, bytes, on every kind that takes `tap` today | the encoded gesture list: per gesture its kind, options (count, durations, distances, axis, directions), its priority, and the composition edges (simultaneous groups, requires-failure pairs) as indices; sent whole when it changes, compared by bytes so a rebuilt closure doesn't resend it |
 | `hitOutline` | property, outline | `.contentShape`; default none (the frame) |
 | `hitTesting` | property, bool | `.allowsHitTesting`; default true |
-| `dragOffset` | property, bytes | axis, bounds, rubber-band flag, `moves` and whether a `DragSource` publishes it |
+| `dragOffset` | property, bytes | axis, bounds and rubber-band flag of `.dragOffset` |
+| drives, in `gestures` | part of the encoded gesture | for a drag with `.drives`, the controller's timeline id (F1's `timeline` kind) and the distance; the backend moves the timeline from the recogniser and, with no `onEnded`, flings it on release |
 | `gestureExclusion` | property, int | the edges of `.systemGestureExclusion`, or set by the core for drawers, sliders and edge dismissibles; Android only |
 | `zoom`, `zoomRange`, `doubleTapZoom` | properties of `scroll` | U-563 |
 | `drivers` | property, bytes | on a driven view: per driven property, the source's native id, the channel and the input and output tables (F1 defines the property side); a source with no driven view publishes nothing |
@@ -541,7 +557,7 @@ The event router finds the handler from the element's current view and the `seri
 | Touch on a view whose gestures don't recognise | 0 crossings | iOS: UIKit's own; Android: arena ≤ 30 µs per `MotionEvent` | 0 in the arena (pooled members) |
 | Tap | 1 crossing, ≤ 0.5 ms to the handler's writes (P1's budget) | as P1 | the handler's own |
 | Drag with `onChanged` | 1 crossing per frame at most (coalesced to the latest move), ≤ 0.3 ms of Vex beside the flush | ≤ 4.2 ms per frame at 120 Hz | the handler's own |
-| Drag with `.dragOffset`, a `.zoom` pinch, a dismissible's slide, a list swipe | **2 crossings for the whole gesture** (start is not even one: began isn't sent; end and the settle) | ≤ 2 ms per frame on Android; UIKit's own on iOS | 0 per frame |
+| Drag with `.dragOffset` or `.drives`, a `.zoom` pinch, a dismissible's slide, a list swipe | **2 crossings for the whole gesture** (start is not even one: began isn't sent; end and the settle) | ≤ 2 ms per frame on Android; UIKit's own on iOS | 0 per frame |
 | Driven properties (pager layers, header from offset) | **0 crossings per frame** | ≤ 2 µs per driven property per frame on Android; iOS sets layer properties in the same transaction | 0 |
 | Building recognisers | once per change of `gestures`, ≤ 20 µs per gesture | | one object per recogniser |
 | Input to photon (drag with a reader) | performance.md's gates: Android p50 ≤ 3 intervals; iOS p95 ≤ 1 interval to the commit | | |
@@ -630,7 +646,7 @@ Every gesture capability the leading cross-platform framework offers, by what an
 | Drag feedback as an arbitrary view | Later | a lifted copy of the source; custom preview views after 1.0 | `UITargetedDragPreview` | `DragShadowBuilder` | after 1.0 |
 | Interactive pan and zoom of content | Should | `ScrollView.zoom` (U-563); pinch with pan composed for relayouting content | scroll view zoom | host scroll view | G3 |
 | Scroll offset and fractional page as continuous animation inputs | Must | `offsetDriver`, `pageDriver`, `page` (PS.2) | `scrollViewDidScroll:` | `OnScrollChangeListener` | G2 |
-| Gesture-driven springs and flings | Must | velocity to F1; `.dragOffset` | Core Animation | animators | G2 |
+| Gesture-driven springs and flings | Must | velocity to F1; `.dragOffset`; `DragGesture.drives` | Core Animation | animators | G2 |
 | Scroll and gesture coordination, nested scrolling | Must | rules 4 and 5 | delegate | arena + intercept | G2 |
 | Swipe back conflicts | Must | rule 6 | pop recogniser | system insets, exclusion rects | G2 |
 | Haptics on gestures | Should | U-802 | | | M3s |
@@ -642,7 +658,7 @@ Every gesture capability the leading cross-platform framework offers, by what an
 |---|---|---|---|
 | G0 (inside M3) | by Dec 18 | the Android drag member and swipe layer that U-523's list swipe actions need | list swipe actions R-iOS and R-Android |
 | G1 | Dec 15 to 19 | ABI additions; `gestures`, `hitOutline`, `hitTesting`; tap counts, press, long press; `.contentShape`, `.allowsHitTesting`; press feedback (U-910); headless arena and tester; contract suite skeleton | headless and contract tests pass on three backends; e2e tap, double tap, long press R-iOS |
-| G2 | Dec 20 to 27 | drag with axis and distance, velocity, `predictedEnd`; `.dragOffset` with F1's spring; drags into F1 controllers; drivers (offset, page, drag); rules 4 to 6; four- and eight-way swipe; P14 | e2e drag in a scroll view, swipe back beside a carousel R-iOS; P14 gates |
+| G2 | Dec 20 to 27 | drag with axis and distance, velocity, `predictedEnd`; `.dragOffset` with F1's spring; `DragGesture.drives` into F1 controllers; drivers (offset, page); rules 4 to 6; four- and eight-way swipe; P14 | e2e drag in a scroll view, swipe back beside a carousel R-iOS; P14 gates |
 | G3 | Dec 28 to Jan 2 | magnify, rotate, composition and priority; `ScrollView.zoom` | e2e pinch zoom R-iOS via XCUITest |
 | G4 | Jan 3 to 7 | `.dismissible`, `.swipeActions` off-list, drag and drop in-app and between apps, hover | e2e dismiss and drag and drop R-iOS |
 | G5 | Jan 7 to 9 | Android pass on the phone for G1 to G4; accessibility actions for gestures (F3) | every row above R-Android or listed as owed in ANDROID-PENDING |
@@ -658,14 +674,14 @@ Every gesture capability the leading cross-platform framework offers, by what an
 | `.onTap(count:)` and `.onLongPress` as modifiers, `.gesture` for the rest | the common forms read as today; continuous gestures need values to compose | gesture values only: `.gesture(TapGesture { ... })` for every tap |
 | `DragItem` enum | generic modifiers need V-196; system drags carry text, URLs and images anyway | a generic `onDrop<T>` |
 | Both `.onTap(count:)` and `TapGesture` (approved 2026-12-10) | the modifier is the common case; the value is needed for composition | one spelling only |
-| `.dragOffset` as the single zero-Vex drag mechanism, also the drag source for drivers (approved) | one API for "follow the finger" in F1 and F2 | a drag binding in F1 beside F2's |
+| `.dragOffset` always moves the view; `DragGesture.drives(controller:distance:)` drives an animation; both with no Vex per frame (approved 2026-12-10) | one way to move a view with the finger and one way to drive a timeline, shared by F1 and F2 | a drag binding in F1 beside F2's; a drag source handle on `.dragOffset` |
 | Android exclusion automatic for drawers, sliders and edge dismissibles, opt-in elsewhere, 200 dp cap warned in debug (approved) | back stays the default; the controls that always need the edge get it | opt-in everywhere; automatic for every drag |
 | Multi-touch and drag-and-drop e2e through test-only XCUITest and instrumentation targets (approved) | idb and `input` have no multi-touch | pinch and rotate left at H |
 
 ## Open questions
 
 1. **Bound forms for scale and rotation**: is `.dragOffset` enough for 1.0, or should magnify and rotate get the same zero-Vex bound forms later?
-2. **Driver names with F1.** The source side (`offsetDriver`, `pageDriver`, `DragSource.driver`) is here and the consumer side (`.opacity(following:…)`) is F1's; the names are kept in step when F1 merges.
+2. **Driver names with F1.** The source side (`offsetDriver`, `pageDriver`, `DragGesture.drives`) is here and the consumer side (`.opacity(following:…)`) is F1's; the names are kept in step when F1 merges.
 
 ## Language features used
 
