@@ -5,6 +5,11 @@
 # of the same name, unless the major version was raised. Unreleased entries
 # may move freely.
 #
+# A released property's or event's native kinds may widen in a minor
+# version when every kind added is itself new in the current version, as
+# no older backend can be sent a view of it; narrowing them, or widening
+# them with a kind released before, is a major change.
+#
 # The released table is the one at the newest abi-<major>.<minor> tag; with
 # no such tag, the one where this branch left origin/main (or main). Release
 # tags (v*) are never used, since they mark SDK releases, not the table.
@@ -79,8 +84,14 @@ entries() {
 
 entries "$path" >"$cur"
 entries "$old" >"$rel"
-awk -F '\t' -v base="$base" '
-NR == FNR { state[$1] = $2; name[$1] = $3; args[$1] = $4; next }
+version=$(sed -n 's/^VXUI_VERSION(\([0-9]*\), *\([0-9]*\)).*/\1 \2/p' "$path" | awk '{ print $1 * 65536 + $2 }')
+awk -F '\t' -v base="$base" -v version="$version" '
+NR == FNR {
+	state[$1] = $2; name[$1] = $3; args[$1] = $4
+	# The version each native kind mask, such as CODE_FIELD, came in.
+	if ($1 ~ /^KIND#/) { split($4, k, ","); since[k[2]] = k[3] }
+	next
+}
 {
 	key = $1
 	if (!(key in name)) { problem(key, $3, "is gone") ; next }
@@ -90,7 +101,37 @@ NR == FNR { state[$1] = $2; name[$1] = $3; args[$1] = $4; next }
 		next
 	}
 	if (state[key] == "retired") next
-	if (args[key] != $4) problem(key, $3, "changed from (" $4 ") to (" args[key] ")")
+	if (args[key] != $4 && !widened(key, $4, args[key])) problem(key, $3, "changed from (" $4 ") to (" args[key] ")")
+}
+# Returns whether the entry [key] changed from [was] to [now] only by
+# native kinds added that are new in this version.
+function widened(key, was, now,    field, n, a, b, i, oldk, newk, m, j, have) {
+	if (key ~ /^PROP#/) field = 3
+	else if (key ~ /^EVENT#/) field = 2
+	else return 0
+	n = split(was, a, ",")
+	if (split(now, b, ",") != n) return 0
+	for (i = 1; i <= n; i++) if (i != field && a[i] != b[i]) return 0
+	split(a[field], oldk, "|")
+	m = split(b[field], newk, "|")
+	for (i in oldk) {
+		have = 0
+		for (j = 1; j <= m; j++) if (newk[j] == oldk[i]) have = 1
+		if (!have) return 0
+	}
+	for (j = 1; j <= m; j++) {
+		have = 0
+		for (i in oldk) if (oldk[i] == newk[j]) have = 1
+		if (!have && !(newk[j] in since && hex(since[newk[j]]) >= version + 0)) return 0
+	}
+	return 1
+}
+function hex(s,    i, c, v) {
+	v = 0
+	s = tolower(s)
+	sub(/^0x/, "", s)
+	for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+	return v
 }
 function problem(key, entry, what) {
 	sub(/#/, " ", key)

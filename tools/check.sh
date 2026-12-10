@@ -47,6 +47,7 @@ if [ -f "$pkg/runtime/ops.inc" ]; then
 
 	step "ops.inc appends to the released table"
 	tools/opscheck.sh || failed="$failed opscheck"
+	tools/opscheck-test.sh || failed="$failed opscheck-test"
 fi
 
 # vex reuses a cached C object while its source and the package's .h and

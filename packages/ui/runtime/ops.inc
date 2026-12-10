@@ -17,7 +17,9 @@
 // VXUI_RETIRED_CASE(property, name), which keeps its number and is rejected
 // on decode until the next major version. tools/opscheck.sh checks this
 // against the last released table: adding an entry is a minor version bump,
-// changing, moving or dropping a released one a major bump.
+// changing, moving or dropping a released one a major bump. A released
+// property's or event's native kinds may widen in a minor bump only with
+// kinds new in that version.
 //
 // VXUI_VERSION(major, minor)
 // VXUI_OP(name, payload, since)

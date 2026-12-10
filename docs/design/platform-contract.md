@@ -271,7 +271,7 @@ The contract test suite (U-110) is the definition of "conforms":
 
 ## Versioning and adding an operation
 
-The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. An entry's number is its position in its section, so entries are only appended; a removed one stays as `VXUI_RETIRED_<section>(name)`, keeping its number and rejected on decode, until a major version. `tools/opscheck.sh`, run by `tools/check.sh`, checks this against the last released table. Numbers are never reused.
+The ABI version is `major << 16 | minor` (U-105). Adding an op, kind, property, event kind, enum case or value kind is a minor bump; changing a record's layout, a struct in `vxui.h`, a default or a meaning is a major one. A released property's or event's native kinds may widen in a minor bump when every kind added is new in that version, since no older backend can be sent a view of it; narrowing them, or widening them with an older kind, is major. An entry's number is its position in its section, so entries are only appended; a removed one stays as `VXUI_RETIRED_<section>(name)`, keeping its number and rejected on decode, until a major version. `tools/opscheck.sh`, run by `tools/check.sh`, checks this against the last released table. Numbers are never reused.
 
 To add an operation or property:
 
