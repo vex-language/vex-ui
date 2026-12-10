@@ -72,6 +72,7 @@
 #                   and starts the app again (nothing on Android)
 #   keyfocus        moves the focus by keyboard: Tab on iOS, the D-pad's
 #                   down key on Android, which leaves touch mode
+#   relaunch        starts the app again, with no touch in between
 #   blink <text>    two screenshots 0.45 s apart differ, and only within
 #                   one box-sized part of that element: a blinking cursor
 #   steady <text>   two screenshots 0.45 s apart are the same within that
@@ -274,6 +275,17 @@ set_keyboard_access() {
 	[ "$1" = on ] && on=YES || on=NO
 	xcrun simctl spawn "$udid" defaults write com.apple.Accessibility FullKeyboardAccessEnabled -bool "$on" &&
 		xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+}
+
+# Starts the app again, without a touch, so on Android it starts out of
+# touch mode when a key left the device so.
+relaunch() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl launch --terminate-running-process "$udid" "$id" >/dev/null
+	else
+		"$adb" -s "$serial" shell am force-stop "$id" &&
+			"$adb" -s "$serial" shell am start -W -n "$id/.MainActivity" >/dev/null
+	fi
 }
 
 # Puts an Android device back in touch mode, which a key sent by an
@@ -575,6 +587,10 @@ step() {
 		keyfocus)
 			key_focus && return 0
 			why="the key wasn't sent"
+			;;
+		relaunch)
+			relaunch && wait_tree && return 0
+			why="starting the app again failed"
 			;;
 		keyboard)
 			set_keyboard_access "$2" && wait_tree && return 0
