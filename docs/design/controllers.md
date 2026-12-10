@@ -95,7 +95,7 @@ Each controller states how many views it may drive at once (`maxAttached`):
 | `ScrollController`, `PageController`, `TextController`, `MapController`, `VideoController` | 1 | one offset, one text, one camera, one playback |
 | `FocusController<T>` | one per value of `T` | each field registers the value it stands for; two fields for one value is the error |
 | `AnimationController` (F1) | any | it drives values that views read, not a native view |
-| `PaintController` | any | invalidates every drawing it is given |
+| `PaintController` | any | invalidates every canvas it is given |
 
 A second attachment beyond the limit stops debug builds with both views' paths: "`ScrollController` (Chat.vx:12) is attached to the List at Chat/Column/List and the ScrollView at Chat/Column/ScrollView; it drives one view. Give each its own." Release builds detach the earlier view and keep the newer, so the app goes on with a defined result.
 
@@ -340,24 +340,25 @@ PropRegistry.register("haptics.press", ValueKind.ENUM, major = 1) { view, value 
 
 ## 4. The paint layer
 
-A view whose content Vex code draws: the foundation the showcase plan needs with F1, F2 and F4. This section fixes how it is registered, repainted, invalidated, controlled and released; the drawing API's full parity follows in its own design slice.
+A view whose content Vex code draws: the foundation the showcase plan needs with F1, F2 and F4. This section fixes how it is registered, repainted, invalidated, controlled and released; the drawing API, its native mapping and its full parity are in [painting](painting.md) (PF6).
 
 ```swift
-/// Draws content into a canvas the size of the view.
+/// Draws content into a canvas the size of its view.
 pub interface Painter: Equatable {
-    /// Draws into [canvas], which is [size] points.
-    fn paint(canvas: Canvas, size: layout.Size)
+    /// Records the drawing into [c], which knows the canvas's size.
+    fn paint(c: PaintContext)
 }
 
-/// A view drawn by [painter], repainted when it changes.
-pub struct Drawing: Primitive {
-    pub painter: Painter
+/// A view whose content [draw] records, repainted when what it read changes;
+/// [Canvas.painter] draws with a [Painter] instead (painting design, section 3.1).
+pub struct Canvas: Primitive {
+    pub draw: fn(PaintContext)
     pub controller: PaintController? = nil
 }
 
-/// Repaints the drawings it is given without rebuilding their views.
+/// Repaints the canvases it is given without rebuilding their views.
 pub struct PaintController: Controller {
-    /// Repaints every attached drawing in the next frame.
+    /// Repaints every attached canvas in the next frame.
     pub fn invalidate()
 }
 ```
@@ -366,28 +367,28 @@ pub struct PaintController: Controller {
 struct Ring: Painter {
     progress: float
     color: Color
-    fn paint(canvas: Canvas, size: layout.Size) {
-        let r = min(size.width, size.height) / 2 - 6
-        canvas.strokeArc(center: size.center, radius: r, start: -90, sweep: 360 * progress,
-                         color: color, width: 12, cap: .round)
+    fn paint(c: PaintContext) {
+        let r = min(c.size.width, c.size.height) / 2 - 6
+        let box = Rect(x: c.size.width / 2 - r, y: c.size.height / 2 - r, width: 2 * r, height: 2 * r)
+        c.stroke(figure: .arc(box, start: -90, sweep: 360 * progress), stroke: Stroke(width: 12, cap: .round), paint: Paint(color: color))
     }
 }
 
-Drawing(Ring(progress: done.value, color: .accent)).frame(width: 96, height: 96)
+Canvas.painter(Ring(progress: done.value, color: .accent)).frame(width: 96, height: 96)
 ```
 
-- **Registration.** `drawing` is a built-in kind in the generated table, with one property, `displayList` (a new value kind: a byte stream of draw commands with its own version byte). Packages that draw natively (a chart engine, a signature pad) register a platform view factory instead; packages that only add commands register named properties on `drawing` through the package table.
-- **Recording.** `paint` writes commands (paths, rectangles, rounded rectangles, ovals, arcs, lines, text runs, images by interned id, gradients, clips, transforms, save and restore) into a recording buffer the core reuses, double-buffered per drawing. A recording equal byte for byte to the last sent isn't sent.
-- **Repaint and invalidation.** A drawing repaints when: its painter is not equal to the last (a rebuild with a new value); a reactive value read inside `paint` changes (`paint` runs as a reader of its own, like a leaf update, with no `body` above); its size changes; or its `PaintController` is invalidated (F1's animations call this each frame, which repaints without layout or `body`). Nothing else repaints it.
-- **Native backing.** iOS: `VXUIDrawingView`, whose layer replays the list with Core Graphics in `draw(in:)`; a list of only filled and stroked paths is mapped to `CAShapeLayer` sublayers instead, so the GPU draws it and resizing doesn't raster. Android: a custom `View` replaying the list on the `Canvas` in `onDraw`, hardware-accelerated, so the platform keeps it as a display list (`RenderNode`) and redraws without the core until `invalidate()`. No AndroidX on either.
-- **Lifetime.** The list lives in the native view and is freed with it. Images it references are interned per session and reference counted by the lists that use them. A `PaintController` attaches to any number of drawings and is disposed with its owner like every controller; a disposed controller's drawings keep their last list.
-- **Composition with styles.** Decorations and stated values of F4 fold onto the drawing's native view (style system, section 7).
-- **Performance budget** (120 Hz, reference phones): recording ≤ 0.3 ms for 500 commands; 0 allocations in a steady repaint; native replay ≤ 1 ms for 500 commands; 0 work on a frame where nothing invalidated; P5's 50 concurrent animations with 50 drawings at 0 frames over budget.
+- **Registration.** `canvas` is a built-in kind in the generated table, with one property, `displayList` (a new value kind: a byte stream of draw commands with its own version byte). Packages that draw natively (a chart engine, a signature pad) register a platform view factory instead; packages that only add commands register named properties on `canvas` through the package table.
+- **Recording.** `paint` writes commands (paths, rectangles, rounded rectangles, ovals, arcs, lines, text runs, images by interned id, gradients, clips, transforms, save and restore) into a recording buffer the core reuses, double-buffered per canvas. A recording equal byte for byte to the last sent isn't sent.
+- **Repaint and invalidation.** A canvas repaints when: its painter is not equal to the last (a rebuild with a new value); a reactive value read inside `paint` changes (`paint` runs as a reader of its own, like a leaf update, with no `body` above); its size changes; or its `PaintController` is invalidated (F1's animations call this each frame, which repaints without layout or `body`). Nothing else repaints it.
+- **Native backing.** iOS: `VXUICanvasView`, whose layer replays the list with Core Graphics in `drawInContext:`; a list of only filled and stroked paths is mapped to `CAShapeLayer` sublayers instead, so the GPU draws it and resizing doesn't raster. Android: a custom `View` replaying the list on the platform's `android.graphics.Canvas` in `onDraw`, hardware-accelerated, so the platform keeps it as a display list (`RenderNode`) and redraws without the core until `invalidate()`. No AndroidX on either.
+- **Lifetime.** The list lives in the native view and is freed with it. Images it references are interned per session and reference counted by the lists that use them. A `PaintController` attaches to any number of canvases and is disposed with its owner like every controller; a disposed controller's canvases keep their last list.
+- **Composition with styles.** Decorations and stated values of F4 fold onto the canvas's native view (style system, section 7).
+- **Performance budget** (120 Hz, reference phones): recording ≤ 0.3 ms for 500 commands; 0 allocations in a steady repaint; native replay ≤ 1 ms for 500 commands; 0 work on a frame where nothing invalidated; P5's 50 concurrent animations with 50 canvases at 0 frames over budget.
 
 ## Op and ABI impact
 
 - `ops.inc`: the number column removed (generated from position), `VXUI_RETIRED_*` forms, the table hash in `vxui_attach`'s record. This is a **major** version, 3.0, because the attach struct gains the hash; it lands first, alone, as slice 0 on Dec 15, before F1's first slice (A1) and F4's, whose entries then append. Open pull requests (#192, #214) rebase onto it and drop their numbers.
-- New: the `intern` record's payload grows a value kind and package major (part of 3.0); the `selection` property on text inputs; `displayList` value kind and the `drawing` kind; commands for scroll offset, `scrollBy`, page, focus traversal and text selection.
+- New: the `intern` record's payload grows a value kind and package major (part of 3.0); the `selection` property on text inputs; `displayList` value kind and the `canvas` kind; commands for scroll offset, `scrollBy`, page, focus traversal and text selection.
 - Package registries: `VXUIRegisterProp`, `VXUIRegisterCommand` (iOS); `PropRegistry`, `CommandRegistry` (Android); the headless backend records package properties by name.
 
 ## Performance
@@ -502,15 +503,16 @@ Every capability the leading cross-platform framework offers for controllers, ex
 
 | Capability | Status | Notes |
 |---|---|---|
-| A view drawn by app code with a painter, foreground and background painters | F5 (6) | `Drawing`; foreground is an `.overlay { Drawing(...) }` |
+| A view drawn by app code with a painter, foreground and background painters | F5 (6) | `Canvas`; behind and over a view with `.paintBehind` and `.paintOver` (PF6) |
 | Repaint on a change, on a notifier, should-repaint check | F5 (6) | painter equality, reactive reads, `PaintController` |
-| Marking a drawing complex or changing (caching hints) | F5 (6) | the platform caches display lists itself; no hint needed |
+| Marking a canvas complex or changing (caching hints) | F5 (6) | the platform caches display lists itself; no hint needed |
 | Paths, shapes, arcs, text, images, gradients, clips, transforms | F5 (6) | the canvas commands above |
-| Blend modes, colour and mask filters, blur | later | in the paint design slice; iOS Core Graphics has blend modes, Android `Paint` too; filters per platform checked there |
-| Vertices, atlases, shaders written by the app | infeasible for 1.0 | no shared shading language on Core Graphics and `Canvas` |
+| Blend modes, colour and mask filters, blur | planned (PF6) | all 29 blend modes inside a canvas; a documented subset on views; see [painting](painting.md) |
+| Vertices and sprite atlases | planned (PF6) | Metal on iOS, `drawVertices` on Android ([painting](painting.md), section 6) |
+| Shaders written by the app | infeasible for 1.0 | no shared shading language on Core Graphics and the platform `Canvas` below API 33 |
 | Hit testing in a painter | later F2 | |
-| Semantics from a painter | later F3 | |
-| Repaint boundaries | have by design | each `Drawing` is its own native view and layer |
+| Semantics from a painter | PF3 | virtual elements with `.accessibilityElements` |
+| Repaint boundaries | have by design | each `Canvas` is its own native view and layer |
 
 ## Slices
 
@@ -522,7 +524,7 @@ Every capability the leading cross-platform framework offers for controllers, ex
 | 3 | M3 fields (with #192) | `FocusController`, `focusSkipped`, `TextController` with the `selection` property; R acceptance 2, 3 |
 | 4 | M3e | controller snapshots across hot reload |
 | 5 | with the paging view and F1 (M3b) | `PageController`; `AnimationController` lifetime |
-| 6 | showcase, after F1, F2, F4 | the paint layer: `drawing`, `displayList`, `Painter`, `PaintController`; R acceptance 5 |
+| 6 | showcase, after F1, F2, F4 | the paint layer: `canvas`, `displayList`, `Painter`, `PaintController` (PF6's slices); R acceptance 5 |
 
 **Order across the foundations.** Slice 0 (ABI 3.0) merges first, on Dec 15. F1's slice A1 and F4's slice 1 come after it and append their entries to the table; every later slice of F1, F2, F3, F4 and F5 appends the same way, so no two of them touch the same lines except at a section's end.
 
@@ -532,7 +534,7 @@ Every capability the leading cross-platform framework offers for controllers, ex
 2. **Positions, not hand numbers, for built-ins**: compile-time constants stay; clashes go.
 3. **Names interned per session for packages**: no global registry to coordinate, collision-free by package name, one array index per use.
 4. **No package ops or value kinds**: the decoder stays one grammar every backend fuzz-tests.
-5. **Display lists, not a per-frame Vex canvas**: a drawing crosses only when it changes, and the platform keeps it.
+5. **Display lists, not a per-frame Vex canvas**: a canvas's drawing crosses only when it changes, and the platform keeps it.
 
 ## Alternatives
 

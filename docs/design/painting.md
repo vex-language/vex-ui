@@ -1,6 +1,6 @@
 # Painting
 
-Status: proposed (2026-12-10), for approval. PF6; U-542, U-543, P3d.9; the drawing layer under PS.3 (sprites) and PS.4 (text on a circle, drop caps). Builds on [animation](animation.md) (F1), the [style system](style-system.md) (F4) and [controllers and the extensible op table](controllers.md) (F5), section 4 of which fixes how a drawn view is registered, repainted and released; this doc designs what it draws and how each platform draws it.
+Status: approved (2026-12-10) by the head of development, with the decisions in section 15. PF6; U-542, U-543, P3d.9; the drawing layer under PS.3 (sprites) and PS.4 (text on a circle, drop caps). Builds on [animation](animation.md) (F1), the [style system](style-system.md) (F4) and [controllers and the extensible op table](controllers.md) (F5), section 4 of which fixes how a drawn view is registered, repainted and released; this doc designs what it draws and how each platform draws it.
 
 Vex UI shows native views, so until now there has been nothing to draw into: `Shape` draws four outlines, gradients fill backgrounds, and everything else is a native control. Apps need more: a progress ring with dashes, a chart, a timeline with ticks and markers, a cut-out overlay, a card blurred over a photo, a burst of particles, a title set around a circle. This doc adds a view whose content Vex code records as a display list, the paths, clips, blend modes, masks, blurs and shaders it needs, a mesh and sprite path for drawing thousands of things per frame, and the rules that keep all of it inside the [performance](performance.md) budgets. Choices open for review are marked **Proposal**.
 
@@ -26,7 +26,7 @@ Nothing draws a path, clips to one, blends a view with what's behind it, masks, 
 
 ## 3. API
 
-All signatures are proposals for approval. Names follow F5 section 4 (`Painter`, `PaintController`) with one change: the view is `Canvas`, as PF3's virtual elements already call it, and the recording context passed to painters is `PaintContext` (open question 1).
+Signatures are approved. Names follow F5 section 4 (`Painter`, `PaintController`) with one change, made in the [controllers](controllers.md) and [style system](style-system.md) docs too: the view is `Canvas`, as PF3's virtual elements call it, and the recording context passed to painters is `PaintContext`.
 
 ### 3.1 The view
 
@@ -220,7 +220,7 @@ pub struct Contour {
 ```
 
 - **Geometry lives in Vex.** A path is its verbs and points in Vex memory; `bounds`, `contains`, `metrics`, `dashed`, `trimmed` and `transformed` are computed in Vex with the same code on every platform and headless, so a marker placed along a path lands on the same point everywhere. Curves are measured by adaptive subdivision to 0.05 points; arcs exactly.
-- **Combined paths are resolved natively.** `combined` returns a path that holds both operands and the operation; it is drawn and clipped by the platform's own path operations (`CGPath` union, intersection, subtracting and symmetric difference on iOS 16 and later; `Path.op` on Android). In Vex, `contains` is exact (each operation is the same Boolean of its operands' `contains`), `bounds` is the operands' union or intersection, which is exact for `union` and an upper bound for the rest. `metrics()`, `dashed` and `trimmed` of a combined path stop debug builds in 1.0 (open question 7).
+- **Combined paths are resolved natively.** `combined` returns a path that holds both operands and the operation; it is drawn and clipped by the platform's own path operations (`CGPath` union, intersection, subtracting and symmetric difference on iOS 16 and later; `Path.op` on Android). In Vex, `contains` is exact (each operation is the same Boolean of its operands' `contains`), `bounds` is the operands' union or intersection, which is exact for `union` and an upper bound for the rest. `metrics()`, `dashed` and `trimmed` of a combined path come after 1.0, since they need the platform's resolved geometry back in Vex; in 1.0 they stop debug builds, and release builds measure the first operand.
 - **Equality** is by verbs and points, so a painter holding a path compares cheaply, and `Outline.path(Path)` (section 11) is data an app can store.
 
 ### 3.4 Paint, strokes, blend modes and filters
@@ -290,7 +290,7 @@ pub enum ImageFilter: Equatable {
 }
 ```
 
-`BlendMode` is today's image blend enum, grown to the full set, shared by `Image.colorBlend`, `Paint.blend`, `saveLayer`, meshes, sprites and the view modifier `.blendMode` (section 3.5). Its six existing cases keep their numbers:
+`BlendMode` is today's image blend enum, grown to the full set, shared by `Image.colorBlend`, `Paint.blend`, `saveLayer`, meshes and sprites; views take the subset in section 3.5. Its six existing cases keep their numbers:
 
 ```swift
 @nonExhaustive
@@ -307,8 +307,9 @@ pub enum BlendMode {
 
 ```swift
 pub extension View {
-    /// Returns this view composited onto what's behind it with [mode].
-    fn blendMode(mode: BlendMode) -> View
+    /// Returns this view composited onto what's behind it with [mode], one of
+    /// [ViewBlendMode]'s; every other mode is drawn inside a [Canvas].
+    fn blendMode(mode: ViewBlendMode) -> View
     /// Returns this view shown only where [mask]'s pixels are opaque, by their alpha.
     fn mask(alignment: Alignment = .center, mask: fn() -> View) -> View
     /// Returns this view blurred by [radius] points.
@@ -318,10 +319,21 @@ pub extension View {
     /// Returns this view with every colour changed by [filter].
     fn colorFilter(filter: ColorFilter) -> View
 }
+
+/// The blend modes a view can be composited with on both platforms.
+pub enum ViewBlendMode {
+    /// Over what's behind it, by its alpha: the default.
+    normal
+    /// Shown only where [View.mask]'s content is opaque: destination-in.
+    masked
+    /// Shown only where [View.mask]'s content is clear: destination-out.
+    maskedOut
+}
 ```
 
 - **Path clips** come through the existing `.clipShape(Outline)`, whose `Outline` gains `path(Path, reference: Size? = nil)` (section 11). With no `reference` the path is in the view's points; with one, it is drawn in a box of that size and scaled to the view's frame when the frame changes, natively, so a path made once fits any size and `Outline` stays an `Equatable` value. Combined paths clip (a rectangle minus a shape is a cut-out overlay); `clipShape` animates under F1 when the old and new paths have the same verbs (section 6).
 - **`.mask`** takes any views; a mask that is a single `Shape` with a gradient fill takes a fast path on both platforms (section 6), which covers the common fading edge.
+- **Blend modes on views are a subset.** iOS composites views in the render server and offers no public way to blend a view with what's behind it in any other mode (`CALayer.compositingFilter` isn't honoured on iOS), so views take `ViewBlendMode`: normal, and destination-in and destination-out through a mask layer. The full 29 modes, `colorBurn`, `luminosity` and `color` included, work inside a canvas: an image, a picture or a backdrop that must blend is drawn by the canvas (`c.image(…, paint: Paint(blend: .colorBurn))`), and `Image.colorBlend` keeps blending a colour into an image. Android could blend views in every mode, but takes the same subset so an app behaves alike on both. Slice 0 confirms the iOS limit on device.
 - **`.blur` and `.backdropBlur`** are exact on Android 12 (API 31) and later and approximate or replaced below and on iOS where the platform can't; section 6 says exactly where.
 
 ### 3.6 Meshes and sprites
@@ -476,7 +488,6 @@ Stack {
 .mask {
     Shape(.rectangle, fill: Color.linearGradient(colors: [.black, .black, .clear], stops: [0, 0.8, 1]))
 }
-.blendMode(.luminosity)          // the unselected look: colours taken from what's behind
 ```
 
 ### A 1,200-sprite particle field
@@ -595,7 +606,7 @@ Numbers behind the choice, per frame at 120 Hz on an iPhone of the A16 class, es
 
 For still drawings the comparison runs the other way: a 300 by 300 point ring with ticks re-recorded on an input change costs about 0.05 ms of main-thread recording with `drawsAsynchronously`, and nothing after; Metal would need its own path tessellation, text and blur, which is a drawing engine and against the principles in the [architecture](architecture.md). A drawing with no mesh commands never creates a Metal layer.
 
-**Segments.** A list with mesh commands is split by the backend into runs, each its own sublayer in order: Core Graphics, Metal, Core Graphics. A `saveLayer` with a blend other than `sourceOver`, or a blend mode on a draw, can't reach pixels in another segment; the recorder knows which commands are meshes and stops debug builds with "a blend across a mesh boundary isn't supported on iOS; draw the mesh in its own canvas" (open question 3). Android has no such limit.
+**Segments.** A list with mesh commands is split by the backend into runs, each its own sublayer in order: Core Graphics, Metal, Core Graphics. A `saveLayer` with a blend other than `sourceOver`, or a blend mode on a draw, can't reach pixels in another segment; the recorder knows which commands are meshes and stops debug builds with "a blend across a mesh boundary isn't supported on iOS; draw the mesh in its own canvas" (decided: a debug error; drawing a whole canvas in Metal would need tessellation and text there). Android has no such limit, but the check runs on every backend so headless catches it.
 
 **View modifiers on iOS:**
 
@@ -603,11 +614,13 @@ For still drawings the comparison runs the other way: a 300 by 300 point ring wi
 |---|---|---|
 | `.clipShape(.path)` | a `CAShapeLayer` mask on the view's layer, path from the size | an offscreen pass in frames where the content under it changes; still content is cached by Core Animation. P4's offscreen gate counts it, and DevTools marks the view |
 | `.mask { }` | `UIView.mask` set to the mask's native view; a single gradient `Shape` becomes a `CAGradientLayer` mask | as above |
-| `.blendMode` | `CALayer.compositingFilter` with the Core Image blend filter's name (`colorBurnBlendMode`, `luminosityBlendMode`, …) | composited by the render server; slice 0 confirms every mode on device (open question 2) |
-| `.backdropBlur` | `UIVisualEffectView` with a `UIBlurEffect`; the radius maps to the effect's intensity through a paused `UIViewPropertyAnimator`'s `fractionComplete`, the tint is a subview with the colour | the render server's own blur, no app work. The radius is approximate: the platform offers no exact blur radius in public API (parity table) |
+| `.blendMode` | `normal`: nothing; `masked`: the mask's layer as `layer.mask`; `maskedOut`: the mask's content drawn into the mask layer's contents with its alpha inverted, again only when the mask changes | as `.mask` |
+| `.backdropBlur` | `UIVisualEffectView` with `UIBlurEffect(style: .regular)`, its strength set by a paused `UIViewPropertyAnimator` that animates the effect from nil, at `fractionComplete` = the radius mapped as below; the tint is a subview with the colour. No private API (no `CABackdropLayer`) | the render server's own blur, no app work |
 | `.blur` on an `Image` | the decoded image blurred off the main thread with vImage (three box passes, matching a Gaussian of the radius to within 3%), cached in the decoded cache by source and radius | once per image and radius |
-| `.blur` on other views | a snapshot of the view (`drawViewHierarchyInRect:`), blurred with vImage, shown in place of the view; taken again when anything inside changes | 1 to 2 ms per snapshot of a card; debug builds warn when it is taken more than 10 times a second |
+| `.blur` on other views | a snapshot of the view (`drawViewHierarchyInRect:`), blurred with vImage and cached, shown in place of the view; taken again only in a frame whose records changed something inside it, never per frame: an animation inside is shown at its end state while blurred, and a scroll inside doesn't refresh it | 1 to 2 ms per change for a card; 0 in other frames |
 | `.colorFilter` | images and canvases only: the filter applied at decode or record time; on other views it stops debug builds (parity table) | once |
+
+**The backdrop radius on iOS.** `radius` means the same on both platforms: a Gaussian blur whose standard deviation is half the radius, in points. Android applies it exactly with `RenderEffect.createBlurEffect`, converted to pixels. On iOS the effect's strength is `fractionComplete` from 0 to 1, whose full strength blurs at about 30 points (measured per device class in slice 0, never assumed). Slice 0 measures the edge spread, the distance over which a sharp black-to-white edge goes from 10% to 90%, at 9 fractions on the simulator and the reference iPhone, and the backend keeps the result as a monotonic table; `radius` is mapped through its inverse. The tolerance is part of the contract: for radii from 2 to 30 points the iOS edge spread is within 20% of Android's for the same radius; above full strength iOS clamps, and debug builds warn once. The mapping is animatable: under an F1 animation the backend steps `fractionComplete` from its own display link with no Vex work, as Android steps the effect's radius from an animator.
 
 ### Android: a `RenderNode` per canvas, recorded only on change
 
@@ -623,7 +636,7 @@ For still drawings the comparison runs the other way: a 300 by 300 point ring wi
 |---|---|---|
 | `.clipShape(.path)` | the container clips in `dispatchDraw` with `clipPath`; on API 33 and later `Outline.setPath` with `clipToOutline`, so shadows follow the path | no offscreen pass |
 | `.mask { }` | the masked container gets a compositing layer (`RenderNode.setUseCompositingLayer`), draws its children, then the mask's node with a `DST_IN` paint; a gradient mask is one `LinearGradient` rectangle drawn the same way | one GPU layer while masked |
-| `.blendMode` | the view's `RenderNode.setUseCompositingLayer(true, paint)` with the paint's blend mode, so the view is composited onto what's behind it with that mode | one GPU layer |
+| `.blendMode` | `masked` and `maskedOut`: the mask's node drawn over the children with a `DST_IN` or `DST_OUT` paint in a compositing layer, as `.mask` | one GPU layer |
 | `.backdropBlur`, API 31 and later | the backdrop view records the views behind it within its bounds (their own `RenderNode`s, drawn with `drawRenderNode`, so nothing beneath re-records) into a node with `RenderEffect.createBlurEffect` and a colour filter for tint and saturation; recorded again only in frames where the backend applied a record to a view beneath or a scroll view beneath moved | ≤ 1 ms of UI thread in such frames, 0 otherwise; the blur on RenderThread's GPU |
 | `.backdropBlur`, API 29 and 30 | a translucent fill of the tint at 85% opacity, as U-543 specifies, with no blur | none |
 | `.blur`, API 31 and later | `View.setRenderEffect(createBlurEffect(r, r, DECAL))`, exact | GPU per frame drawn |
@@ -640,7 +653,7 @@ Everything lands in the table F5 generates (numbers from position, ABI 3.0 in F5
 
 | Addition | Kind | Notes |
 |---|---|---|
-| `canvas` native kind | kind | F5's `drawing`, renamed (open question 1); no children |
+| `canvas` native kind | kind | F5's `drawing`, renamed; no children |
 | `displayList` | value kind | F5's; its grammar is section 5, with its own version byte |
 | `path` | value kind | a fill rule, verbs and 32-bit points, or a combined path's tree; used by `Shape`, `clipPath` and the list's path table |
 | `recording`, `dropRecording` | ops (core only) | a shared recording defined for the session and dropped |
@@ -648,9 +661,9 @@ Everything lands in the table F5 generates (numbers from position, ABI 3.0 in F5
 | `path`, `strokeCap`, `strokeJoin`, `miterLimit`, `dash`, `trimStart`, `trimEnd`, `fillRule` | properties on `shape` | `trimStart`, `trimEnd`, `dash` (its phase) and `path` join F1's animatable list (`VXUI_ANIMATABLE`) |
 | `clipOutline` case `path` and `clipPath` | case and property, all view kinds | the path relative to the view's frame |
 | `blendMode` cases | 23 cases appended to `blendMode` | the six existing cases keep their positions; `Image.colorBlend` takes all of them |
-| `compositeBlend`, `mask`, `blur`, `backdropBlur`, `colorFilter` | properties, all view kinds | `mask` holds the id of the mask's native view, which the core creates as a child flagged as the mask and lays out over the view |
+| `viewBlend` (enum: normal, masked, maskedOut), `mask`, `blur`, `backdropBlur`, `colorFilter` | properties, all view kinds | `mask` holds the id of the mask's native view, which the core creates as a child flagged as the mask and lays out over the view |
 | `accessibilityElements` on `canvas` | property | PF3's, unchanged |
-| Cluster advances | `vxui_backend` | `measure_text` fills an optional advances buffer when the core passes one; a change to a struct in `vxui.h`, so **major**: proposed to ride F5's 3.0 so no second major is needed |
+| Cluster advances | `vxui_backend` | `measure_text` fills an optional advances buffer when the core passes one; a change to a struct in `vxui.h`, so **major**: it ships with ABI 3.0, F5's slice 0, so no second major is needed |
 
 - **Packages** can't add draw commands (F5 decision 4: the list is the core's grammar). A package that draws natively (a chart engine) registers a platform view; one that only adds a hint registers a named property on `canvas` through F5's package table.
 - **Older backends** skip unknown properties and list commands by size in release builds; a canvas then draws what its backend knows.
@@ -733,10 +746,10 @@ Each from a fresh app made with `vex new --app` and run with `vex run` on the iO
 | `Shape(Outline)` | `Outline` gains `path(Path, reference: Size? = nil)`, so `Shape(.path(p))` draws any path; `Shape` gains `strokeStyle(color, Stroke)` (caps, joins, dashes) beside `stroke(color:width:)`, which stays, and F1's `trim(from:to:)`. Existing call sites are unchanged |
 | `.clipShape(Outline)` | takes `.path` and combined paths; rectangles, rounded rectangles, circles and capsules keep their fast paths with no offscreen pass |
 | `Color.linearGradient`, `radialGradient`, `angularGradient` | unchanged; gain `tile: TileMode = .clamp`, and radial gains `focal: UnitPoint? = nil, focalRadius: float = 0`; a canvas takes them as `Paint.color`, relative to the figure's bounds |
-| `Image.colorBlend(color, mode)` | `BlendMode` grows to 29 cases; it was `@nonExhaustive`, so no switch over it breaks |
+| `Image.colorBlend(color, mode)` | `BlendMode` grows to 29 cases; it was `@nonExhaustive`, so no switch over it breaks. Views take `ViewBlendMode` |
 | `Image.tile` | unchanged for images; tiling inside a canvas is `Shader.image(tileX:tileY:)` |
 | F4's `BorderSide.dashed` and `dotted` | drawn by F4's border layer; `Stroke.from(side:)` maps them for canvases |
-| F5 section 4 | `Drawing` becomes `Canvas`, the context `PaintContext`; F5's parity row "vertices, atlases: infeasible" becomes planned (section 6) |
+| F5 section 4, F4 section 7 | renamed in those docs in this change: `Drawing` is `Canvas`, its context `PaintContext`; F5's parity rows for vertices and sprite atlases are planned (PF6) |
 
 No existing call site changes meaning.
 
@@ -746,9 +759,9 @@ The showcase app's shell starts Dec 30 and doesn't need painting; its editorial 
 
 | Slice | Dates | Scope | Done when |
 |---|---|---|---|
-| 0 Spike | Dec 15–17 | `canvas` kind on F5's table, `displayList` with paths, fill and stroke; iOS Core Graphics with `drawsAsynchronously` and Android `RenderNode`; Metal and `drawVertices` sprite spikes at 1,200 sprites; `compositingFilter` blend check on iOS | the numbers of section 6 measured on the phone and the simulator, in the PF6 pull request; a go or a change to this doc |
+| 0 Spike | Dec 15–17 | `canvas` kind on F5's table, `displayList` with paths, fill and stroke; iOS Core Graphics with `drawsAsynchronously` and Android `RenderNode`; Metal and `drawVertices` sprite spikes at 1,200 sprites; confirm on device that iOS honours no view blend mode beyond masks; measure the backdrop blur's fraction-to-radius table | the numbers of section 6 measured on the phone and the simulator, in the PF6 pull request; a go or a change to this doc |
 | 1 Core | Dec 18–24 | `Canvas`, `Painter`, `PaintController`, `PaintContext` drawing, state and clips, `Figure`, `Path` with metrics and combined paths, gradients, images, nine-slice, shadows, shared recordings, headless printout; `Shape` paths, strokes, trims animated with F1; `.clipShape(.path)` (U-542) | headless suite; R acceptance 1; P14 |
-| 2 Compositing | Dec 26–31 | all blend modes on draws, layers, `Image.colorBlend` and `.blendMode`; `.mask`; `Shader.image` and tile modes; colour filters; edge blur | R acceptance 2 |
+| 2 Compositing | Dec 26–31 | all 29 blend modes on draws and layers, `Image.colorBlend`, the view subset `.blendMode`; `.mask`; `Shader.image` and tile modes; colour filters; edge blur | R acceptance 2 |
 | 3 Blur and text | Jan 2–8 | `.backdropBlur` (U-543) and `.blur` with the fallbacks, `ImageFilter` in layers; `text`, `measure`, cluster advances, `textAlong`; the drop cap hook for PS.4 | R acceptance 3; P16's blur half |
 | 4 Meshes | Jan 5–10 | `Vertices` and `vertices` on Metal and `drawVertices`, segments on iOS | a mesh screen matching on both |
 | 5 Sprites | Jan 9–14 | `SpriteBuffer`, `sprites`, `instances` slots, per-frame canvases with the clock; PS.3's helper on top | R acceptance 5; P15 a release gate |
@@ -824,11 +837,12 @@ Every capability the leading cross-platform framework offers for custom painting
 |---|---|---|---|
 | Clip rect, rounded rect, oval, path | have / planned (1) | layer corners; shape mask | outline; `clipPath` |
 | Opacity | have | | |
-| Blend a subtree with what's behind it | planned (2) | `compositingFilter` | compositing layer paint |
+| Blend a subtree with what's behind it | planned (2): normal, destination-in, destination-out on views; all 29 inside a canvas | mask layer; Core Graphics in a canvas | mask with `DST_IN`/`DST_OUT`; `Paint` in a canvas |
+| Other blend modes on a view subtree | infeasible on views | iOS has no public view blend beyond masks (`compositingFilter` isn't honoured); draw the content in a canvas | same subset, for one behaviour |
 | Shader mask (gradient or image mask over a subtree) | planned (2) | `.mask` | `DST_IN` |
 | Backdrop blur, blend mode, enabled, shared backdrop group | planned (3); groups later | `UIVisualEffectView`, radius approximate | `RenderEffect` 31+; tinted fill before |
-| Exact backdrop blur radius on iOS | infeasible | public API has no radius; an exact blur would snapshot what's behind every frame | |
-| Image filter on a subtree (blur and others) | planned (3) | images exact; other views by snapshot | `RenderEffect` 31+; snapshot before |
+| Exact backdrop blur radius on iOS | infeasible | public API has no radius; strength mapped through the measured table, within 20% of Android's edge spread for 2 to 30 points | |
+| Image filter on a subtree (blur and others) | planned (3) | images exact; other views by a cached snapshot, refreshed on change only | `RenderEffect` 31+; snapshot on change before |
 | Colour filter on a subtree | planned (2) for images and canvases | Core Image at decode or record; native controls infeasible (no layer filters on iOS) | layer paint |
 | Physical model and shape borders | F4 | | |
 
@@ -840,13 +854,16 @@ Every capability the leading cross-platform framework offers for custom painting
 - **PF3:** `accessibilityElements` on a canvas.
 - **PS.3, PS.4:** the particle helper and the drop cap API, built on slices 5 and 3.
 
-## 15. Open questions
+## 15. Decisions
 
-1. **Names.** `Canvas` for the view and `PaintContext` for the recorder (as PF3 writes), or F5's `Drawing` view with a `Canvas` context. Proposed: `Canvas` and `PaintContext`, with F4 and F5 renamed before they merge.
-2. **View blend modes on iOS** rest on `CALayer.compositingFilter`, which works on iOS but is documented with the macOS wording. Slice 0 checks all 29 modes on the simulator and a device; if any fails, `.blendMode` on views is limited to the modes that pass and blends inside a canvas cover the rest.
-3. **Blends across a mesh boundary on iOS.** Proposed: a debug error. The alternative, drawing a whole canvas in Metal once it has a mesh, needs tessellation and text in Metal, which this doc avoids.
-4. **Particles in Vex or natively.** Proposed for 1.0: the simulation in Vex on `SpriteBuffer` (0.4 ms, any logic the app wants). A native emitter descriptor (zero Vex per frame, with the simulation in the Metal vertex function and a Kotlin loop) is cheaper but limits what a particle can do; later, if P15 shows the need.
-5. **Backdrop blur on iOS** is approximate in radius. Accept, or offer only the platform's material styles there and keep `radius` Android-only. Proposed: accept, with pixel tests on a range.
-6. **Snapshots for `.blur` on non-image iOS views** cost 1 to 2 ms per change. Accept with the debug warning, or allow `.blur` only on images and canvases on iOS. Proposed: accept.
-7. **Metrics of combined paths.** Would need the platform's resolved geometry back in Vex, a synchronous call this design avoids. Proposed: not in 1.0.
-8. **The website** says, in its native-widgets post, that a fully custom canvas means dropping to a native view; after approval it should point to `Canvas` instead. Flagged to the website session, not edited.
+Approved by the head of development on 2026-12-10.
+
+1. **Names.** `Canvas` is the view and `PaintContext` the drawing context; the controllers and style system docs use the same names.
+2. **Blend modes on views** are the subset `ViewBlendMode` (normal, and destination-in and destination-out through masks), because iOS doesn't honour `CALayer.compositingFilter`. All 29 modes, `colorBurn`, `luminosity` and `color` included, live inside a canvas. Slice 0 confirms the iOS limit on device.
+3. **Blends across a mesh boundary on iOS** are a debug error.
+4. **Particles** are simulated in Vex for 1.0, on `SpriteBuffer`, with 0 allocations per frame (P15 gates it). A simulation on the GPU, in the Metal vertex function and a Kotlin loop, comes after 1.0.
+5. **Backdrop blur on iOS** uses no private API: `UIVisualEffectView` with its strength set through a paused `UIViewPropertyAnimator`'s `fractionComplete`, public and animatable, mapped from the radius through a table slice 0 measures, within 20% of Android's edge spread (section 6).
+6. **Blur of views other than images** is a snapshot taken when something inside changes, cached, never per frame.
+7. **Path measurement of combined paths** (`metrics`, `dashed`, `trimmed`) comes after 1.0.
+8. **Per-character text measurement** (cluster advances in `vxui.h`) ships with ABI 3.0.
+9. **The website** says, in its native-widgets post, that a fully custom canvas means dropping to a native view; it should point to `Canvas` instead. Flagged to the website session, not edited.

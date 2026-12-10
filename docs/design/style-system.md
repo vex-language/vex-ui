@@ -601,12 +601,12 @@ The rule is to configure the platform's control with the platform's own state me
 
 ## 7. Custom-drawn views
 
-The paint layer (`Drawing`, a view whose content a painter records as a display list, F5 section 8 for its registration, repaint and lifetime) is an ordinary native view to the style system:
+The paint layer (`Canvas`, a view whose content a painter records as a display list; [controllers](controllers.md) section 4 for its registration, repaint and lifetime, and [painting](painting.md) for the drawing API) is an ordinary native view to the style system:
 
 ```swift
 struct Gauge: View {
     value: float
-    fn body() -> View => Drawing(GaugePainter(value: value))
+    fn body() -> View => Canvas.painter(GaugePainter(value: value))
         .frame(width: 120, height: 120)
         .stateDecoration(background: ByState(Color.surface, pressed: .fill))   // switched natively
         .clipShape(.corners(CornerRadii.all(24), style: .continuous))
@@ -615,9 +615,9 @@ struct Gauge: View {
 }
 ```
 
-- **Decorations fold onto the drawing's native view** like any other: background, borders, clip, shadows are drawn by the backend around the display list, which draws on top of the background and inside the clip.
+- **Decorations fold onto the canvas's native view** like any other: background, borders, clip, shadows are drawn by the backend around the display list, which draws on top of the background and inside the clip.
 - **Stated decorations work on any view with a tap or focus**, not only controls, through `.stateDecoration`: the native view tracks pressed and focused itself and switches the table, so a drawn card darkens on press with no repaint.
-- **The painter's own content** can depend on state by taking a resolved value: a painter is given `ControlStates` from F2's press events when it asks for them (`Drawing(painter, states: .pressedAndFocused)`), which costs one repaint per state change and stays within the interaction frame budget.
+- **The painter's own content** can depend on state by taking a resolved value: a painter is given `ControlStates` from F2's press events when it asks for them (`Canvas.painter(painter).states(.pressedAndFocused)`), which costs one repaint per state change and stays within the interaction frame budget.
 
 ## Op and ABI impact
 
@@ -625,7 +625,7 @@ All additions are minor; they land in whichever ABI F5's generated table makes c
 
 - **Value kinds:** `stated` (a count, then entries of a native-state mask and a value of the wrapped kind), `corners` (four floats in top-leading, top-trailing, bottom-trailing, bottom-leading order, and a style), `sides` (four sides, each width, colour, style, dash and gap, align), `shadows` (a count, then colour, radius, offset, spread each). `vxui_value_fits` accepts `stated` wherever its wrapped kind fits.
 - **Properties:** `cornerRadii` (corners) beside `cornerRadius`; `borderSides` (sides); `shadows` (shadows), which supersedes `shadowColor`/`shadowRadius`/`shadowOffset` (kept and decoded until the next major version); `elevation` (int); `buttonPadding` (insets, layout), `iconPlacement` (enum, layout), `iconSpacing` (float, layout), `pressFeedback` (enum) and `feedbackColor` (color); the `fieldStyle` property's cases `outlined`, `filled`, `underlined`, `plain` after `bordered` and `borderless`; `label` (string, layout), `labelPlacement` (enum, layout), `labelColor`, `placeholderColor`, `prefixColor`, `suffixColor`, `invalid` (bool) on `textField`, `textEditor` and `codeField`; `thumbColor`, `trackColor`, `boxColor`, `checkColor`, `boxOutline` on `toggle`. Every colour property may carry `stated`.
-- **Kinds:** none new for styles. `drawing` comes with the paint layer (F5).
+- **Kinds:** none new for styles. `canvas` comes with the paint layer (F5, PF6).
 - **Measurement:** `measure_control` gains the button's padding, icon placement and spacing, and the field box's padding, minimum height and label placement, so both backends measure what they draw.
 
 ## Performance
@@ -777,7 +777,7 @@ F5's slice 0 (ABI 3.0: positional numbers, the append-only check, the table hash
 |---|---|---|
 | 1 | M3 (Dec 18), after F5's slice 0 (ABI 3.0, Dec 15): fields, buttons, rows | `ControlState`, `StateValue`, `ByState`, `stated` value kind on both platforms and headless; `.error`; `ButtonStyle` with every field but shadows; `FieldStyle` with `above` and `leading` labels, helper, error, counter, `FieldLook`; `RowStyle` with the list row view; theme `buttons`, `fields`, `rows`, new palette roles, `Palette.dynamic`; R acceptance 1, 2, 3 |
 | 2 | M3 views and M3d (Jan 16) | floating label; `Outline.corners`, per-edge `border`, dashed borders, exact and stacked shadows, `elevation`; `BarStyle`, sheet, dialog and toast styles with their views; button shadows; R acceptance 4, 5 |
-| 3 | M3d and M3c | `ToggleStyle`, `SliderStyle`, `ProgressStyle`, `PickerStyle`, `SelectionStyle`, chip, card, divider and menu styles; typography spacing; #214 migration; the Drawing composition of section 7 with the paint layer |
+| 3 | M3d and M3c | `ToggleStyle`, `SliderStyle`, `ProgressStyle`, `PickerStyle`, `SelectionStyle`, chip, card, divider and menu styles; typography spacing; #214 migration; the `Canvas` composition of section 7 with the paint layer |
 
 ## Decisions
 
