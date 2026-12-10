@@ -5,9 +5,10 @@
 # the Vex project in the extension's cli/, built on first use and again
 # when its sources change.
 #
-# A Vex program can't catch signals yet, so this script does: on SIGINT or
-# SIGTERM it stops what the program says is running, through the files in
-# VEX_UI_STATE and VEX_UI_STOP, and the program then reports how it ended.
+# A Vex program can't catch signals yet, so this script does: on SIGINT,
+# SIGTERM or SIGHUP it stops what the program says is running, through the
+# files in VEX_UI_STATE and VEX_UI_STOP, and the program then reports how
+# it ended.
 # With --json, a non-zero exit always follows one error event: the
 # program's own, or else one this script prints, such as for a crash.
 #
@@ -85,6 +86,7 @@ stop() {
 }
 trap 'stop SIGINT' INT
 trap 'stop SIGTERM' TERM
+trap 'stop SIGHUP' HUP
 
 # A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C
 # reaches only this script; stdin is passed on for the command channel.

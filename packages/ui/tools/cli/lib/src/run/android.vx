@@ -145,8 +145,13 @@ async fn buildApk(s: Session, opts: Options, device: devices.Device, appDir: str
     }
     let reader = ErrorReader(dir: appDir)
     var errors: [Diagnostic] = []
-    let status = try await s.step(["./gradlew", "-q", gradleTask(opts.mode), "-Pandroid.injected.build.abi={abi}"], dir: "{appDir}/android", env: env) { stream, line in
+    var locked = false
+    let status = try await s.step(["./gradlew", "-q", gradleTask(opts.mode), "-Pandroid.injected.build.abi={abi}"], dir: "{appDir}/android", env: env,
+        app: appDir) { stream, line in
         s.remember(line)
+        if isBuildLocked(line) {
+            locked = true
+        }
         if opts.verbose {
             s.out.emit(protocol.event("building").text("text", line))
         }
@@ -158,6 +163,9 @@ async fn buildApk(s: Session, opts: Options, device: devices.Device, appDir: str
         return nil
     }
     if !status.success {
+        if locked {
+            throw Error(buildRunning)
+        }
         for d in errors {
             s.compileError(d)
         }

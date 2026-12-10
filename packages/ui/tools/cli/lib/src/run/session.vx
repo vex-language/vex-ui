@@ -258,10 +258,20 @@ pub struct Session {
     /// Runs [args] in [dir] to its end, reading both of its streams line by
     /// line into [onLine], with its pid given to the entry script so a
     /// signal stops it, unless the app is running.
-    pub async fn step(args: [string], dir: string? = nil, env: [string: string] = [:], onLine: fn(string, string)) throws -> process.ExitStatus {
+    ///
+    /// With [app], the step is a build of that app folder: it runs in a
+    /// process group of its own, recorded in the app's [buildPidFile], which
+    /// a signal ends whole, and fails at once when another run is building
+    /// the app.
+    pub async fn step(args: [string], dir: string? = nil, env: [string: string] = [:], app: string? = nil, onLine: fn(string, string)) throws -> process.ExitStatus {
         tail = []
         let before = lastState
-        let p = try process.start(args, dir: dir, env: env, stdin: .discard, stdout: .pipe, stderr: .pipe)
+        var command = args
+        if let app {
+            try await claimBuild(app)
+            command = ["/bin/sh", "-c", groupScript, "sh", buildPidFile(app), ...args]
+        }
+        let p = try process.start(command, dir: dir, env: env, stdin: .discard, stdout: .pipe, stderr: .pipe)
         // A step run while the app runs, for a reload, leaves the app to be
         // the thing a signal or a `stop` command stops: stopping only the
         // step would leave the app, and the run, going.
@@ -282,6 +292,105 @@ pub struct Session {
         }
         return status
     }
+}
+
+/// The message for a build of an app that another run is building.
+pub const buildRunning = "another build is running in this app; stop it or wait"
+
+/// Runs its arguments after the first in a process group of their own,
+/// recording `<group> <this shell's pid>` in the file the first names
+/// while they run. SIGINT, SIGTERM and SIGHUP end the whole group: SIGTERM
+/// first, SIGKILL after 5 s.
+const groupScript = """
+    file=$1
+    shift
+    set -m
+    "$@" &
+    group=$!
+    echo "$group $$" >"$file"
+    stop() \{
+    	kill -TERM -"$group" 2>/dev/null
+    	i=0
+    	while kill -0 -"$group" 2>/dev/null && [ "$i" -lt 50 ]; do
+    		sleep 0.1
+    		i=$((i + 1))
+    	done
+    	kill -KILL -"$group" 2>/dev/null
+    	rm -f "$file"
+    	exit 143
+    \}
+    trap stop INT TERM HUP
+    wait "$group"
+    status=$?
+    rm -f "$file"
+    exit "$status"
+    """
+
+/// Returns the file recording the build running in the app folder [app].
+pub fn buildPidFile(app: string) -> string => "{app}/build/.vex-build.pid"
+
+/// A build running in an app folder, as its pid file records it.
+pub struct BuildPid {
+    /// The build's process group.
+    pub let group: int
+    /// The shell that started the build and ends it on a signal.
+    pub let owner: int
+}
+
+/// Returns the build a pid file's [text] records, or nil when it records
+/// none.
+pub fn parseBuildPid(text: string) -> BuildPid? {
+    let words = text.trim().split(" ")
+    guard words.len == 2, let group = int.parse(words[0]), let owner = int.parse(words[1]), group > 1, owner > 1 else {
+        return nil
+    }
+    return BuildPid(group: group, owner: owner)
+}
+
+/// Returns whether a line of a build's output says another build holds
+/// the app's build folder: Xcode's build database or a Gradle lock.
+pub fn isBuildLocked(line: string) -> bool =>
+    line.contains("database is locked") || line.contains("two concurrent builds") || line.contains("Timeout waiting to lock")
+
+/// Returns whether the process [pid], or with [group] its process group,
+/// is alive.
+async fn alive(pid: int, group: bool = false) -> bool {
+    let target = if group { "-{pid}" } else { "{pid}" }
+    return (try? await process.output(["kill", "-0", "--", target]))?.success ?? false
+}
+
+/// Makes way for a build of the app folder [app]: throws when another run
+/// is building it, and ends a build whose run has ended without ending it.
+async fn claimBuild(app: string) throws {
+    let file = buildPidFile(app)
+    try fs.makeDir("{app}/build") catch {}
+    guard let text = try? fs.read(file), let rec = parseBuildPid(text) else {
+        return
+    }
+    if !await alive(rec.group, group: true) {
+        try fs.remove(file) catch {}
+        return
+    }
+    if await alive(rec.owner) {
+        throw Error(buildRunning)
+    }
+    // The run that started the build is gone; the group is a build only if
+    // its leader still runs a build tool.
+    let leader = (try? await process.output(["ps", "-o", "command=", "-p", "{rec.group}"]))?.stdout ?? ""
+    if !(leader.contains("xcodebuild") || leader.contains("gradle")) {
+        try fs.remove(file) catch {}
+        return
+    }
+    let _ = try? await process.output(["kill", "-TERM", "--", "-{rec.group}"])
+    var waited = 0
+    while waited < 50 && await alive(rec.group, group: true) {
+        await time.sleep(100)
+        waited += 1
+    }
+    if await alive(rec.group, group: true) {
+        let _ = try? await process.output(["kill", "-KILL", "--", "-{rec.group}"])
+    }
+    try fs.remove(file) catch {}
 }
 
 /// The start of a line the host prints for the run rather than for people.

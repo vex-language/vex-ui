@@ -1,0 +1,18 @@
+test "a build pid file records the group and the shell that owns it" {
+    let rec = parseBuildPid("4242 4240\n")
+    expect(rec?.group == 4242)
+    expect(rec?.owner == 4240)
+}
+
+test "a build pid file without two pids records no build" {
+    expect(parseBuildPid("") == nil)
+    expect(parseBuildPid("4242") == nil)
+    expect(parseBuildPid("1 4240") == nil)
+    expect(parseBuildPid("a b") == nil)
+}
+
+test "a locked build folder is told apart from other build errors" {
+    expect(isBuildLocked("error: unable to attach DB: error: accessing build database \"/a/XCBuildData/build.db\": database is locked Possibly there are two concurrent builds running in the same filesystem location."))
+    expect(isBuildLocked("> Timeout waiting to lock build logic queue. It is currently in use by another Gradle instance."))
+    expect(!isBuildLocked("error: expected int, found string"))
+}
