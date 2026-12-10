@@ -396,6 +396,14 @@ async fn watchSimulator(app: SimulatorApp) {
 /// old app runs on when anything fails before the relaunch.
 async fn restartSimulator(app: SimulatorApp, r: Request) {
     let s = app.s
+    // A debug app takes requests once it has drawn its first frame, so one
+    // sent sooner waits for it, and its timing starts then.
+    if app.opts.mode == "debug" {
+        let deadline = time.nanos() + 30_000_000_000
+        while s.frameAt == 0 && !(s.current?.app?.hasExited ?? true) && time.nanos() < deadline {
+            await time.sleep(20)
+        }
+    }
     s.restarting = true
     defer {
         s.restarting = false
