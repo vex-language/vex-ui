@@ -36,13 +36,7 @@ pub async fn run(out: protocol.Output, opts: Options) -> bool {
     out.emit(protocol.header("run"))
     try await start(s, opts) catch e {
         let details = s.tail.join("\n")
-        out.emit(protocol.event("error").text("message", e.message).text("details", if details == "" { nil } else { details }))
-        if !out.isJson {
-            os.stderr.writeln("error: {e.message}")
-            if details != "" {
-                os.stderr.writeln(details)
-            }
-        }
+        out.error(e.message, details: details)
         return false
     }
     return true

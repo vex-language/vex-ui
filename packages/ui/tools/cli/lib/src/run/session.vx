@@ -178,7 +178,8 @@ pub struct Session {
     /// Reports a compile error, printing it for people unless [echo] is
     /// false because its lines were already shown.
     pub fn compileError(d: Diagnostic, echo: bool = true) {
-        out.emit(protocol.event("error").text("message", d.message).text("file", d.file).number("line", d.line).number("column", d.column))
+        out.emit(protocol.event("diagnostic").text("severity", "error").text("message", d.message).text("file", d.file).number("line", d.line)
+                .number("column", d.column))
         if echo && !out.isJson {
             os.stderr.writeln("error: {d.message}\n --> {d.file}:{d.line}:{d.column}")
         }

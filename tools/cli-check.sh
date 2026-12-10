@@ -135,8 +135,9 @@ printf '\n== compile error\n'
 printf 'fn main() {\n    let x: int = "a"\n}\n' >"$app/lib/main.vx"
 "$cli" run --device "$device" --json "$app" >"$out/error.jsonl" 2>"$out/error.err" &
 finish $! 600 "run with a compile error"
-grep '"event":"error"' "$out/error.jsonl" || true
-check "a compile error names its file, line and column" "\"event\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
+grep -E '"event":"(error|diagnostic)"' "$out/error.jsonl" || true
+check "a compile error names its file, line and column" "\"event\":\"diagnostic\",\"severity\":\"error\",\"message\":\"expected int, found string\",\"file\":\"$app/lib/main.vx\",\"line\":2,\"column\":18" "$out/error.jsonl"
+check "a failed build ends with an error event" '"event":"error","message":"[^"]\{1,\}.*"code":1,"source":"ui"' "$out/error.jsonl"
 [ "$status" -eq 1 ] || { printf 'FAIL  a failed build exits 1 (got %s)\n' "$status"; failed="$failed
   error status"; }
 

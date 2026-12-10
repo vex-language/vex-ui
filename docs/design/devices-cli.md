@@ -18,7 +18,7 @@ vex test --device <id or name> [-filter text] [-timeout seconds] [--json] [progr
 
 - `program` is the app's project folder, the current folder by default. A path inside a project, such as `lib/main.vx`, means the project that holds it: the nearest folder at or above it with a `package.toml`. For `headless` a `.vx` file outside any project is run on its own (Headless, below).
 - Without `--json` every command prints for people: a table, progress lines, the app's log as plain text and errors in the compiler's own format. With `--json` it prints JSON lines on stdout and nothing else there; anything for people goes to stderr.
-- The exit status is 0 on success, 1 when the command failed (an `error` event was printed) and 2 for a usage error. `run` exits with 0 once the app has exited, whatever its code, since the `exited` event carries that; it exits 1 only when the run itself failed.
+- The exit status is 0 on success, 1 when the command failed and 2 for a usage error. With `--json`, every non-zero exit, a usage error or a crash included, comes after exactly one `error` event whose `code` is that status. `run` exits with 0 once the app has exited, whatever its code, since the `exited` event carries that; it exits 1 only when the run itself failed.
 
 ## Protocol
 
@@ -126,9 +126,10 @@ vex run --device 9526FF02-5C4C-475F-8DAF-6CFD3252F865 --mode debug --json exampl
 | `launched` | `appId`, `pid` |
 | `log` | `stream` (`stdout`, `stderr`, `oslog`), `text` (one line, without its newline), `timestamp` (UTC, ISO 8601 with fractions of a second, when the CLI read the line) |
 | `exited` | `code` (the app's exit status) or `signal` (`SIGTERM`, `SIGKILL`, the signal's name), and `stopped`: `true` when the run was stopped by SIGINT or SIGTERM to the CLI, `false` when the app ended itself; `reason` when neither `code` nor `signal` tells how the run ended: `device shut down`, `simulator closed` or `app exited` |
-| `error` | `message`; `file`, `line`, `column` for a compile error; `details`, the last lines of the failing tool's output |
+| `diagnostic` | `severity` (`error`), `message`, `file`, `line`, `column`: one compile error |
+| `error` | `message`, never empty; `code`, the exit status that follows; `source`, `ui` for the extension and `vex` for vex itself; `details`, the last lines of the failing tool's output |
 
-- Event order is fixed: `building`, `booting` and `booted` when needed, `installing`, `launching`, `launched`, any `log`s, and `exited`; or an `error` at any point, after which the command ends with status 1. A build that fails prints one `error` per compile error found, then a final `error` naming the step (`xcodebuild failed with exit code 65`).
+- Event order is fixed: `building`, `booting` and `booted` when needed, `installing`, `launching`, `launched`, any `log`s, and `exited`; or an `error` at any point, after which the command ends with its `code`. A build that fails prints one `diagnostic` per compile error found, then the one `error` naming the step (`xcodebuild failed with exit code 65`).
 - When `xcodebuild` fails because vex rewrote a build settings file that Xcode had already read (vex's `... changed, and Xcode read the old one before this build began; build again`), the build runs once more, with a `building` event whose `text` says so, and fails only if that second build does.
 - `--mode` is `debug` by default. `debug` builds the `Debug` configuration, `profile` and `release` build `Release`; `profile` will differ from `release` once the framework has profiling hooks (U-1010).
 - Compile errors are read from the build's output in the compiler's format, `error: <message>` followed by ` --> <file>:<line>:<column>`, and in clang's, `<file>:<line>:<column>: error: <message>`. A relative `file` is made absolute against the folder the compiler ran in, so an editor can open it.

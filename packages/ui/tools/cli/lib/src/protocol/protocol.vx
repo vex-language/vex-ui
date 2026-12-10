@@ -1,4 +1,5 @@
 /// The JSON lines protocol the command line speaks to editors and scripts.
+import "vex:fs"
 import "vex:json"
 import "vex:os"
 
@@ -92,12 +93,58 @@ pub struct Output {
         }
     }
 
-    /// Reports [message] as an error event, or on stderr for people.
-    pub fn error(message: string) {
+    /// Reports [message] as the error that ends the command with the exit
+    /// status [code]: an error event with JSON, else on stderr for people.
+    pub fn error(message: string, code: int = 1, details: string? = nil) {
         if isJson {
-            emit(event("error").text("message", message))
+            emit(failure(message, code, details))
         } else {
             os.stderr.writeln("error: {message}")
+            if let details, details != "" {
+                os.stderr.writeln(details)
+            }
         }
+        markReported()
     }
+}
+
+/// Whether the error that ends the command has been reported.
+var reported = false
+
+/// The last error [complain] printed, for the error event of a command
+/// that reports its errors as text.
+var lastComplaint = ""
+
+/// Returns the error event that ends a command with the exit status
+/// [code], its [details] left out when empty.
+pub fn failure(message: string, code: int, details: string? = nil) -> Line =>
+    event("error").text("message", if message == "" { "failed" } else { message }).number("code", code).text("source", "ui")
+    .text("details", if details == "" { nil } else { details })
+
+/// Records that the ending error was reported, also for the entry script
+/// through the file in `VEX_UI_ERROR`.
+fn markReported() {
+    reported = true
+    if let path = os.env("VEX_UI_ERROR") {
+        try fs.write(path, "") catch {}
+    }
+}
+
+/// Prints [message] on stderr as an error for people and keeps it for
+/// [exit].
+pub fn complain(message: string) {
+    os.stderr.writeln("error: {message}")
+    lastComplaint = message
+}
+
+/// Ends the command with the exit status [code], first reporting
+/// [message], or else the last complaint, as an error event with JSON when
+/// [code] isn't 0 and no error was reported yet.
+pub fn exit(code: int, isJson: bool, message: string? = nil) {
+    if code != 0 && isJson && !reported {
+        os.stdout.writeln(failure(message ?? (if lastComplaint != "" { lastComplaint } else { "failed with exit code {code}" }), code).toString())
+        os.stdout.flush()
+        markReported()
+    }
+    os.exit(code)
 }

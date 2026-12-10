@@ -8,6 +8,8 @@
 # A Vex program can't catch signals yet, so this script does: on SIGINT or
 # SIGTERM it stops what the program says is running, through the files in
 # VEX_UI_STATE and VEX_UI_STOP, and the program then reports how it ended.
+# With --json, a non-zero exit always follows one error event: the
+# program's own, or else one this script prints, such as for a crash.
 #
 # Usage: vex-ui <command> [flags], as vex calls it
 #   VEX  the vex command to build with, which vex sets; default vex on the PATH
@@ -29,17 +31,33 @@ case "$vex" in
 */*) vex=$(cd "$(dirname "$vex")" && pwd)/$(basename "$vex") ;;
 esac
 
+json=
+for a in "$@"; do
+	case "$a" in --json | --machine) json=1 ;; esac
+done
+reported=
+
+# Exits with the status <code>, first printing an error event saying
+# <message> under --json unless the program has reported its error.
+fail() {
+	if [ -n "$json" ] && [ ! -e "$reported" ]; then
+		printf '{"event":"error","message":"%s","code":%s,"source":"ui"}\n' "$2" "$1"
+	fi
+	exit "$1"
+}
+
 if [ ! -x "$bin" ] || [ -n "$(find "$cli/lib" "$cli/package.toml" -newer "$bin" 2>/dev/null | head -n 1)" ]; then
 	mkdir -p "$cli/build"
 	# Built under a name of its own and moved, so two commands started at
 	# once never run a half-written binary. Its output is for people.
-	(cd "$cli" && "$vex" build -o "build/vex-ui.$$" . >&2)
+	(cd "$cli" && "$vex" build -o "build/vex-ui.$$" . >&2) || fail 1 "building the ui extension's command line in $cli failed"
 	mv "$cli/build/vex-ui.$$" "$bin"
 fi
 
 state=$(mktemp "${TMPDIR:-/tmp}/vex-ui.XXXXXX")
 stop="$state.stop"
-trap 'rm -f "$state" "$stop"' EXIT
+reported="$state.error"
+trap 'rm -f "$state" "$stop" "$reported"' EXIT
 stopping=
 quiet=
 
@@ -48,7 +66,7 @@ quiet=
 stop() {
 	if [ -n "$stopping" ]; then
 		kill -KILL "$pid" 2>/dev/null || true
-		exit 130
+		fail 130 "stopped at once by a second $1"
 	fi
 	stopping=1
 	echo "stop $1" >"$stop"
@@ -70,7 +88,7 @@ trap 'stop SIGTERM' TERM
 
 # A background job of a non-interactive shell ignores SIGINT, so a Ctrl-C
 # reaches only this script; stdin is passed on for the command channel.
-VEX="$vex" VEX_UI_PACKAGE="$package" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" "$bin" "$@" <&0 &
+VEX="$vex" VEX_UI_PACKAGE="$package" VEX_UI_STATE="$state" VEX_UI_STOP="$stop" VEX_UI_ERROR="$reported" "$bin" "$@" <&0 &
 pid=$!
 # A trapped signal ends wait early, so wait until the program has ended.
 while :; do
@@ -81,4 +99,9 @@ done
 if [ -n "$quiet" ]; then
 	exit 0
 fi
-exit "$status"
+if [ "$status" -gt 128 ]; then
+	fail "$status" "the ui extension's command line was killed by signal $((status - 128))"
+elif [ "$status" -ne 0 ]; then
+	fail "$status" "the ui extension's command line failed with exit code $status"
+fi
+exit 0

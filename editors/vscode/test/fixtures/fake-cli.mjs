@@ -52,8 +52,8 @@ function run() {
   });
   if (scenario === "compile-error") {
     out({ event: "building", device: "SIM-17", configuration: "Debug" });
-    out({ event: "error", message: "unknown name `cuont`", file: "lib/main.vx", line: 12, column: 5 });
-    out({ event: "error", message: "xcodebuild failed with exit code 65", details: "** BUILD FAILED **" });
+    out({ event: "diagnostic", severity: "error", message: "unknown name `cuont`", file: "lib/main.vx", line: 12, column: 5 });
+    out({ event: "error", message: "xcodebuild failed with exit code 65", code: 1, source: "ui", details: "** BUILD FAILED **" });
     process.exitCode = 1;
     process.removeAllListeners("SIGINT");
     return;
