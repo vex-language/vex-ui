@@ -1,6 +1,6 @@
 # Animation
 
-Status: proposed (2026-12-10), for approval. F1 (PF1); U-901, U-904 to U-909; meets section 6 of the [performance design](performance.md).
+Status: approved with changes (2026-12-10). F1 (PF1); U-901, U-904 to U-909; meets section 6 of the [performance design](performance.md).
 
 How views move: implicit animations of state changes, timing curves, springs and keyframes, transitions for views that come and go, a content switcher, shared elements within a screen and across a push, explicit controllers, physics tied to gestures, and Reduce Motion. The performance design already fixes the rule this doc builds on: an animation is a value sent once and run by the platform. This doc turns that rule into an API, a patch format, a native mapping on each platform, tests and build slices.
 
@@ -29,7 +29,7 @@ The patch buffer applies every record at once, without animation (render pipelin
 
 ## 3. API
 
-All signatures are proposals for approval. Durations are `ms: int` (whole milliseconds), the unit motion specs are written in; springs take seconds for `response`, as their physics does.
+The signatures below are the approved ones. Every duration and delay is a `vex:datetime.Duration`, written `.ms(250)` or `.seconds(1)` at call sites (section 13 notes the short constructors for vex-lang); no public API takes a bare number of milliseconds.
 
 ### 3.1 Animation and Curve
 
@@ -37,28 +37,29 @@ All signatures are proposals for approval. Durations are `ms: int` (whole millis
 /// How a change moves from its old value to its new one: a timing curve
 /// over a duration, or a spring, with an optional delay, speed and repeat.
 pub struct Animation: Equatable {
-    /// Returns an animation along [curve] taking [ms] milliseconds.
-    pub static fn timing(curve: Curve, ms: int = 250) -> Animation
-    /// Returns an animation at constant speed taking [ms] milliseconds.
-    pub static fn linear(ms: int = 250) -> Animation
-    /// Returns an animation that starts slowly, taking [ms] milliseconds.
-    pub static fn easeIn(ms: int = 250) -> Animation
-    /// Returns an animation that ends slowly, taking [ms] milliseconds.
-    pub static fn easeOut(ms: int = 250) -> Animation
-    /// Returns an animation that starts and ends slowly, taking [ms] milliseconds.
-    pub static fn easeInOut(ms: int = 250) -> Animation
+    /// Returns an animation along [curve] taking [duration].
+    pub static fn timing(curve: Curve, duration: Duration = .ms(250)) -> Animation
+    /// Returns an animation at constant speed taking [duration].
+    pub static fn linear(duration: Duration = .ms(250)) -> Animation
+    /// Returns an animation that starts slowly, taking [duration].
+    pub static fn easeIn(duration: Duration = .ms(250)) -> Animation
+    /// Returns an animation that ends slowly, taking [duration].
+    pub static fn easeOut(duration: Duration = .ms(250)) -> Animation
+    /// Returns an animation that starts and ends slowly, taking [duration].
+    pub static fn easeInOut(duration: Duration = .ms(250)) -> Animation
 
-    /// Returns a spring that settles in about [response] seconds; [damping]
-    /// is the fraction of critical damping (1 doesn't overshoot) and
-    /// [velocity] the starting speed in units of the change per second.
-    pub static fn spring(response: float = 0.5, damping: float = 0.825, velocity: float = 0) -> Animation
-    /// Returns a spring of [mass], [stiffness] and [damping] coefficients.
-    pub static fn physicalSpring(mass: float = 1, stiffness: float = 170, damping: float = 26, velocity: float = 0) -> Animation
-    /// A spring with no bounce that settles in 0.5 s.
+    /// Returns a spring whose undamped period is [response];
+    /// [dampingFraction] is the fraction of critical damping (1 doesn't
+    /// overshoot, lower values bounce) and [velocity] the starting speed
+    /// along the change, in the property's own units per second (points
+    /// per second for a move).
+    pub static fn spring(response: Duration = .ms(350), dampingFraction: float = 1, velocity: float = 0) -> Animation
+    /// A critically damped spring with a 0.35 s response and no bounce;
+    /// the default of [withAnimation].
     pub static let smooth: Animation
-    /// A spring with a little bounce that settles in 0.3 s.
+    /// A spring with a 0.3 s response and a little bounce (0.85).
     pub static let snappy: Animation
-    /// A spring with a visible bounce that settles in 0.5 s.
+    /// A spring with a 0.5 s response and a visible bounce (0.7).
     pub static let bouncy: Animation
 
     /// Returns a slowing glide from [velocity], units per second, losing
@@ -68,8 +69,8 @@ pub struct Animation: Equatable {
     /// Returns where a glide of [decay] that starts at [from] comes to rest.
     pub static fn projectedEnd(from: float, velocity: float, deceleration: float = 0.998) -> float
 
-    /// Returns this animation starting [ms] milliseconds late.
-    pub fn delay(ms: int) -> Animation
+    /// Returns this animation starting [delay] late.
+    pub fn delay(delay: Duration) -> Animation
     /// Returns this animation running [factor] times faster.
     pub fn speed(factor: float) -> Animation
     /// Returns this animation played [count] times, or forever when nil,
@@ -129,6 +130,8 @@ pub enum ReduceMotion {
 }
 ```
 
+**One spring mapping.** `spring(response:dampingFraction:)` is the only public spring. One core function turns it into coefficients: mass 1, stiffness (2π / response)², damping 4π × dampingFraction / response, with response in seconds. The descriptor carries those three numbers and the velocity (divided by the distance of each animated property, so a backend sees velocity in fractions of the change per second), and every backend uses them unchanged: `CASpringAnimation`'s `mass`, `stiffness`, `damping` and `initialVelocity` on iOS, the closed-form solution in the Android host, and the same solution ported to Vex in the headless backend. The same function computes the settle time, the time after which the motion stays within 0.1% of the change, used for the Android animator's duration, for `CASpringAnimation`'s `duration` and for completion. A spring given by coefficients with mass 1 converts exactly (response 2π / √stiffness, fraction damping / (2√stiffness)), so the API needs no coefficient form.
+
 ### 3.2 Implicit animation
 
 ```swift
@@ -155,12 +158,12 @@ pub extension View {
 
 ```swift
 pub extension View {
-    /// Returns this view playing [tracks] over [ms] milliseconds each time
+    /// Returns this view playing [tracks] over [duration] each time
     /// [trigger] changes, from its laid-out state and back to it.
-    fn keyframes<T: Equatable>(trigger: T, ms: int, tracks: [Track]) -> View
-    /// Returns this view playing [tracks] over [ms] milliseconds from its
-    /// first frame on screen, as often as [repeat] says.
-    fn keyframeLoop(ms: int, tracks: [Track], repeat: Repeat = .forever(autoreverses: false)) -> View
+    fn keyframes<T: Equatable>(trigger: T, duration: Duration, tracks: [Track]) -> View
+    /// Returns this view playing [tracks] over [duration] from its first
+    /// frame on screen, as often as [repeat] says.
+    fn keyframeLoop(duration: Duration, tracks: [Track], repeat: Repeat = .forever(autoreverses: false)) -> View
 }
 
 /// The values one animatable property takes over time, relative to its laid-out value.
@@ -196,7 +199,7 @@ pub enum Repeat {
 }
 ```
 
-The shake of a field on a wrong entry is `.keyframes(trigger: attempts.value, ms: 400, tracks: [.offsetX(Key.evenly([0, -10, 10, -6, 6, -2, 0]))])`; three bouncing dots are three views with `.keyframeLoop(ms: 1400, tracks: [.scale(...)])`, each with its keys shifted by a third.
+The shake of a field on a wrong entry is `.keyframes(trigger: attempts.value, duration: .ms(400), tracks: [.offsetX(Key.evenly([0, -10, 10, -6, 6, -2, 0]))])`; three bouncing dots are three views with `.keyframeLoop(duration: .ms(1400), tracks: [.scale(...)])`, each with its keys shifted by a third.
 
 ### 3.4 Effect chains and stagger
 
@@ -204,26 +207,26 @@ Short entrance and attention effects, written as a list and run natively as one 
 
 ```swift
 pub extension View {
-    /// Returns this view playing [effects] once, [delay] milliseconds
-    /// after it first appears; each effect starts at its own delay, or
+    /// Returns this view playing [effects] once, [delay] after it first
+    /// appears; each effect starts at its own delay, or
     /// after the one before it ends when [sequence] is true.
-    fn entrance(effects: [Effect], delay: int = 0, sequence: bool = false) -> View
+    fn entrance(effects: [Effect], delay: Duration = .ms(0), sequence: bool = false) -> View
     /// Returns this view playing [effects] each time [trigger] changes.
-    fn effects<T: Equatable>(trigger: T, effects: [Effect], delay: int = 0, sequence: bool = false) -> View
+    fn effects<T: Equatable>(trigger: T, effects: [Effect], delay: Duration = .ms(0), sequence: bool = false) -> View
 }
 
 /// One effect of a chain, from a starting look to the laid-out one.
 pub enum Effect {
-    fade(from: float = 0, ms: int = 300, delay: int = 0, curve: Curve = .easeOut)
-    scale(from: float = 0.8, ms: int = 300, delay: int = 0, curve: Curve = .easeOut)
-    slide(x: float = 0, y: float = 20, ms: int = 300, delay: int = 0, curve: Curve = .easeOut)
-    rotate(from: float, ms: int = 300, delay: int = 0, curve: Curve = .easeOut)
-    shake(distance: float = 8, count: int = 3, ms: int = 400, delay: int = 0)
-    tint(color: Color, ms: int = 300, delay: int = 0, curve: Curve = .easeOut)
+    fade(from: float = 0, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
+    scale(from: float = 0.8, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
+    slide(x: float = 0, y: float = 20, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
+    rotate(from: float, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
+    shake(distance: float = 8, count: int = 3, duration: Duration = .ms(400), delay: Duration = .ms(0))
+    tint(color: Color, duration: Duration = .ms(300), delay: Duration = .ms(0), curve: Curve = .easeOut)
 }
 ```
 
-- The core turns a chain into tracks on one timeline (each effect an `interval` of the whole), so a chain of five effects is one descriptor and one native animation group per view. Stagger is a delay per view: `.entrance(effects: …, delay: i * 60)` in a `ForEach`.
+- The core turns a chain into tracks on one timeline (each effect an `interval` of the whole), so a chain of five effects is one descriptor and one native animation group per view. Stagger is a delay per view: `.entrance(effects: …, delay: .ms(i * 60))` in a `ForEach`.
 - The view is drawn at the chain's starting look in its first frame, so nothing flashes at its final look before the delay ends. Under Reduce Motion a chain keeps only its fades.
 
 ### 3.5 Transitions and the content switcher
@@ -265,7 +268,7 @@ pub extension View {
 /// Shows the view [content] builds for [value], replacing it with
 /// [transition] when [value] changes, the old and new views overlapping.
 pub struct Switcher<T: Equatable>: View {
-    pub init(value: T, animation: Animation = .easeInOut(ms: 250),
+    pub init(value: T, animation: Animation = .easeInOut(.ms(250)),
              transition: Transition = .opacity, alignment: Alignment = .center,
              content: fn(T) -> View)
 }
@@ -273,7 +276,7 @@ pub struct Switcher<T: Equatable>: View {
 
 - A removed view with a transition leaves the element tree in the frame it is removed; the backend keeps its native view, now with no id, on screen until the transition ends, then drops it (as navigation does for the outgoing screen). Its neighbours are laid out without it at once and move to their new places with the same animation.
 - `Switcher` is a composed view: a keyed child per value under an overlay stack, inside its own transaction, so the old child is removed with the transition's `remove` and the new one inserted with `insert`. The switcher's size animates between the two children's sizes.
-- List rows (`ForEach` inside `List`) use the platform's row animations, which take the transaction: none under `withoutAnimation`, the platform's under any animation. Custom row transitions are a later option (Parity, AnimatedList rows).
+- List rows (`ForEach` inside `List`) use the platform's row animations, which take the transaction: none under `withoutAnimation`, the platform's under any animation. A `.transition` on a row replaces them for that row: the inserted cell runs it from its first frame, and a removed row's transition runs on a snapshot of its cell, so the cell returns to the reuse pool at once (A3).
 
 ### 3.6 Matched geometry and shared elements
 
@@ -294,8 +297,8 @@ pub extension View {
 pub enum ScreenTransition {
     /// The platform's push and pop. The default.
     automatic
-    /// Fades over the screen below, taking [ms] milliseconds.
-    fade(ms: int)
+    /// Fades over the screen below, taking [duration].
+    fade(duration: Duration)
     /// Grows from the view marked `.matchedGeometry(id:)` with [id] on the
     /// screen below, and shrinks back into it, following the back gesture.
     zoom(from: AnyHashable)
@@ -307,6 +310,8 @@ pub enum ScreenTransition {
 
 - **Within a screen.** When one animated change removes a view marked with an id and inserts another with the same id, the core sends a `match` command pairing them: the backend animates the new view from the old one's window frame, corner radius and opacity to its own, cross-fading their content, and removes the old one.
 - **Across a push.** When the frame that pushes a screen finds ids marked both on the covered screen and the new one, it sends the pairs with the stack change; on pop, the reverse. The flight runs on the backend's copies (a snapshot of the source, the real destination), under the platform's own interactive back gesture, so dragging back scrubs it.
+- **No source on screen.** When the source isn't visible at the start (scrolled out of view, in a recycled list cell that now shows another row, or never laid out), the backend finds no on-screen frame for it and the destination fades in instead, with the same duration; on pop to a source that has scrolled away, the destination fades out. A recycled cell is matched by its row key, never by the cell, so a reused cell never flies.
+- **One id, one view.** Two views on the same screen marked with the same id is a debug error naming both views' `.vx` lines; release builds match the first in tree order.
 
 ### 3.7 Explicit controllers
 
@@ -314,9 +319,9 @@ pub enum ScreenTransition {
 /// A timeline from 0 to 1 that views follow, played, reversed, repeated
 /// and scrubbed by the app and run by the platform.
 pub struct AnimationController: AnyState {
-    /// Creates a timeline of [ms] milliseconds along [curve], playing from
-    /// its view's first frame when [autoplay] is true.
-    pub init(ms: int, curve: Curve = .linear, autoplay: bool = false)
+    /// Creates a timeline of [duration] along [curve], playing from its
+    /// view's first frame when [autoplay] is true.
+    pub init(duration: Duration, curve: Curve = .linear, autoplay: bool = false)
 
     /// Plays toward 1, from [from] when given.
     pub fn play(from: float? = nil)
@@ -336,10 +341,6 @@ pub struct AnimationController: AnyState {
     pub fn fling(velocity: float = 1, spring: Animation = .smooth)
     /// Stops where it is.
     pub fn stop()
-    /// Moves the timeline with [drag] while it is held: [distance] points
-    /// along [axis] is the whole timeline, from where it is when the drag
-    /// starts. The platform moves it; the drag's end event comes as usual.
-    pub fn follow(drag: DragGesture, axis: Axis, distance: float)
     /// Runs [action] each time the status changes.
     pub fn onStatus(action: fn(AnimationStatus))
 
@@ -356,43 +357,38 @@ pub enum AnimationStatus { dismissed, forward, reverse, completed }
 
 pub extension View {
     /// Returns this view following [driver] with [tracks], each relative
-    /// to its laid-out value.
-    fn animated(by driver: Driver, tracks: [Track]) -> View
+    /// to its laid-out value: the driver's value [from] is the tracks'
+    /// start and [to] their end, clamped outside.
+    fn animated(by driver: Driver, from: float = 0, to: float = 1, tracks: [Track]) -> View
 }
 
-/// What moves a view's tracks from 0 to 1, run by the platform.
-pub enum Driver {
-    /// The timeline of [controller].
-    controller(controller: AnimationController)
-    /// The offset of [position] on its axis, from [from] to [to] points.
-    scroll(position: ScrollPosition, from: float, to: float)
-    /// How far the pager of [position] is from page [index], from -1 (one
-    /// page before) through 0 (on it) to 1 (one page after); tracks span -1 to 1.
-    page(position: ScrollPosition, index: int)
+pub extension AnimationController {
+    /// This controller's timeline as a driver, from 0 to 1.
+    get driver -> Driver
+}
+
+pub extension DragGesture {
+    /// Returns this drag moving [controller]'s timeline natively while it
+    /// is held: [distance] points along the drag's axis is the whole
+    /// timeline, from where it stands when the drag starts, negative for
+    /// a drag up or toward the leading edge. On release the drag's
+    /// `onEnded` runs once with its value; without one, the controller
+    /// flings toward the end the release points to, with the release
+    /// velocity.
+    fn drives(controller: AnimationController, distance: float) -> DragGesture
 }
 ```
 
 - **Lifetime (F5).** A controller is a field of a view, like `State`: created with the element, carried across rebuilds, and stopped and freed when the element unmounts. A controller on a covered screen or in a hidden tab keeps its timeline; the platform pauses nothing that isn't drawn anyway.
-- **Scroll and page drivers.** The backend maps the offset to each bound view's tracks inside its own scroll callback (`scrollViewDidScroll:` on iOS, `onScrollChanged` on Android), setting layer or view properties with no Vex call: a parallax header, an illustration that fades as the text covers it, carousel items that shrink as they leave the centre. Reading `ScrollPosition.offset` in `body` stays available and is a per-frame reader.
+- **Drivers.** `Driver` values come from the [gestures design](gestures.md) (F2): `ScrollPosition.offsetDriver(axis:)` and `ScrollPosition.pageDriver()`, and here a controller's `driver`. F2 owns that a source publishes once per display frame before the platform's traversal; this doc owns the consumers, `.animated(by:from:to:tracks:)`, and the one way a drag drives an animation, `DragGesture.drives(controller:distance:)`. The backend maps each source change to the bound views' tracks in its own callback (`scrollViewDidScroll:` and the recognisers' actions on iOS, `OnScrollChangeListener` and the gesture arena on Android), setting layer or view properties with no Vex call: a parallax header, an illustration that fades as the text covers it, carousel items that shrink as they leave the centre. Reading `ScrollPosition.offset` or `page` in `body` stays available and is a per-frame reader.
 - **Bound, not read.** `.animated(by:tracks:)` sends the tracks once; the platform runs them from the controller's timeline. `value` is for the rare view that must compute from the fraction in Vex (a number counting up as text), and makes that view a per-frame reader.
 
 ### 3.8 Physics and gestures (with F2)
 
-- **Release velocity.** Every F2 continuous gesture's end carries a velocity in points per second. `Animation.spring(velocity:)` takes it as a fraction of the remaining distance per second; `GestureEnd.velocity(toward:from:)` (F2) converts, so a settle starts at the finger's speed.
-- **Native following.** A drag can move a view with no Vex work per frame:
-
-```swift
-pub extension View {
-    /// Returns this view moved by [drag]'s translation on [axis] while it
-    /// is held, kept within [bounds] and stretched with resistance past
-    /// them when [rubberBand] is true.
-    fn follows(drag: DragGesture, axis: Axis, bounds: ClosedRange<float>? = nil, rubberBand: bool = true) -> View
-}
-```
-
-  The backend adds the translation to the view's transform from its own touch handling; on release it sends the gesture's end event and keeps the view where the finger left it, from which the next animated write starts. F2 owns `DragGesture` and arbitration; this doc owns the property binding.
+- **Release velocity.** Every F2 continuous gesture's end value carries the platform tracker's velocity in points per second (`DragValue.velocity`, `predictedEnd()`). `Animation.spring(velocity:)` takes the component along the change in the same units, so a settle starts at the finger's speed: `onEnded: { v in withAnimation(.spring(velocity: v.velocity.y)) { offset.value = snapped(v.predictedEnd()) } }`.
+- **Following the finger.** The mechanism that moves a view with a drag and no Vex per frame is F2's `.dragOffset(offset:axis:bounds:onEnded:)`, which always moves the view. Its release is an animation of this engine: the backend settles the view to the point `onEnded` returns with the view's animation (`.animation(_:value:)` on the offset, else `.smooth`), seeded with the release velocity. This doc adds no drag modifier of its own.
 - **Fling and friction.** `Animation.decay` and `projectedEnd` let a write aim at the resting place of a glide (snap a card to the nearest slot after a flick). The decay runs natively as a sampled curve.
-- **Controllers.** `follow(drag:axis:distance:)` hands a controller to a drag, and `fling(velocity:spring:)` or `animateTo` continues it from the release, so a drag that zooms a scene and springs back runs natively from touch to rest.
+- **Driving an animation from a drag** is this doc's side: `.gesture(DragGesture(axis: .vertical).drives(zoom, distance: -300))`. The backend maps the native recogniser's translation straight onto the controller's timeline (the pan recogniser's action on iOS, the gesture arena's drag member on Android), so every view bound to the controller follows the finger with no Vex per frame. The release continues it with `fling(velocity:spring:)` or `animateTo(fraction:animation:)` seeded with the release velocity, in fractions of the timeline per second (the drag's velocity divided by `distance`), so a drag that zooms a scene and springs back runs natively from touch to rest.
 
 ### 3.9 Driving many views from one gesture
 
@@ -473,40 +469,35 @@ Under Reduce Motion the core rewrites every descriptor by its policy before send
 ```swift
 struct FilterCard: View {
     shown: Binding<bool>
-    drag = DragGesture(axis: .vertical)
+    pull = State(Point(x: 0, y: 0))
 
     fn body() -> View => FilterForm()
         .frame(height: 360)
-        .follows(drag: drag, axis: .vertical, bounds: 0..360)
-        .offset(y: if shown.value { 0 } else { 400 })
-        .animation(.spring(response: 0.4, damping: 0.85), value: shown.value)
-        .onDragEnd(drag) { end in
-            withAnimation(.spring(response: 0.4, damping: 0.85, velocity: end.velocity(toward: 400, from: end.translation.y))) {
-                shown.value = end.projectedTranslation.y < 180
-            }
+        .dragOffset(offset: pull, axis: .vertical, bounds: Rect(origin: Point(x: 0, y: 0), size: Size(width: 0, height: 360))) { v in
+            if v.predictedEnd().y > 180 { shown.value = false }
+            return Point(x: 0, y: 0)
         }
+        .offset(y: if shown.value { 0 } else { 400 })
+        .animation(.spring(response: .ms(400), dampingFraction: 0.85), value: shown.value)
 }
 ```
 
-The finger moves the card natively; the release writes `shown`, and the spring starts at the finger's speed from where the card was left. No Vex work runs during the drag or the settle.
+The finger moves the card natively (F2's `dragOffset`); the release writes `shown` and the spring starts at the finger's speed from where the card was left. No Vex work runs during the drag or the settle.
 
 **A swipe row that settles.**
 
 ```swift
 struct MessageRow: View {
     message: Message
-    open = State(false)
-    drag = DragGesture(axis: .horizontal)
+    open = State(Point(x: 0, y: 0))
 
     fn body() -> View => Stack(alignment: .trailing) {
         RowActions(message: message)
         MessageContent(message: message)
-            .follows(drag: drag, axis: .horizontal, bounds: -120..0)
-            .offset(x: if open.value { -120 } else { 0 })
-            .onDragEnd(drag) { end in
-                let rest = Animation.projectedEnd(from: end.translation.x, velocity: end.velocity.x)
-                withAnimation(.snappy) { open.value = rest < -60 }
+            .dragOffset(offset: open, axis: .horizontal, bounds: Rect(origin: Point(x: -120, y: 0), size: Size(width: 120, height: 0))) { v in
+                Point(x: if v.predictedEnd().x < -60 { -120 } else { 0 }, y: 0)
             }
+            .animation(.snappy, value: open.value)
     }
 }
 ```
@@ -526,7 +517,7 @@ if let e = error.value {
 }
 ```
 
-The error line appears inside `withAnimation(.easeOut(ms: 200)) { error.value = message }`; its neighbours make room with the same animation.
+The error line appears inside `withAnimation(.easeOut(.ms(200))) { error.value = message }`; its neighbours make room with the same animation.
 
 **A shared element push.**
 
@@ -550,28 +541,28 @@ The push frame sends the stack change with the pair; the thumbnail grows into th
 
 ```swift
 struct Splash: View {
-    intro = AnimationController(ms: 1800, autoplay: true)
+    intro = AnimationController(duration: .ms(1800), autoplay: true)
 
-    fn body() -> View => Logo().animated(by: .controller(intro), tracks: [
+    fn body() -> View => Logo().animated(by: intro.driver, tracks: [
         .opacity([Key(value: 0, at: 0), Key(value: 1, at: 0.2, curve: .easeOut)]),
         .offsetY([Key(value: -25, at: 0), Key(value: 0, at: 0.2, curve: .easeOut)]),
     ])
 }
 
 Text("Resend in {seconds.value}s")
-    .keyframes(trigger: seconds.value, ms: 500, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 0.5, curve: .easeInOut), Key(value: 1, at: 1, curve: .easeInOut)])])
+    .keyframes(trigger: seconds.value, duration: .ms(500), tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 0.5, curve: .easeInOut), Key(value: 1, at: 1, curve: .easeInOut)])])
 ```
 
 **An effect chain with stagger.** A found item revealed in stages, then a grid of results that cascade in:
 
 ```swift
 ItemImage(item)
-    .entrance(effects: [.fade(ms: 400), .scale(from: 0.6, ms: 600, curve: Curve.easeOutBack)], delay: 300)
+    .entrance(effects: [.fade(duration: .ms(400)), .scale(from: 0.6, duration: .ms(600), curve: Curve.easeOutBack)], delay: .ms(300))
 Text(item.title)
-    .entrance(effects: [.fade(), .slide(y: 12)], delay: 700)
+    .entrance(effects: [.fade(), .slide(y: 12)], delay: .ms(700))
 
 ForEach(0..results.len, id: fn(i) => results[i].id) { i in
-    ResultTile(results[i]).entrance(effects: [.fade(ms: 250), .slide(y: 16, ms: 250)], delay: i * 40)
+    ResultTile(results[i]).entrance(effects: [.fade(duration: .ms(250)), .slide(y: 16, duration: .ms(250))], delay: .ms(i * 40))
 }
 ```
 
@@ -579,27 +570,32 @@ ForEach(0..results.len, id: fn(i) => results[i].id) { i in
 
 ```swift
 struct SceneHome: View {
-    zoom = AnimationController(ms: 600, curve: .easeOut)
-    drag = DragGesture(axis: .vertical)
+    zoom = AnimationController(duration: .ms(600), curve: .easeOut)
 
     fn body() -> View => Stack {
-        Sky().animated(by: .controller(zoom), tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 1)])])
-        Monument().animated(by: .controller(zoom), tracks: [
+        Sky().animated(by: zoom.driver, tracks: [.scale([Key(value: 1, at: 0), Key(value: 1.1, at: 1)])])
+        Monument().animated(by: zoom.driver, tracks: [
             .scale([Key(value: 1, at: 0), Key(value: 1.4, at: 1)]),
             .offsetY([Key(value: 0, at: 0), Key(value: -60, at: 1)]),
         ])
-        Foreground().animated(by: .controller(zoom), tracks: [.offsetY([Key(value: 0, at: 0), Key(value: 120, at: 1)])])
+        Foreground().animated(by: zoom.driver, tracks: [.offsetY([Key(value: 0, at: 0), Key(value: 120, at: 1)])])
     }
-    .onDragStart(drag) { _ in zoom.follow(drag: drag, axis: .vertical, distance: -300) }
-    .onDragEnd(drag) { end in
-        let v = end.velocity.y / -300
-        if v > 1.5 || zoom.value > 0.6 { zoom.fling(velocity: max(v, 1)); openDetails() }
-        else { zoom.animateTo(fraction: 0, animation: .spring(response: 0.35, damping: 0.8, velocity: v)) }
+    .gesture(DragGesture(axis: .vertical, onEnded: { d in release(d) }).drives(zoom, distance: -300))
+
+    /// Completes the zoom after a flick or most of the way, and springs back otherwise.
+    fn release(d: DragValue) {
+        let v = d.velocity.y / -300
+        if v > 1.5 || zoom.value > 0.6 {
+            zoom.fling(velocity: max(v, 1))
+            openDetails()
+        } else {
+            zoom.animateTo(fraction: 0, animation: .spring(response: .ms(350), dampingFraction: 0.8, velocity: v))
+        }
     }
 }
 ```
 
-Every layer moves from the finger and settles from the release without Vex running per frame (reading `zoom.value` in the release handler reads the fraction once).
+Every layer moves from the finger and settles from the release without Vex running per frame; the release handler reads `zoom.value` once.
 
 **Scroll and page drivers.** A header illustration that rises and fades as the article scrolls, and carousel cards that shrink as they leave the centre:
 
@@ -609,7 +605,7 @@ struct Article: View {
 
     fn body() -> View => ScrollView(position: scroll) {
         Column {
-            Illustration().animated(by: .scroll(position: scroll, from: 0, to: 400), tracks: [
+            Illustration().animated(by: scroll.offsetDriver(), from: 0, to: 400, tracks: [
                 .offsetY([Key(value: 0, at: 0), Key(value: -120, at: 1)]),
                 .opacity([Key(value: 1, at: 0), Key(value: 0, at: 1, curve: .easeIn)]),
             ])
@@ -621,7 +617,7 @@ struct Article: View {
 ScrollView(axes: .horizontal, position: pager) {
     Row {
         ForEach(0..cards.len, id: fn(i) => cards[i].id) { i in
-            Card(cards[i]).animated(by: .page(position: pager, index: i), tracks: [
+            Card(cards[i]).animated(by: pager.pageDriver(), from: float(i - 1), to: float(i + 1), tracks: [
                 .scale([Key(value: 0.85, at: 0), Key(value: 1, at: 0.5), Key(value: 0.85, at: 1)]),
             ])
         }
@@ -630,7 +626,7 @@ ScrollView(axes: .horizontal, position: pager) {
 .snap(.paging)
 ```
 
-A page driver's tracks span -1 to 1 as fractions 0 to 1, so the key at 0.5 is the card centred.
+The page driver is the fractional page, so from one page before the card to one page after, the key at 0.5 is the card centred.
 
 **A per-frame canvas.** A particle burst for the paint layer:
 
@@ -655,11 +651,11 @@ The owner's production app (74 animations in its current implementation) as the 
 |---|---|---|
 | Press feedback on tappable rows and buttons | 14 | built in: the platforms' press states (no ripple on Android, [Android layer](android.md), Buttons) |
 | A property eased on a state change: border colour, size, radius, gradient, dot size, margins, radio rings | 18 | `.animation(_:value:)` or `withAnimation` |
-| Fade and slide in on first show; staggered content | 4 | `.keyframeLoop(ms:tracks:repeat: .once)` or a controller with `interval` curves |
+| Fade and slide in on first show; staggered content | 4 | `.keyframeLoop(duration:tracks:repeat: .once)` or a controller with `interval` curves |
 | Label to spinner, error rows, icon cross-fade, text swaps | 9 | `Switcher`, `.transition` |
 | Size changes of an error area or prefix | 3 | `withAnimation` (frames animate), `.transition(.reveal())` |
-| Loaders, shimmer, bouncing dots, stepped spinner | 6 | `.keyframeLoop(ms:tracks:repeat:)` (offsets, opacity; shimmer as a moving gradient), `Progress` |
-| Route fade, push, pop, bottom sheets | 6 | `.screenTransition(.fade(ms:))`, navigation, sheets |
+| Loaders, shimmer, bouncing dots, stepped spinner | 6 | `.keyframeLoop(duration:tracks:repeat:)` (offsets, opacity; shimmer as a moving gradient), `Progress` |
+| Route fade, push, pop, bottom sheets | 6 | `.screenTransition(.fade(duration:))`, navigation, sheets |
 | Paging and animated scrolls with a curve | 4 | `.snap(.paging)`, `scrollTo(animation:)` (section 11) |
 | A bar that fills, a number that counts | 2 | `.animation` on a frame; a controller's `value` for the number |
 | Check mark drawing in | 2 | `Track.trim` on a `Shape` path |
@@ -676,7 +672,7 @@ The owner's production app (74 animations in its current implementation) as the 
 | Offset (`.offset`), position | `position` | `translationX/Y` when the size is unchanged, else bounds | an offset is a frame change of a layout-only node, folded into the native view's frame |
 | Frame: size and position from layout | `bounds` and `position` together; content placed for the final size and clipped while growing | `setLeft/Top/Right/Bottom` per animator frame with no measure pass; children at final frames | Text is laid out once, for the final size |
 | Background, border colour, shadow colour | `backgroundColor`, `borderColor`, `shadowColor` | `ValueAnimator` with `ArgbEvaluator` on the backend's drawable | semantic colours resolve to concrete ones at the start |
-| Text and tint colour | a 0.2 s cross-dissolve of the label (`UIView.transition`), since `UILabel` can't animate its colour | `ArgbEvaluator` on `setTextColor` | near-equal on screen; documented |
+| Text and tint colour | a true tween: for the animation's length the label draws as the mask of a layer whose `backgroundColor` animates, so the glyphs are exactly the label's and the colour moves through every step; text with several colours (spans) cross-dissolves instead | `ArgbEvaluator` on `setTextColor` | single-colour text matches Android; multi-colour text is a cross-dissolve on iOS (Parity) |
 | Corner radius, border width | `cornerRadius`, `borderWidth` | outline provider radius and stroke, invalidating that view only | |
 | Shadow radius, offset, opacity | `shadowRadius`, `shadowOffset`, `shadowOpacity`; `shadowPath` animated with it | `elevation`, `translationZ`, outline `alpha` | Android shadows are elevation-shaped; a radius maps to elevation as the static mapping does |
 | Gradient colours, stops, direction | `CAGradientLayer` `colors`, `locations`, `startPoint`, `endPoint` | the gradient drawable re-made per animator frame | one view redrawn per frame on Android |
@@ -685,6 +681,16 @@ The owner's production app (74 animations in its current implementation) as the 
 | Scroll offset (`scrollTo`) | `setContentOffset` inside a property animator with the curve | `OverScroller` with a matching interpolator | |
 | Anything else (text, images, a control's value) | jumps; put it in a `Switcher` to cross-fade | same | |
 
+### Accessibility
+
+| Case | Rule |
+|---|---|
+| VoiceOver or TalkBack focus on a view that moves, scales or fades | focus stays on the view: animating never recreates the native view or changes its id, and the focus frame follows the presentation (iOS reads the accessibility frame from the view, which the backend keeps at the target; Android updates the focus rectangle from the view's bounds at the animator's end) |
+| A removed view in its transition | it leaves the accessibility tree at once (`accessibilityElementsHidden` on iOS, `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS` on Android); focus moves as for an instant removal |
+| Announcements | never per frame: a change that announces (a live region, an error) announces once, for its target value, when the write is applied; driven, keyframe and controller animations announce nothing |
+| Matched geometry and shared elements | the destination is the element in the tree; the flying copy is hidden from accessibility |
+| Reduce Motion | 3.11 |
+
 ## 6. Native strategy
 
 ### iOS
@@ -692,6 +698,7 @@ The owner's production app (74 animations in its current implementation) as the 
 - **Timed and spring animations on views** run as Core Animation animations created from the descriptor: `CABasicAnimation` with a `CAMediaTimingFunction` for cubic curves, `CASpringAnimation` (mass, stiffness, damping, initial velocity) for springs, `CAKeyframeAnimation` for keyframes and for sampled curves (values, `keyTimes`, per-segment timing functions; `calculationMode` linear between samples). The model layer is set to the target first, so the presentation is the only thing animating.
 - **Retargeting** uses additive animations: a new animation of a property already moving is added with `additive = YES`, from old target minus new target to zero, with the same curve kind. The sum is continuous in value and velocity, and nothing reads the presentation layer. Finished additive animations are removed by the layer; the backend caps live additive animations per property at 4 by folding older ones into a presentation snapshot.
 - **Frames** animate as `bounds.size` and `position`; children are placed at final frames and the growing container clips. Shadows animate `shadowPath` with the bounds.
+- **Text colour.** `UILabel` has no animatable text colour, and drawing text through `CATextLayer` would change how it is laid out and measured against `UILabel`. So while a label's colour animates, the backend renders the label in white as the `mask` of a sibling layer filled with the colour, and animates that layer's `backgroundColor` with the descriptor; at the end the mask is removed and the label's `textColor` holds the target. The mask costs one offscreen pass per frame for that label only while it animates (counted in P5b). Attributed text with several colours, where one fill can't stand for all of them, cross-dissolves over the same duration (`UIView.transition` with `.transitionCrossDissolve`).
 - **Removal transitions** move the outgoing view out of the id table into the same superview, run the transition, and remove it in the completion.
 - **Controllers** are a `CAAnimationGroup` per bound view on a timeline layer whose `speed` and `timeOffset` the backend sets: play and reverse change `speed` (1, -1), seek sets `speed = 0` and `timeOffset`, repeat sets `repeatCount` and `autoreverses`. The render server keeps running it while the main thread is busy.
 - **Shared elements across a push** use a `UIViewControllerAnimatedTransitioning` animator for the stack, with `UIPercentDrivenInteractiveTransition` driven by the edge swipe; `zoom(from:)` uses the platform's own zoom transition (iOS 18, the deployment floor) with the source view looked up by id.
@@ -707,7 +714,27 @@ The owner's production app (74 animations in its current implementation) as the 
 - **Controllers** are an `AnimatorSet` per controller, seeking with `setCurrentPlayTime` and reversing with `reverse()`; repeats use `setRepeatCount` and `setRepeatMode(REVERSE)`.
 - **Shared elements** run in `VexStack`'s own transition: the source view is drawn into a `ViewGroupOverlay` copy at its window frame and its bounds and corner radius animate to the destination's, following predictive back progress (`OnBackAnimationCallback`, API 34) when the user swipes back.
 - **The animator duration scale** applies natively; `ValueAnimator.areAnimatorsEnabled()` false (scale 0) makes every animator end at once.
-- **The cost** is the one place Android can't match iOS: a Vex frame longer than the interval delays animator frames. The rule from the performance design holds: Vex stays within its frame budget while animations run, and longer work goes to an isolate.
+- **The cost** is the one place Android can't match iOS: a Vex frame longer than the interval delays animator frames. The rule from the performance design holds: Vex stays within its frame budget while animations run, and longer work goes to an isolate. The next section is the plan for when that rule isn't enough.
+
+### Android under main-thread load
+
+The busy-main-thread variant of P5 is a gate on Android as well as iOS (section 8). The paths evaluated for keeping animation frames when the UI thread is busy:
+
+| Path | Runs on | Covers | Decision |
+|---|---|---|---|
+| `AnimatedVectorDrawable` (API 25 and later) | RenderThread, once started on a hardware canvas | path trims, path morphs, rotation and alpha of vector content, fills and strokes | **used** for `Track.trim` and the stroke and fill of `Shape` paths with keyframes, and for built-in spinners and the check mark: these keep animating while the UI thread is blocked |
+| Hardware layers (`View.setLayerType(LAYER_TYPE_HARDWARE)` or `ViewPropertyAnimator.withLayer()`) | the UI thread still sets each frame; RenderThread composites the cached layer | alpha, transform, translation | **used** for alpha and transform animations of views with children or shadows, so each frame is a property change on one layer with no re-recording; it makes frames cheaper, not independent of the UI thread |
+| The platform's RenderThread animator for view properties | RenderThread | alpha, transform | **not available**: it is a non-SDK interface, blocked for apps on API 28 and later |
+| `RenderNode` (public since API 29) | the UI thread records; RenderThread draws | drawing of custom content | used by the paint layer (PF6); it doesn't animate by itself |
+
+So alpha, transform and frame animations of plain views depend on the UI thread on Android. **A1 measures it** on the owner's phone (120 Hz and 60 Hz): P5 plain, retarget, and a busy variant that blocks the Vex frame for 16 ms every 200 ms (and the existing 50 ms variant), with FrameTimeline counting frames over budget and the dropped animator frames, and the numbers go in the A1 pull request.
+
+**If Android drops animation frames under a 16 ms Vex frame,** the work moves off the UI thread in this order, each step measured before the next:
+
+1. **Time-sliced flush while animating.** When an animation is running and a flush passes its budget, the core finishes the scopes on screen first and defers covered screens, unselected tabs and off-screen list rows to the next frame. Each committed frame is still whole for what it shows (no half-applied scope).
+2. **Prefer RenderThread paths.** Animations that can be drawn as vector content (spinners, trims, icons, shapes) are sent as `AnimatedVectorDrawable`s even when the app wrote them as keyframes.
+3. **Move the core off the UI thread.** `body`, diff, layout and encoding run on a dedicated Vex thread that owns the element tree, and hand each finished buffer to the UI thread, which only applies it at frame start and runs animators. The UI thread then never runs Vex for longer than an apply. This changes the architecture's one-thread rule, so it is a design doc of its own with vex-lang (the main isolate's thread and the C runtime's callbacks), opened as soon as A1's numbers call for it and not built inside M3b.
+
 
 ### Headless
 
@@ -725,9 +752,9 @@ ABI 2.3, a minor bump: new ops, properties, events and one native kind; no recor
 | Matched pair | `VXUI_COMMAND(match, 8)` | `vector`: the source id and the slot | on the destination id; in a buffer that changes a stack, the pair flies across the push or pop |
 | Tracks | `VXUI_PROP(tracks, …, bytes, all view kinds)` | encoded tracks, the controller's id or a trigger serial | keyframes and controller bindings |
 | Controller | `VXUI_KIND(timeline, TIMELINE, 22)` | | a node with no view, created and destroyed with its element |
-| Controller commands | `VXUI_COMMAND(timeline, 9)` | `vector`: fraction and velocity; the action in `flags` | play, reverse, repeat, seek, animate to, fling, stop, follow a drag (the gesture id in the payload) |
-| Drivers | the `tracks` payload names its driver: a controller id, a scroll view id with a range, or a scroll view id with a page index | | the backend maps the driver to the tracks in its own scroll or timeline callback |
-| Drag binding | `VXUI_PROP(follows, …, bytes)` | axis, bounds, rubber band, the gesture's id | the backend moves the view with the touch |
+| Controller commands | `VXUI_COMMAND(timeline, 9)` | `vector`: fraction and velocity; the action in `flags` | play, reverse, repeat, seek, animate to, fling, stop |
+| Drag driving a timeline | the drag's entry in the gestures design's `gestures` encoding gains the timeline's id and the distance | | the backend's recogniser sets the timeline's fraction on each move and sends the drag's end as usual |
+| Drivers | the `tracks` payload names its driver (a source's native id and channel, as the gestures design encodes it) and the `from`, `to` range | | the backend maps the driver to the tracks in its own scroll, gesture or timeline callback |
 | Screen transition | `skipAnimation` becomes `VXUI_COMMAND(transition, 7)` with an `enum` | the `ScreenTransition` case; `none` is today's skip | same number, same meaning for `none` |
 | Completion | `VXUI_EVENT(animationEnd, 18)` | `value`: the descriptor's token; `flags`: finished or replaced | once per transaction group |
 | Controller status | `VXUI_EVENT(timelineStatus, 19)` | `value`: status; `dx`: fraction | on each status change |
@@ -773,7 +800,7 @@ From the [performance design](performance.md), section 4, at 120 Hz:
 | A removed view in its transition | 0 | Android: one animator; iOS: 0 | 0; the native view is kept by the backend only |
 | Shared element push | push frame ≤ 6 ms of Vex for 300 views (P6) plus the pairs | the platform's transition | the pairs |
 
-**Gates.** P5 (50 concurrent springs, a retarget variant, a busy-main-thread variant) is added with slice 1 and is a release gate from then on: 0 frames over budget and 0 Vex calls per animation frame on the reference phones; the iOS busy variant drops no animation frame. A new **P5b** runs the app-shaped mix: 20 keyframe loaders, a switcher every 500 ms and a shared element push and pop every 2 s, with the same gates. Allocation tests assert 0 allocations in the pipeline for a frame with only animations running (there is no such frame in Vex at all) and the exact count for the frame that starts one.
+**Gates.** P5 (50 concurrent springs, a retarget variant, a busy-main-thread variant) is added with slice 1 and is a release gate from then on: 0 frames over budget and 0 Vex calls per animation frame on the reference phones; the busy variant drops no animation frame on iOS and, from this doc on, on Android too (section 6, Android under main-thread load), with a 16 ms busy variant beside the 50 ms one. A1's pull request carries the measured numbers from the owner's phone. A new **P5b** runs the app-shaped mix: 20 keyframe loaders, a switcher every 500 ms and a shared element push and pop every 2 s, with the same gates. Allocation tests assert 0 allocations in the pipeline for a frame with only animations running (there is no such frame in Vex at all) and the exact count for the frame that starts one.
 
 ## 9. Testing
 
@@ -784,15 +811,15 @@ let t = ViewTester(Counter())
 t.tap(text: "Add")          // a withAnimation write
 t.pump()                    // commits the change; the clock is at 0
 expect(t.find(text: "1").presented.alpha).toBe(0)
-t.advance(ms: 125)          // moves the virtual clock; no frame runs in Vex
+t.advance(.ms(125))         // moves the virtual clock; no frame runs in Vex
 expect(t.find(text: "1").presented.alpha).toBeCloseTo(0.5, 0.01)
 t.finishAnimations()        // jumps every animation to its end and delivers completions
 ```
 
-- `tester.advance(ms:)` moves the headless backend's virtual clock; `presented` reads a view's on-screen values from the backend's evaluator, which uses the Android host's curve and spring code ported to Vex. Completions and status changes arrive as events in the frame the clock passes them.
+- `tester.advance(_ d: Duration)` moves the headless backend's virtual clock; `presented` reads a view's on-screen values from the backend's evaluator, which uses the Android host's curve and spring code ported to Vex. Completions and status changes arrive as events in the frame the clock passes them.
 - `tester.animations` lists running animations: view, property, from, to, curve, elapsed. Tests assert records too: an animated change prints its `animation` and `animate` records under `VEXUI_TRACE`.
 - Reduce Motion and the duration scale are tester settings (`t.environment.reduceMotion = true`, `t.animatorScale = 0`).
-- Cases: every curve against reference values (cubic at 9 points, spring settle times, sampled curves at their samples); retarget continuity (value and velocity equal across a retarget, to 1e-6); `withoutAnimation` over `.animation`; a removed view kept until its transition ends and its element freed at once; `Switcher` overlap; matched pairs within a screen and across a push; controller play, reverse, seek, repeat and status events; controller freed on unmount with its timeline destroyed; completion once per transaction, including under `instant` and a scale of 0; Reduce Motion rewriting each kind; allocation counts.
+- Cases: the spring mapping (response and fraction to coefficients and settle time) on all three backends from one table of expected values; every curve against reference values (cubic at 9 points, spring settle times, sampled curves at their samples); retarget continuity (value and velocity equal across a retarget, to 1e-6); `withoutAnimation` over `.animation`; a removed view kept until its transition ends and its element freed at once; `Switcher` overlap; matched pairs within a screen and across a push, a scrolled-away source fading, a duplicate id failing; controller play, reverse, seek, repeat and status events; controller freed on unmount with its timeline destroyed; completion once per transaction, including under `instant` and a scale of 0; Reduce Motion rewriting each kind; allocation counts.
 
 ### Contract tests
 
@@ -808,10 +835,10 @@ The conformance suite (U-108) gains streams with `animation` and `animate` recor
 
 | Slice | Dates | Scope | Done when |
 |---|---|---|---|
-| A1 Engine | Dec 15–18 | ABI 2.3 ops `animation` and `animate`, `vxui_animation`, curves and springs in the core, headless clock and evaluator, `Animation`, `Curve`, `withAnimation`, `withoutAnimation`, `.animation(_:value:)` for opacity, transforms, colours, radius, border, shadow; iOS Core Animation and Android animators; Reduce Motion policy and `Environment.reduceMotion`; P5 | headless suite, P5 numbers in the PR, R on both platforms for opacity, scale and colour |
+| A1 Engine | Dec 15–18 | ABI 2.3 ops `animation` and `animate`, `vxui_animation`, curves and springs in the core, headless clock and evaluator, `Animation`, `Curve`, `withAnimation`, `withoutAnimation`, `.animation(_:value:)` for opacity, transforms, colours, radius, border, shadow; iOS Core Animation and Android animators; Reduce Motion policy and `Environment.reduceMotion`; P5 | headless suite; P5 including both busy variants measured on the owner's phone, numbers in the PR; R on both platforms for opacity, scale and colour, including the iOS text colour tween |
 | A2 Layout and keyframes | Dec 19–23 | frames and offsets, retargeting with velocity, `onEnd` and `animationEnd`, sampled curves, `decay`, `.keyframes`, `.keyframeLoop`, `Track`, `.entrance` and `.effects` with stagger, trim and gradients, `scrollTo(animation:)` | retarget continuity on device; shake, loader and shimmer screens |
-| A3 Transitions | Dec 26–30 | `Transition`, `.transition`, deferred removal on both platforms, `Switcher`, list rows taking the transaction, `.screenTransition(.fade)` and the `transition` command | the error row, label-to-spinner and route fade screens |
-| A4 Controllers and gestures | Dec 31–Jan 4 | `timeline` kind and commands, `AnimationController`, `.animated(by:tracks:)`, `value`, `FrameClock` and `clockSeconds()`, `follows(drag:)`, `follow(drag:)` and velocity handoff with F2, scroll and page drivers | splash timeline; the sheet, swipe row, drag zoom and parallax call sites; P5b; the clock the paint layer builds on |
+| A3 Transitions | Dec 26–30 | `Transition`, `.transition`, deferred removal on both platforms, `Switcher`, list rows taking the transaction and custom row insert and remove transitions (`.transition` on a `ForEach` row, run on cell snapshots), `.screenTransition(.fade)` and the `transition` command | the error row, label-to-spinner and route fade screens |
+| A4 Controllers and gestures | Dec 31–Jan 4 | `timeline` kind and commands, `AnimationController`, `.animated(by:tracks:)`, `value`, `FrameClock` and `clockSeconds()`, `DragGesture.drives(controller:distance:)`, the release-velocity handoff from drags and `.dragOffset`, scroll and page drivers | splash timeline; the sheet, swipe row, drag zoom and parallax call sites; P5b; the clock the paint layer builds on |
 | A5 Shared elements | Jan 5–8 | `matchedGeometry` within a screen and across push and pop, `.screenTransition(.zoom(from:))` and `.sharedElements`, interactive back on both | the photo grid call site with the back gesture |
 | A6 Proof | Jan 9 | the owner's app screens, timing set by the owner, parity table updated, website flagged | M3b review |
 
@@ -840,7 +867,7 @@ Every capability the leading cross-platform framework offers for animation, comp
 
 | Capability | Status | Notes |
 |---|---|---|
-| Duration, delay, reverse duration | planned A1 | `ms`, `delay`; a reverse duration is `asymmetric` transitions or a second `Animation` for `reverse` |
+| Duration, delay, reverse duration | planned A1 | `Duration` values, `delay`; a reverse duration is `asymmetric` transitions or a second `Animation` for `reverse` |
 | Linear, ease, ease in, out, in-out | planned A1 | |
 | Sine, quad, cubic, quart, quint, expo, circ, back families (in, out, in-out) | planned A1 | cubic forms, native on both |
 | Emphasised and standard curves, fast-out-slow-in, decelerate, linear-to-ease-out and similar named curves | planned A1 | cubic forms; a three-point cubic as a sampled curve |
@@ -849,7 +876,7 @@ Every capability the leading cross-platform framework offers for animation, comp
 | Interval, threshold, flipped, sawtooth, split | planned A2 | `interval`, `threshold`, `flipped`, `sawtooth`; split as `custom` |
 | Catmull-Rom curves and 2D curves along a path | later | a curve is `custom`; motion along a path is a keyframe track over x and y (later: `Track.path`) |
 | Custom curve function | planned A2 | sampled at 64 points |
-| Spring by mass, stiffness and damping; by damping ratio; by duration and bounce | planned A1 | `physicalSpring`, `spring(response:damping:)`, presets |
+| Spring by mass, stiffness and damping; by damping ratio; by duration and bounce | planned A1 | `spring(response:dampingFraction:)` and presets; coefficients with mass 1 convert exactly (3.1); one mapping on every backend |
 | Spring with initial velocity | planned A1 | |
 | Friction (decay) and bounded friction | planned A2 | `decay`, `projectedEnd`; bounds by clamping the target |
 | Gravity simulation | later | a sampled curve from the closed form |
@@ -864,7 +891,7 @@ Every capability the leading cross-platform framework offers for animation, comp
 | Animated container: size, padding, margin, alignment, colour, decoration, transform, constraints | planned A1–A2 | any modifiers under `.animation` or `withAnimation`; decoration as colours, radius, border, shadow, gradient |
 | Animated padding, align, positioned, fractional size | planned A2 | frames animate |
 | Animated opacity, scale, rotation, slide | planned A1 | |
-| Animated text style | planned A2 | colour animates; size by scale (section 5); weight and family jump |
+| Animated text style | planned A2 | colour animates (multi-colour text cross-dissolves on iOS); size by scale (section 5); weight and family jump |
 | Animated physical model (elevation, shadow colour, shape) | planned A1 | shadow properties |
 | Animated theme | later | colours that change with the theme animate under `withAnimation`; semantic colour switching of the whole palette is a later option |
 | Tween builder (any value over time to a builder) | planned A4 | a controller's `value` read in `body` (per frame, opt-in) |
@@ -895,7 +922,7 @@ Every capability the leading cross-platform framework offers for animation, comp
 | Animated switcher: duration, reverse duration, in and out curves, transition and layout builders | planned A3 | `Switcher` with `asymmetric` transitions; layout is the overlay stack with alignment |
 | Cross-fade between two children with size animation | planned A3 | `Switcher` on a bool |
 | Insert and remove transitions | planned A3 | `.transition` |
-| Animated list and grid: insert and remove items with an animation builder | planned A3 for the platform's animations; later for custom ones | custom row transitions inside recycled cells need cell snapshots on both platforms |
+| Animated list and grid: insert and remove items with an animation builder | planned A3 | the platform's row animations by default; a `.transition` on a row runs on a snapshot of its cell (`snapshotViewAfterScreenUpdates:` on iOS, a `RenderNode` copy in `VexListView` on Android), so recycling isn't held up |
 | Animated visibility of a sliver or a list section | later | sections take the platform's animations in A3 |
 | Animated modal barrier | planned A3 | the sheet's scrim is the platform's |
 | Animated icons (morphing glyphs) | later | SF Symbols effects (`addSymbolEffect`, iOS 17) and animated vector drawables through `Icon` |
@@ -905,10 +932,10 @@ Every capability the leading cross-platform framework offers for animation, comp
 | Capability | Status | Notes |
 |---|---|---|
 | Platform page transitions | have | navigation |
-| Custom page transitions, durations, barrier | planned A3 | `.screenTransition(.fade(ms:))`; others later as cases |
+| Custom page transitions, durations, barrier | planned A3 | `.screenTransition(.fade(duration:))`; others later as cases |
 | Zoom, fade-upwards, open-upwards page transitions per platform | planned A5 (zoom) | the platforms' own push is each platform's correct motion; other looks belong to one design language |
 | Predictive back transitions | have | navigation, U-607 |
-| Shared element between screens: tag, custom flight path, flight content builder, placeholder, during gestures | planned A5 | `matchedGeometry` and `.screenTransition`; the flight moves along a straight line or an arc (later option); the source stays as a placeholder snapshot; follows the back gesture |
+| Shared element between screens: tag, custom flight path, flight content builder, placeholder, during gestures | planned A5 | `matchedGeometry` and `.screenTransition`; the flight moves along a straight line or an arc (later option); the source stays as a placeholder snapshot; follows the back gesture; an off-screen or recycled source fades; a duplicate id is a debug error |
 | Shared element disabled in a subtree | later | `matchedGeometry` is opt-in per view |
 
 ### Other
@@ -916,6 +943,8 @@ Every capability the leading cross-platform framework offers for animation, comp
 | Capability | Status | Notes |
 |---|---|---|
 | Reduce Motion read by all built-in animations | planned A1 | `Environment.reduceMotion`, the policy |
+| Screen reader focus kept inside moving views; no per-frame announcements | planned A1 | section 5, Accessibility |
+| Text colour tween | planned A1 | true tween on both platforms for single-colour text; text with several colours cross-dissolves on iOS and tweens on Android |
 | Scroll to with duration and curve | planned A2 | `scrollTo(animation:)` |
 | Progress indicators | have | native |
 | Animated images | have | `Image` |
@@ -925,16 +954,21 @@ Every capability the leading cross-platform framework offers for animation, comp
 
 ## 13. Dependencies
 
-- **Language:** `.animation<T: Equatable>(…, value: T)` and `.keyframes<T>(trigger:)` are generic methods in an interface extension (V-196, already listed for U-905). If V-196 isn't in the toolchain by A1, `value: AnyHashable` ships and the generic form replaces it without a change at call sites.
-- **F2 gestures:** `DragGesture`, `onDragEnd`, `GestureEnd.velocity(toward:from:)`, `projectedTranslation`, arbitration. This doc assumes those names; F2 owns them.
+- **Language:** `.animation<T: Equatable>(…, value: T)`, `.keyframes<T>(trigger:)` and `.effects<T>(trigger:)` are generic methods in an interface extension (V-196, done in the language); they ship generic, with no fallback. Verify on the pinned toolchain (`VEX_COMMIT`) at the start of A1.
+- **Durations:** `datetime.Duration` has `millis(int)` and `seconds(int)`. A vex-lang task adds `Duration.ms(int)` as the short form and a `seconds` that takes a fractional value (`.seconds(0.35)`); both are library additions in `std/datetime`, no language work. Until they land the framework's code uses `.millis`.
+- **F2 gestures** ([gestures](gestures.md), merged): `DragGesture`, `DragValue` with `velocity` and `predictedEnd()`, `.dragOffset(axis:bounds:…)` (always moves the view), and the scroll and page `Driver` sources. A drag driving an animation is this doc's `DragGesture.drives(controller:distance:)`; the gestures doc's `moves:` flag and `DragSource` are dropped in its favour. F2 owns them; this doc owns the spring, the controller and the driver consumers.
 - **F5 lifetimes:** controllers as element-owned fields freed on unmount; the extensible op table.
 - **PF6 painting:** draws on `FrameClock` frames (3.10); this doc fixes the clock, PF6 the canvas.
 - **Navigation:** the `transition` command replaces `skipAnimation` as navigation section 9 planned.
 
-## 14. Open questions
+## 14. Decisions
 
-1. **Durations as `ms: int` or `Duration`.** `ms:` reads well at call sites and costs nothing; `datetime.Duration` is typed and matches tasks and timers. Proposed: `ms:`.
-2. **`withAnimation`'s default.** `.smooth` (a spring) or `.easeInOut(ms: 250)`. Springs retarget better; designers specify durations. Proposed: `.smooth`.
-3. **Platform push under a custom `Animation`.** Proposed: the platforms' own durations always; only `ScreenTransition` changes push and pop.
-4. **Custom row transitions in lists** (A3 or later): cell snapshots are feasible on both platforms but cost a slice. Proposed: later, unless the owner's app needs it.
-5. **The website** documents `animate(curve:duration:changes:)` with a `Duration`, `.animation(curve:value:)` and `Transition.slide`/`combined([…])`; this design names them `withAnimation`, `.animation(_:value:)`, `.offset`/`.push`, and `combined(other)`. The site is corrected after approval; flagged, not edited.
+Settled at approval (2026-12-10):
+
+1. **Durations** are `vex:datetime.Duration` throughout the public API, `.ms(250)` and `.seconds(1)` at call sites; the tester advances by a `Duration`.
+2. **`withAnimation` defaults to `.smooth`,** a critically damped spring with a 0.35 s response. The public spring is `spring(response:dampingFraction:)`, mapped to coefficients by one shared function on every backend (3.1).
+3. **Custom row insert and remove transitions** are in A3.
+4. **Generic `.animation<T>(value:)`** ships, V-196 being done; verified on the pinned toolchain.
+5. **Platform push under a custom `Animation`:** the platforms' own durations always; only `ScreenTransition` changes push and pop.
+6. **Drags:** F2's `.dragOffset` moves a view; `DragGesture.drives(controller:distance:)` drives an animation, both with no Vex per frame; this doc owns the release side (springs, fling, controllers).
+7. **The website** documents `animate(curve:duration:changes:)`, `.animation(curve:value:)` and `Transition.slide`/`combined([…])`; this design names them `withAnimation`, `.animation(_:value:)`, `.offset`/`.push`, and `combined(other)`. The site is corrected after merge; flagged, not edited.
