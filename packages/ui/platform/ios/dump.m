@@ -471,6 +471,12 @@ static NSString *value(UIView *v, uint16_t kind, uint16_t prop) {
         return case_name(prop, vxui_ios_screen_display(v));
     case VXUI_PROP_barHidden:
         return vxui_ios_screen_bar_hidden(v) ? @"true" : @"false";
+    case VXUI_PROP_statusBarHidden:
+        return vxui_ios_screen_status(v, prop) ? @"true" : @"false";
+    case VXUI_PROP_statusBarStyle:
+    case VXUI_PROP_statusBarAnimation:
+    case VXUI_PROP_navBarStyle:
+        return case_name(prop, vxui_ios_screen_status(v, prop));
     case VXUI_PROP_showsIndicators:
         return ((UIScrollView *)v).showsVerticalScrollIndicator ? @"true" : @"false";
     case VXUI_PROP_scrollEnabled:

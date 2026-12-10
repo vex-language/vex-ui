@@ -41,10 +41,16 @@
 #                   navigation bar's back button on iOS
 #   back up         taps the navigation bar's back button, "Navigate up"
 #                   on Android
+#   swipe <left|right> <text>
+#                   drags across the screen at the height of that
+#                   element's middle, from 0.9 to 0.1 of the screen's width
+#                   for left and back for right
 #   size <w> <h> <text>
 #                   that element is <w> by <h> points, give or take one;
 #                   >n means more than n, and a dash skips that length
 #   check <file>    a screenshot passes the pixel checks in <file>
+#   appearance light|dark
+#                   switches the system to light or dark mode
 #   save <tag>      keeps the screenshot and accessibility tree as
 #                   build/e2e/<test>-<platform>-<tag>.png and .json/.xml
 # <text> may be "<label> = <value>": the element labelled <label> holds
@@ -215,6 +221,29 @@ press_back() {
 	"$adb" -s "$serial" shell input keyevent KEYCODE_BACK
 }
 
+# Drags from the point [1], [2] to [3], [4]: points on iOS, pixels on
+# Android.
+swipe_from() {
+	if [ "$platform" = ios ]; then
+		idb ui swipe --udid "$udid" --duration 0.3 "$1" "$2" "$3" "$4"
+	else
+		focused || {
+			echo "e2e: the app lost focus; no input sent" >&2
+			return 1
+		}
+		"$adb" -s "$serial" shell input swipe "$1" "$2" "$3" "$4" 300
+	fi
+}
+
+# Prints the screen's width: points on iOS, pixels on Android.
+screen_width() {
+	if [ "$platform" = ios ]; then
+		python3 -c 'import json, sys; print([e for e in json.load(open(sys.argv[1])) if e.get("type") == "Application"][0]["frame"]["width"])' "$work/tree"
+	else
+		"$adb" -s "$serial" shell wm size | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -n 1
+	fi
+}
+
 # Types the text [1] into the focused field.
 type_text() {
 	if [ "$platform" = ios ]; then
@@ -225,6 +254,16 @@ type_text() {
 			return 1
 		}
 		"$adb" -s "$serial" shell input text "$(printf '%s' "$1" | sed 's/ /%s/g')"
+	fi
+}
+
+# Switches the system to the appearance [1], light or dark.
+set_appearance() {
+	if [ "$platform" = ios ]; then
+		xcrun simctl ui "$udid" appearance "$1"
+	else
+		[ "$1" = dark ] && night=yes || night=no
+		"$adb" -s "$serial" shell cmd uimode night "$night" >/dev/null
 	fi
 }
 
@@ -323,9 +362,30 @@ step() {
 			fi
 			why="no back button"
 			;;
+		swipe)
+			way=${2%% *}
+			text=${2#* }
+			if tree "$work/tree" && at=$("$work/screen" find "$platform" "$work/tree" "$text" 0.5 0.5) &&
+				wide=$(screen_width); then
+				y=${at#* }
+				from=$(echo "$wide" | awk '{ printf "%d", $1 * 0.9 }')
+				to=$(echo "$wide" | awk '{ printf "%d", $1 * 0.1 }')
+				[ "$way" = left ] || {
+					t=$from
+					from=$to
+					to=$t
+				}
+				swipe_from "$from" "$y" "$to" "$y" && return 0
+			fi
+			why="no element shows \"$text\" to swipe at"
+			;;
 		type)
 			type_text "$2" && return 0
 			why="typing failed"
+			;;
+		appearance)
+			set_appearance "$2" && return 0
+			why="switching to $2 mode failed"
 			;;
 		save)
 			if tree "$work/tree" && screenshot "$shots/$name-$platform-$2.png"; then

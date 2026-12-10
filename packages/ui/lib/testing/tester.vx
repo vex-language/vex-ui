@@ -6,6 +6,25 @@ import "vex:datetime"
 import "vex:math"
 import "vex:time"
 
+/// What a system bar shows, as the visible screen asks for it.
+pub struct SystemBar {
+    /// The colour of its content, nil for the app's default.
+    pub let style: ui.BarStyle? = nil
+    /// Whether it is hidden.
+    pub let hidden = false
+    /// How it changes.
+    pub let animation = ui.BarAnimation.fade
+}
+
+/// Returns the bar style of the printed case [c], nil for the app's
+/// default.
+fn barStyle(c: string?) -> ui.BarStyle? => match c ?? "app" {
+    "automatic" => ui.BarStyle.automatic
+    "light" => ui.BarStyle.light
+    "dark" => ui.BarStyle.dark
+    _ => nil
+}
+
 /// Drives a view on a test backend as a user would, for tests: finds views,
 /// taps them, enters text and runs frames.
 ///
@@ -370,6 +389,55 @@ pub struct ViewTester {
 
     /// Returns the native tree in the headless printed form.
     pub fn printout() -> string => backend.printout()
+
+    /// The status bar as the visible screen asks for it: the top screen of
+    /// the stack in front, or the app's defaults outside any stack.
+    pub get statusBar -> SystemBar {
+        guard let s = visibleScreen() else {
+            return SystemBar()
+        }
+        return SystemBar(
+            style: barStyle(s.props["statusBarStyle"]),
+            hidden: s.props["statusBarHidden"] == "true",
+            animation: match s.props["statusBarAnimation"] ?? "fade" {
+                "none" => ui.BarAnimation.none
+                "slide" => ui.BarAnimation.slide
+                _ => ui.BarAnimation.fade
+            }
+        )
+    }
+
+    /// The style of the system navigation bar's icons as the visible screen
+    /// asks for it, nil for the app's default.
+    pub get systemNavigationBar -> ui.BarStyle? {
+        guard let s = visibleScreen() else {
+            return nil
+        }
+        return barStyle(s.props["navBarStyle"])
+    }
+
+    /// Returns the native view of the screen in front: the top one of the
+    /// last stack in tree order outside covered screens.
+    fn visibleScreen() -> NativeNode? {
+        var found: NativeNode? = nil
+        if let w = backend.node(0) {
+            findScreen(w, found: fn(n: NativeNode) { found = n })
+        }
+        return found
+    }
+
+    fn findScreen(n: NativeNode, found: fn(NativeNode)) {
+        if n.kind == "navStack" {
+            if let top = n.children.last {
+                found(top)
+                findScreen(top, found: found)
+            }
+            return
+        }
+        for c in n.children {
+            findScreen(c, found: found)
+        }
+    }
 
     /// Returns the native view of the one control of [kind] that [finder]
     /// finds, stopping the program with the message of [problem] when there

@@ -31,6 +31,9 @@ async fn build(s: Session, opts: Options, device: devices.Device, appDir: string
     if !fs.exists("{appDir}/ios/Runner.xcodeproj") {
         throw Error("{appDir}/ios/Runner.xcodeproj not found: run from an app's folder, or name it")
     }
+    if let note = try checkIosIds(appDir) {
+        s.out.say(note)
+    }
     let config = if opts.mode == "debug" { "Debug" } else { "Release" }
     s.out.emit(protocol.event("building").text("device", device.id).text("configuration", config).text("project", "ios/Runner.xcodeproj"))
     s.out.say("Building for {device.name} ({config})...")

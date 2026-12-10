@@ -114,7 +114,7 @@ export function appNameError(name: string): string | undefined {
 
 /** Returns the error in an app id, or undefined when [id] is a valid reverse-domain id such as `com.example.app`. */
 export function appIdError(id: string): string | undefined {
-  if (!/^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)+$/.test(id)) return "Use a reverse-domain id such as com.example.app.";
+  if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(id)) return "Use a reverse-domain id such as com.example.app: letters, digits and _, each part starting with a letter.";
   return undefined;
 }
 

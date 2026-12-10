@@ -1,0 +1,167 @@
+import "vex:fs"
+
+/// Java keywords, which can't be segments of an Android namespace.
+let javaKeywords = ["abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+    "continue", "default", "do", "double", "else", "enum", "extends", "false", "final", "finally", "float", "for",
+    "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "null",
+    "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch",
+    "synchronized", "this", "throw", "throws", "transient", "true", "try", "void", "volatile", "while"]
+
+let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// Returns whether the character [c] is an ASCII letter or digit.
+fn isLetterOrDigit(c: string) -> bool => letters.contains(c) || "0123456789".contains(c)
+
+/// Returns the iOS bundle id for the app id [id]: `_`, which bundle ids
+/// can't hold, becomes `-`, so `com.example.my_app` is `com.example.my-app`.
+pub fn iosBundleId(id: string) -> string => id.replace("_", "-")
+
+/// Returns what is wrong with the iOS bundle id [id], or nil when it is
+/// valid: letters, digits, `-` and `.`, with no empty part.
+pub fn iosIdError(id: string) -> string? {
+    if id == "" {
+        return "it is empty"
+    }
+    if id.contains("_") {
+        return "iOS bundle ids can't hold _; use - instead, as in {iosBundleId(id)}"
+    }
+    if !id.chars().all(fn(c) => isLetterOrDigit(c) || c == "-" || c == ".") {
+        return "iOS bundle ids hold only letters, digits, - and ."
+    }
+    if id.split(".").any(fn(p) => p == "") {
+        return "it has an empty part between dots"
+    }
+    return nil
+}
+
+/// Returns what is wrong with the Android application id [id], or nil when
+/// it is valid: two or more dot-separated parts, each a letter followed by
+/// letters, digits and `_`.
+pub fn androidIdError(id: string) -> string? {
+    let parts = id.split(".")
+    if parts.len < 2 {
+        return "Android application ids need two or more parts, such as com.example.app"
+    }
+    for p in parts {
+        if p == "" {
+            return "it has an empty part between dots"
+        }
+        if !letters.contains(p.substring(0, 1)) || !p.chars().all(fn(c) => isLetterOrDigit(c) || c == "_") {
+            return "each part must start with a letter and hold only letters, digits and _, which '{p}' doesn't"
+        }
+    }
+    return nil
+}
+
+/// Returns what is wrong with the Android namespace [ns], or nil: it is a
+/// Java package name, so on top of the application id's rules no part can
+/// be a Java keyword.
+pub fn androidNamespaceError(ns: string) -> string? {
+    if let e = androidIdError(ns) {
+        return e
+    }
+    for p in ns.split(".") {
+        if javaKeywords.contains(p) {
+            return "'{p}' is a Java keyword, which a namespace can't hold"
+        }
+    }
+    return nil
+}
+
+/// Returns the `PRODUCT_BUNDLE_IDENTIFIER` value set on [line] of an
+/// Xcode project, without quotes, or nil.
+fn bundleIdOn(line: string) -> string? {
+    let kv = line.trim().split("=", limit: 2)
+    if kv.len != 2 || kv[0].trim() != "PRODUCT_BUNDLE_IDENTIFIER" {
+        return nil
+    }
+    return kv[1].replace(";", "").replace("\"", "").trim()
+}
+
+/// Returns each distinct `PRODUCT_BUNDLE_IDENTIFIER` value in the Xcode
+/// project [text].
+pub fn bundleIds(text: string) -> [string] {
+    var ids: [string] = []
+    for line in text.lines() {
+        if let v = bundleIdOn(line), !ids.contains(v) {
+            ids.push(v)
+        }
+    }
+    return ids
+}
+
+/// Returns the Xcode project [text] with each bundle id equal to the app id
+/// [appId] replaced by [iosBundleId] of it.
+pub fn withIosBundleId(text: string, appId: string) -> string {
+    var out: [string] = []
+    for line in text.lines() {
+        if bundleIdOn(line) == appId {
+            let indent = line.substring(0, line.len - line.trimStart().len)
+            out.push("{indent}PRODUCT_BUNDLE_IDENTIFIER = {iosBundleId(appId)};")
+        } else {
+            out.push(line)
+        }
+    }
+    let joined = out.join("\n")
+    return if text.endsWith("\n") { joined + "\n" } else { joined }
+}
+
+/// Checks the bundle ids in the app's `ios/Runner.xcodeproj` in [appDir].
+/// An id still equal to the Android application id, as `vex new` writes it,
+/// is changed to [iosBundleId] of it when that differs, and the returned
+/// note says so; any other invalid id throws, naming it and why.
+pub fn checkIosIds(appDir: string) throws -> string? {
+    let path = "{appDir}/ios/Runner.xcodeproj/project.pbxproj"
+    guard let text = try? fs.read(path) else {
+        return nil
+    }
+    let gradle = try fs.read("{appDir}/android/app/build.gradle.kts") catch { "" }
+    let androidId = gradleValue(gradle, "applicationId")
+    var fixed = text
+    var note: string? = nil
+    for id in bundleIds(text) {
+        // A build setting such as $(VAR) is Xcode's to expand.
+        if id.contains("$") {
+            continue
+        }
+        if id == (androidId ?? "") && iosBundleId(id) != id && iosIdError(iosBundleId(id)) == nil {
+            fixed = withIosBundleId(fixed, id)
+            note = "Set the iOS bundle id to {iosBundleId(id)} in ios/Runner.xcodeproj: iOS bundle ids can't hold _, which the app id {id} has."
+        } else if let e = iosIdError(id) {
+            throw Error("the iOS bundle id '{id}' in ios/Runner.xcodeproj isn't valid: {e}. Change PRODUCT_BUNDLE_IDENTIFIER in Xcode (Runner > Signing & Capabilities > Bundle Identifier)")
+        }
+    }
+    if fixed != text {
+        try fs.write(path, fixed)
+    }
+    return note
+}
+
+/// Checks the `applicationId` and `namespace` in the app's
+/// `android/app/build.gradle.kts` in [appDir], throwing for an invalid one,
+/// naming it and why.
+pub fn checkAndroidIds(appDir: string) throws {
+    let file = "android/app/build.gradle.kts"
+    guard let gradle = try? fs.read("{appDir}/{file}") else {
+        return
+    }
+    if let id = gradleValue(gradle, "applicationId"), let e = androidIdError(id) {
+        throw Error("the Android application id '{id}' in {file} isn't valid: {e}. Change applicationId there")
+    }
+    if let ns = gradleValue(gradle, "namespace"), let e = androidNamespaceError(ns) {
+        throw Error("the Android namespace '{ns}' in {file} isn't valid: {e}. Change namespace there")
+    }
+}
+
+/// Returns the value of the quoted Gradle setting [key] in [text], such as
+/// `applicationId = "com.example.app"`, or nil.
+pub fn gradleValue(text: string, key: string) -> string? {
+    for line in text.lines() {
+        let kv = line.trim().split("=", limit: 2)
+        if kv.len == 2 && kv[0].trim() == key {
+            let parts = kv[1].split("\"")
+            return if parts.len >= 3 { parts[1] } else { nil }
+        }
+    }
+    return nil
+}

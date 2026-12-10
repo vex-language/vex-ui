@@ -12,6 +12,16 @@ internal struct BarValues {
     internal display: int? = nil
     /// Whether the bar is hidden.
     internal hidden: bool? = nil
+    /// The status bar's style, as a case of the statusBarStyle property.
+    internal statusStyle: int? = nil
+    /// Whether the status bar is hidden.
+    internal statusHidden: bool? = nil
+    /// How the status bar changes, as a case of the statusBarAnimation
+    /// property.
+    internal statusAnimation: int? = nil
+    /// The system navigation bar's style, as a case of the navBarStyle
+    /// property.
+    internal navStyle: int? = nil
 }
 
 /// A modifier that sets values of the bar of the screen it is in.
@@ -45,10 +55,14 @@ internal fn stackState(element: core.Element) -> StackState {
 }
 
 /// What a screen's native view was last sent.
-struct SentBar: core.NativeState {
-    title = ""
-    display = 0
-    hidden = false
+internal struct SentBar: core.NativeState {
+    internal title = ""
+    internal display = 0
+    internal hidden = false
+    internal statusStyle = 0
+    internal statusHidden = false
+    internal statusAnimation = 0
+    internal navStyle = 0
 }
 
 /// Returns what [screen]'s native view was last sent.
@@ -67,58 +81,64 @@ fn sentBar(screen: core.Element) -> SentBar {
 fn resolveBar(screen: core.Element) -> SentBar {
     let out = SentBar()
     let settings = core.screenState(screen).settings
-    var title: core.Element? = nil
-    var display: core.Element? = nil
-    var hidden: core.Element? = nil
+    let title = Outermost<string>(screen: screen, what: "titles", pick: fn(b) => b.title)
+    let display = Outermost<int>(screen: screen, what: "title displays", pick: fn(b) => b.display)
+    let hidden = Outermost<bool>(screen: screen, what: "bar visibilities", pick: fn(b) => b.hidden)
+    let statusStyle = Outermost<int>(screen: screen, what: "status bar styles", pick: fn(b) => b.statusStyle)
+    let statusHidden = Outermost<bool>(screen: screen, what: "status bar visibilities", pick: fn(b) => b.statusHidden)
+    let statusAnimation = Outermost<int>(screen: screen, what: "status bar animations", pick: fn(b) => b.statusAnimation)
+    let navStyle = Outermost<int>(screen: screen, what: "navigation bar styles", pick: fn(b) => b.navStyle)
     for e in settings {
-        guard let m = e.view as? BarModifier else {
+        guard e.view is BarModifier else {
             continue
         }
-        let b = m.bar
-        if let t = b.title {
-            if let was = title, let w = barOf(was).title {
-                if w != t {
-                    warnConflict(screen, was, e, what: "titles")
-                }
-                if e.depth < was.depth {
-                    title = e
-                    out.title = t
-                }
-            } else {
-                title = e
-                out.title = t
-            }
-        }
-        if let d = b.display {
-            if let was = display, let w = barOf(was).display {
-                if w != d {
-                    warnConflict(screen, was, e, what: "title displays")
-                }
-                if e.depth < was.depth {
-                    display = e
-                    out.display = d
-                }
-            } else {
-                display = e
-                out.display = d
-            }
-        }
-        if let h = b.hidden {
-            if let was = hidden, let w = barOf(was).hidden {
-                if w != h {
-                    warnConflict(screen, was, e, what: "bar visibilities")
-                }
-                if e.depth < was.depth {
-                    hidden = e
-                    out.hidden = h
-                }
-            } else {
-                hidden = e
-                out.hidden = h
-            }
-        }
+        title.add(e)
+        display.add(e)
+        hidden.add(e)
+        statusStyle.add(e)
+        statusHidden.add(e)
+        statusAnimation.add(e)
+        navStyle.add(e)
     }
+    out.title = title.value ?? out.title
+    out.display = display.value ?? out.display
+    out.hidden = hidden.value ?? out.hidden
+    out.statusStyle = statusStyle.value ?? out.statusStyle
+    out.statusHidden = statusHidden.value ?? out.statusHidden
+    out.statusAnimation = statusAnimation.value ?? out.statusAnimation
+    out.navStyle = navStyle.value ?? out.navStyle
     return out
+}
+
+/// The value of one bar setting in a screen: the one set by the outermost
+/// modifier that sets it, warning when two modifiers set different values.
+struct Outermost<T: Equatable> {
+    screen: core.Element
+    /// What the setting is, plural, for messages.
+    what: string
+    /// Returns the setting's value in a modifier's values, nil when unset.
+    pick: fn(BarValues) -> T?
+    /// The element of the outermost modifier seen so far that sets it.
+    from: core.Element? = nil
+    /// Its value.
+    value: T? = nil
+
+    /// Takes the setting of the modifier of [e], if it sets it.
+    fn add(e: core.Element) {
+        guard let v = pick(barOf(e)) else {
+            return
+        }
+        if let was = from, let w = value {
+            if w != v {
+                warnConflict(screen, was, e, what: what)
+            }
+            if e.depth >= was.depth {
+                return
+            }
+        }
+        from = e
+        value = v
+    }
 }
 
 /// Returns the values the bar modifier of [e] sets.
@@ -213,6 +233,18 @@ internal fn patchScreen(leaf: Leaf, screen: core.Element) {
     if b.hidden {
         vxui_set_bool(leaf.out, id, .barHidden, true)
     }
+    if b.statusStyle != 0 {
+        vxui_set_enum(leaf.out, id, .statusBarStyle, b.statusStyle)
+    }
+    if b.statusHidden {
+        vxui_set_bool(leaf.out, id, .statusBarHidden, true)
+    }
+    if b.statusAnimation != 0 {
+        vxui_set_enum(leaf.out, id, .statusBarAnimation, b.statusAnimation)
+    }
+    if b.navStyle != 0 {
+        vxui_set_enum(leaf.out, id, .navBarStyle, b.navStyle)
+    }
 }
 
 /// Sends again the screens of [stack] the platform popped, from the depth
@@ -294,6 +326,20 @@ extension Renderer {
             if now.hidden != was.hidden {
                 vxui_set_bool(buffer, id, .barHidden, now.hidden)
                 resized = true
+            }
+            // The animation goes first, so the backend animates the change
+            // that comes with it.
+            if now.statusAnimation != was.statusAnimation {
+                vxui_set_enum(buffer, id, .statusBarAnimation, now.statusAnimation)
+            }
+            if now.statusStyle != was.statusStyle {
+                vxui_set_enum(buffer, id, .statusBarStyle, now.statusStyle)
+            }
+            if now.statusHidden != was.statusHidden {
+                vxui_set_bool(buffer, id, .statusBarHidden, now.statusHidden)
+            }
+            if now.navStyle != was.navStyle {
+                vxui_set_enum(buffer, id, .navBarStyle, now.navStyle)
             }
             core.screenState(screen).sent = now
             if resized, let node = screen.node, let l = node.layout as? layout.ScreenLayout {

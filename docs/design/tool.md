@@ -51,7 +51,7 @@ vex new --template app todo --id com.acme.todo
 vex new --app todo                       # the same, with id com.example.todo
 ```
 
-**One verb, `vex new`, with `--app` as the shorthand for `--template app`.** `--app` sits beside the existing `--lib`, so the three kinds of project read alike: `vex new todo`, `vex new --lib charts`, `vex new --app todo`. `--id` sets the app id; its default is `com.example.<name>`, and `vex` checks every value against the parameter's `pattern`, letters, digits and underscores in two or more dot-separated parts. Every other value has a default the user changes in `package.toml`. `vex new` writes the files and makes the folder a git repository, with no commit; the first build writes the generated files.
+**One verb, `vex new`, with `--app` as the shorthand for `--template app`.** `--app` sits beside the existing `--lib`, so the three kinds of project read alike: `vex new todo`, `vex new --lib charts`, `vex new --app todo`. `--id` sets the app id; its default is `com.example.<name>`, and `vex` checks every value against the parameter's `pattern`, letters, digits and underscores in two or more dot-separated parts. That is an Android application id; an iOS bundle id can't hold `_`, so the iOS one is the app id with each `_` as `-` (`com.example.my_app` is `com.example.my-app` on iOS). The template writes the app id into both projects, and the first `vex run` or `vex build` turns an iOS bundle id still equal to the Android one into that form and says so. After that, `vex run` and `vex build` check the ids the native projects hold, the bundle id against Apple's letters, digits, `-` and `.`, the application id and namespace against Android's rules, and stop with the file, the value and what is wrong. Every other value has a default the user changes in `package.toml`. `vex new` writes the files and makes the folder a git repository, with no commit; the first build writes the generated files.
 
 | Option | Why not chosen |
 |---|---|
@@ -262,9 +262,11 @@ vex = "0.9"
 [dependencies]
 ui = { sdk = "ui", version = "0.3" }
 
-[app]                        # makes it an app; keys only to raise the SDK's platform levels
-ios = "26.0"
+[app]                        # makes it an app
+ios = "26.0"                 # raises the SDK's platform levels
 android-min = 31
+status-bar-style = "dark"    # auto, light or dark: every screen's default (environment.md)
+navigation-bar-style = "auto"
 ```
 
 ### Versions and platform levels

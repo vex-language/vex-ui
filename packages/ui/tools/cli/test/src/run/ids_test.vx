@@ -1,0 +1,69 @@
+import "vex:fs"
+import "vex:os"
+
+test "app ids map to valid iOS bundle ids" {
+    expect(iosBundleId("com.example.fresh_app") == "com.example.fresh-app")
+    expect(iosBundleId("com.example.my_app2") == "com.example.my-app2")
+    expect(iosBundleId("com.acme.MyApp") == "com.acme.MyApp")
+    expect(iosBundleId("com.my_co.a_b_c") == "com.my-co.a-b-c")
+    for id in ["com.example.fresh_app", "com.example.my_app2", "com.example.MyApp", "com.example.x2"] {
+        expect(iosIdError(iosBundleId(id)) == nil)
+        expect(androidIdError(id) == nil)
+    }
+}
+
+test "invalid iOS bundle ids say why" {
+    expect(iosIdError("com.example.fresh_app")?.contains("com.example.fresh-app") == true)
+    expect(iosIdError("com.example.my app") != nil)
+    expect(iosIdError("com..app") != nil)
+    expect(iosIdError("") != nil)
+    expect(iosIdError("com.example.my-app2") == nil)
+}
+
+test "Android application ids need lettered parts" {
+    expect(androidIdError("com.example.my_app") == nil)
+    expect(androidIdError("com.example.MyApp") == nil)
+    expect(androidIdError("app") != nil)
+    expect(androidIdError("com.example.my-app")?.contains("my-app") == true)
+    expect(androidIdError("com.example.2app") != nil)
+    expect(androidIdError("com.example._app") != nil)
+    expect(androidIdError("com..app") != nil)
+}
+
+test "Android namespaces can't hold Java keywords" {
+    expect(androidNamespaceError("com.example.notes") == nil)
+    expect(androidNamespaceError("com.example.new")?.contains("keyword") == true)
+}
+
+test "bundle ids are read from and rewritten in the Xcode project" {
+    let text = "\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.example.fresh_app;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = \"com.example.fresh_app\";\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.example.fresh_app.tests;\n"
+    expect(bundleIds(text) == ["com.example.fresh_app", "com.example.fresh_app.tests"])
+    let out = withIosBundleId(text, "com.example.fresh_app")
+    expect(bundleIds(out) == ["com.example.fresh-app", "com.example.fresh_app.tests"])
+}
+
+test "the first build fixes the bundle id vex new wrote, and rejects others" throws {
+    let dir = "{(os.env("TMPDIR") ?? "/tmp").trimEnd()}/vexui-ids-test"
+    for d in [dir, "{dir}/ios", "{dir}/ios/Runner.xcodeproj", "{dir}/android", "{dir}/android/app"] {
+        if !fs.isDir(d) {
+            try fs.makeDir(d)
+        }
+    }
+    let pbx = "{dir}/ios/Runner.xcodeproj/project.pbxproj"
+    try fs.write("{dir}/android/app/build.gradle.kts", "android \{\n    namespace = \"com.example.fresh_app\"\n    defaultConfig \{\n        applicationId = \"com.example.fresh_app\"\n    \}\n\}\n")
+    try fs.write(pbx, "PRODUCT_BUNDLE_IDENTIFIER = com.example.fresh_app;\n")
+    expect((try checkIosIds(dir))?.contains("com.example.fresh-app") == true)
+    expect(try fs.read(pbx) == "PRODUCT_BUNDLE_IDENTIFIER = com.example.fresh-app;\n")
+    expect(try checkIosIds(dir) == nil)
+    try checkAndroidIds(dir)
+    try fs.write(pbx, "PRODUCT_BUNDLE_IDENTIFIER = com.other.my_app;\n")
+    let e = try checkIosIds(dir) catch e { e.message }
+    expect(e?.contains("can't hold _") == true)
+    try fs.write("{dir}/android/app/build.gradle.kts", "applicationId = \"com.example.my-app\"\n")
+    var msg = ""
+    try checkAndroidIds(dir) catch e { msg = e.message }
+    expect(msg.contains("my-app"))
+    for f in ["{dir}/ios/Runner.xcodeproj/project.pbxproj", "{dir}/android/app/build.gradle.kts"] {
+        try fs.remove(f)
+    }
+}

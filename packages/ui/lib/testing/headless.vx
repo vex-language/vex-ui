@@ -221,6 +221,9 @@ pub struct HeadlessBackend: TestBackend {
     pub private(set) requests = 0
     /// The records of the last buffer applied, one line each.
     pub private(set) lastFrame: [string] = []
+    /// The screens whose status bar was hidden or shown in the buffer being
+    /// applied.
+    statusChanged: [NativeNode] = []
     /// The URLs the core asked the platform to open, oldest first.
     pub private(set) openedUrls: [string] = []
     /// The live views, by the index part of their ids.
@@ -578,6 +581,25 @@ pub struct HeadlessBackend: TestBackend {
         return printTree(header, window, types: true).join("\n")
     }
 
+    /// Reports the new geometry of each screen whose status bar was hidden
+    /// or shown in the buffer just applied, as a platform does once the
+    /// bar's height goes back to the screen's safe area.
+    fn reportStatusBars() {
+        let screens = statusChanged
+        statusChanged = []
+        for n in screens {
+            guard let stack = n.parent, n.kind == "screen" else {
+                continue
+            }
+            var props = n.props.copy()
+            if (props["titleDisplay"] ?? "automatic") == "automatic" {
+                let bottom = stack.children.len > 0 && stack.children[0] === n
+                props["titleDisplay"] = if bottom { "large" } else { "inline" }
+            }
+            vxui_headless_screen_changed(n.id, screenGeometry(props, container: containerOf(stack)))
+        }
+    }
+
     /// Gives each screen under [n] its safe area insets for the printout.
     fn showSafeAreas(n: NativeNode) {
         if n.kind == "screen", let stack = n.parent {
@@ -640,7 +662,8 @@ pub struct HeadlessBackend: TestBackend {
     /// Returns the geometry of a screen with the printed properties [props]
     /// inside [container]: its bar comes off the top inset, 44 tall in the
     /// iOS look, 96 with a large title, and 64 in the Android look, unless
-    /// it is hidden.
+    /// it is hidden. A hidden status bar gives the window's top inset, all
+    /// status bar in the headless window, back to the screen.
     fn screenGeometry(props: [string: string], container: NativeScreenGeometry) -> NativeScreenGeometry {
         var bar = 0.0
         if props["barHidden"] != "true" {
@@ -650,10 +673,11 @@ pub struct HeadlessBackend: TestBackend {
                 bar = if props["titleDisplay"] == "large" { 96.0 } else { 44.0 }
             }
         }
+        let top = if props["statusBarHidden"] == "true" { 0.0 } else { container.safeTop }
         return NativeScreenGeometry(
             width: container.width,
             height: container.height,
-            safeTop: container.safeTop + bar,
+            safeTop: top + bar,
             safeLeft: container.safeLeft,
             safeBottom: container.safeBottom,
             safeRight: container.safeRight
@@ -735,6 +759,7 @@ pub struct HeadlessBackend: TestBackend {
             }
             lastFrame.push(applyRecord(r, h))
         }
+        reportStatusBars()
         frames += 1
         if let f = onApply {
             f()
@@ -784,6 +809,9 @@ pub struct HeadlessBackend: TestBackend {
         if op == "set" {
             let n = existing(h.id, op: op)
             let name = vxui_headless_prop_name(h.arg) ?? "{h.arg}"
+            if name == "statusBarHidden" && !statusChanged.any(fn(x) => x === n) {
+                statusChanged.push(n)
+            }
             if name == "spans" {
                 n.spanBytes = readBytes(r)
             } else if name == "options" {

@@ -114,6 +114,45 @@ pub fn imageSetContents(asset: ImageAsset) -> string {
     return json.write(.object(doc), indent: 2) + "\n"
 }
 
+/// The keys of package.toml's `[app]` table the framework reads at run
+/// time, which the iOS build bundles as the `VexApp` data asset.
+let runtimeKeys = ["status-bar-style", "navigation-bar-style"]
+
+/// Returns the string values of the keys in [runtimeKeys] that the `[app]`
+/// table of the package.toml [text] sets.
+///
+/// vex has already checked the file's syntax, so a line is a table header,
+/// a comment or `key = value`.
+pub fn appSettings(text: string) -> [string: string] {
+    var out: [string: string] = [:]
+    var inApp = false
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.startsWith("[") {
+            inApp = line == "[app]"
+            continue
+        }
+        guard inApp, let eq = line.indexOf("=") else {
+            continue
+        }
+        let key = line.substring(0, eq).trim().replace("\"", "")
+        var value = line.substring(eq + 1, line.len).trim()
+        if let hash = value.indexOf(" #") {
+            value = value.substring(0, hash).trim()
+        }
+        if runtimeKeys.contains(key) && value.len >= 2 && value.startsWith("\"") && value.endsWith("\"") {
+            out[key] = value.substring(1, value.len - 1)
+        }
+    }
+    return out
+}
+
+/// Returns the `Contents.json` of the data set holding `app.json`.
+pub let dataSetContents = json.write(.object([
+    "data": .list([.object(["filename": .text("app.json"), "idiom": .text("universal")])]),
+    "info": info
+]), indent: 2) + "\n"
+
 /// The `info` every `Contents.json` of the catalogue has.
 let info: json.Json = .object(["author": .text("xcode"), "version": .integer(1)])
 
@@ -192,6 +231,19 @@ pub async fn writeAssetCatalog(dir: string, vex: string) throws -> [string] {
         for _, rel in a.files {
             try fs.writeBytes("{set}/{rel.split("/").last ?? rel}", try fs.readBytes("{images}/{rel}"))
         }
+    }
+    let settings = appSettings(try fs.read("{dir}/package.toml") catch { "" })
+    if !settings.isEmpty {
+        var values: [string: json.Json] = [:]
+        for k, v in settings {
+            if !["auto", "light", "dark"].contains(v) {
+                found.problems.push("package.toml: [app] {k} is \"{v}\"; use \"auto\", \"light\" or \"dark\"")
+            }
+            values[k] = .text(v)
+        }
+        try fs.makeDir("{staging}/VexApp.dataset")
+        try fs.write("{staging}/VexApp.dataset/Contents.json", dataSetContents)
+        try fs.write("{staging}/VexApp.dataset/app.json", json.write(.object(values)) + "\n")
     }
     try fs.makeDir(catalogue) catch {}
     // The catalogue's own Contents.json is the template's, committed.

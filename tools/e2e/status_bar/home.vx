@@ -1,0 +1,51 @@
+/// Two screens, so the test checks the status bar follows the visible one:
+/// a dark root asking for light content, and a white screen above it that
+/// sets nothing and takes the app's default, dark, from package.toml. The
+/// root hides its status bar on a tap and shows the top of its safe area.
+import "package:ui"
+
+/// The routes of the stack.
+enum Route: Hashable {
+    /// The white screen.
+    white
+}
+
+let night = Color.hex(0x1A1A2E)
+let paper = Color.hex(0xFFFFFF)
+
+/// The dark root.
+pub struct Home: View {
+    /// The routes above the root.
+    path = State<[Route]>([])
+    /// Whether the root hides the status bar.
+    hidden = State(false)
+
+    fn body() -> View => NavigationStack(path: path, destination: fn(route) => White(path: path)) {
+        Stack {
+            Shape(outline: .rectangle, fill: night).ignoresSafeArea()
+            Column(spacing: 12) {
+                Button("Open white") { path.value = [.white] }.testId("open-white")
+                Button("Hide bar") { hidden.value = !hidden.value }.testId("hide-bar")
+                SafeTop()
+            }
+        }
+            .navigationBarHidden()
+            .statusBar(style: .light, hidden: hidden.value)
+    }
+}
+
+/// The white screen, with a button that goes back.
+struct White: View {
+    path: Binding<[Route]>
+
+    fn body() -> View => Stack {
+        Shape(outline: .rectangle, fill: paper).ignoresSafeArea()
+        Button("Go back") { path.value = [] }.testId("go-back")
+    }
+        .navigationBarHidden()
+}
+
+/// The top of the screen's safe area, in whole points.
+struct SafeTop: View {
+    fn body() -> View => Text("top {int(Environment.current().safeArea.top)}").foregroundColor(paper).testId("safe-top")
+}

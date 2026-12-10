@@ -120,6 +120,11 @@ class VexPlugin : Plugin<Project> {
                         this.app.set(app.path)
                     }
                     res.addGeneratedSourceDirectory(assets, VexAssetsTask::outputDir)
+                    val settings = project.tasks.register("vexApp$name", VexAppTask::class.java) {
+                        description = "Writes the [app] settings the framework reads at run time for the ${variant.name} variant."
+                        manifest.set(File(app, "package.toml"))
+                    }
+                    res.addGeneratedSourceDirectory(settings, VexAppTask::outputDir)
                 }
                 (variant.sources.kotlin ?: variant.sources.java)?.addStaticSourceDirectory(host)
             }
@@ -220,6 +225,64 @@ abstract class VexKeepTask : DefaultTask() {
             |""".trimMargin(),
         )
     }
+}
+
+// Writes the keys of package.toml's [app] table the framework reads at run
+// time as string resources, vx_ and the key with underscores, and a keep
+// file for the resource shrinker, since the backend finds them by name.
+abstract class VexAppTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val out = outputDir.get().asFile
+        out.listFiles()?.forEach { it.deleteRecursively() }
+        val settings = appSettings(manifest.get().asFile.readLines())
+        if (settings.isEmpty()) return
+        val names = settings.keys.sorted().map { "vx_" + it.replace('-', '_') }
+        File(out, "values").mkdirs()
+        val items = settings.toSortedMap().entries.joinToString("\n") { (k, v) ->
+            "    <string name=\"vx_${k.replace('-', '_')}\" translatable=\"false\">${xmlText(v)}</string>"
+        }
+        File(out, "values/vx_app.xml").writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n$items\n</resources>\n")
+        File(out, "raw").mkdirs()
+        File(out, "raw/vex_app_keep.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${names.joinToString(",") { "@string/$it" }}" />
+            |""".trimMargin(),
+        )
+    }
+}
+
+// The keys of the [app] table the framework reads at run time.
+private val runtimeKeys = setOf("status-bar-style", "navigation-bar-style")
+
+// Returns the string values of [runtimeKeys] that the [app] table of the
+// package.toml [lines] sets; vex has already checked the file's syntax.
+internal fun appSettings(lines: List<String>): Map<String, String> {
+    val out = HashMap<String, String>()
+    var inApp = false
+    for (raw in lines) {
+        val line = raw.trim()
+        if (line.startsWith("[")) {
+            inApp = line == "[app]"
+            continue
+        }
+        val eq = line.indexOf('=')
+        if (!inApp || eq < 0) continue
+        val key = line.substring(0, eq).trim().replace("\"", "")
+        val value = line.substring(eq + 1).substringBefore(" #").trim()
+        if (key in runtimeKeys && value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            out[key] = value.substring(1, value.length - 1)
+        }
+    }
+    return out
 }
 
 // Writes a vector drawable, vxi_<name>, for each icon of the shared set

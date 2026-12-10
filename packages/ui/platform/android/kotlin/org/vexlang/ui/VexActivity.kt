@@ -13,7 +13,6 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -155,6 +154,7 @@ open class VexActivity : Activity() {
     override fun onDestroy() {
         backChanged(false)
         attachment.release(this)
+        if (SystemBars.window === window) SystemBars.release()
         super.onDestroy()
     }
 
@@ -225,20 +225,11 @@ open class VexActivity : Activity() {
         barAppearance()
     }
 
-    // Draws the bars' icons dark in light mode and light in dark mode.
-    @Suppress("DEPRECATION")
+    // Draws the bars as the visible screen asks, its automatic style
+    // following light and dark mode.
     private fun barAppearance() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            // From the decor view, which this creates: before setContentView the
-            // window's own controller has no decor and throws.
-            window.decorView.windowInsetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
-        } else {
-            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            if (!night) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            window.decorView.systemUiVisibility = flags
-        }
+        SystemBars.night = night
+        if (SystemBars.window !== window) SystemBars.attach(window) else SystemBars.update()
     }
 
     // Reads the safe area (bars and cutouts) and the keyboard's overlap
