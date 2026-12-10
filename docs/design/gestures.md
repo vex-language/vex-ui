@@ -39,9 +39,10 @@ extension View {
     /// An action that waits becomes a task of the view.
     fn onTap(count: int = 1, action: async fn() throws) -> View
 
-    /// Returns this view running [action] when pressed for [minimumDuration];
-    /// a tap shorter than that goes to [View.onTap].
-    fn onLongPress(minimumDuration: datetime.Duration = .platform, action: async fn() throws) -> View
+    /// Returns this view running [action] when pressed for [minimumDuration],
+    /// or the platform's long-press duration when nil; a tap shorter than
+    /// that goes to [View.onTap].
+    fn onLongPress(minimumDuration: datetime.Duration? = nil, action: async fn() throws) -> View
 
     /// Returns this view calling [action] with true when a finger goes down
     /// on it and false when it lifts or the touch is taken by a scroll.
@@ -75,7 +76,7 @@ pub struct TapGesture: Gesture {
 
 /// A gesture recognising a press held in place.
 pub struct LongPressGesture: Gesture {
-    pub let minimumDuration: datetime.Duration = .platform
+    pub let minimumDuration: datetime.Duration? = nil   // nil: the platform's
     pub let maximumDistance: float = 10
     pub let onStarted: fn(Point)? = nil
     pub let action: async fn() throws
@@ -194,7 +195,7 @@ extension View {
 
 A drag hands its release velocity to the animation engine in three ways.
 
-1. **Through state.** The handler writes state and starts an F1 animation with the velocity: `onEnded: { v in withAnimation(.spring(velocity: v.velocity)) { offset.value = snapped(v.predictedEnd()) } }`. F1 owns the spelling of the spring; F2 guarantees `velocity` is the platform tracker's value at the last move, in points per second in the view's leading-based coordinates. `MagnifyValue.velocity` and `RotateValue.velocity` feed a spring on scale and angle the same way.
+1. **Through state.** The handler writes state and starts an F1 animation with the velocity: `onEnded: { v in withAnimation(.spring(velocity: v.velocity.y)) { offset.value = snapped(v.predictedEnd()) } }`. F1's `Animation.spring(response:dampingFraction:velocity:)` takes one number, the velocity along the change, so the handler passes the component of `velocity` on the animated axis. F2 guarantees `velocity` is the platform tracker's value at the last move, in points per second in the view's leading-based coordinates. `MagnifyValue.velocity` and `RotateValue.velocity` feed a spring on scale and angle the same way.
 2. **Moving the view, no Vex per frame.** `.dragOffset` is the one way a view follows the finger with no Vex work per frame; F1 (animation) references it rather than defining its own. The common "card follows the finger, then settles" needs no handler per move:
 
 ```swift
@@ -251,7 +252,7 @@ extension reactive.ScrollPosition {
 ```
 
 - **Sources**: a scroll view's or list's offset per axis, the fractional page (offset divided by the page size of a `.paging` scroll view, or by the row pitch of a snapping list), a controller driven by a drag (through `DragGesture.drives`, so a drag reaches other views only through a controller's timeline), a magnify's scale, a dismissible's progress (0 to 1).
-- **Consumers** are F1's: a view property mapped from a driver through a piecewise-linear table, clamped or extended, optionally smoothed by a spring (e.g. `.opacity(following: pager.pageDriver(), input: [i - 1, i, i + 1], output: [0, 1, 0])`). F1 owns that spelling; F2 owns that the source publishes once per display frame on the main thread, before Core Animation's commit (iOS: `scrollViewDidScroll:` and the recognisers' actions; Android: `OnScrollChangeListener` and the arena, before `Choreographer`'s traversal), so a driven property never lags its source by a frame.
+- **Consumers** are F1's: a view property mapped from a driver through a piecewise-linear table, clamped or extended, optionally smoothed by a spring (F1's `.animated(by: pager.pageDriver(), from: float(i - 1), to: float(i + 1), tracks: [...])`). F1 owns that side; F2 owns that the source publishes once per display frame on the main thread, before Core Animation's commit (iOS: `scrollViewDidScroll:` and the recognisers' actions; Android: `OnScrollChangeListener` and the arena, before `Choreographer`'s traversal), so a driven property never lags its source by a frame.
 - **Native path.** The backend keeps, per source, the list of driven properties; on each source change it evaluates the tables and sets `transform`, `alpha` and the rest directly. Vex runs when the mapping changes, not per frame.
 - **Vex path.** `ScrollPosition.offset` (have) and the new `page` read the same values in `body` when app logic needs them, such as a page indicator's label; `onPageChange` fires once per settled page.
 
@@ -302,7 +303,7 @@ An eight-way swipe that moves the selection in a grid:
 ```swift
 PhotoGrid(photos, selected: selected.value)
     .gesture(SwipeGesture(directions: .eightWay, minimumDistance: 40) { dir in
-        withAnimation(.spring()) { selected.value = neighbour(selected.value, dir) }
+        withAnimation(.spring(response: .ms(300), dampingFraction: 0.85)) { selected.value = neighbour(selected.value, dir) }
     })
 ```
 
@@ -313,8 +314,10 @@ let pager = ScrollPosition()
 ScrollView(.horizontal, position: pager) {
     Row { for i in 0..scenes.len {
         Stack {
-            Sky(scenes[i]).offset(following: pager.pageDriver(), input: [i - 1, i + 1], output: [-80, 80])
-            Foreground(scenes[i]).opacity(following: pager.pageDriver(), input: [i - 0.5, i, i + 0.5], output: [0, 1, 0])
+            Sky(scenes[i]).animated(by: pager.pageDriver(), from: float(i - 1), to: float(i + 1),
+                                    tracks: [.offsetX([Key(value: -80, at: 0), Key(value: 80, at: 1)])])
+            Foreground(scenes[i]).animated(by: pager.pageDriver(), from: float(i - 1), to: float(i + 1),
+                                           tracks: [.opacity([Key(value: 0, at: 0.25), Key(value: 1, at: 0.5), Key(value: 0, at: 0.75)])])
         }.frame(width: screenWidth)
     } }
 }
@@ -681,7 +684,7 @@ Every gesture capability the leading cross-platform framework offers, by what an
 ## Open questions
 
 1. **Bound forms for scale and rotation**: is `.dragOffset` enough for 1.0, or should magnify and rotate get the same zero-Vex bound forms later?
-2. **Driver names with F1.** The source side (`offsetDriver`, `pageDriver`, `DragGesture.drives`) is here and the consumer side (`.opacity(following:…)`) is F1's; the names are kept in step when F1 merges.
+2. **Driver names with F1.** The source side (`offsetDriver`, `pageDriver`, `DragGesture.drives`) is here and the consumer side (`.animated(by:from:to:tracks:)`) is F1's, merged.
 
 ## Language features used
 
