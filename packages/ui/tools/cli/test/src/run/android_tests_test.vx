@@ -19,3 +19,22 @@ test "the filter is quoted for the device's shell" {
     let args = amStart("org.vexlang.ui.tests", TestOptions(device: "d", filter: "links", timeout: 60))
     expect(args == ["shell", "am", "start", "-W", "-n", "org.vexlang.ui.tests/.MainActivity", "--es", "vex.filter", "'links'", "--ei", "vex.timeout", "60"])
 }
+
+test "the device's clock is read with its format as one shell word" {
+    expect(deviceClock() == ["shell", "date '+%m-%d %H:%M:%S.000'"])
+}
+
+test "only a time as logcat reads it starts the log" {
+    expect(isLogcatTime("12-10 17:38:48.000"))
+    expect(!isLogcatTime(""))
+    expect(!isLogcatTime("date: Max 1 argument (see \"date --help\")"))
+    expect(!isLogcatTime("12-10 17:38:48"))
+    expect(!isLogcatTime("12-1x 17:38:48.000"))
+}
+
+test "the test host's uid is read from the package listing" {
+    let listing = "package:org.vexlang.uitest.tests uid:10512\npackage:org.vexlang.ui.tests uid:10511\n"
+    expect(packageUid(listing, "org.vexlang.ui.tests") == "10511")
+    expect(packageUid("package:org.vexlang.ui.tests uid:10511,10600\r\n", "org.vexlang.ui.tests") == "10511")
+    expect(packageUid("", "org.vexlang.ui.tests") == nil)
+}

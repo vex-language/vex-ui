@@ -66,6 +66,41 @@ fn snapshotFiles(dir: string) -> [string] {
     return found
 }
 
+/// Returns the adb arguments that print the device's time as logcat's
+/// `-T` reads it; adb joins its arguments into one shell line, so the
+/// format is quoted.
+pub fn deviceClock() -> [string] => ["shell", "date {deviceQuoted("+%m-%d %H:%M:%S.000")}"]
+
+/// Returns whether [s] is a time as `date +%m-%d %H:%M:%S.000` prints it.
+pub fn isLogcatTime(s: string) -> bool {
+    if s.len != 18 || s.substring(2, 3) != "-" || s.substring(5, 6) != " " || s.substring(14, 18) != ".000" {
+        return false
+    }
+    for i in [0, 1, 3, 4, 6, 7, 9, 10, 12, 13] {
+        let c = s.substring(i, i + 1)
+        if c < "0" || c > "9" {
+            return false
+        }
+    }
+    return s.substring(8, 9) == ":" && s.substring(11, 12) == ":"
+}
+
+/// Returns the uid that `pm list packages -U` gives for the package [id]
+/// in [listing], or nil when it lists no such package.
+pub fn packageUid(listing: string, id: string) -> string? {
+    let head = "package:{id} uid:"
+    for line in listing.lines() {
+        let l = line.trim()
+        if l.startsWith(head) {
+            let uid = l.substring(head.len, l.len)
+            if uid != "" && uid.split(",")[0] != "" {
+                return uid.split(",")[0]
+            }
+        }
+    }
+    return nil
+}
+
 /// Returns [s] quoted for the shell adb runs a command in on the device.
 pub fn deviceQuoted(s: string) -> string => "'{s.replace("'", "'\\''")}'"
 
@@ -401,15 +436,26 @@ struct AndroidTests {
         let adb = devices.adb()
         // Starts reading at the device's current time instead of clearing
         // its log, which belongs to the phone's owner.
-        let now = try? await process.output([adb, "-s", device.id, "shell", "date", "+%m-%d %H:%M:%S.000"])
-        let since = now?.stdout?.trim() ?? ""
+        var clock = [adb, "-s", device.id]
+        for w in deviceClock() {
+            clock.push(w)
+        }
+        let now = try await process.output(clock)
+        let since = now.stdout.trim()
+        // Without a start the whole log would be read, with the output and
+        // exit status of earlier runs.
+        if !now.success || !isLogcatTime(since) {
+            throw Error("can't read {device.name}'s clock: {since}{now.stderr.trim()}")
+        }
         // The runtime logs the tests' output under the package's name.
         let tag = packageName(project) ?? "vex"
-        var cmd = [adb, "-s", device.id, "logcat", "-v", "raw"]
-        if since != "" {
-            cmd.push("-T")
-            cmd.push(since)
+        // Only the host's own lines: the rest of the log belongs to the
+        // phone's owner.
+        let listed = try await process.output([adb, "-s", device.id, "shell", "pm", "list", "packages", "-U", id])
+        guard let uid = packageUid(listed.stdout, id) else {
+            throw Error("can't find the test host's uid on {device.name}: {listed.stdout.trim()}{listed.stderr.trim()}")
         }
+        var cmd = [adb, "-s", device.id, "logcat", "-v", "raw", "-T", since, "--uid={uid}"]
         for a in ["-s", "{tag}:V", "AndroidRuntime:E", "System.err:W", "DEBUG:F"] {
             cmd.push(a)
         }
