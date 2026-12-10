@@ -16,7 +16,8 @@
 #   home.vx       replaces the app's lib/screens/home.vx; E2E_SERVER in it
 #                 becomes the address of served/
 #   steps         what to do and check, one step a line, the same on both
-#                 platforms (default: check checks)
+#                 platforms (default: check checks); steps-ios or
+#                 steps-android, when present, replaces it on that platform
 #   checks        rings and colours the screen must show, as
 #                 tools/e2e_screen.vx reads them; other names may be used,
 #                 and <name>-ios or <name>-android, when present, replaces
@@ -578,6 +579,7 @@ run_steps() {
 	checks=0
 	wait_tree || return 1
 	steps="$dir/steps"
+	[ ! -f "$dir/steps-$platform" ] || steps="$dir/steps-$platform"
 	[ -f "$steps" ] || {
 		steps="$work/steps"
 		echo "check checks" >"$steps"
