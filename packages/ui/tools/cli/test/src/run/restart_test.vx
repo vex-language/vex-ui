@@ -89,7 +89,8 @@ test "timing records each step and the total" {
 }
 
 test "the control file asks for a load by file name, saying whether it keeps state" {
-    expect(loadRequest(7, "libapp.7.1.dylib", "reload") == "\{\"state\":\"load\",\"id\":7,\"path\":\"libapp.7.1.dylib\",\"kind\":\"reload\"\}\n")
+    expect(loadRequest(7, "libapp.7.1.dylib", "reload", 42) == "\{\"state\":\"load\",\"id\":7,\"path\":\"libapp.7.1.dylib\",\"kind\":\"reload\",\"launch\":42\}\n")
+    expect(launchState(42) == "\{\"state\":\"launching\",\"id\":0,\"launch\":42\}\n")
 }
 
 test "a swap that kept state reports what it kept and reset" {

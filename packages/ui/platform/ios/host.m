@@ -527,6 +527,8 @@ static dispatch_source_t reload_watch;
 static void *library;
 // The newest load request carried out or ignored.
 static int64_t handled = -1;
+// This launch's id, from VEXUI_LAUNCH_ID, or -1 when the run gives none.
+static int64_t launch_id = -1;
 static bool swapping;
 
 static double ms_since(CFTimeInterval t) {
@@ -546,8 +548,10 @@ static void reload_failed(int64_t request, NSString *message) {
 }
 
 // Returns the id of the request in the control file, with the library's file
-// name when it asks for a load and whether the load keeps the app's state.
-static int64_t read_control(NSString **path, bool *keep) {
+// name when it asks for a load, whether the load keeps the app's state and
+// the launch it was written for, -1 when it names none.
+static int64_t read_control(NSString **path, bool *keep, int64_t *launch) {
+    *launch = -1;
     NSData *data = [NSData dataWithContentsOfFile:[reload_dir stringByAppendingPathComponent:@"state.json"]];
     if (data == nil) return -1;
     NSDictionary *doc = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -558,6 +562,8 @@ static int64_t read_control(NSString **path, bool *keep) {
     if (![request isKindOfClass:[NSNumber class]]) return -1;
     if ([state isEqual:@"load"] && [file isKindOfClass:[NSString class]]) *path = file;
     *keep = [doc[@"kind"] isEqual:@"reload"];
+    NSNumber *written = doc[@"launch"];
+    if ([written isKindOfClass:[NSNumber class]]) *launch = written.longLongValue;
     return request.longLongValue;
 }
 
@@ -682,21 +688,28 @@ static void check_control(void) {
     if (swapping) return;
     NSString *file = nil;
     bool keep = false;
-    int64_t request = read_control(&file, &keep);
+    int64_t launch = -1;
+    int64_t request = read_control(&file, &keep, &launch);
     if (file == nil || request <= handled) return;
+    if (launch_id >= 0 && launch != launch_id) return;
     handled = request;
     load(request, file, keep);
 }
 
 // Watches the run's folder for new requests, when the app runs under one.
-// A request already there at launch belongs to an earlier process.
+// A request already there at launch belongs to an earlier process, unless
+// it was written for this launch.
 static void watch_reloads(void) {
     const char *dir = getenv("VEXUI_RELOAD_DIR");
     if (dir == NULL) return;
     reload_dir = @(dir);
+    const char *id = getenv("VEXUI_LAUNCH_ID");
+    if (id != NULL) launch_id = strtoll(id, NULL, 10);
     NSString *ignored = nil;
     bool keep = false;
-    handled = read_control(&ignored, &keep);
+    int64_t launch = -1;
+    int64_t request = read_control(&ignored, &keep, &launch);
+    handled = launch_id >= 0 && launch == launch_id ? -1 : request;
     int fd = open(dir, O_EVTONLY);
     if (fd < 0) return;
     reload_watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, DISPATCH_VNODE_WRITE,

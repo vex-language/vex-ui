@@ -31,11 +31,17 @@ pub fn clearReloadFolder(dir: string) {
     }
 }
 
-/// Returns the control file's text asking the app to load the library
-/// [file] for request [id]: a `reload` keeps the app's state, a `restart`
-/// starts it afresh.
-pub fn loadRequest(id: int, file: string, kind: string) -> string =>
-    json.write(.object(["state": .text("load"), "id": .integer(id), "path": .text(file), "kind": .text(kind)])) + "\n"
+/// Returns the control file's text asking the app of the launch [launch]
+/// to load the library [file] for request [id]: a `reload` keeps the app's
+/// state, a `restart` starts it afresh.
+pub fn loadRequest(id: int, file: string, kind: string, launch: int) -> string =>
+    json.write(.object(["state": .text("load"), "id": .integer(id), "path": .text(file), "kind": .text(kind), "launch": .integer(launch)])) + "\n"
+
+/// Returns the control file's text written before the launch [launch], so
+/// that the app takes a request written for it before it watches the file
+/// as its own, and any other as an earlier process's.
+pub fn launchState(launch: int) -> string =>
+    json.write(.object(["state": .text("launching"), "id": .integer(0), "launch": .integer(launch)])) + "\n"
 
 /// Returns the text of the app's entry file in [appDir], whose change makes
 /// a reload a restart, or nil when it has none.

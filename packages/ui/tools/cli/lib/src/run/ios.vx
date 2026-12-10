@@ -170,11 +170,13 @@ fn streamOslog(s: Session, udid: string, exe: string) -> process.Process? {
 }
 
 /// Launches [appId] on the simulator [udid] on a console of its own,
-/// replacing the running one, with [reloadDir] given to the app.
-fn launchOnSimulator(s: Session, udid: string, appId: string, reloadDir: string?) throws -> Launch {
+/// replacing the running one, with [reloadDir] and the launch's id [launch]
+/// given to the app.
+fn launchOnSimulator(s: Session, udid: string, appId: string, reloadDir: string?, launch: int) throws -> Launch {
     var env: [string: string] = [:]
     if let reloadDir {
         env["SIMCTL_CHILD_VEXUI_RELOAD_DIR"] = reloadDir
+        env["SIMCTL_CHILD_VEXUI_LAUNCH_ID"] = "{launch}"
     }
     if let token = s.devtoolsToken {
         env["SIMCTL_CHILD_{tokenVariable}"] = token
@@ -232,6 +234,18 @@ struct SimulatorApp {
     /// refused a library built from another op table; a reload fails with
     /// it and a restart builds in full.
     needsFullBuild: string? = nil
+    /// The id of the app's latest launch, which its requests carry.
+    launchId = 0
+
+    /// Starts a new launch: gives it an id of its own and writes it to the
+    /// control file the app reads at startup. Returns the id.
+    fn newLaunch() -> int {
+        launchId = time.nanos() / 1000
+        if let dir = reloadDir {
+            try fs.write("{dir}/state.json", launchState(launchId)) catch {}
+        }
+        return launchId
+    }
 
     /// The file a full build leaves, older than any change since.
     get stamp -> string => "{appDir}/build/ios/vex/full-build.stamp"
@@ -240,7 +254,7 @@ struct SimulatorApp {
     /// `failed` or `ready`, for the app to show (U-1020).
     fn tell(state: string, id: int, extra: string = "") {
         if let dir = reloadDir {
-            let _ = writeWhole("{dir}/state.json", "\{\"state\":\"{state}\",\"id\":{id}{extra}\}\n")
+            let _ = writeWhole("{dir}/state.json", "\{\"state\":\"{state}\",\"id\":{id},\"launch\":{launchId}{extra}\}\n")
         }
     }
 }
@@ -292,7 +306,7 @@ pub async fn runSimulator(s: Session, opts: Options, device: devices.Device, app
         s.devtoolsToken = newToken()
     }
     s.setState("sim {booted.id} {appId}")
-    let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir)
+    let first = try launchOnSimulator(s, booted.id, appId, sim.reloadDir, sim.newLaunch())
     sim.pid = await simulatorPid(booted.id, appId, first)
     if let pid = sim.pid {
         s.markLaunched(appId, pid, reload: if opts.mode == "debug" && sim.reloadDir != nil { "state" } else { "restart" })
@@ -514,7 +528,7 @@ async fn swapLibrary(app: SimulatorApp, r: Request, timing: Timing, changed: Fut
     guard let launch = s.current else {
         return "the app isn't running"
     }
-    await writeWhole("{dir}/state.json", loadRequest(r.id, file, app.swapKind))
+    await writeWhole("{dir}/state.json", loadRequest(r.id, file, app.swapKind, app.launchId))
     let deadline = time.nanos() + 10_000_000_000
     var note: json.Json? = nil
     while note == nil && !launch.app.hasExited && time.nanos() < deadline {
@@ -664,7 +678,7 @@ async fn relaunch(app: SimulatorApp, timing: Timing) throws {
         clearReloadFolder(dir)
     }
     s.relaunching = true
-    let launch = try launchOnSimulator(s, app.device.id, app.appId, app.reloadDir) catch e {
+    let launch = try launchOnSimulator(s, app.device.id, app.appId, app.reloadDir, app.newLaunch()) catch e {
         s.relaunching = false
         throw e
     }
